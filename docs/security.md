@@ -596,7 +596,7 @@ Print looks for driverless printers on the network for 2 s. It never merges one 
 
 **Changing printers.** For an account outside CUPS's `SystemGroup`, Printers uses `cups-pk-helper`, else the root helper `reprise-printers-helper` through `pkexec` (polkit action `org.reprise.printers.manage`, `auth_admin_keep`, so an administrator's password may hold for a few minutes for the same program). The helper can:
 
-- Add, rename and delete a queue, pause and resume it, and have it accept or reject jobs.
+- Add, rename and delete a queue, put it into a printer class, pause and resume it, and have it accept or reject jobs.
 - Set a queue's description, location, address, sharing, option defaults, policies, allowed users, banners and quotas, and the default printer.
 - Move, cancel, purge, hold, release and restart jobs, and search for devices.
 

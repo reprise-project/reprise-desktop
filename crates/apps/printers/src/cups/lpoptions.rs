@@ -36,6 +36,28 @@ pub fn with_user_default(text: &str, name: &str) -> String {
     format!("Default {name}\n{out}")
 }
 
+/// The lpoptions `user` once `old` and its instances are called `new`. The file `system` is not the
+/// user's to write, so a default that only it names becomes the user's own.
+pub(super) fn with_renamed(user: &str, system: &str, old: &str, new: &str) -> String {
+    let line = |l: &str| {
+        let (kind, dest) = l.trim().split_once(char::is_whitespace)?;
+        let rest = dest.trim_start().strip_prefix(old)?;
+        let named = rest.is_empty() || rest.starts_with(['/', ' ', '\t']);
+        (named && ["Default", "Dest"].contains(&kind)).then(|| format!("{kind} {new}{rest}"))
+    };
+    let own: String = user
+        .split_inclusive('\n')
+        .map(|l| match line(l) {
+            Some(renamed) => renamed + "\n",
+            None => l.to_string(),
+        })
+        .collect();
+    match own_default_in(&own, system).as_deref() == Some(old) {
+        true => with_user_default(&own, new),
+        false => own,
+    }
+}
+
 pub(super) fn own_lpoptions() -> Result<PathBuf> {
     lpoptions_path().ok_or_else(|| Error::Refused(tr!("cups-no-home")))
 }

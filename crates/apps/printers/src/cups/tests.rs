@@ -95,27 +95,22 @@ fn the_users_default_reads_and_writes_in_lpoptions() {
 }
 
 #[test]
-fn a_rename_carries_the_default_the_system_lpoptions_names() {
+fn a_rename_renames_the_users_lines_and_takes_the_default_the_system_lpoptions_names() {
     let system = "Default Laser\nDest Laser media=a4\n";
-    assert_eq!(
-        renamed_default("", system, "Laser", "Office").as_deref(),
-        Some("Default Office\n"),
-        "the user's own default takes the new name"
-    );
-    assert_eq!(
-        renamed_default("Dest Other sides=one-sided\n", system, "Laser", "Office").as_deref(),
-        Some("Default Office\nDest Other sides=one-sided\n")
-    );
-    assert_eq!(
-        renamed_default("Default Laser\n", "", "Laser", "Office").as_deref(),
-        Some("Default Office\n")
-    );
-    assert_eq!(
-        renamed_default("Default Inkjet\n", system, "Laser", "Office"),
-        None,
-        "the user's default is another printer"
-    );
-    assert_eq!(renamed_default("", system, "Inkjet", "Office"), None);
+    for (user, system, after) in [
+        ("", system, "Default Office\n"),
+        ("Dest Other sides=one-sided\n", system, "Default Office\nDest Other sides=one-sided\n"),
+        ("Default Laser media=a4\n", "", "Default Office media=a4\n"),
+        ("Default Inkjet\n", system, "Default Inkjet\n"),
+        ("", "Default Inkjet\n", ""),
+        (
+            "Dest Laser media=a4 note=Laser\nDest Laser/draft print-quality=3\nDest Laser2 sides=one-sided",
+            "",
+            "Dest Office media=a4 note=Laser\nDest Office/draft print-quality=3\nDest Laser2 sides=one-sided",
+        ),
+    ] {
+        assert_eq!(with_renamed(user, system, "Laser", "Office"), after, "{user:?}, {system:?}");
+    }
 }
 
 #[test]
@@ -719,11 +714,11 @@ fn a_rename_takes_the_address_typed_in_the_same_apply() {
     };
     let typed = DeviceUri("smb://u:p@server/q".into());
     assert_eq!(
-        device_uri(&rename_request("Office", &p, Some(&typed), None, &[], &ipp::Group::default())),
+        device_uri(&rename_request("Office", &p, Some(&typed), &Taken::default())),
         Some(Value::uri("smb://u:p@server/q"))
     );
     assert_eq!(
-        device_uri(&rename_request("Office", &p, None, None, &[], &ipp::Group::default())),
+        device_uri(&rename_request("Office", &p, None, &Taken::default())),
         Some(Value::uri("smb://server/q"))
     );
     assert_eq!(
@@ -737,28 +732,42 @@ fn a_rename_takes_the_address_typed_in_the_same_apply() {
 }
 
 #[test]
-fn a_rename_keeps_the_defaults_the_ppd_does_not_hold() {
-    let o = Options {
-        media: Setting { default: Some("iso_a4_210x297mm".into()), ..Setting::default() },
-        sides: Setting { default: Some("one-sided".into()), ..Setting::default() },
-        color: Setting { default: Some("monochrome".into()), ..Setting::default() },
-        quality: Setting { default: Some("5".into()), ..Setting::default() },
+fn a_rename_keeps_each_default_someone_set_that_the_ppd_does_not_hold() {
+    // cupsd 2.4.21's for a queue without a PPD, then each of `set`.
+    let taken = |ppd: Option<&[u8]>, set: &[(&str, Value)]| {
+        let unset = [
+            ("copies-default", Value::Int(1)),
+            ("document-format-default", Value::mime("application/octet-stream")),
+            ("finishings-default", Value::Enum(3)),
+            ("job-cancel-after-default", Value::Int(10800)),
+            ("job-hold-until-default", Value::keyword("no-hold")),
+            ("job-priority-default", Value::Int(50)),
+            ("notify-events-default", Value::keyword("job-completed")),
+            ("notify-lease-duration-default", Value::Int(86400)),
+            ("number-up-default", Value::Int(1)),
+            ("orientation-requested-default", Value::Empty(0x13)),
+            ("printer-op-policy", Value::name("default")),
+        ];
+        let attrs = (set.iter().chain(&unset))
+            .map(|(k, v)| ipp::Attr { name: k.to_string(), values: vec![v.clone()] })
+            .collect();
+        let settings = ipp::Group { tag: PRINTER, attrs };
+        Taken { ppd: ppd.map(<[u8]>::to_vec), settings, ..Taken::default() }
     };
-    let tail = [
-        ("print-color-mode-default".into(), Value::keyword("monochrome")),
-        ("print-quality-default".into(), Value::Enum(5)),
+    let set = [
+        ("media-default", Value::keyword("iso_a4_210x297mm")),
+        ("sides-default", Value::keyword("one-sided")),
+        ("number-up-default", Value::Int(2)),
+        ("finishings-default", Value::Enum(4)),
+        ("fit-to-page-default", Value::Bool(true)),
+        ("print-color-mode-default", Value::keyword("monochrome")),
+        ("print-quality-default", Value::Enum(5)),
     ];
-    assert_eq!(carried_defaults(&o, true), tail);
-    let all = carried_defaults(&o, false);
-    assert_eq!(
-        all[..2],
-        [
-            ("media-default".into(), Value::keyword("iso_a4_210x297mm")),
-            ("sides-default".into(), Value::keyword("one-sided")),
-        ]
-    );
-    assert_eq!(all[2..], tail);
-    assert!(carried_defaults(&Options::default(), false).is_empty());
+    let names = |t: &Taken| t.defaults().into_iter().map(|(k, _)| k).collect::<Vec<_>>();
+    assert_eq!(names(&taken(None, &set)), set.clone().map(|(k, _)| k));
+    let kept = taken(Some(b"*PPD-Adobe"), &set).defaults();
+    assert_eq!(kept, set[2..].iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<Vec<_>>());
+    assert!(taken(None, &[]).defaults().is_empty());
 }
 
 #[test]
@@ -1070,6 +1079,8 @@ fn request_line(r: &Response) -> String {
     };
     match r.status {
         CUPS_ADD_MODIFY_PRINTER => format!("add {}", attr(OPERATION, "printer-uri")),
+        CUPS_GET_CLASSES => "classes".into(),
+        CUPS_ADD_MODIFY_CLASS => format!("class {}", attr(OPERATION, "printer-uri")),
         CUPS_MOVE_JOB => {
             format!("move {} to {}", attr(OPERATION, "printer-uri"), attr(JOB, "job-printer-uri"))
         }
@@ -1106,6 +1117,11 @@ fn laser_with_jobs(state: PrinterState, accepting: bool) -> Snapshot {
     }
 }
 
+fn renamed_by_peer(cupsd: &FakeCupsd, s: &Snapshot, ppd: Option<Vec<u8>>) -> Result<()> {
+    let taken = Taken { ppd, ..Taken::read(&cupsd.client(), "Laser")? };
+    rename_by_peer(&cupsd.client(), "Laser", "Office", None, s, &taken)
+}
+
 #[test]
 fn a_renamed_queue_is_made_in_the_old_ones_state_before_its_jobs_move() {
     let cases = [
@@ -1116,12 +1132,8 @@ fn a_renamed_queue_is_made_in_the_old_ones_state_before_its_jobs_move() {
     for (state, accepting, made_state, case) in cases {
         let cupsd = FakeCupsd::start(|_| ok());
         let s = laser_with_jobs(state, accepting);
-        assert_eq!(
-            rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
-            Ok(()),
-            "{case}"
-        );
-        let mut expected = vec!["read Laser", "add Office"];
+        assert_eq!(renamed_by_peer(&cupsd, &s, None), Ok(()), "{case}");
+        let mut expected = vec!["read Laser", "classes", "add Office"];
         if accepting {
             expected.push("reject Laser");
         }
@@ -1166,11 +1178,12 @@ fn a_renamed_queue_keeps_its_state_message_reasons_policies_users_banners_and_qu
     });
     let s = laser_with_jobs(PrinterState::Stopped, true);
     let ppd = Some(b"*PPD-Adobe: \"4.3\"\n".to_vec());
-    assert_eq!(rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, ppd, &[]), Ok(()));
+    assert_eq!(renamed_by_peer(&cupsd, &s, ppd), Ok(()));
     assert_eq!(
         cupsd.requests(),
         [
             "read Laser",
+            "classes",
             "add Office",
             "add Office",
             "reject Laser",
@@ -1182,12 +1195,12 @@ fn a_renamed_queue_keeps_its_state_message_reasons_policies_users_banners_and_qu
         "the reasons follow the PPD in a request of their own"
     );
     let seen = cupsd.seen.lock().unwrap();
-    let made = seen[1].first(PRINTER).expect("printer attributes");
+    let made = seen[2].first(PRINTER).expect("printer attributes");
     for (k, v) in settings.iter().filter(|(k, _)| *k != "printer-state-reasons") {
         assert_eq!(made.get(k), Some(v.as_slice()), "Office is made with {k}");
     }
     assert_eq!(made.get("printer-state-reasons"), None);
-    let reasons = seen[2].first(PRINTER).expect("printer attributes");
+    let reasons = seen[3].first(PRINTER).expect("printer attributes");
     assert_eq!(
         reasons.attrs,
         [ipp::Attr {
@@ -1196,6 +1209,65 @@ fn a_renamed_queue_keeps_its_state_message_reasons_policies_users_banners_and_qu
         }],
         "Office takes Laser's reasons but connecting-to-device"
     );
+}
+
+#[test]
+fn a_renamed_queue_keeps_its_classes_defaults_and_personal_options_or_is_not_made() {
+    let member = |n: &str| Value::uri(&format!("ipp://localhost:631/printers/{n}"));
+    let class = move |name: &str, members: &[&str]| ipp::Group {
+        tag: PRINTER,
+        attrs: vec![
+            ipp::Attr {
+                name: "member-uris".into(),
+                values: members.iter().map(|m| member(m)).collect(),
+            },
+            ipp::Attr { name: "printer-name".into(), values: vec![Value::name(name)] },
+            ipp::Attr {
+                name: "member-names".into(),
+                values: members.iter().map(|m| Value::name(m)).collect(),
+            },
+        ],
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lpoptions");
+    let own = "Default Inkjet\nDest Laser media=a4\n";
+    for joins in [true, false] {
+        std::fs::write(&path, own).unwrap();
+        let asked = |r: &Response, name| {
+            let names = r.first(OPERATION).and_then(|g| g.get("requested-attributes"));
+            names.is_some_and(|n| n.contains(&Value::keyword(name)))
+        };
+        let cupsd = FakeCupsd::start(move |r| match request_line(r).as_str() {
+            "read Laser" if asked(r, "printer-defaults") => ok()
+                .printer_attr("number-up-default", Value::Int(2))
+                .printer_attr("printer-is-accepting-jobs", Value::Bool(true)),
+            "classes" => {
+                let mut r = ok();
+                r.groups.push(class("Attic", &["Inkjet"]));
+                r.groups.push(class("Pool", &["Laser", "Inkjet"]));
+                r
+            }
+            "class Pool" if !joins => refused(0x0400),
+            _ => ok(),
+        });
+        let s = laser_with_jobs(PrinterState::Idle, true);
+        let renamed = rename_in(&cupsd.client(), "Laser", "Office", None, &s, &path);
+        let requests = cupsd.requests();
+        assert_eq!(renamed.is_ok(), joins, "{renamed:?}");
+        let gone = if joins { "delete Laser" } else { "delete Office" };
+        assert_eq!(requests.last().map(String::as_str), Some(gone));
+        assert!(!requests.contains(&"class Attic".into()));
+        let made = cupsd.sent(CUPS_ADD_MODIFY_PRINTER);
+        assert_eq!(made.first(PRINTER).and_then(|g| g.int("number-up-default")), Some(2));
+        let joined = cupsd.sent(CUPS_ADD_MODIFY_CLASS);
+        let office = Value::uri("ipp://localhost/printers/Office");
+        assert_eq!(
+            joined.first(PRINTER).and_then(|g| g.get("member-uris")),
+            Some(&[member("Laser"), member("Inkjet"), office][..])
+        );
+        let after = if joins { own.replace("Laser", "Office") } else { own.into() };
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
+    }
 }
 
 #[test]
@@ -1212,12 +1284,9 @@ fn a_move_that_leaves_jobs_behind_goes_back_and_deletes_the_new_queue_once_it_is
             _ => ok(),
         });
         let s = laser_with_jobs(PrinterState::Stopped, true);
-        assert_eq!(
-            rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
-            Err(error),
-            "kept on {kept:?}"
-        );
-        let mut expected = vec!["read Laser", "add Office", "reject Laser", "move Laser to Office"];
+        assert_eq!(renamed_by_peer(&cupsd, &s, None), Err(error), "kept on {kept:?}");
+        let mut expected =
+            vec!["read Laser", "classes", "add Office", "reject Laser", "move Laser to Office"];
         if kept == "Laser" {
             expected.push("not-completed jobs of Laser");
         }
@@ -1239,14 +1308,12 @@ fn a_queue_whose_jobs_could_not_be_listed_stays_and_takes_jobs_with_its_state_me
         _ => ok(),
     });
     let s = laser_with_jobs(PrinterState::Idle, true);
-    assert_eq!(
-        rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
-        Err(Error::Refused("Refused.".into()))
-    );
+    assert_eq!(renamed_by_peer(&cupsd, &s, None), Err(Error::Refused("Refused.".into())));
     assert_eq!(
         cupsd.requests(),
         [
             "read Laser",
+            "classes",
             "add Office",
             "reject Laser",
             "move Laser to Office",
@@ -1262,12 +1329,12 @@ fn a_queue_whose_jobs_could_not_be_listed_stays_and_takes_jobs_with_its_state_me
     let seen = cupsd.seen.lock().unwrap();
     let message = |i: usize, tag| seen[i].first(tag).and_then(|g| g.str("printer-state-message"));
     assert_eq!(
-        message(2, OPERATION),
+        message(3, OPERATION),
         Some("Out of paper"),
         "Laser stops taking jobs with its own state message"
     );
     assert_eq!(
-        message(6, PRINTER),
+        message(7, PRINTER),
         Some("Out of paper"),
         "Laser gets its state message back once it takes jobs"
     );
@@ -1435,6 +1502,7 @@ fn a_rename_goes_by_what_cupsd_answers_to_its_steps() {
         .add(JOB, "job-preserved", vec![Value::Bool(true)]);
     let moved = [
         "read Laser",
+        "classes",
         "add Office",
         "reject Laser",
         "move Laser to Office",
@@ -1473,7 +1541,7 @@ fn a_rename_goes_by_what_cupsd_answers_to_its_steps() {
             false => ok(),
         });
         let s = laser_with_jobs(PrinterState::Idle, accepting);
-        let renamed = rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]);
+        let renamed = renamed_by_peer(&cupsd, &s, None);
         assert_eq!(renamed, result, "{case}");
         assert_eq!(cupsd.requests(), [&moved, then].concat(), "{case}");
     }
@@ -1522,16 +1590,21 @@ fn a_rename_through_the_helper_makes_the_new_queue_in_the_old_one_s_state_then_m
             attr("requesting-user-name-allowed", vec![Value::name("ann"), Value::name("@staff")]),
             attr("job-quota-period", vec![Value::Int(0)]),
             attr("printer-is-accepting-jobs", vec![Value::Bool(true)]),
+            attr("print-quality-default", vec![Value::Enum(5)]),
         ],
     };
-    let defaults = [("print-quality-default".to_string(), Value::Enum(5))];
-    let verbs = pkexec_rename_verbs("Laser", "Office", None, &s, true, &defaults, &settings)
-        .expect("verbs");
+    let taken = Taken {
+        ppd: Some(b"*PPD-Adobe".to_vec()),
+        settings,
+        classes: vec![("Pool".into(), Vec::new())],
+    };
+    let verbs = pkexec_rename_verbs("Laser", "Office", None, &s, &taken).expect("verbs");
     let line: Vec<String> = verbs.iter().flat_map(Verb::args).collect();
     assert_eq!(
         line.join("|"),
         "add|Office|ipp://lab/ipp/print|stdin|Laser printer|\
          |share|Office|true\
+         |join-class|Office|Pool\
          |queue-default|Office|print-quality|5\
          |queue-setting|Office|requesting-user-name-allowed|ann,@staff\
          |queue-setting|Office|job-quota-period|0\
@@ -1541,7 +1614,7 @@ fn a_rename_through_the_helper_makes_the_new_queue_in_the_old_one_s_state_then_m
     let typed = DeviceUri("smb://u:p@server/q".into());
     assert!(
         matches!(
-            pkexec_rename_verbs("Laser", "Office", Some(&typed), &s, false, &[], &settings),
+            pkexec_rename_verbs("Laser", "Office", Some(&typed), &s, &taken),
             Err(Error::Refused(_))
         ),
         "an address with a password never reaches a command line"
@@ -1554,17 +1627,14 @@ fn a_rename_through_the_helper_makes_the_new_queue_in_the_old_one_s_state_then_m
         "a failed rename leaves the old queue as it was"
     );
     s.jobs.clear();
-    let verbs = pkexec_rename_verbs("Laser", "Office", None, &s, true, &[], &settings);
+    let verbs = pkexec_rename_verbs("Laser", "Office", None, &s, &taken);
     assert!(
         (verbs.expect("verbs")).contains(&Verb::MoveJobs("Laser".into(), "Office".into())),
         "a document sent while the password is asked moves along"
     );
     s.printers[0].device_uri = "file:/dev/null".into();
     assert!(
-        matches!(
-            pkexec_rename_verbs("Laser", "Office", None, &s, true, &[], &settings),
-            Err(Error::Refused(_))
-        ),
+        matches!(pkexec_rename_verbs("Laser", "Office", None, &s, &taken), Err(Error::Refused(_))),
         "a queue writing a file is not remade as root"
     );
 }
