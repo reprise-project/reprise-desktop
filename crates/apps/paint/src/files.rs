@@ -87,10 +87,6 @@ fn read(path: &Path, what: Load) -> Result<Loaded, String> {
     Ok(Loaded { doc, stamp, beside: reprisefs::recovery::beside(path), zip })
 }
 
-/// How many times its size a picture must grow to cover the screen before Paint asks to center it:
-/// from here its pixels show as blocks.
-const ENLARGED: i32 = 2;
-
 fn default_dir() -> PathBuf {
     reprisefs::places::dialog_start("PICTURES", "Pictures")
 }
@@ -444,8 +440,7 @@ impl Paint {
     }
 
     /// The picture's file is saved first when it has changes or is of a type the background cannot
-    /// show; a copy out of a compressed folder is kept elsewhere first. One the background's
-    /// position would enlarge to [`ENLARGED`] times or more asks first.
+    /// show. A copy out of a compressed folder is kept elsewhere first.
     pub(crate) fn set_background(&mut self) -> Reply {
         self.commit_text();
         self.doc.finish();
@@ -464,15 +459,11 @@ impl Paint {
                 return Reply::redraw_all();
             }
         };
-        let (w, h) = (self.doc.img.w, self.doc.img.h);
-        let small = (self.screen).is_some_and(|(sw, sh)| sw >= ENLARGED * w || sh >= ENLARGED * h);
-        if small && repriseconf::wallpaper::fills(&self.config) {
-            let buttons = vec![
-                tr!("background-center"),
-                tr!("background-fill"),
-                reprisekit::kit_tr!("cancel"),
-            ];
-            self.ask(tr!("background-small"), buttons, 0, Prompt::SmallBackground(path));
+        use repriseconf::wallpaper::{enlarges, small_buttons, small_text};
+        let size = (self.doc.img.w as u32, self.doc.img.h as u32);
+        if self.screen.is_some_and(|screen| enlarges(&self.config, size, screen)) {
+            let buttons = small_buttons().to_vec();
+            self.ask(small_text(), buttons, 0, Prompt::SmallBackground(path));
             return Reply::redraw_all();
         }
         self.background_on(&path, false)
@@ -484,7 +475,7 @@ impl Paint {
         let seen = Seen::told(reprisebus::tray::desktop_shown());
         let (config, gate) = (&self.config, Default::default());
         let set = match centered {
-            true => center_background(config, path, &seen, &gate),
+            true => center_background(config, path, &Screens::Desktop, &seen, &gate),
             false => set_background(config, path, &Screens::Desktop, &seen, &gate),
         };
         if let Err(e) = set {

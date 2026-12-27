@@ -4363,6 +4363,21 @@ fn a_lone_picture_sets_the_background_and_edits_in_paint() {
     let config = std::fs::read_to_string(&h.state.config_path).unwrap();
     assert!(config.contains("desktops = [\"\"]"), "{config}");
     assert!(config.contains(&format!("image = \"{}\"", cat.display())), "{config}");
+
+    let small = reprisekit::raster::to_png(&reprisekit::raster::Canvas::new(4, 4));
+    std::fs::write(&cat, small).unwrap();
+    let file = desktop::IconId::File(cat.clone());
+    h.state.desktop_command(Item(Verb::Background), Some(file.clone()));
+    let answer = |centered| Outcome::SetBackground { path: cat.clone(), centered };
+    let answers = asked(&h);
+    assert_eq!(answers, [answer(true), answer(false), Outcome::Close]);
+    assert_eq!(std::fs::read_to_string(&h.state.config_path).unwrap(), config);
+    h.state.apply_dialog(answers[1].clone());
+    assert!(h.state.dialogs.views.is_empty(), "Fill asks no second time");
+    h.state.desktop_command(Item(Verb::Background), Some(file));
+    h.state.apply_dialog(answers[0].clone());
+    let centered = std::fs::read_to_string(&h.state.config_path).unwrap();
+    assert!(centered.contains("position = \"center\""), "{centered}");
 }
 
 #[test]

@@ -266,6 +266,13 @@ program-updates-keywords = uninstall programs, remove programs, installed progra
 
 # Set as Desktop Background, from Image Viewer, Paint or Explorer
 background-path-not-utf8 = The picture's path is not UTF-8.
+# Center, Fill and Position are named as on the Background page of Settings.
+background-small =
+    To cover the screen, this picture has to grow to at least twice its size, and it will not look sharp.
+    Center shows it at its own size. Fill enlarges it to cover the screen, which can cut off its edges.
+    Center also applies to your other backgrounds, now and later, until you change Position in Settings, under Background.
+background-center = &Center
+background-fill = &Fill
 
 # A monitor's name in Move to Screen, the display flyout and Display settings.
 display-built-in = Built-in display

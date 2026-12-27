@@ -36,7 +36,7 @@ use repriseapp::recent::{MenuFiles, Recent};
 use repriseapp::{
     App, Child, Ctx, DropForm, Event, Extended, FileDrop, HeldKey, MAIN, Poster, Reply, WinId,
 };
-use repriseconf::wallpaper::{Screens, Seen};
+use repriseconf::wallpaper::{Screens, Seen, center_background, enlarges, set_background};
 use reprisekit::access::Tree;
 use reprisekit::controls::cropframe::Aspect;
 use reprisekit::controls::filedlg::{CLIENT, FileDlg};
@@ -772,14 +772,29 @@ impl Viewer {
         };
         match &ctx.screen {
             Some(_) if ctx.screens.len() > 1 => self.ask_screens(path),
-            _ => self.background_on(&path, &Screens::Desktop),
+            _ => self.background_for(path, Screens::Desktop, ctx),
         }
     }
 
-    pub(crate) fn background_on(&mut self, path: &Path, on: &Screens) -> Reply {
+    /// A picture that would be enlarged a lot asks first.
+    pub(crate) fn background_for(&mut self, path: PathBuf, on: Screens, ctx: &Ctx) -> Reply {
+        let size = self.picture.as_ref().filter(|p| p.path == path).map(|p| p.size());
+        match size.zip(ctx.output_size) {
+            Some((size, screen)) if enlarges(&self.config, size, screen) => {
+                self.ask_small_background(path, on)
+            }
+            _ => self.background_on(&path, &on, false),
+        }
+    }
+
+    /// `centered` at its own size, else placed as the background is.
+    pub(crate) fn background_on(&mut self, path: &Path, on: &Screens, centered: bool) -> Reply {
         let (seen, gate) = (Seen::told(reprisebus::tray::desktop_shown()), Default::default());
-        if let Err(e) = repriseconf::wallpaper::set_background(&self.config, path, on, &seen, &gate)
-        {
+        let set = match centered {
+            true => center_background(&self.config, path, on, &seen, &gate),
+            false => set_background(&self.config, path, on, &seen, &gate),
+        };
+        if let Err(e) = set {
             log::warn!("set {} as the background: {e}", path.display());
             self.fail(&tr!("background-failed", error = e));
             return Reply::redraw_all();

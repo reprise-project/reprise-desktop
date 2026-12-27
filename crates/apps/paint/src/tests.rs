@@ -1905,7 +1905,7 @@ fn a_background_much_smaller_than_the_screen_asks_to_be_centered_or_enlarged() {
 
     p.screen = Some((2 * w, h));
     p.set_background();
-    assert_eq!(prompt_text(&p), Some(tr!("background-small")));
+    assert_eq!(prompt_text(&p), Some(repriseconf::wallpaper::small_text()));
     assert_eq!(config(&p), "");
     answer(&mut p, None);
     assert_eq!(config(&p), "", "Cancel sets nothing");

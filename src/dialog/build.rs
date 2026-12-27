@@ -487,6 +487,14 @@ impl Dialog {
         message(mount_title(), Some("dialog-warning"), t, answers)
     }
 
+    pub fn ask_small_background(path: std::path::PathBuf) -> Dialog {
+        use repriseconf::wallpaper::{small_buttons, small_text};
+        let t = TemplateBox::new(Template::MessageBox, small_text(), small_buttons().into(), 0);
+        let set = |centered| Outcome::SetBackground { path: path.clone(), centered };
+        let answers = vec![set(true), set(false), Outcome::Close];
+        message(tr!("desk-background-small-title"), Some("dialog-warning"), t, answers)
+    }
+
     /// For a Start menu entry whose AppImage is gone: Remove takes the entry out of the menu.
     pub fn ask_remove_from_start(path: std::path::PathBuf) -> Dialog {
         let (text, buttons) = reprisefs::appimage::gone_question(&path);

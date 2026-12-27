@@ -62,23 +62,44 @@ pub fn set_background(
     change(config, picture, gate, |doc, image| point(doc, image, on, seen))
 }
 
-/// [`set_background`] on [`Screens::Desktop`] with the picture at its own size in the middle of
-/// the screen, which `[wallpaper] position` says from then on.
+/// [`set_background`] with the picture at its own size in the middle of the screen, which
+/// `[wallpaper] position` says from then on, for every other background too.
 pub fn center_background(
     config: &Path,
     picture: &Path,
+    on: &Screens,
     seen: &Seen,
     gate: &Gate,
 ) -> Result<(), String> {
     change(config, picture, gate, |doc, image| {
-        point(doc, image, &Screens::Desktop, seen)?;
+        point(doc, image, on, seen)?;
         crate::set(doc, &POSITION, "center".into())
     })
 }
 
-/// Whether the config at `config` enlarges a small background to cover the screen:
+/// How many times its size a picture must grow to cover the screen before its pixels show as
+/// blocks.
+const ENLARGED: i64 = 2;
+
+/// Whether [`set_background`] would enlarge a picture of `size` to [`ENLARGED`] times or more to
+/// cover `screen`, so that [`small_text`] is asked first.
+pub fn enlarges(config: &Path, size: (u32, u32), screen: (i32, i32)) -> bool {
+    let grows = |side: u32, screen: i32| i64::from(screen) >= ENLARGED * i64::from(side);
+    (grows(size.0, screen.0) || grows(size.1, screen.1)) && fills(config)
+}
+
+/// The question about a picture that [`enlarges`].
+pub fn small_text() -> String {
+    tr!("background-small")
+}
+
+/// Its buttons: [`center_background`], the default, then [`set_background`], then Cancel.
+pub fn small_buttons() -> [String; 3] {
+    [tr!("background-center"), tr!("background-fill"), reprisekit::kit_tr!("cancel")]
+}
+
 /// `[wallpaper] position` is fill or span, or not set.
-pub fn fills(config: &Path) -> bool {
+fn fills(config: &Path) -> bool {
     let text = std::fs::read_to_string(config).unwrap_or_default();
     let doc: DocumentMut = text.parse().unwrap_or_default();
     let position = crate::get(&doc, &POSITION).and_then(Item::as_str);
@@ -183,7 +204,8 @@ mod tests {
             assert!(fills(&config), "{covers}");
         }
         let picture = Path::new("/home/u/Pictures/small.png");
-        center_background(&config, picture, &Seen::default(), &Gate::default()).unwrap();
+        let (on, seen, gate) = (Screens::Desktop, Seen::default(), Gate::default());
+        center_background(&config, picture, &on, &seen, &gate).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         let fills = fills(&config);
         std::fs::remove_dir_all(&dir).ok();

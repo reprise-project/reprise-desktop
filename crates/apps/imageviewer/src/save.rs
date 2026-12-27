@@ -148,6 +148,8 @@ pub(crate) enum Question {
     /// Set as Desktop Background's choice of screens for the picture, named by
     /// [`answered_screens`] when the answer comes.
     Background(PathBuf),
+    /// Center or Fill for a picture that would be enlarged a lot on these screens.
+    SmallBackground(PathBuf, Screens),
 }
 
 /// The screens a Set as Desktop Background answer gives the picture, read when it comes; This
@@ -761,7 +763,11 @@ impl Viewer {
             }
             Answer::Closed(Question::Leave(to, _), Some(1)) => self.go_to(to),
             Answer::Closed(Question::Background(path), Some(b @ (0 | 1))) => {
-                self.background_on(&path, &answered_screens(b == 1, ctx)).and(Reply::redraw_all())
+                let on = answered_screens(b == 1, ctx);
+                self.background_for(path, on, ctx).and(Reply::redraw_all())
+            }
+            Answer::Closed(Question::SmallBackground(path, on), Some(b @ (0 | 1))) => {
+                self.background_on(&path, &on, b == 0).and(Reply::redraw_all())
             }
             Answer::Closed(..) => Reply::redraw_all(),
             Answer::Redraw => Reply::redraw(),
