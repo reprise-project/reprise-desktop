@@ -192,6 +192,9 @@ pub(crate) mod tests {
         /// An SFTP server that does not tell the type of its file system, mounted by sshfs or gvfs,
         /// which number no file in a listing.
         Silent,
+        /// Lists each file with this number while its folder's times are at the epoch: an SMB share
+        /// after a swap on the server itself, until something in the folder changes from here.
+        Stale(u64),
     }
 
     /// The folders that act as on a share.
@@ -248,6 +251,17 @@ pub(crate) mod tests {
         }
         let refused = share == Share::Unnumbered && !writing.is_empty();
         refused.then(|| Err(io::Error::from_raw_os_error(libc::EINVAL)))
+    }
+
+    /// The number that the folder of `path` lists it with where a share tells another one than its own.
+    pub(crate) fn listed(path: &Path) -> Option<u64> {
+        use std::os::unix::fs::MetadataExt;
+        match share_of(path)? {
+            Share::Numbered => None,
+            Share::Unnumbered => Some(remembered(path)?.ok()?.metadata().ok()?.ino()),
+            Share::Silent => Some(0xffff_ffff),
+            Share::Stale(old) => (path.parent()?.metadata().ok()?.mtime() == 0).then_some(old),
+        }
     }
 
     /// The answer of `fstatfs` where `file`, or the folder itself, is on a share, else None.

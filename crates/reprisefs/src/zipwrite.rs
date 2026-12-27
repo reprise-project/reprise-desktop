@@ -1498,6 +1498,10 @@ fn replace(
     match exchange(&tmp.0, zip) {
         Ok(()) => {}
         Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS)) => {
+            // Where a program here has the old zip open, both the open and an old listing tell that.
+            if crate::ops::unfit::on_share(std::fs::File::open(&tmp.0).map_err(io)?) {
+                list_anew(zip).map_err(io)?;
+            }
             unchanged(&find_zip(zip, m, false).map_err(io)?.1)?;
             let put = crate::ops::rename_over(&tmp.0, zip);
             std::mem::forget(tmp);
@@ -1741,13 +1745,26 @@ fn open_zip(zip: &Path) -> std::io::Result<(std::fs::File, std::fs::Metadata)> {
     // The open tells an old file while any program here has that one open to read.
     if crate::ops::unfit::on_share(&file) {
         let changed = || tr!("archive-update-changed");
-        match crate::ops::listed_ino(zip)? {
+        let listed = match crate::ops::listed_ino(zip)? {
+            Some(ino) if ino != meta.ino() => {
+                list_anew(zip)?;
+                crate::ops::listed_ino(zip)?
+            }
+            listed => listed,
+        };
+        match listed {
             Some(ino) if ino == meta.ino() => {}
             Some(_) => return Err(Error::other(changed())),
             None => return Err(Error::new(ErrorKind::NotFound, changed())),
         }
     }
     Ok((file, meta))
+}
+
+/// Makes and removes a file beside `zip`. Until something in its folder changes from here, an SMB
+/// share lists a zip that was swapped on the server itself with its old number, for minutes.
+fn list_anew(zip: &Path) -> std::io::Result<()> {
+    crate::ops::create_temp_ending(zip, None, TEMP_SUFFIX).map(|(_, made)| drop(Temp(made)))
 }
 
 /// The temp file a rewrite writes, removed unless it was renamed over the zip; once swapped with
@@ -2803,21 +2820,27 @@ mod tests {
 
     #[test]
     fn a_zip_that_another_computer_puts_on_an_smb_share_meanwhile_stays() {
-        // `missing`: the old one goes before the new one has the name.
+        // `missing`: the old one goes before the new one has the name. No share: one that still
+        // lists the old one.
         for (share, open_here, missing) in [
-            (Share::Numbered, true, false),
-            (Share::Unnumbered, false, false),
-            (Share::Numbered, false, true),
+            (Some(Share::Numbered), true, false),
+            (Some(Share::Unnumbered), false, false),
+            (Some(Share::Numbered), false, true),
+            (None, true, false),
         ] {
             let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
-            on_share(t.path(), share);
+            let old = std::os::unix::fs::MetadataExt::ino(&zip.metadata().unwrap());
+            on_share(t.path(), share.unwrap_or(Share::Stale(old)));
             let reader = open_here.then(|| std::fs::File::open(&zip).unwrap());
             let theirs = t.file("theirs", EMPTY_ZIP);
             let _hook = hook(&zip, {
                 let zip = zip.clone();
                 move |at| match at {
                     Hook::Renaming if missing => std::fs::remove_file(&zip).unwrap(),
-                    Hook::Renaming | Hook::Missing => std::fs::rename(&theirs, &zip).unwrap(),
+                    Hook::Renaming | Hook::Missing => {
+                        std::fs::rename(&theirs, &zip).unwrap();
+                        unchanged_from_here(&zip);
+                    }
                     _ => {}
                 }
             });
@@ -2826,6 +2849,21 @@ mod tests {
             assert_eq!(out.err(), Some(tr!("archive-update-changed")), "{share:?}");
             assert_eq!(std::fs::read(&zip).unwrap(), EMPTY_ZIP, "{share:?}");
         }
+    }
+
+    /// Has a [`Share::Stale`] folder list `zip` with its old number from here on.
+    fn unchanged_from_here(zip: &Path) {
+        let folder = std::fs::File::open(zip.parent().unwrap()).unwrap();
+        folder.set_modified(std::time::UNIX_EPOCH).unwrap();
+    }
+
+    #[test]
+    fn a_zip_swapped_on_the_server_itself_takes_a_change_at_the_first_try() {
+        let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+        on_share(t.path(), Share::Stale(1));
+        unchanged_from_here(&zip);
+        paste(&zip, &["b.txt"]).unwrap();
+        assert_eq!(held(&zip), ["a.txt", "b.txt"]);
     }
 
     #[test]
