@@ -172,6 +172,11 @@ impl Requests {
         self.take(|_| true)
     }
 
+    /// The handoff of the last start that waits, for a program that only comes forward.
+    pub fn last(&self) -> Option<Handoff> {
+        std::iter::from_fn(|| self.next()).last().map(|r| r.handoff)
+    }
+
     /// [`Requests::next`] for a [`claim_shown`] copy whose window shows `shows` now. A request
     /// for something else is refused, and its start opens a window of its own; one already
     /// answered while the copy was starting is dropped.

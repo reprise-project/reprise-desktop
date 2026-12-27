@@ -4,14 +4,15 @@
 
 use reprisebus::mutex::lock;
 use std::collections::BTreeSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use repriseapp::keys::form_input;
-use repriseapp::{App, Caption, Ctx, Event, Reply, WinId};
-use reprisebus::instance::Handoff;
+use repriseapp::{App, Caption, Ctx, Event, MAIN, Reply, WinId};
+use reprisebus::instance::{self, Claim, Handoff};
 use reprisefs::apps::{AppEntry, AppId, DesktopId, file_gone};
 use reprisefs::software::{BadRef, Installation, Remover};
 use reprisekit::access::Tree;
@@ -38,17 +39,19 @@ const DESKTOP_ID: &str = "reprise-install";
 /// Disk Usage with its Clean Up box open and only the unused Flatpak runtimes checked.
 const CLEAN_UP: [&str; 2] = ["reprise-diskusage", "--cleanup=runtimes"];
 
-/// How long Run waits for [`is_gone`].
-const GONE_WAIT: Duration = Duration::from_millis(300);
+/// How long a look at a file that may be on a dead mount holds up the sheet.
+const LOOK_WAIT: Duration = Duration::from_millis(300);
+
+/// How long a start waits for the sheet that asks the same to come forward.
+const RAISE_WAIT: Duration = Duration::from_secs(2);
 
 /// How often the sheet looks whether the open program it names is still open.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
-/// A folder on `PATH` may be on a dead mount.
 fn is_gone(app: &AppEntry) -> bool {
     let app = app.clone();
     let look = repriseapp::listjob::Job::spawn(None, move || reprisefs::apps::gone(&app).is_some());
-    look.wait(GONE_WAIT).unwrap_or(false)
+    look.wait(LOOK_WAIT).unwrap_or(false)
 }
 
 fn no_packagekit(verb: Verb) -> String {
@@ -64,7 +67,7 @@ fn size_later() -> String {
     tr!("installer-size-later")
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
     /// A package file, `.flatpakref` or `.flatpak` bundle.
     Install(PathBuf),
@@ -85,6 +88,22 @@ impl Target {
             Target::Install(_) => Verb::Install,
             _ => Verb::Uninstall,
         }
+    }
+
+    /// The name on the session bus of the sheet that asks this. Another file saved under the path
+    /// has a sheet of its own.
+    fn bus_name(&self) -> String {
+        let stamp = match self {
+            Target::Install(file) => {
+                let file = file.clone();
+                let read = move || file.metadata().ok().map(|m| (m.len(), m.modified().ok()));
+                repriseapp::listjob::Job::spawn(None, read).wait(LOOK_WAIT).flatten()
+            }
+            _ => None,
+        };
+        let mut hash = DefaultHasher::new();
+        (self, stamp).hash(&mut hash);
+        format!("org.reprise.Install.P{:016x}", hash.finish())
     }
 
     /// What the sheet calls it until it has read it.
@@ -1672,6 +1691,8 @@ fn cancel(stop: &Arc<Mutex<Stopper>>) {
 
 struct Installer {
     sheet: Sheet,
+    /// Later starts that ask the same.
+    again: Option<instance::Requests>,
     target: Option<Target>,
     form: Option<Form>,
     /// The sheet changed since the form was built.
@@ -1735,6 +1756,7 @@ impl Installer {
         };
         Installer {
             sheet,
+            again: None,
             target: Some(target),
             form: None,
             stale: true,
@@ -2140,7 +2162,8 @@ impl Installer {
                 }
             }
             self.load_icon(ctx);
-            return Reply::redraw();
+            let raised = self.again.as_ref().and_then(instance::Requests::last);
+            return Reply { activate: raised.map(|h| (MAIN, h)), ..Reply::redraw() };
         }
         if matches!(ev, Event::CloseRequest) {
             let choice = self.sheet.choice(&FormEvent::Cancel);
@@ -2192,6 +2215,10 @@ impl App for Installer {
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.waker = Some(waker.clone());
+        if let Some(again) = &self.again {
+            again.wake_with(waker.waking());
+            waker.wake();
+        }
         let Some(target) = self.target.take() else {
             return repriseapp::Start::Continue;
         };
@@ -2261,7 +2288,14 @@ impl Drop for Installer {
 
 pub fn main(target: Target) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    repriseapp::run(Box::new(Installer::new(target))).unwrap_or_else(|e| e.exit());
+    let again = match instance::claim_live(&target.bus_name(), None, RAISE_WAIT) {
+        Claim::First(r) => Some(r),
+        Claim::Handed => return,
+        Claim::Alone => None,
+    };
+    let mut app = Installer::new(target);
+    app.again = again;
+    repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
 }
 
 #[cfg(test)]
@@ -2434,6 +2468,19 @@ mod tests {
             ..Found::default()
         })));
         assert!(app.sheet.shield);
+    }
+
+    #[test]
+    fn a_file_opened_again_has_the_name_of_its_sheet_until_it_is_another_file() {
+        let dir = root("again", &[("x.deb", "one")]);
+        let file = dir.join("x.deb");
+        let name = || Target::Install(file.clone()).bus_name();
+        let first = name();
+        assert_eq!(name(), first);
+        assert_ne!(Target::Uninstall(file.clone()).bus_name(), first);
+        std::fs::write(&file, "another").unwrap();
+        assert_ne!(name(), first);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
