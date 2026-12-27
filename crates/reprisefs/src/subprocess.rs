@@ -3,9 +3,9 @@
 
 use std::io::Read;
 use std::os::unix::process::CommandExt;
-use std::process::{Command, ExitStatus, Output};
+use std::process::{Child, Command, ExitStatus, Output};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -218,6 +218,30 @@ pub fn run_streamed(
     // It may outlive SIGKILL for a while on a dead mount.
     std::thread::spawn(move || child.wait());
     failed.map_or(Ok(()), Err)
+}
+
+/// The most threads [`reap`] waits on; past them it waits itself.
+const LEFT_MAX: usize = 8;
+
+/// For a child that has answered or was told to end: one with a thread blocked on a mount that
+/// does not answer ends only when the mount wakes.
+pub fn reap(child: Child) {
+    static LEFT: AtomicUsize = AtomicUsize::new(0);
+    reap_counted(child, &LEFT);
+}
+
+fn reap_counted(child: Child, waits: &'static AtomicUsize) {
+    struct Left(Child, &'static AtomicUsize);
+    impl Drop for Left {
+        fn drop(&mut self) {
+            let _ = self.0.wait();
+            self.1.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+    let left = Left(child, waits);
+    if waits.fetch_add(1, Ordering::Relaxed) < LEFT_MAX {
+        reprisebus::thread::start("reap", move || drop(left));
+    }
 }
 
 /// Passing `max` bytes sets `over`; the rest is read and dropped, as a closed pipe would end a
@@ -466,5 +490,22 @@ mod tests {
         let ran = streamed(&mut sh("sleep 60"), Duration::from_secs(30), &stop, |_| true);
         assert!(ran.is_ok(), "{ran:?}");
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn children_that_do_not_end_hold_up_only_those_past_the_most_threads() {
+        static WAITS: AtomicUsize = AtomicUsize::new(0);
+        let reaped = |script: &str| {
+            let mut cmd = sh(script);
+            die_with_thread(&mut cmd);
+            let child = cmd.spawn().unwrap();
+            let pid = child.id() as libc::pid_t;
+            reap_counted(child, &WAITS);
+            ended(pid).is_none()
+        };
+        for _ in 0..LEFT_MAX {
+            assert!(!reaped("exec sleep 600"));
+        }
+        assert!(reaped("sleep 0.3"), "waited for here");
     }
 }
