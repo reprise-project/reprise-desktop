@@ -217,7 +217,7 @@ pub struct Chooser {
     pub units: TextUnits,
     /// At 100% ([`Chooser::fit`]).
     client: (i32, i32),
-    /// At least [`INTRO_ROWS`].
+    /// At least [`INTRO_ROWS`], or 0 while the intro is left out.
     intro_rows: i32,
     pub popup: Option<Popup<RowAct>>,
     /// The pointer is over the list: a refresh keeps the rows in place, so a click lands on the
@@ -411,6 +411,9 @@ impl Chooser {
         let rows = (self.intro.note_rows("intro", &ctx.text, width, px))
             .map_or(INTRO_ROWS, |n| n as i32)
             .max(INTRO_ROWS);
+        // On a small screen with large text a network's row is worth more than the intro.
+        let clear = list_rect(client, rows).bottom() < button_rect(client).y;
+        let rows = if clear { rows } else { 0 };
         if let Some(intro) = self.intro.item_mut("intro") {
             intro.rect = Rect::new(BODY_X, INTRO_Y, body_w(client), rows * LINE_H);
         }
@@ -742,7 +745,9 @@ impl Chooser {
             Align::Left,
             px,
         );
-        form::draw(c, &ctx.text, &paint, &self.intro, false, px);
+        if self.intro_rows > 0 {
+            form::draw(c, &ctx.text, &paint, &self.intro, false, px);
+        }
         let lay = tilelist::layout(&self.list, list_r, &ctx.theme.controls());
         let paint = ctx.theme.paint();
         tilelist::draw(c, &ctx.text, &paint, &self.list, &lay, px, |c, r, i, sel| {
@@ -773,7 +778,9 @@ impl Chooser {
             &tr!("chooser-heading"),
         );
         tree.push(ROOT, "heading", head);
-        self.intro.access(tree, ROOT, &ctx.text, px);
+        if self.intro_rows > 0 {
+            self.intro.access(tree, ROOT, &ctx.text, px);
+        }
         let lay = tilelist::layout(&self.list, list_r, &ctx.theme.controls());
         let row = tilelist::access(
             &self.list,
@@ -1480,19 +1487,30 @@ mod tests {
     }
 
     #[test]
-    fn a_window_cut_narrow_wraps_the_intro_above_the_list() {
+    fn a_window_cut_narrow_wraps_the_intro_above_the_list_or_leaves_it_out() {
+        let sizes = [((944, 420), true), ((632, 380), false), ((624, 330), false)];
         for family in ["Tahoma", "DejaVu Sans"] {
-            for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for (i, (size, shown)) in [Interface::Classic, Interface::Blue, Interface::Glass]
+                .into_iter()
+                .flat_map(|i| sizes.map(|s| (i, s)))
+            {
                 let (mut ctx, mut c) = themed(i, 200, family);
                 if !ctx.text.has_face(family) {
                     reprisekit::pins::skipped(&format!("no {family} installed"));
                     continue;
                 }
-                ctx.size = (944, 420);
+                ctx.size = size;
                 c.fit(&ctx);
                 let mut canvas = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
                 c.draw(&mut canvas, &ctx);
-                let at = format!("{family}, {}", i.name());
+                let at = format!("{family}, {}, {size:?}", i.name());
+                let btn = c.button.rect("connect").unwrap();
+                let (_, list_r) = c.layout(&ctx);
+                assert!(btn.y > list_r.bottom(), "{at}: Connect clears the list");
+                assert_eq!(c.intro_rows > 0, shown, "{at}: the intro");
+                if !shown {
+                    continue;
+                }
                 let px = ctx.theme.fonts.size_px;
                 let over = c.intro.overflows(&ctx.text, px);
                 assert_eq!(over, Vec::new(), "{at}: the intro fits the body it got");
@@ -1504,13 +1522,10 @@ mod tests {
                 );
                 let rows = c.intro.note_rows("intro", &ctx.text, intro.width, px).unwrap();
                 let bottom = intro.y + rows as i32 * ctx.theme.text.len(LINE_H);
-                let (_, list_r) = c.layout(&ctx);
                 assert!(
                     bottom <= list_r.y,
                     "{at}: the list at {list_r:?} starts under the intro's {rows} lines"
                 );
-                let btn = c.button.rect("connect").unwrap();
-                assert!(btn.y > list_r.bottom(), "{at}: Connect clears the list");
             }
         }
     }
