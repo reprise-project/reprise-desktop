@@ -62,6 +62,18 @@ fn unknown() -> String {
     tr!("installer-unknown")
 }
 
+/// What the size row of a sheet says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum SizeRow {
+    /// The same all the time.
+    #[default]
+    Fixed,
+    /// A `.flatpakref`'s: all of it is a download.
+    Download,
+    /// A bundle's: the size of its file, and what it downloads besides.
+    File(String),
+}
+
 /// A `.flatpakref`'s size until Flatpak says how much it downloads.
 fn size_later() -> String {
     tr!("installer-size-later")
@@ -155,8 +167,8 @@ pub struct Found {
     pub mine: Option<String>,
     /// What Start lists of the copies that are installed already, as [`FOR`] has them.
     pub there: [Option<InStart>; 2],
-    /// The last of `facts` is what it downloads.
-    pub downloads: bool,
+    /// How the last of `facts` follows what Flatpak downloads.
+    pub size: SizeRow,
     pub ready: bool,
     /// It may never go ahead: the note says why.
     pub refused: bool,
@@ -882,7 +894,7 @@ fn ref_found(r: &reprisefs::software::FlatpakRef, found: &mut Found) {
         fact(&tr!("installer-fact-source"), tr!("installer-source-flatpak", source = source)),
         fact(&tr!("installer-fact-size"), size_later()),
     ];
-    found.downloads = true;
+    found.size = SizeRow::Download;
     let [all, me] = FOR.map(|who| {
         if runtime.is_empty() {
             tr!("installer-note-ref-runtime-unnamed", who = who)
@@ -966,14 +978,15 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
             }
         }
         Some(pkgfile::Kind::FlatpakBundle) => {
-            let size = std::fs::metadata(path).ok().map(|m| m.len());
+            let size = size_text(std::fs::metadata(path).ok().map(|m| m.len()));
             found.name = file_name.trim_end_matches(".flatpak").to_string();
             found.facts = vec![
                 fact(&tr!("installer-fact-file"), file_name),
                 fact(&tr!("installer-fact-version"), ""),
-                fact(&tr!("installer-fact-size"), size_text(size)),
                 fact(&tr!("installer-fact-source"), tr!("installer-source-bundle")),
+                fact(&tr!("installer-fact-size"), size.as_str()),
             ];
+            found.size = SizeRow::File(size);
             let [all, me] = FOR.map(|who| tr!("installer-note-bundle", who = who));
             (found.note, found.mine) = (all, Some(me));
             found.ready = true;
@@ -1713,9 +1726,9 @@ struct Installer {
     scopes: Option<([String; 2], bool)>,
     /// [`Found::there`].
     there: [Option<InStart>; 2],
-    /// [`Found::downloads`].
-    downloads: bool,
-    /// The most it downloads, in bytes, once Flatpak said so.
+    /// [`Found::size`].
+    size: SizeRow,
+    /// The most it downloads, in bytes, once Flatpak said so for who it is installed for.
     download: Option<u64>,
     stop: Arc<Mutex<Stopper>>,
     hosts: Vec<String>,
@@ -1771,7 +1784,7 @@ impl Installer {
             go: None,
             scopes: None,
             there: [None, None],
-            downloads: false,
+            size: SizeRow::Fixed,
             download: None,
             stop: Arc::default(),
             hosts: Vec::new(),
@@ -1874,7 +1887,7 @@ impl Installer {
                 }
                 // Start runs this user's own copy before the one for every user.
                 self.sheet.only_me = f.mine.is_some().then_some(f.there[1].is_some());
-                (self.there, self.downloads) = (f.there, f.downloads);
+                (self.there, self.size) = (f.there, f.size);
                 self.scopes = (f.mine).map(|mine| ([f.note.clone(), mine], f.shield));
                 self.sheet.note = f.note;
                 self.sheet.installed = f.installed;
@@ -1903,7 +1916,7 @@ impl Installer {
                 self.set_stage(Stage::Running { fraction, doing, cancellable });
             }
             Msg::Download(bytes) => {
-                self.download.get_or_insert(bytes);
+                self.download = Some(bytes);
                 self.show_download();
             }
             Msg::Cancellable(can) => {
@@ -1977,19 +1990,23 @@ impl Installer {
         }
     }
 
-    /// Its row is blank once no download is to come, so the sheet keeps its size.
+    /// A row left blank keeps the sheet's size.
     fn show_download(&mut self) {
-        if let Some(row) = self.sheet.facts.last_mut().filter(|_| self.downloads) {
-            let over = self.sheet.stage == Stage::Done
-                || matches!(self.sheet.installed, Installed::There { .. });
-            *row = match self.download {
-                _ if over => Default::default(),
-                None => fact(&tr!("installer-fact-size"), size_later()),
-                bytes => {
-                    let size = tr!("installer-size-up-to", size = size_text(bytes));
-                    fact(&tr!("installer-fact-size"), size)
-                }
-            };
+        let over = self.sheet.stage == Stage::Done
+            || matches!(self.sheet.installed, Installed::There { .. });
+        let download = self.download.filter(|_| !over).map(|bytes| size_text(Some(bytes)));
+        let size = match (&self.size, download) {
+            (SizeRow::Fixed, _) => return,
+            (SizeRow::Download, None) if over => None,
+            (SizeRow::Download, None) => Some(size_later()),
+            (SizeRow::Download, Some(size)) => Some(tr!("installer-size-up-to", size = size)),
+            (SizeRow::File(file), None) => Some(file.clone()),
+            (SizeRow::File(file), Some(size)) => {
+                Some(tr!("installer-size-file", file = file.as_str(), size = size))
+            }
+        };
+        if let Some(row) = self.sheet.facts.last_mut() {
+            *row = size.map_or_else(Default::default, |s| fact(&tr!("installer-fact-size"), s));
             self.stale = true;
         }
     }
@@ -2188,7 +2205,7 @@ impl Installer {
             let on = (self.form.as_ref()).and_then(|f| f.checked(id));
             match id {
                 installsheet::SETTINGS => self.sheet.settings = on,
-                _ => self.sheet.only_me = on,
+                _ => (self.sheet.only_me, self.download) = (on, None),
             }
             self.follow_box();
             return Reply::redraw();
@@ -2397,7 +2414,7 @@ mod tests {
             mine: Some("For me.".into()),
             there: [None, Some(mine)],
             facts: vec![fact(&tr!("installer-fact-size"), size_later())],
-            downloads: true,
+            size: SizeRow::Download,
             ready: true,
             ..Found::default()
         })));
@@ -3082,23 +3099,24 @@ mod tests {
             fact(&tr!("installer-fact-app-id"), "org.example.X"),
             fact(&tr!("installer-fact-size"), size_later()),
         ];
-        let found = Found { facts, downloads: true, ready: true, ..Found::default() };
+        let found = Found { facts, size: SizeRow::Download, ready: true, ..Found::default() };
         app.worker_msg(Msg::Found(Box::new(found)));
         app.choose(Choice::Go);
         app.worker_msg(Msg::Download(30_400_000));
         assert_eq!(app.sheet.facts[1].1, "Up to 29.0 MB to download");
-        app.worker_msg(Msg::Download(1_000_000));
-        assert_eq!(app.sheet.facts[1].1, "Up to 29.0 MB to download", "the first size stays");
         app.worker_msg(Msg::Ended(Ok(())));
         assert_eq!(app.sheet.facts[1], Default::default());
 
         let mut bundle = Installer::new(Target::Install("/d/x.flatpak".into()));
         bundle.worker_msg(Msg::Found(Box::new(Found {
             facts: vec![fact(&tr!("installer-fact-size"), "12.0 MB")],
+            size: SizeRow::File("12.0 MB".into()),
             ready: true,
             ..Found::default()
         })));
         bundle.worker_msg(Msg::Download(30_400_000));
+        assert_eq!(bundle.sheet.facts[0].1, "12.0 MB, and up to 29.0 MB to download");
+        bundle.worker_msg(Msg::Ended(Ok(())));
         assert_eq!(bundle.sheet.facts[0].1, "12.0 MB");
     }
 

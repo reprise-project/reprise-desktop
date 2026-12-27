@@ -384,10 +384,9 @@ impl Follow {
         (!self.unread && self.rows.iter().any(installs)).then_some(&self.rows)
     }
 
-    /// The most the transaction downloads, in bytes, once the table gave every operation a size.
+    /// The most the transaction downloads, in bytes: a bundle's own row has none to come.
     pub(crate) fn download(&self) -> Option<u64> {
-        (!self.rows.is_empty() && self.rows.iter().all(|o| o.size > 0))
-            .then(|| self.rows.iter().map(|o| o.size).sum())
+        Some(self.rows.iter().map(|o| o.size).sum()).filter(|all| *all > 0)
     }
 }
 

@@ -169,6 +169,8 @@ installer-bad-app-id = This program's Flatpak app ID is not valid, so Reprise ca
 installer-unknown = Unknown
 installer-size-later = Known once the download starts
 installer-size-up-to = Up to { $size } to download
+# $file is the size of the file that is installed, $size what comes from the web besides.
+installer-size-file = { $file }, and up to { $size } to download
 installer-launcher-note = Only the launcher is removed. The program that installed it keeps its own files.
 installer-also-uninstall =
     Uninstalling it also removes { $count ->
