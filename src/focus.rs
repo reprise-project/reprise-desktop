@@ -1206,6 +1206,14 @@ impl State {
         }
     }
 
+    pub(crate) fn is_x11(
+        &self,
+        surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+    ) -> bool {
+        let w = self.window_for_surface(surface).and_then(|w| self.win(w));
+        w.is_some_and(|w| w.x11().is_some())
+    }
+
     /// Send the seat's keyboard focus to `surface`, or take it from every surface
     /// with None. While the desktop is locked, every surface but the locker's own is ignored, and
     /// None leaves a locker's surface its keyboard; a rolled-up window's surface gets None.
@@ -1231,11 +1239,7 @@ impl State {
         }
         let keyboard = self.keyboard();
         if keyboard.current_focus() != surface {
-            let to_x11 = surface.as_ref().map(|s| {
-                self.window_for_surface(s)
-                    .and_then(|w| self.win(w))
-                    .is_some_and(|w| w.x11().is_some())
-            });
+            let to_x11 = surface.as_ref().map(|s| self.is_x11(s));
             if crate::xwayland::menus::keyboard_move_closes(to_x11) {
                 self.handle.insert_idle(crate::xwayland::menus::dismiss);
             }

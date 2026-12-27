@@ -2,10 +2,12 @@
 //! click restarts shown. While Reprise takes the keys, the client surface with the seat's keyboard
 //! is withheld from it, so its field unlights too.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use reprisekit::controls::{form::FocusedEdit, launcher};
 use reprisekit::textedit::{FieldPress, TextEdit};
+use smithay::input::keyboard::Keycode;
 use smithay::reexports::calloop::{RegistrationToken, timer::TimeoutAction};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
@@ -37,6 +39,8 @@ pub struct Caret {
     closing: bool,
     /// [`State::shell_holds_keys`] at the last `follow_frame_keys`.
     shell_keys: bool,
+    /// The X11 window a withhold took the keyboard from, and the keys it heard go down before.
+    x11_left: Option<(WlSurface, HashSet<Keycode>)>,
 }
 
 impl Default for Caret {
@@ -47,6 +51,7 @@ impl Default for Caret {
             blink: Default::default(),
             closing: false,
             shell_keys: false,
+            x11_left: None,
         }
     }
 }
@@ -189,6 +194,10 @@ impl State {
                 if keyboard.current_focus().is_some() {
                     self.ime.vk.im_deactivated();
                 }
+                let mut down = keyboard.pressed_keys();
+                down.retain(|k| !self.key_input.held.is_taken(k.raw()));
+                let x11 = keyboard.current_focus().filter(|s| !down.is_empty() && self.is_x11(s));
+                self.caret.x11_left = x11.map(|s| (s, down));
                 keyboard.withhold(self, serial);
             } else {
                 // The enter reaches `focus_changed`, as any enter does.
@@ -197,6 +206,15 @@ impl State {
                     self.picker_gave_back(w);
                 }
             }
+        }
+        // Xwayland drops the release of a key let go of since, so an X11 program takes it as held
+        // until the X focus comes again. Not before the key is up: Alt+F is still that until then.
+        let up = |(_, down): &mut (_, HashSet<_>)| down.is_disjoint(&keyboard.pressed_keys());
+        if !withhold
+            && let Some((left, _)) = self.caret.x11_left.take_if(up)
+            && keyboard.current_focus() == Some(left)
+        {
+            self.xwayland.renew_focus();
         }
         // After the withhold, so the keyboard going back to the popup's parent only records it.
         if closes && crate::popupgrab::open(self) {

@@ -55,6 +55,9 @@ pub enum Req {
     /// in a pop-up of its program.
     Refocus(Focus),
     Unfocus(u32),
+    /// The window with the X input focus loses it and gets it back, which tells its program the
+    /// keys that are down (`KeymapNotify`).
+    Renew,
     /// The X input focus moved (the event thread's): it goes back to the focused window unless
     /// that window's program has it ([`FocusKeeper`]).
     FocusMoved,
@@ -391,6 +394,7 @@ fn run(
                     (focused, look_at, later_at) = (None, None, None);
                 }
             }
+            Req::Renew => keeper.renew()?,
             Req::FocusMoved => {
                 if focused.is_some() {
                     let next = looks.next(Instant::now());
@@ -631,6 +635,16 @@ impl FocusKeeper<'_> {
         self.conn.ungrab_server()?;
         self.conn.flush()?;
         given.map(|()| held)
+    }
+
+    fn renew(&self) -> Result<(), ConnectionError> {
+        self.conn.grab_server()?;
+        if let Some(at) = self.focus_at().filter(|&at| !self.is_nobody(at)) {
+            self.conn.set_input_focus(InputFocus::NONE, NONE, CURRENT_TIME)?;
+            self.conn.set_input_focus(InputFocus::NONE, at, CURRENT_TIME)?;
+        }
+        self.conn.ungrab_server()?;
+        self.conn.flush()
     }
 
     /// Looks where the focus is, and watches the window that has it.
