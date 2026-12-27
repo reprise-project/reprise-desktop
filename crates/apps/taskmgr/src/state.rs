@@ -16,14 +16,15 @@ pub struct State {
     pub page: Page,
     /// As the other lists', by [`crate::columns::Spec::key`], in order; None shows the defaults.
     pub columns: Option<Vec<String>>,
-    /// Processes column widths the user set, in 100% px, by key.
+    /// Processes column widths the user set, in 100% px, by key, as the other lists' are.
     pub widths: BTreeMap<String, i32>,
     pub app_columns: Option<Vec<String>>,
+    pub app_widths: BTreeMap<String, i32>,
     pub svc_columns: Option<Vec<String>>,
-    /// Services column widths the user set, in 100% px, by key.
     pub svc_widths: BTreeMap<String, i32>,
     pub system_services: bool,
     pub net_columns: Option<Vec<String>>,
+    pub net_widths: BTreeMap<String, i32>,
     pub net_options: crate::netpage::Options,
     pub all_users: bool,
     pub app_sort: Option<Sort>,
@@ -31,6 +32,7 @@ pub struct State {
     pub net_sort: Option<Sort>,
     pub svc_sort: Option<Sort>,
     pub user_sort: Option<Sort>,
+    pub user_widths: BTreeMap<String, i32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
