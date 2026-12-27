@@ -3,19 +3,35 @@
 
 use reprisefs::notes::is_text;
 use reprisekit::controls::stickynote::Colour;
+use reprisekit::theme::TextUnits;
 use std::fs::{DirBuilder, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+/// A note's client area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Size {
+    /// Logical px.
+    pub client: (i32, i32),
+    /// Percent: the text size `client` was given at; 0 where a note does not say.
+    pub text_size: u32,
+}
+
+impl Size {
+    /// The client grown to the text size `percent`, as the note's text is.
+    pub fn at(self, percent: u32) -> (i32, i32) {
+        TextUnits::new(percent, self.text_size).size(self.client)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Saved {
     pub id: String,
     pub text: String,
     pub colour: Colour,
-    /// Of the client area, logical px.
-    pub size: Option<(i32, i32)>,
+    pub size: Option<Size>,
 }
 
 /// Oldest first. A `.note` without its text is left out; a text without its `.note` is a yellow
@@ -74,17 +90,17 @@ pub fn new_id(now_ms: u128, taken: impl Fn(&str) -> bool) -> String {
     (now_ms..).map(|n| format!("{n:016}")).find(|id| !taken(id)).unwrap_or_default()
 }
 
-fn meta_text(colour: Colour, size: Option<(i32, i32)>) -> String {
+fn meta_text(colour: Colour, size: Option<Size>) -> String {
     let mut out = format!("colour = {}\n", colour.name());
-    if let Some((w, h)) = size {
-        out.push_str(&format!("width = {w}\nheight = {h}\n"));
+    if let Some(Size { client: (w, h), text_size }) = size {
+        out.push_str(&format!("width = {w}\nheight = {h}\ntext_size = {text_size}\n"));
     }
     out
 }
 
-fn parse_meta(text: &str) -> (Colour, Option<(i32, i32)>) {
+fn parse_meta(text: &str) -> (Colour, Option<Size>) {
     let mut colour = Colour::default();
-    let (mut w, mut h) = (None, None);
+    let (mut w, mut h, mut text_size) = (None, None, 0);
     for line in text.lines() {
         let Some((key, value)) = line.split_once('=') else {
             continue;
@@ -94,10 +110,11 @@ fn parse_meta(text: &str) -> (Colour, Option<(i32, i32)>) {
             "colour" => colour = Colour::named(value).unwrap_or_default(),
             "width" => w = value.parse::<i32>().ok().filter(|v| *v > 0),
             "height" => h = value.parse::<i32>().ok().filter(|v| *v > 0),
+            "text_size" => text_size = value.parse().unwrap_or_default(),
             _ => {}
         }
     }
-    (colour, w.zip(h))
+    (colour, w.zip(h).map(|client| Size { client, text_size }))
 }
 
 /// Writes [`Autosave::DELAY`] after the last of a run of changes.
@@ -146,7 +163,7 @@ mod tests {
                 id: new_id(1_700_000_000_000, |_| false),
                 text: "Milk\n\tEggs\nüber".into(),
                 colour: Colour::Pink,
-                size: Some((240, 180)),
+                size: Some(Size { client: (240, 180), text_size: 150 }),
             },
             Saved {
                 id: new_id(1_700_000_000_001, |_| false),
@@ -160,7 +177,7 @@ mod tests {
         }
         assert_eq!(load(dir.path()), notes, "oldest first");
         let meta = std::fs::read_to_string(dir.path().join("0001700000000000.note")).unwrap();
-        assert_eq!(meta, "colour = pink\nwidth = 240\nheight = 180\n");
+        assert_eq!(meta, "colour = pink\nwidth = 240\nheight = 180\ntext_size = 150\n");
         remove(dir.path(), &notes[0].id);
         assert_eq!(load(dir.path()), notes[1..]);
     }
