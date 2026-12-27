@@ -906,10 +906,13 @@ pub fn end_commands(env: &SessionEnv, end_processes: bool, beside: &Beside) -> V
             }
         }
         Beside::Nothing => {
-            stop.extend([SESSION_TARGET, LOG_ON_TARGET, A11Y_REGISTRY].map(String::from));
             // The frontend reads `XDG_CURRENT_DESKTOP` once: a survivor would route the next
-            // desktop's dialogs here.
-            stop.extend(PORTAL_UNITS.iter().map(|u| u.to_string()));
+            // desktop's dialogs here. Alone: systemctl stops no unit when one is not installed.
+            let mut frontend = stop.clone();
+            frontend.push(PORTAL_UNITS[1].into());
+            out.push(frontend);
+            let ours = [SESSION_TARGET, LOG_ON_TARGET, A11Y_REGISTRY, PORTAL_UNITS[0]];
+            stop.extend(ours.map(String::from));
         }
     }
     if end_processes {
@@ -2713,6 +2716,7 @@ mod tests {
                 empty,
                 unset,
                 untheme_portal_gtk(false),
+                argv(&["systemctl", "--user", "--no-block", "stop", "xdg-desktop-portal.service"]),
                 argv(&[
                     "systemctl",
                     "--user",
@@ -2722,7 +2726,6 @@ mod tests {
                     "reprise-log-on.target",
                     "dbus-*-org.a11y.atspi.Registry@*.service",
                     "reprise-portal.service",
-                    "xdg-desktop-portal.service",
                     "app-reprise-*.scope",
                 ]),
             ]
@@ -2925,7 +2928,6 @@ mod tests {
                 "reprise-log-on.target",
                 "dbus-*-org.a11y.atspi.Registry@*.service",
                 "reprise-portal.service",
-                "xdg-desktop-portal.service",
             ]))
         );
         assert_eq!(stale_scopes_command(&e, false, ALONE, false), None);
