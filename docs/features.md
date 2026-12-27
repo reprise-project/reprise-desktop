@@ -170,7 +170,7 @@ Settings > Display sets resolution, scale (1 to 4 in steps of 0.25), rotation, p
 
 `Shift+F10` or the Menu key opens the menu of whatever has the keyboard. `Alt` or `F10` goes to a program's menu bar and underlines the access keys.
 
-**Keyboard layouts.** `Left Alt+Shift` or the tray icon switches (`[keyboard] layout_per_window` keeps one for each window). Without a layout of your own you get the system's. Shortcuts work under every layout: a non-Latin one takes the letters of your first Latin layout, and the number row counts as digits with `Super`, `Ctrl` or `Alt`. When a shortcut uses a sign that the key types itself, that one wins: on a French keyboard, `Super+6` is `Super+-` and zooms out.
+**Keyboard layouts.** `Left Alt+Shift` or the tray icon switches (`[keyboard] layout_per_window` keeps one for each window). Without a layout of your own you get the system's. Num Lock can be on from log on (`num_lock`). Shortcuts work under every layout: a non-Latin one takes the letters of your first Latin layout, and the number row counts as digits with `Super`, `Ctrl` or `Alt`. When a shortcut uses a sign that the key types itself, that one wins: on a French keyboard, `Super+6` is `Super+-` and zooms out.
 
 **Languages.** Add one that Settings > Region and Language does not list in a terminal. On Ubuntu, run `sudo locale-gen hu_HU.UTF-8` with its own name. On Arch, remove the `#` before its line in `/etc/locale.gen` and run `sudo locale-gen`.
 

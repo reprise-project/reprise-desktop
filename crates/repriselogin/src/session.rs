@@ -10,6 +10,8 @@ use crate::machine::ShownOutput;
 pub enum SessionRequest {
     Hello {
         interface: Interface,
+        /// `[keyboard] num_lock`.
+        num_lock: bool,
     },
     SwitchUser,
     /// Sent after `Hello` and on each layout change.
@@ -37,8 +39,8 @@ mod tests {
     fn wire_shapes_are_pinned() {
         let body = |m: &SessionRequest| encode(m).unwrap()[4..].to_vec();
         assert_eq!(
-            body(&SessionRequest::Hello { interface: Interface::Glass }),
-            br#"{"type":"hello","interface":"glass"}"#
+            body(&SessionRequest::Hello { interface: Interface::Glass, num_lock: true }),
+            br#"{"type":"hello","interface":"glass","num_lock":true}"#
         );
         assert_eq!(body(&SessionRequest::SwitchUser), br#"{"type":"switch_user"}"#);
         assert_eq!(

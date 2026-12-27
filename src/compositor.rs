@@ -751,7 +751,7 @@ impl State {
         XWaylandKeyboardGrabState::new::<State>(&dh);
         let clip = crate::clipboard::Clip::new(&dh);
 
-        Ok(State {
+        let mut state = State {
             compositor_state: CompositorState::new_v6::<State>(&dh),
             shm_state: ShmState::new::<State>(&dh, vec![]),
             xdg_shell_state: XdgShellState::new::<State>(&dh),
@@ -1053,7 +1053,11 @@ impl State {
             clock: Clock::new(),
             env,
             toolkits: Default::default(),
-        })
+        };
+        if state.config.keyboard.num_lock {
+            state.lock_num();
+        }
+        Ok(state)
     }
 
     /// What every turn of the event loop ends with, after its sources ran.

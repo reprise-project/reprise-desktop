@@ -65,6 +65,9 @@ pub struct Greeting {
     /// `last_user` it is never typed in or opened.
     pub recent_user: Option<String>,
     pub keyboard: Keyboard,
+    /// The console's last session's `[keyboard] num_lock`; an older daemon sends none.
+    #[serde(default)]
+    pub num_lock: bool,
     pub notice: Option<Notice>,
     /// `MACHINE_CONFIG`'s `[[outputs]]`, else the console's last session's.
     #[serde(default)]
@@ -217,6 +220,7 @@ mod tests {
             last_user: None,
             recent_user: None,
             keyboard: Keyboard::default(),
+            num_lock: true,
             notice: Some(Notice::SessionEndedEarly),
             outputs: vec![LoginOutput {
                 name: "DP-1".into(),
@@ -257,7 +261,7 @@ mod tests {
         let GreeterReply::Greeting(g) = decode::<GreeterReply>(json.as_bytes()).unwrap() else {
             panic!("a greeting");
         };
-        assert_eq!((g.outputs, g.background), (vec![], None));
+        assert_eq!((g.outputs, g.background, g.num_lock), (vec![], None, false));
         assert!(g.animation, "a daemon that sends no animation key leaves it on");
         assert_eq!(
             g.color_scheme, None,

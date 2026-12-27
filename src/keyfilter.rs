@@ -765,7 +765,7 @@ impl State {
     }
 }
 
-fn xkb_mask(indexes: &[u32], bits: u32) -> u32 {
+pub(crate) fn xkb_mask(indexes: &[u32], bits: u32) -> u32 {
     indexes
         .iter()
         .enumerate()

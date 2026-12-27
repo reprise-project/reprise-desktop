@@ -1591,6 +1591,7 @@ mod tests {
                         last_user: None,
                         last_interface: Some(interface),
                         last_outputs: Vec::new(),
+                        num_lock: false,
                         high_contrast: None,
                     });
                 }

@@ -1055,6 +1055,7 @@ fn the_remote_sides_shutdown_options_list_disconnect_first() {
     let _ = std::io::Read::read_to_end(&mut theirs, &mut heard);
     let hello = repriselogin::frame::encode(&repriselogin::session::SessionRequest::Hello {
         interface: repriselogin::Interface::Classic,
+        num_lock: false,
     })
     .unwrap();
     assert_eq!(heard, *hello, "only the link's Hello reached the daemon");

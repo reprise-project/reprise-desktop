@@ -224,6 +224,7 @@ pub fn greeting(
         last_user: None,
         recent_user: None,
         keyboard: Default::default(),
+        num_lock: false,
         notice: None,
         outputs: Vec::new(),
         background: None,

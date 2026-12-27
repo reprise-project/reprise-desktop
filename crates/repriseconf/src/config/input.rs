@@ -16,6 +16,8 @@ pub struct KeyboardConfig {
     #[serde(deserialize_with = "within::<0, { i32::MAX as i64 }, _, _>")]
     pub repeat_delay: i32,
     pub layout_per_window: bool,
+    /// How a session starts; a change waits for the next one.
+    pub num_lock: bool,
 }
 
 impl Default for KeyboardConfig {
@@ -28,6 +30,7 @@ impl Default for KeyboardConfig {
             repeat_rate: 25,
             repeat_delay: 600,
             layout_per_window: false,
+            num_lock: false,
         }
     }
 }

@@ -1,5 +1,5 @@
-//! A session moving between the console and remote clients: the background mark, the
-//! interface and outputs the login screen remembers, and a session left without its login worker.
+//! A session moving between the console and remote clients: the background mark, the interface,
+//! Num Lock and outputs the login screen remembers, and a session left without its login worker.
 
 use std::time::Instant;
 
@@ -9,17 +9,18 @@ use repriselogin::machine::ShownOutput;
 use super::{Daemon, Effect, World};
 
 impl Daemon {
-    /// Only seat0's active session's interface is remembered.
+    /// Only what seat0's active session says is remembered.
     pub(super) fn hello(
         &mut self,
         id: &str,
         interface: Interface,
+        num_lock: bool,
         seat_active: Option<&str>,
         out: &mut Vec<Effect>,
     ) {
-        self.sessions.set_interface(id, interface);
+        self.sessions.set_hello(id, interface, num_lock);
         if seat_active == Some(id) {
-            self.remember_interface(interface, out);
+            self.remember_hello(interface, num_lock, out);
         }
     }
 
@@ -46,19 +47,20 @@ impl Daemon {
         self.sessions.set_outputs(id, outputs);
     }
 
-    /// The session on `vt` is the console's from now on, and its interface and outputs are
+    /// The session on `vt` is the console's from now on, and its last `Hello` and outputs are
     /// remembered.
     pub(super) fn console_on_vt(&mut self, vt: u16, out: &mut Vec<Effect>) {
         let Some(e) = self.sessions.iter().find(|e| e.vt == vt) else {
             return;
         };
-        let (id, interface, outputs) = (e.id.clone(), e.interface, e.outputs.clone());
+        let (id, interface, num_lock) = (e.id.clone(), e.interface, e.num_lock);
+        let outputs = e.outputs.clone();
         if e.background {
             log::info!("{}'s background session {id} is on the console", e.user);
             self.bring_to_console(&id);
         }
         if let Some(interface) = interface {
-            self.remember_interface(interface, out);
+            self.remember_hello(interface, num_lock, out);
         }
         self.remember_outputs(&outputs, out);
     }
@@ -102,9 +104,10 @@ impl Daemon {
         out.push(Effect::TerminateSession(id.into()));
     }
 
-    fn remember_interface(&mut self, interface: Interface, out: &mut Vec<Effect>) {
-        if self.remembered.last_interface != Some(interface) {
-            self.remembered.last_interface = Some(interface);
+    fn remember_hello(&mut self, interface: Interface, num_lock: bool, out: &mut Vec<Effect>) {
+        let r = &mut self.remembered;
+        if (r.last_interface, r.num_lock) != (Some(interface), num_lock) {
+            (r.last_interface, r.num_lock) = (Some(interface), num_lock);
             out.push(Effect::Remember(self.remembered.clone()));
         }
     }

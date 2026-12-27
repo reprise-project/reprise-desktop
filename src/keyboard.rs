@@ -1219,6 +1219,13 @@ impl State {
         });
     }
 
+    /// With no key pressed, so no panel shows it.
+    pub fn lock_num(&mut self) {
+        let (mut mask, indexes) = self.xkb_mask();
+        mask.locked |= crate::keyfilter::xkb_mask(&indexes, keys::MOD_MOD2);
+        self.set_xkb_mask(mask);
+    }
+
     /// The user's key, or text typed as a whole, went to `to` (Reprise for None): a turn when it
     /// moves, and the end of a press or drop on any other client.
     pub(crate) fn count_key(&mut self, to: Option<&smithay::reexports::wayland_server::Client>) {

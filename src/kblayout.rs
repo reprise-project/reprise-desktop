@@ -55,8 +55,13 @@ impl State {
         let kb = self.keyboard_config();
         let layout = if kb.layout.is_empty() { "default" } else { kb.layout.as_str() };
         self.ime.vk.forget_keymap();
+        let num_lock = keyboard.modifier_state().num_lock;
         match keyboard.set_xkb_config(self, crate::config::xkb_config(&kb)) {
             Ok(()) => {
+                // A new keymap starts with it off.
+                if num_lock {
+                    self.lock_num();
+                }
                 log::info!("keyboard layout {layout}");
                 self.layouts_configured();
             }
@@ -484,6 +489,28 @@ mod tests {
         assert_eq!(set(|k| k.layout = "us,de".into()), None, "us stays active");
         assert_eq!(set(|k| k.layout = "de,us".into()).as_deref(), Some("German"));
         assert_eq!(set(|k| k.layout = "us".into()).as_deref(), Some("English (US)"));
+    }
+
+    #[test]
+    fn num_lock_starts_as_set_and_stays_as_the_person_left_it_on_a_new_keymap() {
+        use smithay::input::keyboard::Keycode;
+        const KEYPAD_7: u32 = 71;
+        for (set, pressed, types) in
+            [(false, false, ""), (true, false, "7"), (false, true, "7"), (true, true, "")]
+        {
+            let toml = format!("[keyboard]\nlayout = \"us\"\nnum_lock = {set}\n");
+            let mut h = crate::harness::Harness::with_toml(&toml);
+            if pressed {
+                h.tap_key(KEY_NUMLOCK);
+            }
+            let mut typed = |layout: &str| {
+                let old = h.state.config.keyboard.clone();
+                h.state.config.keyboard.layout = layout.into();
+                h.state.keyboard_reconfigured(&old);
+                h.state.with_xkb(|s, _| s.key_get_utf8(Keycode::new(KEYPAD_7 + 8)))
+            };
+            assert_eq!((typed("us"), typed("de")), (types.into(), types.into()), "{set} {pressed}");
+        }
     }
 
     #[test]

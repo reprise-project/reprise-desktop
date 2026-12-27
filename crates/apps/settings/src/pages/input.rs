@@ -26,6 +26,7 @@ use reprisekit::trackbar::{self, TrackBar};
 const LAYOUTS_Y: i32 = 62;
 
 const BUTTON_ROW: i32 = BUTTON_H + 4;
+const NUM_LOCK_ROW: i32 = 22;
 
 fn layouts(a: Area) -> Rect {
     Rect::new(
@@ -41,7 +42,7 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         a,
         "keyboard_group",
         44,
-        210 + HINT_ROW + BUTTON_ROW,
+        210 + NUM_LOCK_ROW + HINT_ROW + BUTTON_ROW,
         &tr!("pages-input-keyboard"),
     )];
     items.push(Item::label_at(
@@ -134,7 +135,9 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         (0, 9999),
     ));
     items.push(Item::label_at("delay_units", GX + 296, y, 20, &tr!("units-ms")));
-    let y = 262 + HINT_ROW + BUTTON_ROW;
+    let y = 246 + HINT_ROW + BUTTON_ROW;
+    items.push(Item::check("num_lock", GX, y, &tr!("label-keyboard-num_lock")));
+    let y = y + 16 + NUM_LOCK_ROW;
     items.push(group(a, "osd_group", y, 60, &tr!("pages-input-on-screen-display")));
     items.push(Item::check("osd_caps_lock", GX, y + 18, &tr!("label-keyboard-osd_caps_lock")));
     items.push(Item::check(

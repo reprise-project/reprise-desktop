@@ -439,6 +439,7 @@ fn the_greeting_marks_users_with_a_session_logged_on() {
             last_user: Some("bert".into()),
             recent_user: Some("bert".into()),
             keyboard: world().keyboard,
+            num_lock: false,
             notice: Some(Notice::SwitchUser),
             outputs: Vec::new(),
             background: None,
@@ -1467,18 +1468,22 @@ fn power_with_no_session_powers_off_and_a_failure_reaches_the_login_screen() {
 }
 
 #[test]
-fn hello_from_a_session_remembers_its_interface() {
+fn hello_from_a_session_remembers_its_interface_and_num_lock() {
     let mut run = Run::anna_switched(Remembered::default());
-    let hello = SessionRequest::Hello { interface: Interface::Glass };
-    assert_eq!(
-        run.session("c1", hello.clone()),
-        vec![Effect::Remember(Remembered {
-            last_interface: Some(Interface::Glass),
-            ..Remembered::default()
-        })]
-    );
-    assert_eq!(run.session("c1", hello), vec![], "nothing changed");
-    assert_eq!(run.greeting().interface, Interface::Glass);
+    let hello = |num_lock| SessionRequest::Hello { interface: Interface::Glass, num_lock };
+    for num_lock in [false, true] {
+        assert_eq!(
+            run.session("c1", hello(num_lock)),
+            vec![Effect::Remember(Remembered {
+                last_interface: Some(Interface::Glass),
+                num_lock,
+                ..Remembered::default()
+            })]
+        );
+    }
+    assert_eq!(run.session("c1", hello(true)), vec![], "nothing changed");
+    let g = run.greeting();
+    assert_eq!((g.interface, g.num_lock), (Interface::Glass, true));
 }
 
 #[test]
@@ -1646,7 +1651,7 @@ fn recovery_rebuilds_the_table_and_terminates_an_orphaned_greeter() {
 fn a_session_request_from_an_unknown_session_is_ignored() {
     let mut run = Run::booted();
     assert_eq!(run.session("c9", SessionRequest::SwitchUser), vec![]);
-    let hello = SessionRequest::Hello { interface: Interface::Blue };
+    let hello = SessionRequest::Hello { interface: Interface::Blue, num_lock: false };
     assert_eq!(run.session("c9", hello), vec![]);
 }
 
@@ -2035,6 +2040,7 @@ fn autologin_never_unlocks_a_session_its_user_already_has() {
         started: None,
         background: false,
         interface: None,
+        num_lock: false,
         outputs: Vec::new(),
     });
     let effects = run.worker(1, started("c2", 1000));

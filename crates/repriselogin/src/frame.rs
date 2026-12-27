@@ -342,6 +342,7 @@ mod tests {
                 variant: String::new(),
                 options: "grp:alt_shift_toggle".into(),
             },
+            num_lock: false,
             notice: None,
             outputs: Vec::new(),
             background: None,
@@ -450,7 +451,7 @@ mod tests {
     #[test]
     fn write_msg_and_read_msg_round_trip() {
         let mut wire = Vec::new();
-        let sent = SessionRequest::Hello { interface: Interface::Glass };
+        let sent = SessionRequest::Hello { interface: Interface::Glass, num_lock: false };
         write_msg(&mut wire, &sent).unwrap();
         assert_eq!(read_msg::<SessionRequest>(&mut &wire[..]).unwrap(), sent);
         assert_eq!(

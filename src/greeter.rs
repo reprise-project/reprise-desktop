@@ -145,6 +145,7 @@ pub fn config_from(g: &Greeting) -> Config {
             layout: g.keyboard.layout.clone(),
             variant: g.keyboard.variant.clone(),
             options: g.keyboard.options.clone(),
+            num_lock: g.num_lock,
             ..Default::default()
         },
         // No battery times: a person's Never does not reach the login screen, and their programs
@@ -325,6 +326,7 @@ mod tests {
                 variant: "nodeadkeys".into(),
                 options: "caps:escape".into(),
             },
+            num_lock: true,
             ..crate::harness::greeting(repriselogin::Interface::Glass, Vec::new())
         }
     }
@@ -357,6 +359,7 @@ mod tests {
         assert_eq!(config.keyboard.layout, "de");
         assert_eq!(config.keyboard.variant, "nodeadkeys");
         assert_eq!(config.keyboard.options, "caps:escape");
+        assert!(config.keyboard.num_lock);
     }
 
     #[test]

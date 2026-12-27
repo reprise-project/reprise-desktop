@@ -1434,6 +1434,7 @@ label-keyboard-kb_caps = Ca&ps Lock:
 label-keyboard-kb_model = &Model:
 label-keyboard-repeat_rate = &Repeat rate:
 label-keyboard-repeat_delay = Dela&y:
+label-keyboard-num_lock = Turn on Num Lock when you lo&g on
 label-keyboard-osd_caps_lock = Show &Caps Lock
 label-keyboard-osd_num_lock = Show &Num Lock
 label-keyboard-osd_layout = Show the keyboard layou&t when it is switched

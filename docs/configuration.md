@@ -63,6 +63,8 @@ The `[login]` table:
 | `color_scheme` | A colour scheme of that interface, as in `[appearance]`. A High Contrast one leaves out `background` | Interface default |
 | `background` | `"reprise:design/variant"` or `"/var/lib/reprise-login/background"` | Interface default |
 
+The login screen starts with Num Lock on if the last local session had `[keyboard] num_lock` on (Settings > Keyboard).
+
 `Super+Alt+H` or the Ease of Access button on the login screen turns High Contrast on or off there. The choice stays until you switch it back or change `interface` or `color_scheme`, and changes no user's settings.
 
 ### Displays

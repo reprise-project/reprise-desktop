@@ -1220,6 +1220,7 @@ impl Daemon {
             recent_user: (self.remembered.last_user.clone())
                 .filter(|u| listed.iter().any(|e| e.name == *u)),
             keyboard: world.keyboard.clone(),
+            num_lock: self.remembered.num_lock,
             notice: None,
             outputs: if self.config.outputs.is_empty() {
                 (self.remembered.last_outputs.iter()).map(ShownOutput::login).collect()
@@ -1685,8 +1686,8 @@ impl Daemon {
             return;
         }
         match request {
-            SessionRequest::Hello { interface } => {
-                self.hello(id, interface, seat_active.as_deref(), out)
+            SessionRequest::Hello { interface, num_lock } => {
+                self.hello(id, interface, num_lock, seat_active.as_deref(), out)
             }
             SessionRequest::Outputs { outputs } => {
                 self.shown_outputs(world, id, outputs, seat_active.as_deref(), out)

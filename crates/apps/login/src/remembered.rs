@@ -19,6 +19,9 @@ pub struct Remembered {
     pub last_interface: Option<Interface>,
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "lenient")]
     pub last_outputs: Vec<ShownOutput>,
+    /// The last session's `[keyboard] num_lock`.
+    #[serde(default)]
+    pub num_lock: bool,
     /// Set from the login screen; it outranks `[login] color_scheme` until switched back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub high_contrast: Option<bool>,
@@ -83,6 +86,7 @@ mod tests {
                 quarters: 8,
                 monitor: "BOE|0x0BCA|".into(),
             }],
+            num_lock: true,
             high_contrast: Some(true),
         };
         state.save(&path).unwrap();
@@ -102,6 +106,7 @@ mod tests {
             last_user: Some("anna".into()),
             last_interface: Some(Interface::Blue),
             last_outputs: Vec::new(),
+            num_lock: false,
             high_contrast: None,
         };
         for outputs in [

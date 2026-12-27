@@ -365,6 +365,7 @@ settings! {
     repeat_rate: Int("keyboard", "repeat_rate") = c.keyboard.repeat_rate;
     repeat_delay: Int("keyboard", "repeat_delay") = c.keyboard.repeat_delay;
     layout_per_window: Flag("keyboard", "layout_per_window") = c.keyboard.layout_per_window;
+    num_lock: Flag("keyboard", "num_lock") = c.keyboard.num_lock;
     shortcut_overlay: Flag("shortcut_overlay", "enabled") = c.shortcut_overlay.enabled;
     shortcut_overlay_ms: Int("shortcut_overlay", "delay_ms") = c.shortcut_overlay.delay_ms;
     standby: Text("power", "standby") = c.power.standby.clone();

@@ -154,7 +154,7 @@ The daemon listens on two sockets in `/run/reprise-login`. A caller it refuses h
 
 `session.sock` (`0666`) accepts only a logind session that the daemon knows, from that session's own UID. A session can:
 
-- Report its interface and ask for Switch User.
+- Report its interface and whether it starts with Num Lock on, and ask for Switch User.
 - Report its monitors, at most once a second and beside that only with Switch User or as it ends. Only the console session's report is kept.
 - Read the login screen's High Contrast switch, the only thing the daemon tells it.
 
