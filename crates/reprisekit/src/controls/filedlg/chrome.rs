@@ -368,7 +368,7 @@ impl FileDlg {
     }
 
     /// Without text before the first draw.
-    fn chrome_last(&self, r: Rect) -> Layout {
+    pub(super) fn chrome_last(&self, r: Rect) -> Layout {
         if let Some(l) = self.drawn.chrome_layout.borrow().as_ref() {
             return l.clone();
         }

@@ -125,6 +125,11 @@ impl FileDlg {
         if self.focus == Focus::Places {
             self.enter_places(r, cm);
         }
+        if self.focus == Focus::NavPane
+            && let Some(lay) = self.chrome_last(r).tree
+        {
+            self.chrome.tree.follow(&lay);
+        }
     }
 
     /// The focus mark starts on the folder shown.
