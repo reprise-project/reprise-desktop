@@ -500,6 +500,12 @@ nm-not-found = { $name } could not be found.
 nm-no-address = { $name } did not give this computer an address.
 nm-could-not-connect = Reprise could not connect to { $name }.
 nm-no-secret = This connection needs a password, and none was given.
+# $command is for a shell. It holds the word NAME, which is not translated.
+nm-vpn-not-private =
+    The VPN was not connected. This connection is yours alone, and its VPN plugin works only with connections that every user of this computer may use.
+
+    To let every user use it, run this command in a terminal, with the connection's name in place of NAME, and then connect again:
+    { $command }
 nm-not-ready = The network adapter is not ready. Make sure it is turned on and enabled, then try again.
 
 wifiprops-title = { $name } Properties

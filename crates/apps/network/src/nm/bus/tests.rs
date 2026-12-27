@@ -53,6 +53,12 @@ fn common_network_manager_errors_read_as_sentences() {
         not_ready
     );
     assert_eq!(nm("UnknownDevice", "No device found for the requested iface."), not_ready);
+    // As NetworkManager 1.58.1 words them.
+    let private = "The 'openconnect' plugin doesn't support private connections.";
+    let shared = nm("ConnectionNotAvailable", private);
+    assert!(shared.contains("connection.permissions \"\""), "{shared}");
+    let single = "The 'l2tp' plugin only supports a single active connection.";
+    assert_eq!(nm("ConnectionNotAvailable", single), single);
     assert_eq!(
         nm("AgentManager.NoSecrets", "No agents were available for this request."),
         "This connection needs a password, and none was given."

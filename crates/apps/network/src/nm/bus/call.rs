@@ -89,6 +89,8 @@ pub(super) fn clean(e: impl std::fmt::Display) -> Failure {
     })
 }
 
+const SHARE: &str = r#"nmcli connection modify "NAME" connection.permissions """#;
+
 /// `raw` is a zbus error's `name: message`.
 fn plain(raw: &str) -> Option<String> {
     let (name, msg) = raw.split_once(": ").unwrap_or((raw, ""));
@@ -100,7 +102,13 @@ fn plain(raw: &str) -> Option<String> {
         _ if msg.to_ascii_lowercase().starts_with("not authorized") => {
             Some(reprisekit::kit_tr!("polkit-not-allowed"))
         }
-        "ConnectionNotAvailable" | "UnknownDevice" => Some(tr!("nm-not-ready")),
+        // Only the start of a VPN fails with this name, never for the adapter.
+        "ConnectionNotAvailable"
+            if msg.ends_with("plugin doesn't support private connections.") =>
+        {
+            Some(tr!("nm-vpn-not-private", command = SHARE))
+        }
+        "UnknownDevice" => Some(tr!("nm-not-ready")),
         _ if msg.contains("because device") => Some(tr!("nm-not-ready")),
         "NoSecrets" => Some(tr!("nm-no-secret")),
         "ServiceUnknown" | "NameHasNoOwner" => Some(reprisekit::kit_tr!("polkit-no-service")),
