@@ -283,8 +283,12 @@ impl FileDlg {
         if lit { Event::Redraw } else { Event::None }
     }
 
-    /// The open menu takes every key.
-    pub(super) fn context_key(&mut self, key: form::Key) -> Event {
+    pub fn menu_open(&self) -> bool {
+        self.context.is_some()
+    }
+
+    /// The open menu takes every key; `typed` is the character the key types.
+    pub(super) fn context_key(&mut self, key: form::Key, typed: Option<char>) -> Event {
         let key = match flat(key) {
             form::Key::Up => MenuKey::Up,
             form::Key::Down => MenuKey::Down,
@@ -294,7 +298,11 @@ impl FileDlg {
             form::Key::End => MenuKey::End,
             form::Key::Enter | form::Key::Space => MenuKey::Enter,
             form::Key::Escape => MenuKey::Escape,
-            form::Key::Char(ch) | form::Key::Access(ch) => MenuKey::Char(ch),
+            form::Key::Char(ch) => MenuKey::Char(ch),
+            form::Key::Access(latin) => match typed.filter(|&c| c != latin) {
+                Some(typed) => MenuKey::Twin { typed, latin },
+                None => MenuKey::Char(latin),
+            },
             _ => return Event::None,
         };
         let act = self.on_menu(|m, tree, cx| m.key(tree, key, cx));

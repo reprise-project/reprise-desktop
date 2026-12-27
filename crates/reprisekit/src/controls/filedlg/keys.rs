@@ -280,7 +280,7 @@ impl FileDlg {
             return Event::Redraw;
         }
         if self.context.is_some() {
-            return self.context_key(key);
+            return self.context_key(key, ch);
         }
         if self.shell.edit.is_some() {
             return self.rename_key(key);
