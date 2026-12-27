@@ -2405,16 +2405,14 @@ fn settled(src: &Path, read: Option<Ident>) -> io::Result<()> {
 /// that will not go; one already gone counts as moved. Returns what stayed.
 pub(crate) fn remove_moved(src: &Path, read: Option<Ident>) -> LeftOut {
     if let Some(read) = read {
-        let still = super::erase::parent_and_name(src).and_then(|(dir, name)| {
-            let share = super::unfit::on_share(&dir);
-            super::at::still_as_read(dir.as_fd(), &name, &read, share)
-        });
-        match still {
-            Ok(false) => {
+        let still =
+            |now: &std::fs::Metadata| super::at::Is::unchanged(read.still(&Ident::of(now), src));
+        match super::at::path_still_there(src, still) {
+            Ok(None) => {
                 log::warn!("reprisefs: moved {}, but it changed since and stays", src.display());
                 return LeftOut::whole(Why::Changed);
             }
-            Ok(true) => {}
+            Ok(Some(_)) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => return LeftOut::default(),
             Err(e) => return kept_whole(src, e),
         }

@@ -1,4 +1,4 @@
-use super::at::{open_at, open_dir, proc_path, stat_at, stat_fd};
+use super::at::{Is, open_at, open_dir, path_in, proc_path, stat_at, stat_fd, still_there};
 use super::copy::{Ident, Made, in_tree};
 use super::left::{LeftOut, Stayed, Why};
 use super::unfit::renumbers;
@@ -15,7 +15,7 @@ use std::time::SystemTime;
 /// A folder goes with everything under it. A mount point, or a folder holding one, is refused
 /// before anything goes.
 pub fn erase(path: &Path) -> io::Result<()> {
-    erase_tree(path, None, |_| Ok(()))
+    erase_tree(path, None, |_| Is::Unchanged)
 }
 
 /// [`erase`] while `path` is the item `asked`, one file at a time into `meter`; a cancel stops with
@@ -29,7 +29,7 @@ pub(crate) fn erase_asked(
     if let Some(m) = meter {
         m.hold()?;
     }
-    erase_tree(path, meter, |now| still_asked(path, asked, now))
+    erase_tree(path, meter, |now| asked.map_or(Is::Another, |asked| asked.is(now, path)))
 }
 
 /// An item as a question about erasing it saw it.
@@ -38,6 +38,8 @@ pub struct Marked {
     id: ItemId,
     /// ext4 gives the number of an item just deleted to the next one made.
     born: Option<SystemTime>,
+    /// Its size and time.
+    written: (u64, Option<SystemTime>),
 }
 
 impl Marked {
@@ -46,23 +48,32 @@ impl Marked {
     }
 
     pub(crate) fn of(m: &Metadata) -> Marked {
-        Marked { id: ItemId::of(m), born: m.created().ok() }
+        let written = (m.len(), m.modified().ok());
+        Marked { id: ItemId::of(m), born: m.created().ok(), written }
     }
 
-    fn still(&self, now: &Metadata, path: &Path) -> bool {
+    fn is(&self, now: &Metadata, path: &Path) -> Is {
         let now_is = Marked::of(now);
         // exFAT gives a folder another birth with each item renamed into it.
         let same_birth = self.born == now_is.born || now.is_dir() && renumbers(path);
-        self.id.still(&now_is.id, path) && same_birth
+        match self.id.still(&now_is.id, path) {
+            true if self.written == now_is.written => Is::Unchanged,
+            true if same_birth => Is::Known,
+            _ => Is::Another,
+        }
     }
 }
 
 /// Refuses `path`, which holds `now`, unless that is `asked`, what a question about it saw there.
 pub(crate) fn still_asked(path: &Path, asked: Option<Marked>, now: &Metadata) -> io::Result<()> {
-    match asked.is_some_and(|asked| asked.still(now, path)) {
+    match asked.is_some_and(|asked| asked.is(now, path) != Is::Another) {
         true => Ok(()),
-        false => Err(io::Error::other(reprisekit::tr!("delete-item-replaced"))),
+        false => Err(replaced()),
     }
+}
+
+fn replaced() -> io::Error {
+    io::Error::other(reprisekit::tr!("delete-item-replaced"))
 }
 
 /// Removes from folder `path`, the original of a move, only what a copy of it made: an entry
@@ -165,7 +176,7 @@ pub(crate) fn erase_at(
 }
 
 /// Whether `name` in the folder open as `dir` is a folder, not a link to one.
-fn is_dir_at(dir: BorrowedFd, name: &CStr) -> io::Result<bool> {
+pub(crate) fn is_dir_at(dir: BorrowedFd, name: &CStr) -> io::Result<bool> {
     Ok(stat_at(dir, name)?.st_mode & libc::S_IFMT == libc::S_IFDIR)
 }
 
@@ -185,15 +196,14 @@ pub(crate) fn remove_dir(path: &Path) -> io::Result<()> {
 }
 
 /// Counted on `meter` (an item, a pause and cancel between two) or only stepping this thread's job.
-/// `may` refuses what the path holds right before it goes.
+/// Refused unless `is_it` takes what the path holds right before it goes.
 fn erase_tree(
     path: &Path,
     meter: Option<&Meter>,
-    may: impl FnOnce(&Metadata) -> io::Result<()>,
+    is_it: impl Fn(&Metadata) -> Is,
 ) -> io::Result<()> {
     refuse_mount_point(path)?;
-    let meta = super::stat_now(path)?;
-    may(&meta)?;
+    let meta = super::at::path_still_there(path, is_it)?.ok_or_else(replaced)?;
     if !meta.is_dir() {
         std::fs::remove_file(path)?;
         if let Some(m) = meter {
@@ -308,9 +318,14 @@ pub(super) fn remove_tree_at(
                         }
                         Err(e) => settle(&mut failed, under(&stack, &child), e)?,
                     }
-                } else if entry
-                    .is_some_and(|e| changed(super::at::still_as_read(at, &child, e.id(), share)))
-                {
+                } else if entry.is_some_and(|e| {
+                    // No share renumbers, and asking for its type costs a call for each file.
+                    let still = |now: &Metadata| match (e.id(), Ident::of(now)) {
+                        (made, now) if share => made.matches(&now),
+                        (made, now) => made.still(&now, &path_in(at, &child)),
+                    };
+                    changed(still_there(at, &child, share, |now| Is::unchanged(still(now))))
+                }) {
                     if let Some(f) = failed.as_deref_mut() {
                         f.left.add(under(&stack, &child), Why::Changed);
                     }
@@ -493,8 +508,8 @@ fn open_built(at: BorrowedFd, name: &CStr, dev: Mount, id: Option<FileId>) -> io
 }
 
 /// True also after a look that failed, so nothing unverified is removed, unless the entry is gone.
-fn changed(still: io::Result<bool>) -> bool {
-    still.map_or_else(|e| e.kind() != io::ErrorKind::NotFound, |still| !still)
+fn changed(still: io::Result<Option<Metadata>>) -> bool {
+    still.map_or_else(|e| e.kind() != io::ErrorKind::NotFound, |still| still.is_none())
 }
 
 fn os(name: &CStr) -> &std::ffi::OsStr {
@@ -721,9 +736,14 @@ mod tests {
         for path in [t.file("a.txt", "a"), t.folder("out")] {
             let now = std::fs::symlink_metadata(&path).unwrap();
             let asked = Marked::of(&now);
-            let earlier = asked.born.map(|born| born - std::time::Duration::from_secs(1));
-            assert!(asked.still(&now, &path));
-            assert!(!Marked { born: earlier, ..asked }.still(&now, &path), "{}", path.display());
+            let earlier = |at: Option<SystemTime>| Some(at? - std::time::Duration::from_secs(1));
+            let (born, written) =
+                (earlier(asked.born), (asked.written.0, earlier(asked.written.1)));
+            let is = |marked: Marked| marked.is(&now, &path);
+            assert!(is(asked) == Is::Unchanged);
+            assert!(is(Marked { written, ..asked }) == Is::Known, "{}", path.display());
+            assert!(is(Marked { born, written, ..asked }) == Is::Another, "{}", path.display());
+            assert!(is(Marked { born, ..asked }) == Is::Unchanged, "a share that keeps no births");
         }
     }
 }

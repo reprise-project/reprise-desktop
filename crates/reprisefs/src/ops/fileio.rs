@@ -1105,7 +1105,7 @@ impl Spot {
         };
         let now = match stat_at_now(self.dir.as_fd(), &self.name) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            now => Some(Seen::of_stat(&now?)),
+            now => Some(Seen::of_meta(&now?)),
         };
         match there.map_or(now.is_none(), |there| there.unedited(now)) {
             true => Ok(()),

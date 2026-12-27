@@ -771,29 +771,61 @@ mod tests {
 
     #[test]
     fn a_file_saved_over_the_name_while_the_erase_waited_stays() {
-        let t = tempfile::tempdir().unwrap();
-        let a = t.file("a.txt", "a");
-        let (wake, woke) = waker();
-        let meter = Arc::new(Meter::default());
-        meter.set_paused(true);
-        let (items, clock) = (vec![erase(&a)], Clock::Real);
-        let job = RemoveJob::start_metered(
-            items,
-            (None, None),
-            meter.clone(),
-            ACTION_DEADLINE,
-            clock,
-            wake,
-        );
-        until("the job waits", || meter.snapshot().phase == Phase::Copying);
-        std::fs::rename(t.file("a.new", "newer"), &a).unwrap();
-        meter.set_paused(false);
-        let got = run(job, woke);
-        let [RemoveEvent::Failed { error, .. }, RemoveEvent::Finished] = &got[..] else {
-            panic!("{got:?}")
+        use crate::flock::tests::{Share, on_share};
+        // A viewer here has the old file of an SMB share open. Without numbers of the server the
+        // name keeps the number and the birth of the old file, and only its size and time are new.
+        let alike = |file: &Path, other: &Path| {
+            std::fs::write(other, std::fs::read(file).unwrap()).unwrap();
+            let time = std::fs::metadata(file).unwrap().modified().unwrap();
+            std::fs::File::open(other).unwrap().set_modified(time).unwrap();
         };
-        assert!(error.to_string().starts_with("another item took this name"), "{error}");
-        assert_eq!(std::fs::read_to_string(&a).unwrap(), "newer");
+        for (share, saved) in [
+            (None, Some("newer")),
+            (Some(Share::Numbered), Some("newer")),
+            (Some(Share::Unnumbered), Some("newer")),
+            (Some(Share::Numbered), None),
+            (Some(Share::Unnumbered), None),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let a = t.file("a.txt", "a");
+            let _viewer = share.map(|share| {
+                on_share(t.path(), share);
+                std::fs::File::open(&a).unwrap()
+            });
+            let (wake, woke) = waker();
+            let meter = Arc::new(Meter::default());
+            meter.set_paused(true);
+            let (items, clock) = (vec![erase(&a)], Clock::Real);
+            let job = RemoveJob::start_metered(
+                items,
+                (None, None),
+                meter.clone(),
+                ACTION_DEADLINE,
+                clock,
+                wake,
+            );
+            until("the job waits", || meter.snapshot().phase == Phase::Copying);
+            if let Some(text) = saved {
+                let new = t.file("a.new", text);
+                if share == Some(Share::Unnumbered) {
+                    std::fs::hard_link(&a, t.path().join("backup")).unwrap();
+                    alike(&new, &a);
+                }
+                std::fs::rename(new, &a).unwrap();
+            } else if share == Some(Share::Unnumbered) {
+                // The same file by its name in another case, with another number and birth.
+                alike(&a, &t.path().join("a.txT"));
+            }
+            meter.set_paused(false);
+            let got = run(job, woke);
+            assert_eq!(std::fs::read_to_string(&a).ok().as_deref(), saved, "{share:?}: {got:?}");
+            if saved.is_some() {
+                let [RemoveEvent::Failed { error, .. }, RemoveEvent::Finished] = &got[..] else {
+                    panic!("{share:?}: {got:?}")
+                };
+                assert!(error.to_string().starts_with("another item took this name"), "{error}");
+            }
+        }
     }
 
     #[test]

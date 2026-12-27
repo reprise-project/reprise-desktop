@@ -4572,10 +4572,11 @@ fn a_rename_on_an_smb_share_replaces_no_file_though_the_share_would() {
 
 #[test]
 fn a_hard_link_that_a_share_refuses_or_keeps_loses_no_file() {
-    use libc::{EACCES, EDQUOT, EIO, ENOENT, ENOSPC, EOPNOTSUPP, EPERM};
+    use libc::{EACCES, EDQUOT, EIO, ENOENT, ENOSPC, EOPNOTSUPP, EPERM, EROFS};
     for (errno, refuses) in [
         (EPERM, true),
         (EACCES, true),
+        (EROFS, true),
         (EOPNOTSUPP, true),
         (ENOSPC, true),
         (EDQUOT, true),
@@ -4595,10 +4596,15 @@ fn a_hard_link_that_a_share_refuses_or_keeps_loses_no_file() {
     fs::hard_link(&file, t.path().join("backup")).unwrap();
     fs::remove_file(&file).unwrap();
     let dir = fs::File::open(t.path()).unwrap();
-    let still = || super::at::still_as_read(dir.as_fd(), c"a.txt", &read, true).unwrap();
-    assert!(!still(), "no file to link to");
+    let still = |name, read: &super::copy::Ident| {
+        let is_it = |now: &fs::Metadata| {
+            super::at::Is::unchanged(read.matches(&super::copy::Ident::of(now)))
+        };
+        super::at::still_there(dir.as_fd(), name, true, is_it).unwrap().is_some()
+    };
+    assert!(!still(c"a.txt", &read), "no file to link to");
     NO_LINK.set(true);
-    let takes_none = still();
+    let takes_none = still(c"a.txt", &read);
     NO_LINK.set(false);
     assert!(takes_none);
 
@@ -4606,9 +4612,9 @@ fn a_hard_link_that_a_share_refuses_or_keeps_loses_no_file() {
     let read = super::copy::Ident::of(&fs::metadata(t.file("b.txt", "old")).unwrap());
     collect_left();
     LOST.set(true);
-    let still = super::at::still_as_read(dir.as_fd(), c"b.txt", &read, true);
+    let still = still(c"b.txt", &read);
     LOST.set(false);
-    assert!(still.unwrap());
+    assert!(still);
     assert_eq!(names_in(t.path()).len(), 3, "the link is still there");
     assert!(settle_left(&AtomicBool::new(false)).is_empty());
     assert_eq!(names_in(t.path()), ["b.txt", "backup"]);

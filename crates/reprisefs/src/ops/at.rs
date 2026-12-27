@@ -4,9 +4,11 @@ use super::copy::Ident;
 #[cfg(test)]
 use crate::flock::tests::{Share, remembered, remembered_as};
 use std::ffi::{CStr, CString, OsStr};
+use std::fs::{File, Metadata};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -83,7 +85,7 @@ pub(crate) fn rename_free_by(
     match rename(libc::RENAME_NOREPLACE) {
         Err(e) if super::unsupported(&e) => {
             // NFS links the file it remembers here, and unlinks the one that has the name by now.
-            let link = !own && stat_at_now(from_dir, from)?.st_mode & libc::S_IFMT != libc::S_IFDIR;
+            let link = !own && !stat_at_now(from_dir, from)?.is_dir();
             // SAFETY: both names are NUL-terminated and both folders are open.
             let linked = link
                 && unsafe {
@@ -135,7 +137,6 @@ fn rename_over_own(
     dir: BorrowedFd,
     to: &CStr,
 ) -> io::Result<()> {
-    use std::os::unix::fs::MetadataExt;
     match create_at(dir, to, 0o600) {
         Err(e) if e.raw_os_error() == Some(libc::EEXIST) => return Err(e),
         // A full drive takes no new file, but still another name.
@@ -390,51 +391,83 @@ pub(super) fn statx_now(dir: BorrowedFd, name: &CStr) -> io::Result<libc::statx>
 }
 
 /// As [`super::stat_now`], the folder first: NFS looks the name up again once that changed.
-pub(crate) fn stat_at_now(dir: BorrowedFd, name: &CStr) -> io::Result<libc::stat> {
+pub(crate) fn stat_at_now(dir: BorrowedFd, name: &CStr) -> io::Result<Metadata> {
     #[cfg(test)]
     crate::testfs::dead::at("ask", &path_in(dir, name));
     #[cfg(test)]
     if let Some(Ok(old)) = remembered(&path_in(dir, name)) {
-        return stat_fd(old.as_fd());
+        return old.metadata();
     }
     super::fileio::ask_sshfs(dir, name)?;
     id_now(dir, c"")?;
     id_now(dir, name)?;
-    stat_at(dir, name)
+    std::fs::symlink_metadata(path_in(dir, name))
 }
 
-/// Whether `name` in `dir` is still the file that a move `read`. An SMB `share` answers for a name
-/// from a file that a program here has open under it, also once another one is there.
-pub(super) fn still_as_read(
+/// What the file at a name is to one who looks for the file that was there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Is {
+    Another,
+    /// By its number, or number and birth. It may have been written since.
+    Known,
+    /// Its size and time are the same too, or do not matter.
+    Unchanged,
+}
+
+impl Is {
+    pub(crate) fn unchanged(is_it: bool) -> Is {
+        if is_it { Is::Unchanged } else { Is::Another }
+    }
+}
+
+/// What has `name` in `dir` now, None if that is another. An SMB `share` answers for a name from a
+/// file that a program here has open under it, also once another is there. False for a folder.
+pub(crate) fn still_there(
     dir: BorrowedFd,
     name: &CStr,
-    read: &Ident,
     share: bool,
-) -> io::Result<bool> {
+    is_it: impl Fn(&Metadata) -> Is,
+) -> io::Result<Option<Metadata>> {
     // No program here has the file open by its name in another case, which most servers ignore.
     let there = share.then(|| in_another_case(dir, name)).flatten();
-    if let Some(now) = there.map(|st| Ident::of_stat(&st)) {
-        // With `noserverino` every name gets its own number.
-        if read.matches(&now) || !read.alike(&now) {
-            return Ok(read.matches(&now));
-        }
+    if there.as_ref().is_some_and(|there| is_it(there) != Is::Another) {
+        return Ok(there);
     }
     let now = stat_at_now(dir, name)?;
-    let nameless = share && now.st_nlink == 0;
-    if nameless || !read.still(&Ident::of_stat(&now), &path_in(dir, name)) {
-        return Ok(false);
+    let is = is_it(&now);
+    if is == Is::Another {
+        return Ok(None);
     }
-    Ok(!share || there.is_some() || linked_as_read(dir, name, read))
+    // With `noserverino` a name keeps the number and the birth of the first file that had it. The
+    // birth decides only on a file written since: a Samba that keeps none tells two for one file.
+    let same = |there: &Metadata| {
+        let born = || now.created().ok() == there.created().ok();
+        Ident::of(&now).alike(&Ident::of(there)) && (is == Is::Unchanged || born())
+    };
+    let told = !share
+        || now.nlink() != 0 && there.map_or_else(|| linked_as(dir, name, same), |st| same(&st));
+    Ok(told.then_some(now))
 }
 
-/// [`still_as_read`] by a new hard link, which the server makes to the file that has the name now;
-/// true where [`refuses_links`].
-fn linked_as_read(dir: BorrowedFd, name: &CStr, read: &Ident) -> bool {
+/// [`still_there`] for the item `path`.
+pub(crate) fn path_still_there(
+    path: &Path,
+    is_it: impl Fn(&Metadata) -> Is,
+) -> io::Result<Option<Metadata>> {
+    let (dir, name) = super::parent_and_name(path)?;
+    // Asked for in another case, a folder has the kernel drop the server's numbers for the mount.
+    let share = super::unfit::on_share(&dir) && !super::is_dir_at(dir.as_fd(), &name)?;
+    still_there(dir.as_fd(), &name, share, is_it)
+}
+
+/// Whether a new hard link to `name` is the `same` file: the server makes it to the one that has
+/// the name now. True where [`refuses_links`].
+fn linked_as(dir: BorrowedFd, name: &CStr, same: impl Fn(&Metadata) -> bool) -> bool {
     match super::put::link_part(&path_in(dir, name), &proc_path(dir)) {
         Ok(link) => {
-            let there = c_path(&link).and_then(|link| stat_at(cwd(), &link));
+            let there = std::fs::symlink_metadata(&link);
             link.give_up();
-            there.is_ok_and(|st| read.alike(&Ident::of_stat(&st)))
+            there.is_ok_and(|there| same(&there))
         }
         Err(e) => refuses_links(&e),
     }
@@ -443,12 +476,14 @@ fn linked_as_read(dir: BorrowedFd, name: &CStr, read: &Ident) -> bool {
 /// Whether a hard link that failed with `e` tells nothing about a change of the file: the drive has
 /// none or no room, or the file is another user's.
 pub(super) fn refuses_links(e: &io::Error) -> bool {
-    use libc::{EACCES, EDQUOT, ENOSPC, EOPNOTSUPP, EPERM};
-    matches!(e.raw_os_error(), Some(EPERM | EACCES | EOPNOTSUPP | ENOSPC | EDQUOT))
+    use libc::{EACCES, EDQUOT, ENOSPC, EOPNOTSUPP, EPERM, EROFS};
+    matches!(e.raw_os_error(), Some(EPERM | EACCES | EROFS | EOPNOTSUPP | ENOSPC | EDQUOT))
 }
 
 /// None also for a file without any name left, which an earlier look can have left in memory.
-fn in_another_case(dir: BorrowedFd, name: &CStr) -> Option<libc::stat> {
+fn in_another_case(dir: BorrowedFd, name: &CStr) -> Option<Metadata> {
+    #[cfg(test)]
+    assert!(!super::is_dir_at(dir, name).unwrap_or(false), "{name:?} is a folder");
     let mut other = name.to_bytes().to_vec();
     // The last letter: "readme" and "Readme" stand in one folder more often than "a.txt" and "a.txT".
     *other.iter_mut().rfind(|c| c.is_ascii_alphabetic())? ^= 0x20;
@@ -465,7 +500,7 @@ fn in_another_case(dir: BorrowedFd, name: &CStr) -> Option<libc::stat> {
     #[cfg(test)]
     let held = remembered_as(Share::Looked, &path_in(dir, name)).map_or(held, OwnedFd::from);
     statx_now(held.as_fd(), c"").ok()?;
-    stat_fd(held.as_fd()).ok().filter(|st| st.st_nlink != 0)
+    File::from(held).metadata().ok().filter(|st| st.nlink() != 0)
 }
 
 pub(crate) fn stat_at(dir: BorrowedFd, name: &CStr) -> io::Result<libc::stat> {

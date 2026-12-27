@@ -19,7 +19,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::ops::{on_a_line, unfit::renumbers};
+use crate::ops::{at::Is, on_a_line, unfit::renumbers};
 use crate::trash::{self, Trashed};
 use crate::zipwrite::ZipUndo;
 
@@ -496,7 +496,8 @@ impl Undoable {
                 Ok(())
             }
             Undoable::Turned { path, cw, dev, left, dates } => {
-                there(path, Some(*dev))?;
+                // Only whether it is there: `turn_back` knows the picture by its bytes.
+                there(path, Some(*dev), |_| Is::Another)?;
                 let (undo, replaced) = crate::turn::turn_back(path, *cw, *left, *dates)?;
                 out.replaced.push(replaced);
                 out.inverses.push(undo);
@@ -556,7 +557,7 @@ impl Undoable {
             // A folder goes only while empty and a file goes to the trash,
             // so nothing the user put there since is lost.
             Undoable::New(path, id) => {
-                let meta = same_item(path, *id)?;
+                let meta = same_item_as(path, *id, Is::Known)?;
                 if meta.is_dir() {
                     if std::fs::read_dir(path)?.next().is_some() {
                         return Err(io::Error::new(
@@ -1629,17 +1630,28 @@ fn still_binned(t: &Trashed) -> io::Result<Trashed> {
 /// `path`'s own metadata, unless the item is gone or `id` names another item than the one there
 /// now: it was moved, deleted or replaced since, so reversing it would act on the wrong file.
 fn same_item(path: &Path, id: Option<ItemId>) -> io::Result<std::fs::Metadata> {
-    let meta = there(path, id.map(|id| id.file.0))?;
-    if id.is_some_and(|id| !id.still(&ItemId::of(&meta), path)) {
-        return Err(replaced(path));
-    }
-    Ok(meta)
+    same_item_as(path, id, Is::Unchanged)
 }
 
-/// `path`'s own metadata; a missing item is [`Lost`] while its drive `dev`, or its folder without
-/// one, is there.
-fn there(path: &Path, dev: Option<u64>) -> io::Result<std::fs::Metadata> {
-    crate::ops::stat_now(path).map_err(|e| match e.kind() {
+/// [`same_item`], where the item that `id` names is `named`: [`Is::Known`] for one about to go with
+/// nothing else that tells it from a newer one.
+fn same_item_as(path: &Path, id: Option<ItemId>, named: Is) -> io::Result<std::fs::Metadata> {
+    let is_it = |now: &std::fs::Metadata| match id.is_none_or(|id| id.still(&ItemId::of(now), path))
+    {
+        true => named,
+        false => Is::Another,
+    };
+    there(path, id.map(|id| id.file.0), is_it)?.ok_or_else(|| replaced(path))
+}
+
+/// `path`'s own metadata, None unless that `is_it`; a missing item is [`Lost`] while its drive
+/// `dev`, or its folder without one, is there.
+fn there(
+    path: &Path,
+    dev: Option<u64>,
+    is_it: impl Fn(&std::fs::Metadata) -> Is,
+) -> io::Result<Option<std::fs::Metadata>> {
+    crate::ops::at::path_still_there(path, is_it).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => {
             let label = crate::bincap::label(path);
             let gone = io::Error::new(e.kind(), tr!("undo-item-gone", name = label));
@@ -1850,32 +1862,46 @@ pub(crate) fn contents_at(
     name: &std::ffi::CStr,
     walk: Walk,
 ) -> io::Result<u64> {
-    use crate::ops::at::{open_dir, stat_at, stat_at_now, stat_fd};
+    use crate::ops::at::{open_dir, path_in, stat_fd, still_there};
     use std::os::unix::ffi::OsStrExt;
     use std::rc::Rc;
+    let share = walk == Walk::UntilCancel && crate::ops::unfit::on_share(dir);
     let mut sum = 0u64;
-    let mut todo = vec![(PathBuf::new(), Rc::new(dir.try_clone_to_owned()?), name.to_owned())];
-    while let Some((rel, parent, name)) = todo.pop() {
+    let asks = share && !crate::ops::is_dir_at(dir, name)?;
+    let top = Rc::new(dir.try_clone_to_owned()?);
+    let mut todo = vec![(PathBuf::new(), top, name.to_owned(), asks)];
+    while let Some((rel, parent, name, asks)) = todo.pop() {
         use std::os::fd::AsFd;
         walk.step()?;
         #[cfg(test)]
         crate::testfs::slow::crawl_at(parent.as_fd(), &name);
-        let st = match walk {
-            Walk::ToEnd => stat_at(parent.as_fd(), &name)?,
-            Walk::UntilCancel => stat_at_now(parent.as_fd(), &name)?,
+        let now = match walk {
+            Walk::ToEnd => Some(std::fs::symlink_metadata(path_in(parent.as_fd(), &name))?),
+            Walk::UntilCancel => {
+                match still_there(parent.as_fd(), &name, asks, |_| Is::Unchanged) {
+                    // A share lists a file that was deleted while it is open here, but finds none.
+                    Err(e) if asks && e.kind() == io::ErrorKind::NotFound => None,
+                    now => now?,
+                }
+            }
         };
-        if st.st_mode & libc::S_IFMT != libc::S_IFDIR {
-            let file = Some((st.st_size as u64, st.st_mtime, st.st_mtime_nsec));
-            sum = sum.wrapping_add(entry_sum(&rel, st.st_mode, file));
+        let Some(now) = now else {
+            // Another file has the name: no copy records an entry without a mode.
+            sum = sum.wrapping_add(entry_sum(&rel, 0, None));
+            continue;
+        };
+        if !now.is_dir() {
+            let file = Some((now.size(), now.mtime(), now.mtime_nsec()));
+            sum = sum.wrapping_add(entry_sum(&rel, now.mode(), file));
             continue;
         }
         // The folder's id is read off the folder opened, whose entries are the ones summed.
         let fd = Rc::new(open_dir(parent.as_fd(), &name, false)?);
         let st = stat_fd(fd.as_fd())?;
         sum = sum.wrapping_add(entry_sum(&rel, st.st_mode, None));
-        for (child, _) in crate::ops::entries_at(fd.as_fd())? {
+        for (child, is_dir) in crate::ops::entries_at(fd.as_fd())? {
             let child_rel = rel.join(std::ffi::OsStr::from_bytes(child.to_bytes()));
-            todo.push((child_rel, fd.clone(), child));
+            todo.push((child_rel, fd.clone(), child, share && !is_dir));
         }
     }
     Ok(sum)
@@ -3417,25 +3443,62 @@ mod tests {
 
     #[test]
     fn undo_on_a_share_leaves_a_file_that_another_computer_saved_since() {
-        for copied in [false, true] {
+        use crate::flock::tests::{Share, on_share};
+        // A viewer here has the old file of an SMB share open; "later" came into the copied folder.
+        // Old servers give no numbers and no births: each name of a file has its own.
+        for (step, on, act) in [
+            ("new", "disk", "saves"),
+            ("copied", "disk", "saves"),
+            ("new", "share, viewer", "saves"),
+            ("copied", "share, viewer", "saves"),
+            ("later", "share, viewer", "saves"),
+            ("copied", "share", "deletes"),
+            ("file", "old server", "waits"),
+            ("new", "share, viewer", "waits"),
+            ("copied", "share, viewer", "waits"),
+        ] {
             let t = tempfile::tempdir().unwrap();
-            let (dir, file) = (t.path().join("Photos"), t.file("Photos/a.txt", "a"));
+            let dir = t.folder("Photos");
+            dir.folder("sub");
+            let empty = landed(&dir);
+            let file = dir.file("a.txt", "a");
+            if on == "old server" {
+                on_share(&dir, Share::Unnumbered);
+                let other = dir.file("a.txT", "a");
+                let time = fs::metadata(&file).unwrap().modified().unwrap();
+                fs::File::open(other).unwrap().set_modified(time).unwrap();
+            } else if on != "disk" {
+                on_share(t.path(), Share::Numbered);
+                on_share(&dir, Share::Numbered);
+            }
+            let _viewer = on.ends_with("viewer").then(|| fs::File::open(&file).unwrap());
             let mut u = UndoStack::default();
-            u.push(match copied {
-                true => Undoable::Landed(dir.clone(), landed(&dir), Label::Copy),
-                false => Undoable::New(file.clone(), item_id(&file)),
+            u.push(match step {
+                "copied" => Undoable::Landed(dir.clone(), landed(&dir), Label::Copy),
+                "later" => Undoable::Landed(dir.clone(), empty, Label::Copy),
+                "file" => Undoable::Landed(file.clone(), landed(&file), Label::Copy),
+                _ => Undoable::New(file.clone(), item_id(&file)),
             });
             let (theirs, at) = (t.file("theirs", "theirs"), file.clone());
-            let save = move || fs::rename(&theirs, &at).unwrap();
-            let other = crate::testfs::dead::during("ask", &file, save);
+            let act_there = move || match act {
+                "saves" => fs::rename(&theirs, &at).unwrap(),
+                "deletes" => fs::remove_file(&at).unwrap(),
+                _ => {}
+            };
+            let other = crate::testfs::dead::during("ask", &file, act_there);
 
             let mut bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
             bins.policy.global.remove_immediately = true;
             let undone = u.undo_in(Some(&bins), true).unwrap();
 
             other.join().expect("the server is asked");
-            assert!(undone.is_err(), "copied: {copied}");
-            assert_eq!(fs::read_to_string(&file).unwrap(), "theirs", "copied: {copied}");
+            let told = undone.map_err(|e| e.to_string());
+            let case = format!("{step} on {on}, the other {act}: {told:?}");
+            assert_eq!(told.is_err(), act != "waits", "{case}");
+            assert_eq!(dir.join("sub").exists(), step != "copied" || act != "waits", "{case}");
+            assert!(!case.contains("os error"), "{case}");
+            let there = fs::read_to_string(&file).ok();
+            assert_eq!(there.as_deref(), (act == "saves").then_some("theirs"), "{case}");
         }
     }
 
