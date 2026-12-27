@@ -854,6 +854,15 @@ impl PropSheet {
         }
     }
 
+    /// [`Form::release_at`].
+    pub fn release_at(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> Event {
+        if self.open().holds_button() {
+            let hit = self.hit(x, y, text, px);
+            self.motion(x, y, hit);
+        }
+        self.release()
+    }
+
     /// For a host whose window will not see the release.
     pub fn cancel_pointer(&mut self) {
         self.row.end_sweep();

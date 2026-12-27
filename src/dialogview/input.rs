@@ -385,6 +385,8 @@ impl State {
     }
 
     pub fn dialog_release_button(&mut self) {
+        // The wheel may have moved the box's buttons under a pointer that rests.
+        self.dialog_drag_button();
         let pos = self.pointer_location();
         let Some(i) = self.dialogs.views.len().checked_sub(1) else {
             return;

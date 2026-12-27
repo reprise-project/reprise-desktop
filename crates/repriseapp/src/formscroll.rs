@@ -270,6 +270,14 @@ mod tests {
         assert!(y(&app, "a") < 9);
         let press =
             |x, y| PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
+        let b = app.0.rect("b").unwrap();
+        let (x, on_b) = (b.x + 3, b.y + b.height / 2);
+        event(&mut app, win, Event::Pointer(press(x, on_b)), &mut ctx);
+        event(&mut app, win, Event::Pointer(wheel), &mut ctx);
+        let (button, mods) = (BTN_LEFT, Mods::default());
+        let up = PointerInput::Release { x, y: on_b, button, mods };
+        event(&mut app, win, Event::Pointer(up), &mut ctx);
+        assert_eq!(app.0.checked("b"), Some(false), "the wheel took it from under the pointer");
         let (at, focused) = (y(&app, "a"), app.0.focus());
         event(&mut app, win, Event::Pointer(press(200 + bar / 2, 2)), &mut ctx);
         assert!(y(&app, "a") > at, "the bar's arrow scrolls back");

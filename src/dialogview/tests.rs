@@ -595,6 +595,12 @@ fn a_launcher_box_taller_than_the_screen_answers_from_a_button_only_once_it_show
     assert!(h.state.dialog_wheel(0, None, 0, 1000.0));
     let (_, allow) = scrolled(&h);
     let (x, y) = (at.0 + allow.x + allow.width / 2, at.1 + allow.y + allow.height / 2);
+    h.pointer_to(f64::from(x), f64::from(y));
+    h.button(LEFT, true);
+    assert!(h.state.dialog_wheel(0, None, 0, -1000.0));
+    h.button(LEFT, false);
+    assert_eq!(scrolled(&h).0, 0, "let go where it stood before the wheel turned");
+    assert!(h.state.dialog_wheel(0, None, 0, 1000.0));
     h.click(f64::from(x), f64::from(y));
     assert_eq!(h.state.dialog_index(id), None, "the click on it answers");
 }

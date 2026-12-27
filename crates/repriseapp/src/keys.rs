@@ -294,7 +294,7 @@ pub fn sheet_fed(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propshe
             match sheet.row_pointer(RowPointer::Release(*x, *y), &ctx.text, px) {
                 (Some(ev), _) => ev,
                 _ => {
-                    let ev = sheet.release();
+                    let ev = sheet.release_at(*x, *y, &ctx.text, px);
                     note_let_go(sheet.settle_pick());
                     ev
                 }
@@ -556,8 +556,8 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
             let hit = form.hit(*x, *y, &ctx.text, px);
             form.wheel(hit, *rows)
         }
-        Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => {
-            let ev = form.release();
+        Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, .. }) => {
+            let ev = form.release_at(*x, *y, &ctx.text, px);
             note_let_go(form.settle_pick());
             ev
         }
@@ -1106,6 +1106,26 @@ mod tests {
         form_input(&mut form, &Event::PastedPrimary("hello ".into()), &ctx);
         assert_eq!(form.edit_text("to"), "abhello ");
         assert_eq!(form.focus(), Some(1), "the middle press focuses the field");
+    }
+
+    #[test]
+    fn a_check_box_of_a_page_that_scrolled_from_under_a_held_pointer_stays_as_it_was() {
+        let mut ctx = test_ctx();
+        ctx.size = (398, 300);
+        let page =
+            Form::new(vec![Item::check("top", 20, 50, "Top"), Item::check("low", 20, 380, "Low")]);
+        let mut sheet = PropSheet::new(&["General"], vec![page], (398, 424));
+        sheet_input(&mut sheet, &Event::Resized, &ctx);
+        let r = sheet.open().rect("top").unwrap();
+        let (x, y, button, mods) = (r.x + 3, r.y + 6, BTN_LEFT, crate::Mods::default());
+        for (rows, checked) in [(0, true), (3, true)] {
+            let press = PointerInput::Press { x, y, button, time: 0, mods };
+            let wheel = PointerInput::Scroll { x, y, rows };
+            for ev in [press, wheel, PointerInput::Release { x, y, button, mods }] {
+                sheet_input(&mut sheet, &Event::Pointer(ev), &ctx);
+            }
+            assert_eq!(sheet.open().checked("top"), Some(checked), "{rows} rows");
+        }
     }
 
     #[test]
