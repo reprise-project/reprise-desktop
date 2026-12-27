@@ -64,7 +64,7 @@ pub fn to_tell(e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Option<Told>
 }
 
 /// For a call that no prompt and no time limit ended.
-pub(crate) fn words(e: &zbus::Error) -> Told {
+pub fn words(e: &zbus::Error) -> Told {
     match no_service(e) {
         true => Told::NoService,
         false => Told::Text(message(e).map_or_else(|| e.to_string(), String::from)),
