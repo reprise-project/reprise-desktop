@@ -746,7 +746,7 @@ mod tests {
     }
 
     #[test]
-    fn typing_never_waits_for_a_programs_icon_file() {
+    fn opening_and_typing_never_wait_for_a_font_or_icon_file() {
         use reprisebus::testsession::{StoppedMount, TestDir as _};
         use reprisekit::icontheme::IconTheme;
         if !reprisebus::testsession::alone_with_mounts() {
@@ -759,7 +759,8 @@ mod tests {
         root.file("test/16x16/apps/chess-test.png", art);
         let theme = IconTheme::load("test", std::slice::from_ref(&root));
         theme.warm();
-        let mut h = crate::harness::Harness::new();
+        let toml = "startmenu_style = \"classic\"\n[appearance]\ninterface = \"glass\"\n";
+        let mut h = crate::harness::Harness::with_toml(toml);
         crate::fsjobs::setup(&mut h.state);
         h.output("TEST-1", 1024, 768);
         h.state.icons.set_theme(theme);
@@ -767,7 +768,9 @@ mod tests {
             icon: Some("chess-test".into()),
             ..crate::harness::app("Chess.desktop", "Chess", "chess")
         }];
-        let stopped = StoppedMount::over(&root);
+        let fonts = std::env::var_os("REPRISE_TEST_FONTS").map(std::path::PathBuf::from);
+        let stopped: Vec<_> =
+            std::iter::once(root).chain(fonts).map(|d| StoppedMount::over(&d)).collect();
         h.state.toggle_launcher();
         typed(&mut h, "chess");
         h.dispatch();
