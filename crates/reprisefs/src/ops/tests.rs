@@ -107,6 +107,19 @@ fn read_and_open_regular_refuse_a_fifo_a_folder_and_a_file_over_the_cap() {
 }
 
 #[test]
+fn a_file_replaced_on_its_server_opens_at_the_first_try() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.file("a.txt", "old");
+    on_share(t.path(), Share::Numbered);
+    for (open, text) in [(open_regular as fn(&Path) -> _, "one"), (open_regular_nofollow, "two")] {
+        let (theirs, name) = (t.file("theirs", text), file.clone());
+        let put = dead::during("reopen", &file, move || fs::rename(theirs, name).unwrap());
+        assert_eq!(read_opened(&open(&file).unwrap(), 10).unwrap(), text.as_bytes());
+        put.join().unwrap();
+    }
+}
+
+#[test]
 fn an_open_with_its_stat_tells_the_file_a_link_leads_to_and_the_link_where_nothing_opens() {
     let t = tempfile::tempdir().unwrap();
     let at = |name: &str| t.path().join(name);

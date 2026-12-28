@@ -275,6 +275,19 @@ pub(crate) mod tests {
         (share_of(path) == Some(share)).then(|| remembered(path))??.ok()
     }
 
+    /// The open of a file held `O_PATH` on a share: ESTALE once another has its name.
+    pub(crate) fn reopened(held: &File) -> io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        let Some(path) = path_of(held).filter(|path| share_of(path).is_some()) else {
+            return Ok(());
+        };
+        crate::testfs::dead::at("reopen", &path);
+        match held.metadata()?.nlink() {
+            0 => Err(io::Error::from_raw_os_error(libc::ESTALE)),
+            _ => Ok(()),
+        }
+    }
+
     /// The number that the folder of `path` lists it with where a share tells another one than its own.
     pub(crate) fn listed(path: &Path) -> Option<u64> {
         use std::os::unix::fs::MetadataExt;
