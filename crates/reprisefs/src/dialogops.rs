@@ -65,7 +65,7 @@ pub fn rename(
 /// Err for the first of `paths` that no Delete takes, so nothing is asked about it: a mounted
 /// drive's root or a btrfs subvolume.
 pub fn deletable(paths: &[PathBuf]) -> Result<(), (PathBuf, io::Error)> {
-    for path in paths {
+    for path in paths.iter().take_while(|_| crate::progress::go_on()) {
         crate::ops::refuse_mount_point(path).map_err(|e| (path.clone(), e))?;
     }
     Ok(())
@@ -77,9 +77,11 @@ pub fn delete_mode(paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
 }
 
 fn mode_in(bins: Option<&trash::Bins>, paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
-    let fates: Vec<bincap::Fate> =
-        (paths.iter()).map(|p| bins.map_or(bincap::Fate::NoBin, |b| b.fate(p))).collect();
-    let seen = paths.iter().map(|p| crate::ops::Marked::at(p));
+    let steps = |_: &&PathBuf| crate::progress::go_on();
+    let fates: Vec<bincap::Fate> = (paths.iter().take_while(steps))
+        .map(|p| bins.map_or(bincap::Fate::NoBin, |b| b.fate(p)))
+        .collect();
+    let seen = paths.iter().take_while(steps).map(|p| crate::ops::Marked::at(p));
     let items: Vec<_> = fates.iter().copied().zip(seen).collect();
     let confirm = bins.map_or(bincap::Policy::default().confirm, |b| b.policy.confirm);
     let mut mode = bincap::delete_mode(confirm, &items, shift);
@@ -311,7 +313,10 @@ mod tests {
         home.file("a.txt", "");
         let bins = trash::Bins::new(home.join(".trash"), vec![home.clone()]);
         let item = vec![home.join("a.txt")];
-        let shift = mode_in(Some(&bins), &item, true);
+        let steps = crate::progress::Steps::default();
+        steps.over(|| deletable(&item)).unwrap();
+        let shift = steps.over(|| mode_in(Some(&bins), &item, true));
+        assert_eq!(steps.taken(), 3, "each look at the item is a step");
         assert!(shift.erases_all() && shift.ask, "{shift:?}");
         let plain = mode_in(Some(&bins), &item, false);
         assert!(!plain.erases(), "{plain:?}");

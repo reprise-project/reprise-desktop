@@ -17,9 +17,13 @@ const LANDED: u8 = 2;
 const GAVE_UP: u8 = 3;
 const GAVE_UP_CHANGING: u8 = 4;
 
-/// An action's race against its deadline, cloned into its thread and its timer.
+/// An action's race against its deadline, cloned into its thread and its timer. Each of its `steps`
+/// starts the deadline again.
 #[derive(Clone, Default)]
-pub struct Gate(Arc<AtomicU8>);
+pub struct Gate {
+    state: Arc<AtomicU8>,
+    pub steps: crate::progress::Steps,
+}
 
 /// What becomes of an action's answer.
 #[derive(Debug, PartialEq, Eq)]
@@ -42,7 +46,7 @@ impl Gate {
     }
 
     fn commit(&self) -> bool {
-        match (self.0).compare_exchange(WAITING, CHANGING, Ordering::AcqRel, Ordering::Acquire) {
+        match self.state.compare_exchange(WAITING, CHANGING, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => true,
             Err(now) => now == CHANGING,
         }
@@ -50,7 +54,7 @@ impl Gate {
 
     /// The deadline passed: whether a change may still land, or None when the answer came first.
     pub fn give_up(&self) -> Option<bool> {
-        let was = (self.0).try_update(Ordering::AcqRel, Ordering::Acquire, |s| match s {
+        let was = self.state.try_update(Ordering::AcqRel, Ordering::Acquire, |s| match s {
             WAITING => Some(GAVE_UP),
             CHANGING => Some(GAVE_UP_CHANGING),
             _ => None,
@@ -62,12 +66,13 @@ impl Gate {
     }
 
     pub fn given_up(&self) -> bool {
-        self.0.load(Ordering::Acquire) >= GAVE_UP
+        self.state.load(Ordering::Acquire) >= GAVE_UP
     }
 
     /// The answer came: called once by the action's thread.
     pub fn land(&self) -> Landing {
-        let was = (self.0)
+        let was = self
+            .state
             .try_update(Ordering::AcqRel, Ordering::Acquire, |s| (s < LANDED).then_some(LANDED));
         match was {
             Err(GAVE_UP) => Landing::Dropped,

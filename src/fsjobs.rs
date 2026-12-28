@@ -2,7 +2,7 @@
 //! loop.
 
 use smithay::reexports::calloop::{
-    LoopHandle,
+    LoopHandle, RegistrationToken,
     channel::{self, Event, Sender},
     ping::{Ping, make_ping},
     timer::TimeoutAction,
@@ -16,6 +16,7 @@ use crate::compositor::State;
 use reprisebus::mutex::lock;
 use reprisefs::deadline::Landing;
 pub use reprisefs::deadline::{ACTION_DEADLINE, Gate};
+use reprisefs::progress::Steps;
 
 pub type OnLoop = Box<dyn FnOnce(&mut State) + Send>;
 
@@ -490,6 +491,26 @@ impl State {
         });
     }
 
+    /// Runs `give_up` once `steps` stood still for `deadline`, looked at once in each `deadline`.
+    pub fn give_up_after(
+        &self,
+        deadline: Duration,
+        steps: Steps,
+        give_up: impl FnOnce(&mut State) + 'static,
+    ) -> RegistrationToken {
+        let (mut seen, mut give_up) = (steps.taken(), Some(give_up));
+        crate::timers::every(&self.handle, deadline, move |state| {
+            let taken = steps.taken();
+            if std::mem::replace(&mut seen, taken) != taken {
+                return TimeoutAction::ToDuration(deadline);
+            }
+            if let Some(give_up) = give_up.take() {
+                give_up(state);
+            }
+            TimeoutAction::Drop
+        })
+    }
+
     /// For an action asked for by hand: past [`ACTION_DEADLINE`] an error box says the location is
     /// not responding and the answer is dropped.
     pub fn spawn_fs_action<W>(&mut self, action: Action, work: W) -> bool
@@ -506,7 +527,7 @@ impl State {
         let deadline = self.fsjobs.deadline();
         let watch = gate.clone();
         let late = action.late;
-        let armed = crate::timers::once(&self.handle, deadline, move |state| {
+        let armed = self.give_up_after(deadline, gate.steps.clone(), move |state| {
             if let Some(changing) = watch.give_up() {
                 log::warn!("fsjobs: {} gave up after {deadline:?}", action.title);
                 let text = action.not_responding(changing);
@@ -648,6 +669,26 @@ mod tests {
         h.until("the box", |s| !s.dialogs.views.is_empty());
         assert_eq!(h.state.focused, Some(prompt.id));
         drop(go);
+    }
+
+    #[test]
+    fn an_action_goes_on_past_its_deadline_while_it_steps() {
+        let mut h = crate::harness::Harness::new();
+        setup(&mut h.state);
+        h.state.fsjobs.deadline = Some(Duration::from_millis(800));
+        let answered = Arc::new(AtomicBool::new(false));
+        let answer = Arc::clone(&answered);
+        assert!(h.state.spawn_fs_action(Action::reads("Paste"), move |gate| {
+            gate.steps.over(|| {
+                for _ in 0..8 {
+                    std::thread::sleep(Duration::from_millis(200));
+                    reprisefs::progress::go_on();
+                }
+            });
+            Box::new(move |_: &mut State| answer.store(true, Ordering::Release))
+        }));
+        h.until("the answer", |_| answered.load(Ordering::Acquire));
+        assert!(h.state.dialogs.views.is_empty());
     }
 
     #[test]

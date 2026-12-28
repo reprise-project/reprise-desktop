@@ -14,6 +14,7 @@ use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisefs::deadline::Gate;
 use reprisefs::media::Probe;
 use reprisefs::ops::{LeftOut, on_a_line};
+use reprisefs::progress::go_on;
 use reprisefs::props::{Defaults, FileInfo, Inside, is_real_dir};
 use reprisefs::rights::Rights;
 use reprisefs::undo::Undoable;
@@ -112,7 +113,7 @@ impl Explorer {
         read: impl FnOnce(&SheetReader) -> Option<Result<SheetRead, Unread>> + Send + 'static,
     ) -> Reply {
         let reader = self.sheet_reader(ctx);
-        let action = Action::reads(tr!("props-title"));
+        let action = Action::looks(tr!("props-title"));
         self.act(
             ctx,
             action,
@@ -1065,9 +1066,11 @@ impl Explorer {
         }
         let looked = paths.clone();
         let asks = moves.attrs.boxes() || moves.hidden.is_some();
-        let work =
-            move |_: &Gate| asks && looked.iter().any(|p| is_real_dir(p) && folder_has_contents(p));
-        self.act(ctx, Action::reads(tr!("props-title")).of(sheet), work, move |ex, ask, ctx| {
+        let work = move |_: &Gate| {
+            let mut looked = looked.iter().take_while(|_| go_on());
+            asks && looked.any(|p| is_real_dir(p) && folder_has_contents(p))
+        };
+        self.act(ctx, Action::looks(tr!("props-title")).of(sheet), work, move |ex, ask, ctx| {
             if !ask {
                 return ex.write_set_props(paths, moves, false, close, sheet, ctx);
             }
@@ -1181,7 +1184,7 @@ impl Explorer {
             Some((p, name))
         };
         let chosen: Vec<_> = now.iter().cloned().filter_map(named).collect();
-        let action = Action::reads(tr!("props-title")).of(target);
+        let action = Action::looks(tr!("props-title")).of(target);
         let read = move |r: &SheetReader| Some(SheetRead::Set(r.set(&chosen), caption));
         reply.and(self.reread_sheet(target, now, action, read, ctx))
     }
@@ -1691,7 +1694,7 @@ impl SheetReader {
                 .inspect_err(|e| log::warn!("properties: {}: {e}", path.display()))
                 .ok()
         };
-        chosen.iter().filter_map(glance).collect()
+        chosen.iter().take_while(|_| go_on()).filter_map(glance).collect()
     }
 }
 
