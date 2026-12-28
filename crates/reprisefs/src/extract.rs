@@ -598,11 +598,19 @@ fn run(
             }
             Err(_) if m.cancelled() => break,
             Err(Failure::Locked) => None,
-            Err(e) => Some(ArchiveEvent::Failed {
-                index,
-                text: e.text(&name(a).to_string_lossy()),
-                why: Some(e.why()),
-            }),
+            Err(e) => {
+                let away = || [dir, &a.src].into_iter().find_map(crate::places::drive_away);
+                let e = match e {
+                    // To bsdtar an archive on a drive that was pulled out ends too early.
+                    Failure::Tool(_) if let Some(away) = away() => Failure::of(&away),
+                    e => e,
+                };
+                Some(ArchiveEvent::Failed {
+                    index,
+                    text: e.text(&name(a).to_string_lossy()),
+                    why: Some(e.why()),
+                })
+            }
         };
         let failed = matches!(ev, Some(ArchiveEvent::Failed { .. }));
         if failed {
@@ -2430,6 +2438,35 @@ pub(crate) mod tests {
         assert_eq!(got.len(), 5);
         assert!(got.iter().all(|text| text.contains("The drive is full")), "{got:?}");
         assert_eq!(std::fs::read_dir(d).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn an_extraction_from_or_onto_a_drive_that_was_pulled_out_names_the_drive() {
+        let t = tempfile::tempdir().unwrap();
+        let (stick, home) = (t.folder("STICK"), t.folder("home"));
+        t.file("big.bin", vec![7; 1 << 20]);
+        bsdtar(t.path(), &["-cf", "whole.tar", "big.bin"]);
+        let whole = std::fs::read(t.path().join("whole.tar")).unwrap();
+        for (from, to) in [(&stick, &home), (&home, &stick)] {
+            let src = from.file("a.tar", &whole[..whole.len() / 2]);
+            let said = |pulled: Option<&PathBuf>| {
+                crate::places::PULLED.set(pulled.cloned());
+                let got = std::cell::RefCell::new(None);
+                let send = |ev| {
+                    if let ArchiveEvent::Failed { why, .. } = ev {
+                        got.replace(why);
+                    }
+                    true
+                };
+                let archive = [Archive { src: src.clone(), here: false, to: Some(to.clone()) }];
+                let given = (&Listings::default(), &Given::default());
+                run(&archive, given, Limits::of, &Meter::default(), &send);
+                crate::places::PULLED.set(None);
+                got.into_inner().unwrap()
+            };
+            assert_eq!(said(None), tr!("archive-cut-off"));
+            assert_eq!(said(Some(&stick)), "the drive STICK is not connected");
+        }
     }
 
     #[test]
