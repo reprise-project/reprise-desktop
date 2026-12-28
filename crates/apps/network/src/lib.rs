@@ -31,7 +31,7 @@ mod vpnsheet;
 mod wg;
 mod wifiprops;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
@@ -234,8 +234,11 @@ enum Over {
 
 enum Notice {
     Tell(Over),
-    /// Yes deletes this saved connection.
-    Delete(String),
+    /// Yes deletes this saved connection, and the files the question spoke of.
+    Delete {
+        uuid: String,
+        files: BTreeSet<PathBuf>,
+    },
     /// Yes turns IPv6 on in the tunnel of this uuid.
     KeepIp6(String),
     /// Yes deletes every profile radio `device` joins `ssid` with.
@@ -528,7 +531,7 @@ impl NetApp {
             Notice::KeepIp6(uuid) => {
                 !self.snapshot.vpns.iter().any(|v| v.uuid == *uuid && v.ip6_off())
             }
-            Notice::Delete(_) => false,
+            Notice::Delete { .. } => false,
         });
         self.notices = notices;
         if self.import.is_some() && self.browse_over().is_none() {
@@ -559,13 +562,17 @@ impl NetApp {
         let Some(v) = self.snapshot.vpns.iter().find(|v| v.conn_path == conn_path) else {
             return Reply::none();
         };
+        let files = reprisexdg::data_home()
+            .map(|home| ovpn::imported_files(&home, &v.files))
+            .unwrap_or_default();
+        let too = if files.is_empty() { "no" } else { "yes" };
         let b = MsgBox::ask(
             tr!("network-delete-title"),
-            tr!("network-delete-text", name = v.name.as_str()),
+            tr!("network-delete-text", name = v.name.as_str(), files = too),
             Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
         )
         .yes_no(1);
-        self.notices.ask(b, Notice::Delete(v.uuid.clone()));
+        self.notices.ask(b, Notice::Delete { uuid: v.uuid.clone(), files });
         Reply::redraw_all()
     }
 
@@ -880,6 +887,9 @@ impl NetApp {
                         .find(|d| d.path == device)
                         .map_or_else(|| tr!("network-title"), |d| d.name().to_string());
                     self.tell(&tr!("network-rename-refused", name = title), &why);
+                }
+                nm::NmMsg::FilesLeft(files) => {
+                    self.tell(&tr!("network-title"), &tr!("network-files-left", files = files));
                 }
                 nm::NmMsg::KeyRefused { ssid, asked } => {
                     if let Some(c) =
@@ -1470,8 +1480,8 @@ impl NetApp {
 
     fn notice_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
         match self.notices.event(win, &ev, &ctx.text, &ctx.forms()) {
-            Answer::Closed(Notice::Delete(uuid), Some(0)) => {
-                self.send(nm::Cmd::DeleteVpn(uuid));
+            Answer::Closed(Notice::Delete { uuid, files }, Some(0)) => {
+                self.send(nm::Cmd::DeleteVpn { uuid, files });
                 Reply::redraw_all()
             }
             Answer::Closed(Notice::KeepIp6(uuid), Some(0)) => {
@@ -2380,7 +2390,9 @@ mod tests {
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         app.ask_delete("/conn/a");
         app.tell("Import", "unreadable");
-        assert!(matches!(app.notices.up(), Some((_, Notice::Delete(u)))if u == "uuid-a"));
+        assert!(
+            matches!(app.notices.up(), Some((_, Notice::Delete { uuid, .. }))if uuid == "uuid-a")
+        );
         let icon = |app: &NetApp| app.notices.up().and_then(|(b, _)| b.fields.icon.clone());
         assert_eq!(icon(&app), Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)));
         let (_, win) = shown(&app).unwrap();
@@ -2392,15 +2404,27 @@ mod tests {
 
     #[test]
     fn yes_on_confirm_delete_deletes_the_vpn_it_was_asked_about_with_a_notice_queued_behind() {
+        use reprisebus::testsession::TestDir as _;
         let mut ctx = test_ctx(folder::CLIENT);
         let (mut app, sent) = with_vpns(&["/conn/a", "/conn/b"]);
+        let certs = "networkmanagement/certificates/nm-openvpn/asked-key.pem";
+        let key = reprisexdg::data_home().unwrap().file(certs, "key");
+        app.snapshot.vpns[0].files = [key.clone(), "/home/ann/own-ca.pem".into()].into();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        app.ask_delete("/conn/b");
+        let (text, win) = shown(&app).unwrap();
+        assert!(!text.contains("certificate"), "{text}");
+        app.event(win, Event::CloseRequest, &mut ctx);
         app.ask_delete("/conn/a");
         app.tell("Import", "unreadable");
-        let (_, win) = shown(&app).unwrap();
+        let (text, win) = shown(&app).unwrap();
+        assert!(text.contains("certificate"), "{text}");
         let y = KeyInput::pressed(u32::from('y'), Some("y"), Mods::default());
         app.event(win, Event::Key(y), &mut ctx);
-        assert_eq!(next_cmd(&sent), Ok(nm::Cmd::DeleteVpn("uuid-a".into())));
+        assert_eq!(
+            next_cmd(&sent),
+            Ok(nm::Cmd::DeleteVpn { uuid: "uuid-a".into(), files: [key].into() })
+        );
         let (_, win) = shown(&app).expect("the notice is up after the answer");
         app.event(win, enter(), &mut ctx);
         assert!(next_cmd(&sent).is_err(), "OK on the notice deletes nothing");
@@ -2505,6 +2529,11 @@ mod tests {
         for (msg, title, text) in [
             (refused, "Could not rename Network Connections", "Insufficient privileges."),
             (saved, "Office", "In the keyfile."),
+            (
+                nm::NmMsg::FilesLeft("/c/key.pem: Access is denied".into()),
+                "Network Connections",
+                &tr!("network-files-left", files = "/c/key.pem: Access is denied"),
+            ),
         ] {
             let (tx, rx) = std::sync::mpsc::channel();
             let mut app = NetApp { nm_rx: Some(rx), ..NetApp::default() };

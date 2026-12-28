@@ -7,7 +7,8 @@ pub use bus::{NmHandle, watch};
 use reprisebus::airplane::Mode;
 use reprisebus::prop;
 use reprisekit::tr;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::time::Instant;
 use zbus::OwnedVariant;
 use zeroize::Zeroizing;
@@ -432,6 +433,8 @@ pub struct Vpn {
     pub state: VpnState,
     /// [`crate::wg::ip6_outside`]
     pub ip6_outside: Option<Ip6Outside>,
+    /// [`crate::ovpn::named_files`], less those that another saved connection names.
+    pub files: BTreeSet<PathBuf>,
 }
 
 /// NM's `NMActiveConnectionState`: 1 is Connecting, 2 Up.
@@ -856,6 +859,13 @@ pub fn cert_path(path: &std::path::Path) -> Vec<u8> {
     [b"file://", path.as_os_str().as_bytes(), &[0]].concat()
 }
 
+/// What the VPN and the 802.1X settings of a connection name, with values that are no file.
+pub(crate) fn named_paths(settings: &HashMap<String, Props>) -> Vec<PathBuf> {
+    let login = settings.get("802-1x").into_iter();
+    let certs = login.flat_map(|d| d.keys().filter_map(|key| cert_file(d, key)));
+    vpn_data(settings).into_values().map(PathBuf::from).chain(certs).collect()
+}
+
 /// None for one that is not kept as [`cert_path`], or whose path is no text.
 fn cert_file(d: &Props, key: &str) -> Option<std::path::PathBuf> {
     let path = String::from_utf8(prop(d, key)?).ok()?;
@@ -992,8 +1002,11 @@ pub enum Cmd {
         data: Vec<(String, String)>,
         secrets: Vec<(String, Psk)>,
     },
-    /// By its uuid, as the question may stand open for long.
-    DeleteVpn(String),
+    /// By its uuid, as the question may stand open for long. `files` are those it said go too.
+    DeleteVpn {
+        uuid: String,
+        files: BTreeSet<PathBuf>,
+    },
     /// Delete every profile `device` joins `ssid` with, and the keys the agent keeps for them.
     Forget {
         device: String,
@@ -1169,6 +1182,8 @@ pub enum NmMsg {
         device: String,
         why: String,
     },
+    /// [`Cmd::DeleteVpn`] deleted the connection but not these files: a line each, with why.
+    FilesLeft(String),
     /// [`Cmd::SaveWifi`]'s answer: None once saved, else why not, empty for a dismissed password
     /// prompt. The sheet waits open for it.
     WifiSaved {
@@ -1339,6 +1354,8 @@ pub fn holds_ip6_route(active: &Props) -> bool {
 /// `ip6_route`: an active connection [`holds_ip6_route`].
 pub fn saved_vpns(saved: &[(String, HashMap<String, Props>)], ip6_route: bool) -> Vec<Vpn> {
     let mut vpns = vec![];
+    let named: Vec<(&String, Vec<PathBuf>)> =
+        saved.iter().map(|(path, s)| (path, named_paths(s))).collect();
     for (path, s) in saved {
         let meta = s.get("connection").cloned().unwrap_or_default();
         let kind = match text(&meta, "type").as_str() {
@@ -1354,6 +1371,11 @@ pub fn saved_vpns(saved: &[(String, HashMap<String, Props>)], ip6_route: bool) -
             "wireguard" => "wireguard".to_string(),
             _ => continue,
         };
+        let mut files = match kind.as_str() {
+            "openvpn" => crate::ovpn::named_files(&vpn_data(s)),
+            _ => BTreeSet::new(),
+        };
+        files.retain(|f| !named.iter().any(|(other, paths)| *other != path && paths.contains(f)));
         vpns.push(Vpn {
             conn_path: path.clone(),
             uuid: text(&meta, "uuid"),
@@ -1362,6 +1384,7 @@ pub fn saved_vpns(saved: &[(String, HashMap<String, Props>)], ip6_route: bool) -
             iface: text(&meta, "interface-name"),
             state: VpnState::Down,
             ip6_outside: crate::wg::ip6_outside(s, ip6_route),
+            files,
         });
     }
     vpns.sort_by_cached_key(|v| reprisekit::names::natural_key(&v.name));
@@ -1945,6 +1968,14 @@ mod tests {
 
     #[test]
     fn the_saved_connections_give_the_known_networks_and_the_vpns() {
+        let work = [
+            ("ca", "/c/work-ca.pem"),
+            ("cert", "/c/work.p12"),
+            ("key", "/c/work.p12"),
+            ("ta", "/c/work-tls-auth.pem"),
+            ("remote", "vpn.example.org"),
+        ];
+        let work: HashMap<String, String> = work.map(|(k, v)| (k.into(), v.into())).into();
         let saved = vec![
             (
                 "/Settings/1".to_string(),
@@ -1981,6 +2012,7 @@ mod tests {
                     ("connection.type", "vpn".into()),
                     ("connection.id", "Work".into()),
                     ("vpn.service-type", "org.freedesktop.NetworkManager.openvpn".into()),
+                    ("vpn.data", work.into()),
                 ]),
             ),
             (
@@ -1994,7 +2026,10 @@ mod tests {
             ),
             (
                 "/Settings/5".to_string(),
-                profile(vec![("connection.type", "802-3-ethernet".into())]),
+                profile(vec![
+                    ("connection.type", "802-3-ethernet".into()),
+                    ("802-1x.ca-cert", cert_path("/c/work-ca.pem".as_ref()).into()),
+                ]),
             ),
         ];
         assert_eq!(
@@ -2050,6 +2085,7 @@ mod tests {
                     iface: "wg0".into(),
                     state: VpnState::Down,
                     ip6_outside: None,
+                    files: BTreeSet::new(),
                 },
                 Vpn {
                     conn_path: "/Settings/3".into(),
@@ -2059,6 +2095,7 @@ mod tests {
                     iface: String::new(),
                     state: VpnState::Down,
                     ip6_outside: None,
+                    files: ["/c/work-tls-auth.pem", "/c/work.p12"].map(PathBuf::from).into(),
                 },
             ]
         );

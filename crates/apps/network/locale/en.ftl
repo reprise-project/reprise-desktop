@@ -25,7 +25,17 @@ network-title = Network Connections
 network-status-title = Status
 network-delete-title = Confirm Connection Delete
 network-rename-refused = Could not rename { $name }
-network-delete-text = Are you sure you want to delete the connection '{ $name }'? Any password or key stored in it is deleted too.
+# $files is "yes" when its import wrote certificate and key files. They do not go to the Recycle Bin.
+network-delete-text =
+    { $files ->
+        [yes] Are you sure you want to delete the connection '{ $name }'? Any password or key stored in it is deleted too. The certificate and key files that NetworkManager keeps for it are deleted too, for good.
+       *[no] Are you sure you want to delete the connection '{ $name }'? Any password or key stored in it is deleted too.
+    }
+# $files is a line for each file: its path, a colon and why it is still there.
+network-files-left =
+    The connection was deleted, but these files of it were not. A private key may be among them, so delete them yourself.
+
+    { $files }
 network-ip6-title = IPv6 Outside the Tunnel
 # $name is the connection; $live is "yes" while it is connected.
 network-ip6-text =

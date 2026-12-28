@@ -24,7 +24,7 @@ pub(super) fn cmd_device(cmd: &Cmd) -> Option<&str> {
         | Cmd::LoadVpn(_)
         | Cmd::SaveWireGuard { .. }
         | Cmd::SavePluginVpn { .. }
-        | Cmd::DeleteVpn(_)
+        | Cmd::DeleteVpn { .. }
         | Cmd::Import { .. }
         | Cmd::Airplane(_)
         | Cmd::WifiRadio(_)

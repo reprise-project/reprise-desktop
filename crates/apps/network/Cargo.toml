@@ -16,17 +16,19 @@ reprisefs = { path = "../../reprisefs" }
 reprisekit = { path = "../../reprisekit" }
 reprisetray = { path = "../../reprisetray" }
 reprisebus = { path = "../../reprisebus" }
+reprisexdg = { path = "../../reprisexdg" }
 async-channel.workspace = true
+blocking.workspace = true
 zbus.workspace = true
 zruntime.workspace = true
 zeroize.workspace = true
 futures-util.workspace = true
 libc.workspace = true
 log.workspace = true
+rustix.workspace = true
 getrandom = "0.4"
 base64 = "0.23"
 x25519-dalek = "3"
 
 [dev-dependencies]
-rustix.workspace = true
 zbus = { workspace = true, features = ["p2p"] }
