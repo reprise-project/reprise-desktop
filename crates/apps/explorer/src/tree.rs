@@ -53,7 +53,8 @@ impl Explorer {
         if self.tree.style != treeview::Style::Nav {
             return;
         }
-        let on_a_row = (self.tree.selected.as_ref()).is_some_and(|s| s.len() > 1 && s[0] == 0);
+        let on_a_row =
+            (self.tree.selected.as_ref()).is_some_and(|s| foldertree::is_favorite(&self.tree, s));
         let rows = |tree: &TreeView| {
             (tree.node(&[0])).map_or(0, |n| n.children.len() * n.expanded as usize)
         };
@@ -583,8 +584,7 @@ impl Explorer {
 
     /// A plain folder's node does, but not a Favorites row, which links to its folder.
     pub(crate) fn node_renames(&self, path: &[usize]) -> bool {
-        let favorite = self.tree.style == treeview::Style::Nav && path.len() > 1 && path[0] == 0;
-        !favorite && self.folder_at(path).is_some()
+        !foldertree::is_favorite(&self.tree, path) && self.folder_at(path).is_some()
     }
 
     /// The folder and label of the node at `path` when it is a plain folder: not a drive, an

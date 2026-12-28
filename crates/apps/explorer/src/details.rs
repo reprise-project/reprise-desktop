@@ -554,12 +554,18 @@ mod tests {
             .map(|i| vec![0, i])
             .find(|p| ex.place_of(p) == Some(Place::Folder(i16.clone())))
             .expect("i16's Favorites row");
-        ex.tree.selected = Some(row);
+        ex.tree.selected = Some(row.clone());
         assert_eq!(
             ex.subject_node(),
-            Some(node),
+            Some(node.clone()),
             "the node the menu opened on, not the Favorites row selected since"
         );
+
+        i16.folder("sub");
+        ex.refill_tree_node(&Place::Folder(i16), &mut ctx);
+        settle(&mut ex, &mut ctx);
+        let opens = |path| ex.tree.node(path).expect("a node").has_children;
+        assert_eq!((opens(&node), opens(&row)), (true, false), "a Favorites row never opens");
     }
 
     #[test]

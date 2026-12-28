@@ -951,11 +951,19 @@ fn child_index(tree: &TreeView, places: &[Place], path: &[usize], want: &Place) 
     level.iter().position(|n| places.get(n.id as usize) == Some(want))
 }
 
+/// A row under [`build_nav`]'s Favorites, a link to its folder that never opens.
+pub fn is_favorite(tree: &TreeView, path: &[usize]) -> bool {
+    tree.style == treeview::Style::Nav && path.len() > 1 && path[0] == 0
+}
+
 /// The opened nodes for `place`, to read again once its subfolders changed. An unopened one fills
 /// correctly when opened, so its parent stands in, which asks for its + again.
 pub fn refilled(tree: &TreeView, places: &[Place], place: &Place) -> Vec<NodeRef> {
     let mut out = Vec::new();
     for path in paths_of(tree, places, place) {
+        if is_favorite(tree, &path) {
+            continue;
+        }
         let unopened = tree.node(&path).is_some_and(|n| n.children.is_empty() && n.has_children);
         let at = &path[..path.len() - unopened as usize];
         if let Some(node) = node_at(tree, places, at).filter(|n| !out.contains(n)) {
