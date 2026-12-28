@@ -735,11 +735,11 @@ suspend_after = 1200
 #     desktop-6 desktop-7 desktop-8 desktop-9 desktop-carry-1 desktop-carry-2
 #     desktop-carry-3 desktop-carry-4 desktop-carry-5 desktop-carry-6
 #     desktop-carry-7 desktop-carry-8 desktop-carry-9
-#   Launch and search: launcher startmenu run task-manager terminal explorer
-#     settings taskbar-item-1 taskbar-item-2 taskbar-item-3 taskbar-item-4
-#     taskbar-item-5 taskbar-item-6 taskbar-item-7 taskbar-item-8
-#     taskbar-item-9 taskbar-item-10 clipboard-history emoji-picker
-#     color-picker
+#   Launch and search: launcher startmenu run task-manager terminal browser
+#     explorer settings taskbar-item-1 taskbar-item-2 taskbar-item-3
+#     taskbar-item-4 taskbar-item-5 taskbar-item-6 taskbar-item-7
+#     taskbar-item-8 taskbar-item-9 taskbar-item-10 clipboard-history
+#     emoji-picker color-picker
 #   Screenshots: screenshot screenshot-window screenshot-region
 #     screenshot-content record-screen record-region
 #   Media: volume-up volume-down mute mic-mute brightness-up brightness-down

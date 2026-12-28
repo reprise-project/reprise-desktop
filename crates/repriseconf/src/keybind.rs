@@ -417,6 +417,7 @@ pub const ACTION_NAMES: &[(&str, &str, Name)] = &[
     ("run", LAUNCH, || tr!("keybind-run")),
     ("task-manager", LAUNCH, || tr!("keybind-task-manager")),
     ("terminal", LAUNCH, || tr!("keybind-terminal")),
+    ("browser", LAUNCH, || tr!("keybind-browser")),
     ("explorer", LAUNCH, || tr!("keybind-explorer")),
     ("settings", LAUNCH, || tr!("keybind-settings")),
     ("taskbar-item-1", LAUNCH, || tr!("keybind-taskbar-item-1")),

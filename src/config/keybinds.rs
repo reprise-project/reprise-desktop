@@ -16,6 +16,8 @@ pub enum Action {
     /// (`State::launch_launcher`).
     LaunchFile(Box<reprisefs::apps::AppEntry>),
     Terminal,
+    /// The default web browser on its own start page.
+    Browser,
     /// On the home folder.
     Explorer,
     Settings,
@@ -163,6 +165,7 @@ impl Action {
 /// `DESKTOP_CARRY_ITEMS`.
 pub(crate) const NAMED_ACTIONS: &[(&str, Action)] = &[
     ("terminal", Action::Terminal),
+    ("browser", Action::Browser),
     ("explorer", Action::Explorer),
     ("settings", Action::Settings),
     ("close", Action::Close),

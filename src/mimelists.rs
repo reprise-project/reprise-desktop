@@ -17,6 +17,9 @@ use crate::compositor::State;
 const WAIT: Duration =
     if cfg!(test) { Duration::from_secs(60) } else { Duration::from_millis(300) };
 
+/// Its default program is the web browser.
+pub const BROWSER_TYPE: &str = "x-scheme-handler/http";
+
 pub struct MimeLists {
     worker: Worker,
     last: Arc<Defaults>,
