@@ -382,6 +382,7 @@ undo-in-between = { $path } is now { $name }: { $why }
 undo-folder-not-empty = the folder is not empty
 undo-item-gone = '{ $name }' was moved or deleted since
 undo-item-replaced = a different item has the name '{ $name }' now
+undo-drive-unplugged = the drive { $drive } was unplugged since
 
 ## What a copy left out, or a move left where it was
 # $path changed between the Yes at the replace prompt and its turn, so it stays. $name is the name

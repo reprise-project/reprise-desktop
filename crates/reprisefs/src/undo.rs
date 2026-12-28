@@ -1622,7 +1622,7 @@ fn still_binned(t: &Trashed) -> io::Result<Trashed> {
         lost_if(e, info.is_ok_and(|info| there(info.parent())))
     })?;
     if (&now.original, now.deleted) != (&t.original, t.deleted) {
-        return Err(replaced(&t.files));
+        return Err(replaced(&t.files, None));
     }
     if let Err(e) = std::fs::symlink_metadata(&t.files)
         && e.kind() == io::ErrorKind::NotFound
@@ -1653,7 +1653,8 @@ fn same_item_as(path: &Path, id: Option<ItemId>, named: Is) -> io::Result<std::f
         true => named,
         false => Is::Another,
     };
-    there(path, id.map(|id| id.file.0), is_it)?.ok_or_else(|| replaced(path))
+    let dev = id.map(|id| id.file.0);
+    there(path, dev, is_it)?.ok_or_else(|| replaced(path, dev))
 }
 
 /// `path`'s own metadata, None unless that `is_it`; a missing item is [`Lost`] while its drive
@@ -1694,11 +1695,16 @@ fn lost_if(e: io::Error, there: bool) -> io::Error {
     }
 }
 
-fn replaced(path: &Path) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::NotFound,
-        Lost(tr!("undo-item-replaced", name = crate::bincap::label(path))),
-    )
+/// Why the item at `path` is not the one a step left there, on the device `dev`.
+fn replaced(path: &Path, dev: Option<u64>) -> io::Error {
+    // A drive pulled out of a running copy gets another number when it is back.
+    let other = |dev| std::fs::symlink_metadata(path).is_ok_and(|m| m.dev() != dev);
+    let drive = dev.filter(|dev| other(*dev)).and_then(|_| crate::places::drive_root(path));
+    let why = match drive {
+        Some(at) => tr!("undo-drive-unplugged", drive = trash::drive_name(&at)),
+        None => tr!("undo-item-replaced", name = crate::bincap::label(path)),
+    };
+    io::Error::new(io::ErrorKind::NotFound, Lost(why))
 }
 
 /// Why Undo stopped for good at an item that is gone or was replaced since it was recorded, or at a
@@ -3306,6 +3312,28 @@ mod tests {
         assert!(!from.exists());
         assert_eq!(fs::read_to_string(&to).unwrap(), "saved by another program");
         assert_eq!(u.label(), None);
+    }
+
+    #[test]
+    fn an_undo_tells_another_file_from_a_drive_that_was_unplugged() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let stick = crate::testfs::stick();
+        let copy = stick.join("a.txt");
+        let back = "umount -l /run/media/u/STICK; mount -t tmpfs none /run/media/u/STICK";
+        for (since, why) in [
+            ("mv $1 $1.old", "a different item has the name 'a.txt' now"),
+            (back, "the drive STICK was unplugged since"),
+        ] {
+            fs::write(&copy, "copied").unwrap();
+            let mut u = UndoStack::default();
+            u.push(Undoable::Landed(copy.clone(), landed(&copy), Label::Copy));
+            crate::testfs::sh(&since.replace("$1", copy.to_str().unwrap()));
+            fs::write(&copy, "copied").unwrap();
+            assert_eq!(u.undo().unwrap().unwrap_err().to_string(), why);
+            assert!(copy.exists());
+        }
     }
 
     #[test]
