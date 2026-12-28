@@ -73,7 +73,7 @@ fn named(icons: &mut IconCache, name: &str, px: i32) -> Option<Option<Arc<Canvas
 
 /// At its native size. None for an unsupported format or a buffer that does not hold what it
 /// claims.
-fn from_shm(buffer: &WlBuffer) -> Option<IconSource> {
+pub fn from_shm(buffer: &WlBuffer) -> Option<IconSource> {
     with_buffer_contents(buffer, |ptr, len, d| {
         let format = match d.format {
             wl_shm::Format::Argb8888 => DRM_FORMAT_ARGB8888,

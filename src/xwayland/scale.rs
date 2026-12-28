@@ -1312,6 +1312,10 @@ mod tests {
         };
         let at_2 = smithay::utils::Scale::from(2.0);
         let (elements, hotspot) = crate::render::cursor_image(renderer, parts, at_2);
+        for e in &elements {
+            let (image, shown) = (e.src().size, e.geometry(at_2).size.to_f64());
+            assert_eq!((image.w, image.h), (shown.w, shown.h), "the cursor plane scales nothing");
+        }
         (elements.iter().map(|e| e.geometry(at_2)).collect(), hotspot)
     }
 

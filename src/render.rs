@@ -4,11 +4,12 @@
 use reprisebus::mutex::lock;
 use std::sync::Mutex;
 
+use reprisekit::icon::{DRM_FORMAT_ARGB8888, convert};
 use smithay::{
     backend::renderer::{
         Color32F,
         element::{
-            Kind,
+            Element as _, Kind, RenderElement as _, UnderlyingStorage,
             memory::MemoryRenderBufferRenderElement,
             render_elements,
             surface::WaylandSurfaceRenderElement,
@@ -19,7 +20,7 @@ use smithay::{
     },
     input::pointer::{CursorImageAttributes, CursorImageStatus},
     output::Output,
-    utils::{Logical, Physical, Point, Scale},
+    utils::{Logical, Physical, Point, Scale, Transform},
     wayland::compositor::with_states,
 };
 
@@ -30,6 +31,7 @@ render_elements! {
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     Grown=RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
+    Resized=RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
     Scene=RelocateRenderElement<reprisescene::SceneElement<GlesRenderer>>,
     Dimmed=RelocateRenderElement<crate::dimfold::Dimmed>,
     Tint=crate::nightlight::tint::TintElement,
@@ -118,6 +120,51 @@ pub fn pointer_elements(
     out
 }
 
+/// The largest side of a cursor plane.
+const PLANE: f64 = 256.0;
+
+/// `element` from a copy of its image that is as large as it shows: the cursor plane takes no image
+/// that it would have to scale. None when it has that size, or no pixels to read.
+fn unscaled(
+    renderer: &mut GlesRenderer,
+    cursors: &mut Cursors,
+    element: &OutputElement,
+    scale: Scale<f64>,
+) -> Option<OutputElement> {
+    let (src, shown) = (element.src().size, element.geometry(scale));
+    let (w, h) = (f64::from(shown.size.w), f64::from(shown.size.h));
+    if (src.w, src.h) == (w, h) || ![w, h].iter().all(|side| (1.0..=PLANE).contains(side)) {
+        return None;
+    }
+    let of = (element.id().clone(), element.current_commit());
+    let buffer = cursors.resized(of, (shown.size.w, shown.size.h), || {
+        let image = match element.underlying_storage(renderer)? {
+            UnderlyingStorage::Wayland(buffer) => crate::icon::from_shm(buffer)?,
+            UnderlyingStorage::Memory(m) => {
+                let (size, stride) = (m.size(), m.stride() as usize);
+                convert(m, size.w as usize, size.h as usize, stride, DRM_FORMAT_ARGB8888)?
+            }
+            UnderlyingStorage::SolidColor(_) => return None,
+        };
+        let whole = (f64::from(image.width), f64::from(image.height)) == (src.w, src.h);
+        (whole && element.transform() == Transform::Normal).then_some(image)
+    })?;
+    let (at, alpha) = (shown.loc.to_f64(), Some(element.alpha()));
+    let copy = MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        at,
+        &buffer,
+        alpha,
+        None,
+        None,
+        Kind::Cursor,
+    );
+    // The element counts the buffer's pixels as logical ones.
+    let device = 1.0 / scale.x;
+    Some(RescaleRenderElement::from_element(copy.ok()?, shown.loc, device).into())
+}
+
+/// `out` holds nothing yet.
 fn cursor_elements(
     renderer: &mut GlesRenderer,
     scene: &mut Parts<'_>,
@@ -126,7 +173,7 @@ fn cursor_elements(
     out: &mut Vec<OutputElement>,
 ) -> Point<i32, Physical> {
     let status: &CursorImageStatus = scene.cursor;
-    match status {
+    let hotspot = match status {
         CursorImageStatus::Hidden => Point::default(),
         CursorImageStatus::Surface(surface) => {
             let hotspot = with_states(surface, |s| {
@@ -167,7 +214,13 @@ fn cursor_elements(
             }
             hotspot
         }
+    };
+    if let [element] = out.as_mut_slice()
+        && let Some(copy) = unscaled(renderer, scene.cursors, element, scale)
+    {
+        *element = copy;
     }
+    hotspot
 }
 
 /// The hotspot lands on the device pixel under `pointer`, the one the client under it is sent.
