@@ -687,8 +687,9 @@ impl Explorer {
         for (p, art) in filled {
             self.note_art(&p, art);
         }
-        if let Some(tl) = self.tree_layout(ctx) {
-            self.tree.follow(&tl);
+        // A relist walks here too, and leaves a pane that was scrolled away from the pick alone.
+        if self.tree_places.followed != self.tree_pick() {
+            self.tree_into_view(ctx);
         }
         if *place == self.place && self.mount_listed() {
             self.refollow = false;
@@ -738,9 +739,15 @@ impl Explorer {
         Some(treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls()))
     }
 
+    /// The picked node by its id, as its path changes when a folder appears above it.
+    fn tree_pick(&self) -> Option<u64> {
+        self.tree.selected.as_ref().and_then(|p| self.tree.node(p)).map(|n| n.id)
+    }
+
     pub(crate) fn tree_into_view(&mut self, ctx: &Ctx) {
         if let Some(tl) = self.tree_layout(ctx) {
             self.tree.follow(&tl);
+            self.tree_places.followed = self.tree_pick();
         }
     }
 }

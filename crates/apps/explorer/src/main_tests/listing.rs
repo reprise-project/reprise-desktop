@@ -877,7 +877,7 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
 }
 
 #[test]
-fn turning_the_folders_pane_on_scrolls_the_tree_to_the_folder_shown() {
+fn turning_the_folders_pane_on_or_going_elsewhere_scrolls_the_tree_and_a_relist_does_not() {
     let dir = shown_dir();
     for i in 0..60 {
         std::fs::create_dir(dir.path().join(format!("d{i:02}"))).expect("mkdir");
@@ -890,7 +890,7 @@ fn turning_the_folders_pane_on_scrolls_the_tree_to_the_folder_shown() {
     ex.show(here.clone(), &mut ctx);
     ex.tree.top = 0;
     let row = |ex: &Explorer| {
-        let path = ex.tree_path_of(&here).expect("the folder's node");
+        let path = ex.tree_path_of(&ex.place).expect("the folder's node");
         (ex.tree.visible().iter()).position(|r| r.path == path).expect("a visible row")
     };
 
@@ -900,6 +900,19 @@ fn turning_the_folders_pane_on_scrolls_the_tree_to_the_folder_shown() {
     let px = ctx.theme.fonts.size_px;
     let tl = treeview::layout(&ex.tree, &ctx.text, px, frame, &ctx.theme.controls());
     assert!(row(&ex) >= tl.rows, "the folder's row starts out of view");
+    let shown = ex.tree.top..ex.tree.top + tl.rows;
+    assert!(shown.contains(&row(&ex)), "row {} in {shown:?}", row(&ex));
+
+    ex.tree.top = 0;
+    ex.show(here.clone(), &mut ctx);
+    assert_eq!(ex.tree.top, 0, "a relist after the pane was turned on");
+    ex.show(Place::Folder(dir.path().join("d58")), &mut ctx);
+    ex.tree.top = 0;
+    std::fs::create_dir(dir.path().join("a-new-one")).expect("mkdir");
+    ex.refill_tree_node(&Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.show(ex.place.clone(), &mut ctx);
+    assert_eq!(ex.tree.top, 0, "a relist");
+    ex.show(here.clone(), &mut ctx);
     let shown = ex.tree.top..ex.tree.top + tl.rows;
     assert!(shown.contains(&row(&ex)), "row {} in {shown:?}", row(&ex));
 }

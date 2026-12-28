@@ -32,6 +32,8 @@ pub struct Places {
     /// The nodes their parent's read found to be mount points ([`Own::Mount`]), which the UI
     /// thread never looks at: a mount may never answer.
     mounts: HashSet<Place>,
+    /// The node picked as the tree last scrolled to its pick, by its id.
+    pub followed: Option<u64>,
 }
 
 impl Default for Places {
@@ -56,6 +58,7 @@ impl From<Vec<Place>> for Places {
             heading: false,
             targets_only: false,
             mounts: HashSet::new(),
+            followed: None,
         }
     }
 }
