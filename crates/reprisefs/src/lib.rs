@@ -333,6 +333,26 @@ pub(crate) mod testfs {
         }
     }
 
+    /// Runs `script` in the mount namespace of the test process.
+    pub(crate) fn sh(script: &str) {
+        let mut sh = std::process::Command::new("sh");
+        assert!(sh.args(["-ec", script]).status().unwrap().success(), "{script}");
+    }
+
+    pub(crate) const PLUG_IN: &str = "mount --bind /run/stick /run/media/u/STICK";
+
+    /// A drive for a test with mounts of its own, which holds what is in `/run/stick`.
+    pub(crate) fn stick() -> std::path::PathBuf {
+        sh("mount -t tmpfs none /run; mkdir -p /run/media/u/STICK /run/stick");
+        sh(PLUG_IN);
+        "/run/media/u/STICK".into()
+    }
+
+    /// Unplugs [`stick`] and mounts it again.
+    pub(crate) fn replug() {
+        sh(&format!("umount -l /run/media/u/STICK; {PLUG_IN}"));
+    }
+
     /// Runs `f` on a drive of the `statfs` type `fs` that takes no flush of a file system or of a
     /// renamed item.
     pub(crate) fn unflushable<T>(fs: u64, f: impl FnOnce() -> T) -> T {

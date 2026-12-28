@@ -1834,6 +1834,12 @@ fn copy_then_remove(
     if let Err(e) = flushed {
         return Ok(LeftOut::whole(stuck(e)));
     }
+    let kept = crate::ops::kept_original(from, to.parent().unwrap_or(Path::new(".")));
+    if let Some(mut kept) = kept {
+        let skipped = made.into_inner().map(|made| made.into_left());
+        kept.absorb(Path::new(""), skipped.unwrap_or_default());
+        return Ok(kept);
+    }
     if let Some(made) = made.into_inner() {
         let id = made.id().file_id();
         let left = crate::ops::erase_made(from, &made).unwrap_or_else(|e| {

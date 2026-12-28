@@ -88,7 +88,7 @@ thread_local! {
 /// Has sshfs get a new `stat` of the file `name` in `dir`: it tells one of the last 20 s to each
 /// question, but asks its server when a file is opened, and forgets one that it may not open.
 pub(super) fn ask_sshfs(dir: BorrowedFd, name: &std::ffi::CStr) -> io::Result<()> {
-    let Some(st) = statx(dir.as_raw_fd(), name, libc::AT_SYMLINK_NOFOLLOW) else {
+    let Some(st) = statx(dir.as_raw_fd(), name, libc::AT_SYMLINK_NOFOLLOW, MOUNT) else {
         return Ok(());
     };
     // SFTP has no birth time. The mount table is read only for a file without one.
@@ -1709,7 +1709,7 @@ pub(crate) fn mount_of(path: &Path, follow: bool) -> Option<crate::thumbnails::M
         true => 0,
         false => libc::AT_SYMLINK_NOFOLLOW,
     };
-    let st = statx(libc::AT_FDCWD, &path, flags)?;
+    let st = statx(libc::AT_FDCWD, &path, flags, MOUNT)?;
     Some(crate::thumbnails::MountOf {
         id: (st.stx_mask & libc::STATX_MNT_ID != 0).then_some(st.stx_mnt_id)?,
         encrypted: st.stx_attributes & libc::STATX_ATTR_ENCRYPTED as u64 != 0,
@@ -1717,18 +1717,32 @@ pub(crate) fn mount_of(path: &Path, follow: bool) -> Option<crate::thumbnails::M
 }
 
 fn statx_mount_id(dir: libc::c_int, path: &std::ffi::CStr, flags: libc::c_int) -> Option<u64> {
-    let st = statx(dir, path, flags)?;
+    let st = statx(dir, path, flags, MOUNT)?;
     (st.stx_mask & libc::STATX_MNT_ID != 0).then_some(st.stx_mnt_id)
 }
 
-fn statx(dir: libc::c_int, path: &std::ffi::CStr, flags: libc::c_int) -> Option<libc::statx> {
+/// The number of the mount that `path` leads to, which no later mount gets until the system starts
+/// again.
+pub(super) fn unique_mount_id(path: &Path) -> Option<u64> {
+    let path = super::at::c_path(path).ok()?;
+    let st = statx(libc::AT_FDCWD, &path, 0, libc::STATX_MNT_ID_UNIQUE)?;
+    (st.stx_mask & libc::STATX_MNT_ID_UNIQUE != 0).then_some(st.stx_mnt_id)
+}
+
+const MOUNT: libc::c_uint = libc::STATX_MNT_ID | libc::STATX_BTIME;
+
+fn statx(
+    dir: libc::c_int,
+    path: &std::ffi::CStr,
+    flags: libc::c_int,
+    mask: libc::c_uint,
+) -> Option<libc::statx> {
     // SAFETY: an all-zero statx is a valid value for the call to fill.
     let mut st: libc::statx = unsafe { std::mem::zeroed() };
     // SAFETY: `dir` is open or AT_FDCWD for the call, `path` is NUL-terminated and `st` outlives
     // it.
     let rc = unsafe {
         let flags = flags | libc::AT_STATX_DONT_SYNC;
-        let mask = libc::STATX_MNT_ID | libc::STATX_BTIME;
         libc::statx(dir, path.as_ptr(), flags, mask, &mut st)
     };
     (rc == 0).then_some(st)

@@ -126,6 +126,11 @@ pub enum PutEvent {
     Unflushed {
         error: ops::PutError,
     },
+    /// Copies that landed on a drive without a journal before it was unplugged. Comes before
+    /// [`PutEvent::Finished`].
+    Unsure {
+        paths: Vec<PathBuf>,
+    },
     /// Hidden parts of failed items that could not be removed, as their drive went away. Comes before
     /// [`PutEvent::Finished`], or late.
     Unfinished {
@@ -368,6 +373,9 @@ impl PutJob {
             let mut flush_dir = open_for_flush(&dir);
             let mut drive = drive_of(&dir);
             let mut any_landed = false;
+            // The mount of `flush_dir`, the copies landed under it, and those of the ones before.
+            let mut on = ops::mounted(&dir);
+            let (mut copied, mut unsure) = (Vec::new(), Vec::new());
             let mut folders: std::collections::HashMap<Option<&str>, Folder> = Default::default();
             let mut done = Totals::default();
             let mut wrote = false;
@@ -389,6 +397,14 @@ impl PutJob {
                 }
                 let index = turn.index;
                 let it = &items[index];
+                if ops::out_since(&dir, on.as_deref()) {
+                    on = ops::mounted(&dir);
+                    unsure.append(&mut copied);
+                    ops::note_left(&dir);
+                    m.flush_error();
+                    (flush_dir, drive) = (open_for_flush(&dir), drive_of(&dir));
+                }
+                [Some(&*dir), it.src.parent()].into_iter().flatten().for_each(ops::uses);
                 m.set_at(index);
                 m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
                 let into = it.folder(&dir);
@@ -483,6 +499,9 @@ impl PutJob {
                         folder.ours.insert(Some(landed.clone()));
                         landed_as.insert(index, (landed.clone(), elsewhere));
                         let at = into.join(&landed);
+                        if it.op == DropOp::Copy {
+                            copied.push(at.clone());
+                        }
                         #[cfg(test)]
                         crate::testfs::dead::at("landed", &at);
                         let landed = PutEvent::Landed {
@@ -572,7 +591,20 @@ impl PutJob {
             let unflushed = (wrote && !m.cancelled())
                 .then(|| flush_at_end(&m, &dir, flush_dir, &*wake))
                 .flatten();
+            let out = ops::out_since(&dir, on.as_deref());
+            if out {
+                unsure.append(&mut copied);
+                ops::note_left(&dir);
+            }
+            if ops::unplugged(&dir).is_some() {
+                // What the bins let go for their limits is a removal too.
+                *lock(&fills) = None;
+            }
+            if !unsure.is_empty() {
+                let _ = tx.send(PutEvent::Unsure { paths: unsure });
+            }
             if let Some(error) = unflushed
+                && !out
                 && !ended.load(Ordering::Acquire)
             {
                 let _ = tx.send(PutEvent::Unflushed { error });
@@ -1082,6 +1114,14 @@ mod tests {
     fn run_deciding(
         mut job: PutJob,
         woke: Receiver<()>,
+        answer: impl FnMut(&PutJob),
+    ) -> Vec<PutEvent> {
+        decided(&mut job, &woke, answer)
+    }
+
+    fn decided(
+        job: &mut PutJob,
+        woke: &Receiver<()>,
         mut answer: impl FnMut(&PutJob),
     ) -> Vec<PutEvent> {
         let mut all = Vec::new();
@@ -1089,12 +1129,113 @@ mod tests {
             woke.recv_timeout(CEILING).expect("a wake");
             for ev in job.poll() {
                 if matches!(ev, PutEvent::Failed { .. }) {
-                    answer(&job);
+                    answer(job);
                 }
                 all.push(ev);
             }
         }
         all
+    }
+
+    #[test]
+    fn once_a_drive_without_a_journal_was_unplugged_a_put_removes_nothing() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let stick = crate::testfs::stick();
+        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
+        let (retry, cancel) = (Decision::Retry, Decision::Abort);
+        for (op, fs, replug, answer) in [
+            (DropOp::Move, fat, true, retry),
+            (DropOp::Copy, fat, true, retry),
+            (DropOp::Copy, fat, true, cancel),
+            (DropOp::Move, fat, false, retry),
+            (DropOp::Copy, fat, false, retry),
+            (DropOp::Move, None, true, retry),
+            (DropOp::Copy, None, true, retry),
+        ] {
+            let row = format!("{op:?} {fs:?} {replug} {answer:?}");
+            let (out, moves) = (fs.is_some() && replug, op == DropOp::Move);
+            crate::testfs::sh("rm -rf /run/stick/* /run/stick/.reprise*");
+            let t = tempfile::tempdir().unwrap();
+            let home = t.folder("home");
+            for file in ["first", "folder/file", "over"] {
+                home.file(file, "new");
+            }
+            home.folder("merged");
+            stick.file("over", "old");
+            stick.folder("merged");
+            let put = |name: &str| PutItem {
+                replace: crate::replace::Seen::of(&stick.join(name)).map(|seen| Replacing {
+                    seen,
+                    gone: [PathBuf::new()].into(),
+                    ..Default::default()
+                }),
+                ..item(home.join(name), op)
+            };
+            let batch = Batch {
+                items: ["first", "late", "folder", "over", "merged"].map(put).into(),
+                bins: Some(Bins::new(t.path().join("Trash"), Vec::new())),
+                history: Some(SharedUndo::default()),
+            };
+            let (wake, woke) = waker();
+            ops::FS_TYPE.set(fs);
+            let mut job = PutJob::start_asking(batch, stick.clone(), ACTION_DEADLINE, wake);
+            ops::FS_TYPE.set(None);
+            let part = stick.join(ops::own_part());
+            let got = decided(&mut job, &woke, |job| {
+                home.file("late", "new");
+                // A file that landed can still have its first name on the disk.
+                std::fs::write(&part, "half").unwrap();
+                if replug {
+                    crate::testfs::replug();
+                }
+                job.meter().decide(answer);
+            });
+            let there = |dir: &Path| {
+                let mut names: Vec<_> = (std::fs::read_dir(dir).unwrap())
+                    .map(|e| e.unwrap().file_name().into_string().unwrap())
+                    .filter(|n| !n.starts_with('.'))
+                    .collect();
+                names.sort();
+                names
+            };
+            let all = ["first", "folder", "late", "merged", "over"];
+            let stay = match (moves, out) {
+                (true, true) => &all[1..],
+                (true, false) => &[],
+                (false, _) => &all,
+            };
+            assert_eq!(there(&home), stay, "{row}: {got:?}");
+            let (mut unsure, mut parts, mut kept, mut beside) = (vec![], vec![], 0, 0);
+            for ev in &got {
+                match ev {
+                    PutEvent::Unsure { paths } => unsure.extend(paths.clone()),
+                    PutEvent::Unfinished { paths } => parts.extend(paths.clone()),
+                    PutEvent::OldBeside { .. } => beside += 1,
+                    PutEvent::Landed { left, .. } => {
+                        let on = ops::Why::Unplugged("STICK".into());
+                        kept += left.named.iter().filter(|l| l.why == on).count();
+                    }
+                    PutEvent::Unflushed { .. } => panic!("{row}: {got:?}"),
+                    _ => {}
+                }
+            }
+            let named = |on: bool, path: PathBuf| Vec::from_iter(on.then_some(path));
+            assert_eq!(unsure, named(out && !moves, stick.join("first")), "{row}");
+            assert_eq!(parts, named(out, part), "{row}");
+            let replaced = out && answer == retry;
+            assert_eq!(kept, if replaced && moves { 3 } else { 0 }, "{row}");
+            assert_eq!(beside, u32::from(replaced), "{row}");
+            let mut landed = match answer == retry {
+                true => all.to_vec(),
+                false => vec!["first", "merged", "over"],
+            };
+            landed.extend(replaced.then_some("over (2)"));
+            assert_eq!(there(&stick), landed, "{row}");
+            until("the job settles", || job.settled());
+            assert_eq!(job.filled().is_none(), out, "{row}");
+        }
     }
 
     #[test]
@@ -2215,6 +2356,22 @@ mod tests {
                 "the item lands, then the flush's failure comes before Finished: {got:?}"
             );
         }
+
+        progress::FLUSH_FAULT.set(None);
+        let t = tempfile::tempdir().unwrap();
+        let dest = t.folder("STICK");
+        t.file("a", "a");
+        crate::places::PULLED.set(Some(dest.clone()));
+        ops::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+        let got = put(vec![item(t.path().join("a"), DropOp::Copy)], dest.clone());
+        ops::FS_TYPE.set(None);
+        crate::places::PULLED.set(None);
+        progress::FLUSH_FAULT.set(Some(progress::FlushFault::Eio));
+        let [PutEvent::Landed { .. }, PutEvent::Unsure { paths }, PutEvent::Finished] = &got[..]
+        else {
+            panic!("without a journal the box names what landed: {got:?}");
+        };
+        assert_eq!(*paths, [dest.join("a")]);
 
         // Off another file system, as one that shares blocks copies none.
         let (from, t) = (tempfile::tempdir_in("/dev/shm").unwrap(), tempfile::tempdir().unwrap());

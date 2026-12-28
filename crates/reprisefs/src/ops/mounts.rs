@@ -1,5 +1,8 @@
+use super::left::{LeftOut, Why};
 use crate::netshare::shown_path;
 use reprisebus::mutex::lock;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -158,6 +161,56 @@ pub fn file_system_of(path: &Path) -> Option<(u64, PathBuf)> {
     let (_, id) = mount_of(&std::fs::canonicalize(path).ok()?).ok()?;
     let mountinfo = std::fs::read("/proc/self/mountinfo").ok()?;
     crate::places::mount_by_id(&mountinfo, id?).map(|m| (m.dev, m.point()))
+}
+
+/// The mount that leads to `path` on a drive without a journal, as a text that no other mount ever
+/// has: the numbers begin again with each start of the system. None on every other drive.
+pub(crate) fn mounted(path: &Path) -> Option<String> {
+    if !super::put::unjournalled(path) && !super::unfit::fuse_block(path) {
+        return None;
+    }
+    let id = super::fileio::unique_mount_id(path)?;
+    let boot = crate::archive::boot().ok()?;
+    Some(format!("{id} {}", String::from_utf8_lossy(&boot).trim_end()))
+}
+
+/// Whether the drive of `dir`, which had the mount `was` ([`mounted`]), is out or was since.
+pub(crate) fn out_since(dir: &Path, was: Option<&str>) -> bool {
+    mounted(dir).as_deref() != was || was.is_some() && crate::places::drive_away(dir).is_some()
+}
+
+thread_local! {
+    /// Where the drives without a journal of this thread's job are mounted, each with its first
+    /// [`mounted`].
+    static USED: RefCell<BTreeMap<PathBuf, String>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// This thread's job uses the drive that `dir` is on, for [`unplugged`].
+pub(crate) fn uses(dir: &Path) {
+    if let Some((now, (_, at))) = mounted(dir).zip(file_system_of(dir)) {
+        USED.with_borrow_mut(|used| _ = used.entry(at).or_insert(now));
+    }
+}
+
+/// The name of the drive of `dir` once it was unplugged in this thread's job, which then deletes
+/// nothing of before there: a file the pull cut off can share its space with a later one.
+pub(crate) fn unplugged(dir: &Path) -> Option<String> {
+    USED.with_borrow(|used| {
+        let real = (!used.is_empty()).then(|| std::fs::canonicalize(dir))?;
+        let real = real.unwrap_or_else(|_| dir.to_path_buf());
+        // The path of an open folder loses its mount point once the mount is detached.
+        let now = mounted(dir);
+        let on = |at: &Path, first| real.starts_with(at) || now.as_ref() == Some(first);
+        let (at, _) =
+            (used.iter()).find(|(at, first)| on(at, first) && out_since(at, Some(first)))?;
+        Some(crate::trash::drive_name(at))
+    })
+}
+
+/// What a move leaves of `src`, whose copy landed in `dir`, when a drive of the two is [`unplugged`].
+pub(crate) fn kept_original(src: &Path, dir: &Path) -> Option<LeftOut> {
+    let drive = [Some(dir), src.parent()].into_iter().flatten().find_map(unplugged)?;
+    Some(LeftOut::whole(Why::Unplugged(drive)))
 }
 
 /// The drive or share a folder is on, told from another one that is mounted at the same place later.

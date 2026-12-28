@@ -513,6 +513,7 @@ impl Explorer {
                     ArchiveEvent::Left { .. }
                     | ArchiveEvent::Unread { .. }
                     | ArchiveEvent::Unflushed { .. }
+                    | ArchiveEvent::Unsure { .. }
                     | ArchiveEvent::Unfinished { .. }
                     | ArchiveEvent::Locked { .. }
                     | ArchiveEvent::Unkept { .. }

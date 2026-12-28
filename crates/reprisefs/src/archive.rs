@@ -26,7 +26,7 @@ mod wrote;
 
 pub use store::Store;
 pub(crate) use store::{make_room, off_locked_drive, room, sealed_source};
-pub(crate) use wrote::rewriting;
+pub(crate) use wrote::{boot, rewriting};
 
 /// Folders under the scratch folder older than this are removed when another file is opened.
 const SCRATCH_KEEP_SECS: u64 = 24 * 60 * 60;
@@ -4372,6 +4372,7 @@ pub(crate) mod tests {
                 ArchiveEvent::Left { .. }
                 | ArchiveEvent::Unread { .. }
                 | ArchiveEvent::Unflushed { .. }
+                | ArchiveEvent::Unsure { .. }
                 | ArchiveEvent::Unfinished { .. }
                 | ArchiveEvent::Locked { .. }
                 | ArchiveEvent::Unkept { .. }
