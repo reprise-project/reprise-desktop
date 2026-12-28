@@ -64,12 +64,27 @@ pub struct GlassCtx {
     made: RefCell<Vec<Id>>,
     nodes: RefCell<Vec<Placed>>,
     own: RefCell<Vec<(Rc<Glass>, Source)>>,
+    /// What glass showed when the wallpaper's fade began, until its end. An output's shared blur
+    /// comes after the private ones, for glass that had none.
+    before: RefCell<Vec<Before>>,
+    /// How much of the present blur shows over [`GlassCtx::before`].
+    faded: Cell<f32>,
     /// A resize makes the glass a new node. The entry's `Weak` keeps the glass's address from being
     /// reused.
     beneath: RefCell<HashMap<BeneathKey, Beneath>>,
     unseen: RefCell<Vec<NodeId>>,
     /// Set while drawing a private backdrop: its output pixels per texel.
     drawing_beneath: Cell<Option<i32>>,
+}
+
+struct Before {
+    /// [`Pass::screen`].
+    screen: u64,
+    /// The glass that drew from it; None for the output's shared blur.
+    glass: Option<Weak<Glass>>,
+    source: Source,
+    /// Output pixels: the blur holds nothing elsewhere.
+    needed: Vec<Rectangle<i32, Physical>>,
 }
 
 struct Placed {
@@ -377,6 +392,14 @@ impl GlassCtx {
         self.nodes.borrow().iter().filter(|n| n.glass.strong_count() > 0).count()
     }
 
+    /// The blur the last frame's glass drew from, and whether some of the one before shows.
+    #[cfg(test)]
+    pub fn blur(&self) -> Option<((u64, CommitCounter), bool)> {
+        let screen = self.pass.get().screen;
+        let before = self.before.borrow().iter().any(|b| b.screen == screen);
+        self.source.borrow().as_ref().map(|s| (s.version(), before))
+    }
+
     pub fn glass_fx(&self, renderer: &mut GlesRenderer) -> Option<GlassFx> {
         self.fx.get(renderer, "glass", GlassFx::new, |e| {
             log::warn!("glass: no blur, the shaders did not compile: {e}")
@@ -407,17 +430,48 @@ impl GlassCtx {
         self.made.borrow_mut().clear();
         self.unseen.borrow_mut().clear();
         let size = reprisescene::shown_size(output);
-        let mut screen = std::hash::DefaultHasher::new();
-        output.name().hash(&mut screen);
         let scale = output.current_scale().fractional_scale();
         self.pass.set(Pass {
             settings,
             output: size,
-            screen: screen.finish(),
+            screen: screen(output),
             quality,
             hold,
             lead: lead(quality, scale),
         });
+    }
+
+    /// The wallpaper of `outputs` begins to fade. Their glass blurs the new one once, and goes
+    /// from the blur it shows to that one as [`GlassCtx::fade`] says.
+    pub fn start_fade(&self, outputs: &[Output]) {
+        let (mut before, mut beneath) = (self.before.borrow_mut(), self.beneath.borrow_mut());
+        let mut backdrops = self.backdrops.borrow_mut();
+        for output in outputs {
+            let (name, screen) = (output.name(), screen(output));
+            let mut start = |glass, b: &mut OutputBackdrop, shows: bool| {
+                let was = std::mem::replace(&mut b.picture, Picture::new());
+                b.drawn = false;
+                if let Some(source) = was.source().filter(|_| shows) {
+                    before.push(Before { screen, glass, source, needed: b.needed.clone() });
+                }
+            };
+            let Some(shared) = backdrops.get_mut(&name) else {
+                continue;
+            };
+            let shown = !shared.hidden;
+            for (_, b) in beneath.iter_mut().filter(|((o, _), _)| *o == name) {
+                start(Some(b.glass.clone()), &mut b.backdrop, shown && b.reuse.in_use());
+            }
+            start(None, shared, shown);
+        }
+    }
+
+    /// `t` 1 ends the fade.
+    pub fn fade(&self, t: f32) {
+        self.faded.set(t);
+        if t >= 1.0 {
+            self.before.borrow_mut().clear();
+        }
     }
 
     /// Glass `output` draws none of: opaque content hides it, and no glass that shows reads it.
@@ -1427,6 +1481,13 @@ impl Reads {
     }
 }
 
+/// [`Pass::screen`].
+fn screen(output: &Output) -> u64 {
+    let mut name = std::hash::DefaultHasher::new();
+    output.name().hash(&mut name);
+    name.finish()
+}
+
 /// [`Pass::lead`], physical pixels.
 fn lead(quality: Quality, scale: f64) -> i32 {
     match quality {
@@ -1801,6 +1862,7 @@ impl Backdrop {
                     ctx: ctx.clone(),
                     glass: self.glass.clone(),
                     beneath: Glass::new(),
+                    before: Glass::new(),
                     pane: shared.clone(),
                     surface: self.surface.clone(),
                 }),
@@ -1823,6 +1885,8 @@ struct GlassNode {
     /// For the backdrops of glass above: apart, so its damage and downscaled key are not the
     /// screen's.
     beneath: Glass,
+    /// Draws [`GlassCtx::before`].
+    before: Glass,
     pane: Rc<RefCell<Pane>>,
     surface: Rc<Cell<Surface>>,
 }
@@ -1891,25 +1955,44 @@ impl CustomNode<GlesRenderer> for GlassNode {
             .collect();
         let holes: Vec<Rectangle<i32, Physical>> =
             pane.holes.iter().map(|&r| physical(r, location, scale)).collect();
-        let element = glass.element(
-            &fx,
-            &GlassFrame {
-                shapes: &shapes,
-                holes: &holes,
-                settings: &pass.settings,
-                surface: Some(self.surface.get()),
-                output: pass.output,
-                screen: pass.screen,
-                scale: scale.x,
-                alpha,
-                quality: pass.quality,
-                source,
-                downscale,
-            },
-        );
+        let frame = GlassFrame {
+            shapes: &shapes,
+            holes: &holes,
+            settings: &pass.settings,
+            surface: Some(self.surface.get()),
+            output: pass.output,
+            screen: pass.screen,
+            scale: scale.x,
+            alpha,
+            under: 0.0,
+            quality: pass.quality,
+            source,
+            downscale,
+        };
+        let drew = |b: &&Before| {
+            let glass = b.glass.as_ref().map(Weak::as_ptr);
+            b.screen == pass.screen && glass.is_none_or(|g| g == Rc::as_ptr(&self.glass))
+        };
+        // Glass that moved or came since the fade began has no blur from before, and glass in a
+        // backdrop shows as the fade leaves it, so that the backdrop holds still.
+        let stayed = |b: &&Before| {
+            let screen = Rectangle::from_size(pass.output);
+            let parts = (shapes.iter().filter_map(|s| s.rect.intersection(screen)))
+                .flat_map(|r| r.subtract_rects(holes.iter().copied()));
+            parts.into_iter().all(|r| r.subtract_rects(b.needed.iter().copied()).is_empty())
+        };
+        let before = self.ctx.before.borrow();
+        let before = (before.iter().filter(|_| source.is_some() && beneath.is_none()))
+            .filter(drew)
+            .find(stayed);
+        let shows = before.map_or(1.0, |_| self.ctx.faded.get());
+        let element = glass.element(&fx, &GlassFrame { alpha: alpha * shows, ..frame });
         if let (Some(e), None) = (&element, beneath) {
             self.ctx.made.borrow_mut().push(e.id().clone());
         }
-        element.map(CustomElement::new).into_iter().collect()
+        let before = before.and_then(|b| {
+            self.before.element(&fx, &GlassFrame { under: shows, source: Some(&b.source), ..frame })
+        });
+        element.into_iter().chain(before).map(CustomElement::new).collect()
     }
 }

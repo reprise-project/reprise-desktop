@@ -1569,6 +1569,77 @@ fn glass_in_a_faded_tree_blurs_in_proportion_to_the_trees_opacity() {
     }
 }
 
+#[test]
+fn a_fading_wallpaper_is_blurred_once_and_glass_goes_from_the_blur_before_to_that_one() {
+    let mut renderer = reprisefx::headless::renderer();
+    let output = test_output_of(320, 200);
+    let lay = |ctx: &Rc<GlassCtx>, coming: f32| {
+        let mut scene = DeskScene::new();
+        let root = scene.root();
+        let desktop = scene.tree_create(root);
+        scene.rect_create(desktop, (320, 200), [1.0, 0.0, 0.0, 1.0]);
+        let blue = scene.rect_create(desktop, (320, 200), [0.0, 0.0, 1.0, 1.0]);
+        scene.set_opacity(blue, coming);
+        let windows = scene.tree_create(root);
+        // The lower one hangs over the edge of the screen.
+        let lower = glass_window(&mut scene, ctx, windows, (-20, 20), (160, 80), None);
+        let upper = glass_window(&mut scene, ctx, windows, (60, 40), (120, 80), None);
+        (scene, blue, [lower, upper])
+    };
+    let ctx = GlassCtx::new();
+    let (mut scene, blue, windows) = lay(&ctx, 0.0);
+    let mut pixels =
+        |ctx: &GlassCtx, scene: &DeskScene| screen_pixels(&mut renderer, ctx, scene, &output, NOW);
+    let at_rest = pixels(&ctx, &scene);
+    scene.set_whole_under_glass(blue);
+    ctx.start_fade(std::slice::from_ref(&output));
+    let mut step = |ctx: &GlassCtx, t: f32, scene: &mut DeskScene, blue| {
+        scene.set_opacity(blue, t);
+        ctx.fade(t);
+        let shown = pixels(ctx, scene);
+        let own = ctx.own.borrow().iter().map(|(_, s)| s.version()).collect::<Vec<_>>();
+        (shown, own)
+    };
+    let (start, blurred) = step(&ctx, 0.0, &mut scene, blue);
+    assert!(start == at_rest, "it starts as it stood");
+    let (half, still) = step(&ctx, 0.5, &mut scene, blue);
+    assert_eq!((blurred.len(), &still), (2, &blurred), "neither glass blurs again");
+    let reds = |p: &[u32], x: usize, y: usize| (p[y * 320 + x] >> 16) & 0xFF;
+    let is_halfway = |shown: &[u32], (x, y): (usize, usize)| {
+        let (from, now) = (reds(&start, x, y), reds(shown, x, y));
+        assert!(now < from * 3 / 4 && now > from / 4, "({x}, {y}): {now} of {from}");
+    };
+    // The lower glass alone, and the upper one over it.
+    is_halfway(&half, (40, 60));
+    is_halfway(&half, (100, 70));
+    scene.set_position(windows[1].0, 190, 90);
+    let (moved, _) = step(&ctx, 0.5, &mut scene, blue);
+    scene.set_position(windows[1].0, 60, 40);
+    let (end, _) = step(&ctx, 1.0, &mut scene, blue);
+    let alone = (reds(&moved, 270, 130), reds(&end, 160, 70));
+    assert_eq!(alone.0, alone.1, "moved, it shows no blur from another place");
+    let fresh = GlassCtx::new();
+    let (mut scene, blue, _windows) = lay(&fresh, 1.0);
+    let (new, _) = step(&fresh, 1.0, &mut scene, blue);
+    assert!(end == new, "it ends as a fresh start would draw it");
+    // The lower glass blurs for itself only while the upper window is there.
+    for comes in [true, false] {
+        let ctx = GlassCtx::new();
+        let (mut scene, blue, windows) = lay(&ctx, 0.0);
+        scene.set_enabled(windows[1].0, !comes);
+        step(&ctx, 0.0, &mut scene, blue);
+        scene.set_whole_under_glass(blue);
+        ctx.start_fade(std::slice::from_ref(&output));
+        let (was, blurs) = step(&ctx, 0.5, &mut scene, blue);
+        scene.set_enabled(windows[1].0, comes);
+        let (now, others) = step(&ctx, 0.5, &mut scene, blue);
+        assert_ne!(blurs.len(), others.len(), "comes: {comes}");
+        is_halfway(&was, (5, 60));
+        let (was, now) = (reds(&was, 5, 60), reds(&now, 5, 60));
+        assert!(was.abs_diff(now) <= 1, "comes: {comes}: from {was} to {now}");
+    }
+}
+
 /// White under a 120x80 sheet of glass at (20, 20), with a hidden black spot at (40, 40).
 fn spot_under_glass(ctx: &Rc<GlassCtx>) -> (DeskScene, TreeId, TreeId, Backdrop) {
     let mut scene = DeskScene::new();

@@ -218,6 +218,8 @@ pub(crate) struct Node<R: Renderer, D> {
     /// False leaves the subtree out of [`crate::Scene::render_elements_of`].
     pub(crate) in_pictures: bool,
     pub(crate) opacity: f32,
+    /// [`crate::Scene::set_whole_under_glass`].
+    pub(crate) whole_under_glass: bool,
     /// Node-local.
     pub(crate) clip: Option<Rectangle<i32, Logical>>,
     pub(crate) kept_on: Option<WeakOutput>,
@@ -237,6 +239,7 @@ impl<R: Renderer, D> Node<R, D> {
             in_backdrop: true,
             in_pictures: true,
             opacity: 1.0,
+            whole_under_glass: false,
             clip: None,
             kept_on: None,
             hidden_in: None,

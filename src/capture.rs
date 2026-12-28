@@ -3843,6 +3843,7 @@ mod tests {
                 screen: 0,
                 scale: 1.0,
                 alpha: 1.0,
+                under: 0.0,
                 quality: reprisefx::Quality::Full,
                 source: None,
                 downscale: 1,

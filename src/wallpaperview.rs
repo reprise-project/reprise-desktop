@@ -796,6 +796,7 @@ impl State {
             }
             if running || next.fading.is_empty() {
                 self.water_fade(1.0);
+                self.glass.fade(1.0);
             }
         }
         self.wallpaper = Some(next);
@@ -982,6 +983,7 @@ impl State {
                 self.scene.destroy(node.buffer);
             }
             self.end_fade(w.fading);
+            self.glass.fade(1.0);
             self.water_configured();
             crate::lockview::refit(self);
             self.redraw_all();
@@ -1009,19 +1011,38 @@ impl State {
     /// Once every output has its picture; one that a slide to another desktop is about to show is
     /// there whole at once.
     fn start_fade(&mut self) {
-        let slides = self.slide_ahead();
+        let (slides, water) = (self.slide_ahead(), self.water_on());
         if let Some(w) = self.wallpaper.as_mut().filter(|w| w.fade_due()) {
             let now = Instant::now();
             w.fade = Some(now);
+            let coming = || w.nodes.iter().filter(|(_, n)| n.fades);
+            for (_, n) in coming() {
+                self.scene.set_whole_under_glass(n.buffer);
+            }
+            // Water draws its own fade, and moves under the glass anyway.
+            if !slides && !water {
+                let mut outputs: Vec<Output> = coming().map(|(o, _)| o.clone()).collect();
+                let copies = self.copies.iter().filter(|(_, of)| outputs.contains(of));
+                let copies: Vec<Output> = copies.map(|(copy, _)| copy.clone()).collect();
+                outputs.extend(copies);
+                self.glass.start_fade(&outputs);
+            }
             if slides {
-                let whole = now + w.fade_for;
-                self.wallpaper_fade_step(whole);
+                self.finish_fade();
             } else {
                 self.animate(crate::animclock::Anim::Wallpaper);
             }
         }
         if !self.wallpaper_coming() {
             self.slide_waited();
+        }
+    }
+
+    /// The new pictures stand whole at once, and the glass over them.
+    pub(crate) fn finish_fade(&mut self) {
+        let end = self.wallpaper.as_ref().and_then(|w| Some(w.fade? + w.fade_for));
+        if let Some(end) = end {
+            self.wallpaper_fade_step(end);
         }
     }
 
@@ -1049,6 +1070,7 @@ impl State {
             Vec::new()
         };
         self.water_fade(t);
+        self.glass.fade(t);
         self.end_fade(fading);
         if done {
             self.release_wallpaper();
@@ -2025,6 +2047,56 @@ mod tests {
         assert_eq!(shown(&h), Some(1.0), "shown whole at its end");
         let w = h.state.wallpaper.as_ref().unwrap();
         assert!(w.fading.is_empty());
+    }
+
+    #[test]
+    fn gl_glass_blurs_the_coming_picture_once_and_lets_go_of_the_one_before_at_the_end() {
+        use crate::glass::{Backdrop, Hold, sheet_pane};
+        let mut renderer = reprisefx::headless::renderer();
+        let mut h = three_desktops();
+        settle(&mut h);
+        let copy = h.output("B-1", 320, 200);
+        let own = h.state.scene.outputs()[0].clone();
+        copy.change_current_state(None, None, None, Some(own.current_location()));
+        h.state.sync_copies();
+        h.state.retry_wallpaper();
+        assert_eq!(h.state.copy_source(&copy), Some(&own));
+        assert_eq!(h.state.wallpaper.as_ref().unwrap().nodes.len(), 1);
+        let mut pane = Backdrop::new();
+        let s = &mut h.state;
+        let tree = s.scene.tree_create(s.layers.windows);
+        pane.set(&mut s.scene, &s.glass, tree, Some(sheet_pane((200, 100), &[])));
+        let mut blurs = |s: &State| {
+            [&own, &copy].map(|output| {
+                let (settings, clear) =
+                    (Default::default(), smithay::backend::renderer::Color32F::BLACK);
+                s.glass.begin(output, settings, reprisefx::Quality::Full, Hold::No);
+                s.glass.update_backdrop(&mut renderer, &s.scene, output, clear, true);
+                s.glass.blur().expect("the pane's blur")
+            })
+        };
+        let first = blurs(&h.state);
+        h.state.switch_desktop(1);
+        h.until("the fade", |s| s.wallpaper.as_ref().is_some_and(|w| w.fade.is_some()));
+        let start = h.state.wallpaper.as_ref().unwrap().fade.unwrap();
+        let mut at = |n: u32| {
+            crate::animclock::step(&mut h.state, start + DESKTOP_FADE * n / 4);
+            blurs(&h.state)
+        };
+        let coming = at(1);
+        for (coming, first) in coming.iter().zip(first) {
+            assert!(coming.0 != first.0 && coming.1);
+        }
+        assert_eq!(at(3), coming, "nothing blurred again");
+        assert_eq!(at(4), coming.map(|(blur, _)| (blur, false)));
+
+        h.state.switch_desktop(2);
+        h.until("the second fade", |s| s.wallpaper.as_ref().is_some_and(|w| w.fade.is_some()));
+        assert!(blurs(&h.state).iter().all(|b| b.1));
+        h.state.config.wallpaper.water = reprisekit::water::Water::Calm;
+        h.state.water_configured();
+        assert!(h.state.wallpaper.as_ref().unwrap().fade.is_none());
+        assert!(!blurs(&h.state).iter().any(|b| b.1));
     }
 
     #[test]

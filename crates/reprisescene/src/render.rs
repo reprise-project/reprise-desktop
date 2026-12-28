@@ -115,6 +115,13 @@ impl Mode<'_> {
     fn picture(self) -> bool {
         matches!(self, Mode::Picture)
     }
+
+    fn opacity<R: Renderer, D>(self, n: &crate::node::Node<R, D>) -> f32 {
+        match self {
+            Mode::Backdrop | Mode::Below { .. } if n.whole_under_glass => 1.0,
+            _ => n.opacity,
+        }
+    }
 }
 
 /// A leaf a walk reached: its id and node, its layout position and opacity, whether it lies in
@@ -536,7 +543,7 @@ impl<R: Renderer, D> Scene<R, D> {
             passed.set(true);
             return;
         }
-        let alpha = alpha * n.opacity;
+        let alpha = alpha * pass.mode.opacity(n);
         if alpha <= 0.0 {
             return;
         }
@@ -573,7 +580,7 @@ impl<R: Renderer, D> Scene<R, D> {
             if !n.enabled || (mode.backdrop() && !n.in_backdrop) || n.hidden_over(view.area) {
                 return None;
             }
-            alpha *= n.opacity;
+            alpha *= mode.opacity(n);
             left_out |= !n.in_backdrop;
             match n.parent {
                 Some(p) => id = p.0,
