@@ -377,6 +377,7 @@ impl PutJob {
             let mut folders: std::collections::HashMap<Option<&str>, Folder> = Default::default();
             let mut done = Totals::default();
             let mut wrote = false;
+            let answered = ops::Answered::into(&dir);
             let turns = ops::links::turns(&items, &says);
             let mut landed_as: std::collections::HashMap<usize, (OsString, _)> = Default::default();
             let needs_bins = |it: &PutItem| {
@@ -385,8 +386,7 @@ impl PutJob {
             if items.iter().any(needs_bins) {
                 *lock(&fills) = history.as_ref().map(SharedUndo::hold_bins);
             }
-            // The item to try again whose replaced file came back from the bin, with that file as
-            // it is since.
+            // The item to try again, with what the failed try left of its answers.
             let mut retaken: Option<(usize, Replacing)> = None;
             let mut at = 0;
             while let Some(turn) = turns.get(at) {
@@ -417,6 +417,9 @@ impl PutJob {
                 let name = it.src.file_name().map(OsString::from);
                 let seen = retook.as_ref().filter(|(at, _)| *at == index).map(|(_, r)| r);
                 let over = seen.or(it.replace.as_ref()).filter(|_| !folder.ours.contains(&name));
+                let anew = over.filter(|_| answered.is_back()).zip(name.as_ref());
+                let anew = anew.map(|(over, name)| over.on_again(&into.join(name)));
+                let over = anew.as_ref().or(over);
                 let declined = std::rc::Rc::new(std::cell::Cell::new(false));
                 let ask = entry_ask(it, index, (&into, drive), &m, &failures, &wake, &declined);
                 let mut r = progress::asking_entries(ask, || {
@@ -457,11 +460,16 @@ impl PutJob {
                     }
                 }
                 let mut stays_binned = false;
-                if let Err(ops::Unlanded { over: did, .. }) = &mut r {
+                if let Err(ops::Unlanded { over: did, landed, .. }) = &mut r {
                     let did = std::mem::take(did);
-                    if let (Some(seen), Some(over)) = (did.back.as_deref(), over) {
-                        let over = over.clone();
-                        retaken = Some((index, Replacing { seen: *seen, ..over }));
+                    copied.extend(did.steps.iter().filter_map(|step| match step {
+                        Undoable::Landed(at, ..) if it.op == DropOp::Copy => Some(at.clone()),
+                        _ => None,
+                    }));
+                    if let Some(mut over) = over.cloned() {
+                        over.landed = landed.take().or(over.landed);
+                        over.seen = did.back.as_deref().copied().unwrap_or(over.seen);
+                        retaken = Some((index, over));
                     }
                     if did.did() {
                         stays_binned = !did.merge;
@@ -852,7 +860,7 @@ fn again(e: &std::io::Error) -> ops::Unlanded {
         Some(code) => std::io::Error::from_raw_os_error(code),
         None => std::io::Error::new(e.kind(), e.to_string()),
     };
-    ops::Unlanded { error: ops::PutError::Io(e), merged: false, over: ops::Over::default() }
+    e.into()
 }
 
 /// What `it` adds to the totals of a put into `dir`: a move within one drive is a rename, one item
@@ -1139,12 +1147,13 @@ mod tests {
             return;
         }
         let stick = crate::testfs::stick();
-        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
+        let (fat, ntfs) = (Some(libc::MSDOS_SUPER_MAGIC as u64), Some(0x7366_746e));
         let (retry, cancel) = (Decision::Retry, Decision::Abort);
         for (op, fs, replug, answer) in [
             (DropOp::Move, fat, true, retry),
             (DropOp::Copy, fat, true, retry),
             (DropOp::Copy, fat, true, cancel),
+            (DropOp::Copy, ntfs, true, retry),
             (DropOp::Move, fat, false, retry),
             (DropOp::Copy, fat, false, retry),
             (DropOp::Move, None, true, retry),
@@ -1176,7 +1185,9 @@ mod tests {
             };
             let (wake, woke) = waker();
             ops::FS_TYPE.set(fs);
+            ops::NO_EXCHANGE.set(fs == ntfs);
             let mut job = PutJob::start_asking(batch, stick.clone(), ACTION_DEADLINE, wake);
+            ops::NO_EXCHANGE.set(false);
             ops::FS_TYPE.set(None);
             let part = stick.join(ops::own_part());
             let got = decided(&mut job, &woke, |job| {
@@ -1231,6 +1242,94 @@ mod tests {
             assert_eq!(there(&stick), landed, "{row}");
             until("the job settles", || job.settled());
             assert_eq!(job.filled().is_none(), out, "{row}");
+        }
+    }
+
+    #[test]
+    fn a_merge_whose_drive_was_pulled_goes_on_once_the_drive_is_back_as_another_device() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
+        let rows = [
+            (DropOp::Move, fat, &["b", "c", "mine", "sub/d"][..]),
+            (DropOp::Move, None, &["mine"]),
+            (DropOp::Copy, fat, &["a", "again", "b", "c", "mine", "sub/d"]),
+            (DropOp::Copy, None, &["a", "again", "b", "c", "mine", "sub/d"]),
+        ];
+        for (op, fs, stay) in rows {
+            let row = format!("{op:?} {fs:?}");
+            let t = tempfile::tempdir().unwrap();
+            let (home, stick) = (t.folder("home/dir"), crate::testfs::stick());
+            let dir = stick.join("dir");
+            let names = ["a", "again", "b", "c", "mine", "sub/d"];
+            for name in names {
+                home.file(name, "newer");
+                dir.file(name, "old");
+            }
+            let over = Replacing {
+                seen: crate::replace::Seen::of(&dir).unwrap(),
+                files: ops::merge_clashes(&home, &dir, op == DropOp::Move).into_iter().collect(),
+                ..Default::default()
+            };
+            assert_eq!(over.files.len(), names.len());
+            // Busy while the job still flushes a copy.
+            let pull = "until mount -o remount,bind,ro $1; do sleep .01; done; \
+                 umount -l $1; rmdir $1; mkdir /run/new; \
+                 mount -t tmpfs none /run/new; cp -a /run/stick/. /run/new; \
+                 echo theirs >/run/new/dir/mine";
+            // The new name of a copy may not be on the disk yet.
+            crate::testfs::sh(&format!("cp -a {} /run/old", dir.join("again").display()));
+            let lost = if op == DropOp::Copy { "; cp -a /run/old /run/new/dir/again" } else { "" };
+            let pull = pull.replace("$1", stick.to_str().unwrap()) + lost;
+            let pulled = dead::during("merging", &dir.join("b"), move || crate::testfs::sh(&pull));
+            let batch = vec![PutItem { replace: Some(over.for_good()), ..item(home.clone(), op) }];
+            let (wake, woke) = waker();
+            ops::FS_TYPE.set(fs);
+            let job = PutJob::start_asking(batch, stick.clone(), ACTION_DEADLINE, wake);
+            ops::FS_TYPE.set(None);
+            let asked = std::cell::Cell::new(0);
+            let got = run_deciding(job, woke, |job| {
+                // The first Retry comes before the drive is back.
+                if asked.replace(asked.get() + 1) == 1 {
+                    crate::testfs::sh(&format!(
+                        "mkdir {0}; mount --bind /run/new {0}",
+                        stick.display()
+                    ));
+                    return job.meter().decide(Decision::Retry);
+                }
+                job.meter().decide(if asked.get() == 1 { Decision::Retry } else { Decision::Skip });
+            });
+            pulled.join().unwrap();
+            assert_eq!(asked.get(), 2, "{row}: {got:?}");
+            let (mut unsure, mut left) = (Vec::new(), Vec::new());
+            for ev in &got {
+                match ev {
+                    PutEvent::Unsure { paths } => unsure.extend(paths.clone()),
+                    PutEvent::Landed { left: out, .. } => left.extend(out.named.clone()),
+                    _ => {}
+                }
+            }
+            let out = fs.is_some();
+            let landed = ["a", "again"].map(|n| dir.join(n)).into_iter();
+            assert_eq!(
+                unsure,
+                Vec::from_iter(landed.filter(|_| out && op == DropOp::Copy)),
+                "{row}"
+            );
+            for (name, why) in left.iter().map(|l| (l.path.to_str().unwrap(), &l.why)) {
+                let on = ops::Why::Unplugged("STICK".into());
+                assert_eq!(*why, if name == "mine" { ops::Why::Kept } else { on }, "{row} {name}");
+            }
+            let told = if op == DropOp::Move { stay.len() } else { 1 };
+            assert_eq!(left.len(), told, "{row}: {got:?}");
+            let read = |dir: &Path, name: &str| std::fs::read_to_string(dir.join(name)).ok();
+            for name in names {
+                let there = if name == "mine" { "theirs\n" } else { "newer" };
+                assert_eq!(read(&dir, name).as_deref(), Some(there), "{row} {name}: {got:?}");
+                let stays = stay.contains(&name).then_some("newer");
+                assert_eq!(read(&home, name).as_deref(), stays, "{row} {name}: {got:?}");
+            }
         }
     }
 

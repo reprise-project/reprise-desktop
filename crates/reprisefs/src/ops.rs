@@ -51,13 +51,13 @@ pub use fileio::{
 pub(crate) use fileio::{mount_of, write_beside_open};
 pub(crate) use left::ByReason;
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};
+pub(crate) use mounts::{
+    Answered, crosses_mounts, drive_gone, kept_original, mount_root_error, mounted, mounted_at,
+    out_since, unplugged, uses,
+};
 pub use mounts::{
     Drive, file_system_of, is_mount_point, mount_points, mount_root, refuse_holding_mount,
     refuse_mount_point,
-};
-pub(crate) use mounts::{
-    crosses_mounts, drive_gone, kept_original, mount_root_error, mounted, mounted_at, out_since,
-    unplugged, uses,
 };
 #[cfg(test)]
 pub(crate) use parts::own as own_part;

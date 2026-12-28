@@ -5,6 +5,7 @@ pub use newer::{CopyNote, copy_newer};
 use super::copy::{Declined, Ident, Top, copy_read, in_tree, of_entry, open_entry, same_entry};
 use super::left::{LeftOut, Stayed, Why};
 use super::links::{self, Elsewhere, Link};
+use super::mounts::went;
 use super::parts::{Outgoing, Part};
 use super::{
     DropOp, MAX_DEPTH, Mount, can_write, copy_dir_until, copy_new, inside, kept_original,
@@ -23,6 +24,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
@@ -825,9 +827,9 @@ fn swap_in(
             };
             match (&mut aside, bin) {
                 (None, Some(_)) => return there.binned(new, bin, stop, over),
-                // With two entries of one name exFAT finds the old file until its last write, and
-                // FAT may free that file before the new one has the name.
-                (None, None) if there.gone && on_fat() => {
+                // exFAT finds the old one of two equal names until its last write, FAT may free it
+                // before the new one has the name, and NTFS keeps it once it was unplugged.
+                (None, None) if there.gone && (on_fat() || unplugged(dir).is_some()) => {
                     return there.binned(new, None, stop, over);
                 }
                 // From here on it may be all that holds the old file.
@@ -1454,6 +1456,7 @@ fn replace_into(
             let mut left = merged.map_err(|error| Unlanded {
                 error,
                 merged: run.merged,
+                landed: Some(run.landed.into()),
                 over: Over::default(),
             })?;
             if moving && crate::undo::file_id(src) == Some(id) {
@@ -1720,6 +1723,8 @@ fn merge_held(
         #[cfg(test)]
         crate::testfs::slow::crawl(&shown_from);
         #[cfg(test)]
+        crate::testfs::dead::at("merging", &shown_to);
+        #[cfg(test)]
         if let Some(mut hook) = super::copy::BEFORE_ENTRY.take() {
             hook(&shown_to);
             super::copy::BEFORE_ENTRY.set(Some(hook));
@@ -1735,6 +1740,14 @@ fn merge_held(
                 return Ok((left, false));
             }
             let mut kept = false;
+            // The drive may have lost what landed, and still have the file the Yes was about.
+            let asked = files.get(&under).is_some_and(|seen| seen.still(&to));
+            if !asked && run.landed.contains(&under) && std::fs::symlink_metadata(&to).is_ok() {
+                let original = kept_original(&shown_from, dest.shown);
+                if !moving || original.is_some() {
+                    return Ok((original.filter(|_| moving).unwrap_or_default(), true));
+                }
+            }
             match std::fs::symlink_metadata(&to) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     let taken = taken_at(&to, &shown_to);
@@ -1742,7 +1755,7 @@ fn merge_held(
                         let moved = || crate::trash::move_whole_until(&from, &to, stop);
                         left = shown_as(&from, &shown_from, moved).map_err(taken)?;
                         kept = !left.is_empty();
-                        run.came(&shown_from, true, (&shown_to, &to), &left);
+                        run.came((&shown_from, &under), true, (&shown_to, &to), &left);
                     } else if kind.is_dir() {
                         let copied = || copy_dir_until(&from, Top::is(&meta), &to, stop);
                         left = shown_as(&from, &shown_from, copied).map_err(taken)?;
@@ -1755,7 +1768,7 @@ fn merge_held(
                         land_part(&to, copy, |_| Ok(()), stop).map_err(taken)?;
                     }
                     if !moving {
-                        run.came(&shown_from, false, (&shown_to, &to), &left);
+                        run.came((&shown_from, &under), false, (&shown_to, &to), &left);
                     }
                 }
                 Err(e) => return Err(e.into()),
@@ -1793,7 +1806,7 @@ fn merge_held(
                             Ok(())
                         })?;
                     let at = (dest.shown.join(&landed), dest.at(&landed));
-                    run.came(&shown_from, moving, (&at.0, &at.1), &left);
+                    run.came((&shown_from, &under), moving, (&at.0, &at.1), &left);
                     run.elsewhere.insert(under.clone(), Some(landed));
                     kept = !left.is_empty();
                 }
@@ -1842,7 +1855,7 @@ fn merge_held(
                         Swap::Replaced | Swap::Displaced(_) => name.as_os_str(),
                     };
                     let at = (dest.shown.join(landed), dest.at(landed));
-                    run.came(&shown_from, moving, (&at.0, &at.1), &moved);
+                    run.came((&shown_from, &under), moving, (&at.0, &at.1), &moved);
                     if let Swap::Numbered(name) = swap {
                         run.elsewhere.insert(under.clone(), Some(name));
                     }
@@ -1854,7 +1867,7 @@ fn merge_held(
             }
             Ok((left, kept))
         };
-        match merge_entry(run, stop, &shown_from, &name, one) {
+        match merge_entry(run, stop, (src, dest), &name, one) {
             Entry::Merged(out, stays) => {
                 left.absorb(&name, out);
                 kept |= stays;
@@ -1912,6 +1925,8 @@ struct Merging {
     beside: BTreeSet<PathBuf>,
     /// Files inside answered No, by path under the top ([`Replacing::skipped`]).
     skipped: BTreeSet<PathBuf>,
+    /// Entries that this try or one before it landed ([`Replacing::landed`]).
+    landed: BTreeSet<PathBuf>,
     elsewhere: Elsewhere,
     /// For a put, the bins and the files inside that are gone for good once replaced
     /// ([`Replacing::gone`]).
@@ -1945,6 +1960,7 @@ fn merge_over(
     let mut run = Merging {
         beside: over.beside.clone(),
         skipped: over.skipped.clone(),
+        landed: over.landed.as_deref().cloned().unwrap_or_default(),
         put: Some((bins.cloned(), over.gone.clone())),
         ..Merging::default()
     };
@@ -2061,9 +2077,17 @@ impl Merging {
         }
     }
 
-    /// Notes for a put's Undo that `src` landed at `to`, as shown and as read ([`Over::landed`]).
-    fn came(&mut self, src: &Path, moving: bool, (to, at): (&Path, &Path), left: &LeftOut) {
+    /// Notes for a put's Undo that `src`, the entry `under`, landed at `to`, as shown and as read
+    /// ([`Over::landed`]).
+    fn came(
+        &mut self,
+        (src, under): (&Path, &Path),
+        moving: bool,
+        (to, at): (&Path, &Path),
+        left: &LeftOut,
+    ) {
         if self.put.is_some() {
+            self.landed.insert(under.to_path_buf());
             self.over.landed((src, moving), to, at, left);
         }
     }
@@ -2107,12 +2131,12 @@ enum Entry {
     Declined(Why),
 }
 
-/// Run `one` for the entry `name` (at `from`) of a merge until it lands, asking about each failure
-/// as a folder copy asks about one ([`crate::progress::entry_failed`]).
+/// Run `one` for the entry `name` of a merge of `src` into `dest` until it lands, asking about each
+/// failure as a folder copy asks about one ([`crate::progress::entry_failed`]).
 fn merge_entry(
     run: &mut Merging,
     stop: &AtomicBool,
-    from: &Path,
+    (src, dest): (Folder, Folder),
     name: &Path,
     mut one: impl FnMut(&mut Merging) -> Result<(LeftOut, bool), PutError>,
 ) -> Entry {
@@ -2133,7 +2157,11 @@ fn merge_entry(
         if run.merged && stop.load(Ordering::Relaxed) {
             return Entry::Stopped(PutError::Io(in_tree(name, e)));
         }
-        match crate::progress::entry_failed(from, e, before) {
+        let answer = match went(src.fd, src.shown) || went(dest.fd, dest.shown) {
+            true => Err(e),
+            false => crate::progress::entry_failed(&src.shown.join(name), e, before),
+        };
+        match answer {
             Err(e) => return Entry::Stopped(PutError::Io(in_tree(name, e))),
             Ok((Decision::Retry, _)) => {}
             Ok((Decision::Skip, why)) => return Entry::Skipped(why),
@@ -2478,13 +2506,15 @@ pub(crate) struct Unlanded {
     pub error: PutError,
     /// A folder merge had merged part of the item before `error`; that part stays.
     pub merged: bool,
+    /// For [`Replacing::landed`]; None when no merge began.
+    pub landed: Option<Arc<BTreeSet<PathBuf>>>,
     /// What it did all the same: that part, or a file it sent to the bin that could not go back.
     pub over: Over,
 }
 
 impl From<PutError> for Unlanded {
     fn from(error: PutError) -> Unlanded {
-        Unlanded { error, merged: false, over: Over::default() }
+        Unlanded { error, merged: false, landed: None, over: Over::default() }
     }
 }
 

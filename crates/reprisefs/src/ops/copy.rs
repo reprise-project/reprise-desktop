@@ -2,6 +2,7 @@ use super::MAX_DEPTH;
 use super::at;
 use super::cut::Cut;
 use super::left::{LeftOut, Why};
+use super::mounts::went;
 use super::parts::Dest;
 use super::program;
 use crate::dropdata;
@@ -407,10 +408,8 @@ fn copy_entries(
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
                 Err(e) => e,
             };
-            // A Retry of the entry would go on in the folders held on a drive that was pulled: the
-            // copy fails whole, and its Retry starts on the drive that is there then.
-            let away = |at| crate::places::drive_away(at).is_some();
-            let answer = match away(from.path) || away(to.path) {
+            // The copy fails whole then, and its Retry starts on the drive that is there.
+            let answer = match went(from.dir, from.path) || went(to.dir, to.path) {
                 true => Err(e),
                 false => crate::progress::entry_failed(&from_path, e, before),
             };
