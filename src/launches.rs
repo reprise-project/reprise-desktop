@@ -2,6 +2,7 @@
 //! persisted in `state.toml`. The default web browser is pinned first until the user unpins it.
 
 use reprisefs::apps::{AppEntry, DesktopId};
+use reprisefs::props::Defaults;
 use std::collections::HashMap;
 
 pub const HISTORY: usize = 100;
@@ -10,7 +11,7 @@ pub const HISTORY: usize = 100;
 pub struct Launches {
     pub pins: Vec<DesktopId>,
     pub recent: Vec<DesktopId>,
-    /// The host sets it before it lists the pins.
+    /// The last that [`Launches::find_browser`] found.
     pub browser: Option<DesktopId>,
     /// The browser then shows only as one of `pins`.
     pub browser_unpinned: bool,
@@ -21,6 +22,12 @@ impl Launches {
     pub fn from_saved(pins: &[String], recent: &[String], browser_unpinned: bool) -> Launches {
         let ids = |v: &[String]| v.iter().filter_map(|s| DesktopId::from_file_name(s)).collect();
         Launches { pins: ids(pins), recent: ids(recent), browser: None, browser_unpinned }
+    }
+
+    /// The host calls it before it lists the pins.
+    pub fn find_browser(&mut self, lists: &Defaults, apps: &[AppEntry]) {
+        let browser = lists.default_app(crate::mimelists::BROWSER_TYPE, apps).map(|i| &apps[i]);
+        self.browser = browser.filter(|a| a.shown).map(|a| a.id.clone());
     }
 
     /// The default browser first, unless unpinned or among `pins`.

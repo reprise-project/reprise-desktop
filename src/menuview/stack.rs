@@ -504,6 +504,12 @@ impl State {
         })
     }
 
+    pub(crate) fn want_start_menu_icons(&mut self, scale: i32) {
+        let px = MenuStyle::root(&self.config.theme).at_scale(scale).icon_px() * scale;
+        let entries = self.config.startmenu.clone();
+        self.entry_items(&entries, px);
+    }
+
     pub fn open_start_menu(&mut self, bar: TreeId) {
         self.close_menu();
         self.close_launcher();

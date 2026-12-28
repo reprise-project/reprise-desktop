@@ -736,6 +736,39 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_first_opening_of_start_waits_for_no_icon() {
+        let styles = ["classic", "blue", "glass"];
+        for (style, log_on) in styles.into_iter().flat_map(|s| [(s, true), (s, false)]) {
+            let root = super::svg_theme(&["help-browser", "user-home", "folder"], &[]);
+            let mut h = two_outputs(style, &root);
+            let app = crate::harness::app("reprise-notepad.desktop", "Notepad", "reprise-notepad");
+            let app = reprisefs::apps::AppEntry {
+                icon: Some("folder".into()),
+                mime_types: vec![crate::mimelists::BROWSER_TYPE.into()],
+                ..app
+            };
+            if log_on {
+                h.state.app_index = vec![app];
+                crate::appindex::setup(&mut h.state);
+                h.until("the browser", |s| s.launches.browser.is_some());
+            } else {
+                crate::appindex::indexed(&mut h.state, vec![app]);
+            }
+            assert!(!h.state.mime_lists.landed(), "{style}: the loop waited for the lists");
+            land(&mut h);
+            let waits = h.state.icons.waits();
+            let bar = h.state.bars[0].tree;
+            h.state.toggle_start(bar);
+            assert_eq!(h.state.icons.waits(), waits, "{style}, log on: {log_on}");
+            if let Some(v) = &h.state.start_panel {
+                let icon = v.model.pinned[0].icon.as_ref();
+                assert!(icon.is_some_and(red), "{style}");
+            }
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+
+    #[test]
     fn the_tray_flyout_draws_again_when_its_stand_in_lands() {
         let root = super::svg_theme(&[STAND_IN], &[]);
         let mut h = two_outputs("classic", &root);

@@ -211,28 +211,9 @@ impl State {
         self.start_panel_pointer(spot);
     }
 
-    pub(super) fn list_start_programs(&mut self) {
-        let Some(scale) = self.start_panel_scale() else {
-            return;
-        };
-        let browser =
-            (self.mime_lists.get()).default_app(crate::mimelists::BROWSER_TYPE, &self.app_index);
-        self.launches.browser =
-            browser.map(|i| &self.app_index[i]).filter(|a| a.shown).map(|a| a.id.clone());
-        let State {
-            start_panel,
-            launches,
-            app_index,
-            app_files,
-            icons,
-            config,
-            recent,
-            jump_pins,
-            ..
-        } = self;
-        let Some(v) = start_panel.as_mut() else {
-            return;
-        };
+    /// The pinned rows, the frequent ones and how many of those were launched.
+    fn start_programs(&self) -> (Vec<usize>, Vec<usize>, usize) {
+        let State { launches, app_index, config, .. } = self;
         let pinned = launches.pinned(app_index);
         let count = config.startmenu_programs as usize;
         let (frequent, launched) = frequent_rows(
@@ -241,6 +222,32 @@ impl State {
             &pinned,
             count,
         );
+        (pinned, frequent, launched)
+    }
+
+    pub(crate) fn want_start_panel_icons(&mut self, scale: i32) {
+        let mut model = StartPanel::new();
+        model.shape = super::start_shape(&self.config);
+        model.text = self.config.theme.text;
+        self.start_places(model.shape, place_px(&model, scale), "");
+        let px = model.icon_px(PROGRAM_ICON, scale);
+        let (pinned, frequent, _) = self.start_programs();
+        for i in pinned.into_iter().chain(frequent) {
+            self.icons.get_unread(self.app_index[i].listed_icon(), px);
+        }
+    }
+
+    pub(super) fn list_start_programs(&mut self) {
+        let Some(scale) = self.start_panel_scale() else {
+            return;
+        };
+        self.launches.find_browser(&self.mime_lists.get(), &self.app_index);
+        let (pinned, frequent, launched) = self.start_programs();
+        let State { start_panel, app_index, app_files, icons, config, recent, jump_pins, .. } =
+            self;
+        let Some(v) = start_panel.as_mut() else {
+            return;
+        };
         let programs: Vec<usize> = pinned.iter().chain(&frequent).copied().collect();
         let lists = v.model.shape == Shape::Glass;
         // Blue's and Onyx's pinned rows carry a grey second line.
