@@ -710,7 +710,9 @@ impl DiskUsage {
             return Reply::none();
         };
         let pointed = match &ev {
-            Event::Pointer(PointerInput::Motion { x, y }) => c.point(*x, *y, ctx.forms().text),
+            Event::Pointer(PointerInput::Motion { x, y }) => {
+                c.point(*x, *y, &ctx.text, ctx.form_units().px(ctx.base_px()))
+            }
             _ => false,
         };
         let out = repriseapp::keys::dialog_input(&mut c.form, &ev, ctx);

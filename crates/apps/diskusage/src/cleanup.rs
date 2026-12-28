@@ -6,12 +6,13 @@ use repriseapp::{Poster, Waker};
 use reprisefs::cleanup::{Cache, Found, JOURNAL_DAYS, Packages, Part, Places, Uncleaned};
 use reprisefs::props::short_size;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{BAND_ABOVE, CANCEL, Control, Form, Item, OK};
+use reprisekit::controls::form::{self, BAND_ABOVE, CANCEL, Control, Form, Item, OK};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Rect;
-use reprisekit::theme::TextUnits;
+use reprisekit::text::TextRenderer;
 use reprisekit::tr;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
@@ -220,9 +221,11 @@ impl Cleanup {
         );
         items.push(Item::push_button(CANCEL, w - BUTTON_W - 8, by, &reprisekit::kit_tr!("cancel")));
         let described = parts.get(on).map_or(Part::RecycleBin, |(p, _)| *p);
-        let mut form = Form::new(items);
+        let mut form = Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |form, _| {
+            (CLIENT_W, form.item(CANCEL).map_or(0, |it| it.rect.bottom()) + 8)
+        }));
         let band_y = by - BAND_ABOVE;
-        form.band = Some(Rect::new(0, band_y, w, h - band_y));
+        form.band = banded.then(|| Rect::new(0, band_y, w, h - band_y));
         let mut c = Cleanup {
             form,
             banded,
@@ -428,12 +431,11 @@ impl Cleanup {
     }
 
     /// Takes a greyed row too; true when the description changed.
-    pub fn point(&mut self, x: i32, y: i32, u: TextUnits) -> bool {
-        let (top, row_h) = (u.len(LIST_Y) + 2, u.len(listbox::ROW_H));
-        let foot = top + u.len(list_h(self.parts.len())) - 4;
-        let inside = (u.len(MARGIN)..u.len(CLIENT_W - MARGIN)).contains(&x);
-        let row = (inside && (top..foot).contains(&y))
-            .then(|| ((y - top) / row_h) as usize + self.list().top);
+    pub fn point(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
+        let row = match self.form.hit(x, y, text, px).map(|h| h.part) {
+            Some(form::Part::List(listbox::Hit::Row(i) | listbox::Hit::Check(i))) => Some(i),
+            _ => None,
+        };
         match row.and_then(|i| self.part_at(i)) {
             Some(p) if p != self.described => {
                 self.described = p;
