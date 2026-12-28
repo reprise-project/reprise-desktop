@@ -2960,25 +2960,28 @@ fn a_merge_paste_names_the_folder_it_cannot_read_by_its_path_under_the_folder() 
 }
 
 #[test]
-fn a_copied_read_only_folder_keeps_its_mode() {
-    let t = tempfile::tempdir().unwrap();
-    let src = t.path().join("Module");
-    src.file("locked/inner/a.txt", "a");
-    fs::set_permissions(src.join("locked/inner"), fs::Permissions::from_mode(0o555)).unwrap();
-    fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
-    let dest = t.path().join("Copy");
-    copy_dir_all(&src, &dest).unwrap();
-    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode(&dest.join("locked")), 0o555);
-    assert_eq!(mode(&dest.join("locked/inner")), 0o555);
-    assert_eq!(fs::read_to_string(dest.join("locked/inner/a.txt")).unwrap(), "a");
-    for p in [
-        src.join("locked"),
-        src.join("locked/inner"),
-        dest.join("locked"),
-        dest.join("locked/inner"),
-    ] {
-        fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
+fn a_copied_read_only_folder_keeps_its_mode_but_off_a_disc() {
+    for (disc, folder, file) in [(false, 0o555, 0o444), (true, 0o755, 0o644)] {
+        let t = tempfile::tempdir().unwrap();
+        let src = t.path().canonicalize().unwrap().join("Module");
+        src.file("locked/inner/a.txt", "a");
+        let closed = ["locked/inner/a.txt", "locked/inner", "locked"];
+        for (name, mode) in closed.iter().zip([0o444, 0o555, 0o555]) {
+            fs::set_permissions(src.join(name), fs::Permissions::from_mode(mode)).unwrap();
+        }
+        if disc {
+            closed[1..].iter().for_each(|name| on_share(&src.join(name), Share::Disc));
+        }
+        let dest = t.path().join("Copy");
+        copy_dir_all(&src, &dest).unwrap();
+        let mode = |name| fs::metadata(dest.join(name)).unwrap().permissions().mode() & 0o777;
+        assert_eq!(closed.map(mode), [file, folder, folder], "disc: {disc}");
+        assert_eq!(fs::read_to_string(dest.join("locked/inner/a.txt")).unwrap(), "a");
+        for p in [&src, &dest] {
+            for name in &closed[1..] {
+                fs::set_permissions(p.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
     }
 }
 

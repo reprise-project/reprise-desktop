@@ -1417,6 +1417,12 @@ fn refill(
     super::sync_written(f)
 }
 
+fn on_a_disc(file: &std::fs::File) -> bool {
+    const UDF_SUPER_MAGIC: u64 = 0x1501_3346;
+    let discs = [libc::ISOFS_SUPER_MAGIC as u64, UDF_SUPER_MAGIC];
+    super::at::fs_type(file).is_ok_and(|fs| discs.contains(&fs))
+}
+
 /// Give the fresh copy `to` the xattrs (with `trust`, the trust marker made anew), mode and times
 /// of the open file or folder `from`; xattrs first, as the mode may drop the write bit. Only a
 /// file's mode must succeed, unless the file system keeps none (`EOPNOTSUPP`: gvfs's FUSE folder
@@ -1443,9 +1449,10 @@ pub(crate) fn copy_meta(
     } else if !from_meta.is_dir() {
         mode.set_mode(mode.mode() & 0o1777);
     }
-    // Archive copies in memory are closed to saves ([`crate::archive::seal`]); this one is not.
+    // Archive copies in memory ([`crate::archive::seal`]) and discs are closed to every write; this
+    // copy is not, or its owner could not even delete it.
     let own = if from_meta.is_dir() { 0o700 } else { 0o600 };
-    if mode.mode() & own != own && crate::archive::sealed_source(from) {
+    if mode.mode() & own != own && (crate::archive::sealed_source(from) || on_a_disc(from)) {
         mode.set_mode(mode.mode() | own);
     }
     match set_mode(to, mode) {
