@@ -19,6 +19,7 @@ use crate::ops::DropOp;
 use reprisekit::controls::replacebox::Answer;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clash {
@@ -97,6 +98,13 @@ impl Seen {
         self.still_as(now) || now.is_some_and(|now| self.renamed(now).is_some())
     }
 
+    /// Whether `now`, which has the same place on the same drive under a new mount, is still this.
+    /// The mount gives other numbers, and exFAT keeps neither the change time nor each nanosecond.
+    fn again(&self, now: &Seen) -> bool {
+        let known = |seen: &Seen| (seen.dir, seen.len, seen.mtime.0);
+        self.dir && now.dir || known(self) == known(now)
+    }
+
     pub fn id(&self) -> (u64, u64) {
         (self.dev, self.ino)
     }
@@ -137,6 +145,9 @@ pub struct Replacing {
     /// Those of `files` whose question said that the one there is deleted for good, by path under
     /// the folder ("" the item itself): every other one goes to the Recycle Bin, or stays.
     pub gone: BTreeSet<PathBuf>,
+    /// What a try of the merge that failed had put there, by path under the folder: a Retry goes
+    /// over it only when it looks like the file its Yes was about.
+    pub landed: Option<Arc<BTreeSet<PathBuf>>>,
     /// Where the links to the put's folder led when the prompt came: the put fails once they lead
     /// elsewhere.
     pub folder: Option<PathBuf>,
@@ -147,6 +158,18 @@ impl Replacing {
     pub(crate) fn for_good(&self) -> Replacing {
         let files = self.files.keys().cloned();
         Replacing { gone: files.chain([PathBuf::new()]).collect(), ..self.clone() }
+    }
+
+    /// This for the item at `at`, whose drive was out since the question and is back.
+    pub(crate) fn on_again(&self, at: &Path) -> Replacing {
+        let again = |seen: &Seen, path: &Path| Seen::of(path).filter(|now| seen.again(now));
+        let files = (self.files.iter())
+            .map(|(under, seen)| (under.clone(), again(seen, &at.join(under)).unwrap_or(*seen)));
+        Replacing {
+            seen: again(&self.seen, at).unwrap_or(self.seen),
+            files: files.collect(),
+            ..self.clone()
+        }
     }
 }
 
@@ -1027,6 +1050,7 @@ mod tests {
         beside: BTreeSet::new(),
         skipped: BTreeSet::new(),
         gone: BTreeSet::new(),
+        landed: None,
         folder: None,
     });
 
@@ -1051,6 +1075,7 @@ mod tests {
             beside: BTreeSet::new(),
             skipped: no.iter().map(PathBuf::from).collect(),
             gone: BTreeSet::new(),
+            landed: None,
             folder: None,
         })
     }

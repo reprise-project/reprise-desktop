@@ -5,6 +5,7 @@ use reprisebus::mutex::lock;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io;
+use std::os::fd::{AsFd, AsRawFd};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -218,6 +219,35 @@ pub(crate) fn drive_gone(dir: &Path) -> Option<io::Error> {
     })
 }
 
+/// Whether the drive of the open folder `dir`, known as `shown`, went away: a Retry in it fails
+/// even once the drive is back, which is another mount.
+pub(super) fn went(dir: impl AsFd, shown: &Path) -> bool {
+    let held = format!("/proc/self/fd/{}", dir.as_fd().as_raw_fd());
+    let [held, now] = [Path::new(&held), shown].map(super::fileio::unique_mount_id);
+    drive_away(shown).is_some() || held.zip(now).is_some_and(|(held, now)| held != now)
+}
+
+/// The drive a put goes to, for its answers ([`crate::replace::Replacing::on_again`]).
+pub(crate) struct Answered {
+    dir: PathBuf,
+    mount: Option<u64>,
+    drive: Option<Drive>,
+}
+
+impl Answered {
+    pub(crate) fn into(dir: &Path) -> Answered {
+        let drive = Drive::of(dir).ok().filter(|drive| !drive.id.is_empty());
+        Answered { dir: dir.to_path_buf(), mount: super::fileio::unique_mount_id(dir), drive }
+    }
+
+    /// Whether the drive was out since, and the same one is back at its place.
+    pub(crate) fn is_back(&self) -> bool {
+        super::fileio::unique_mount_id(&self.dir) != self.mount
+            && self.drive.is_some()
+            && Drive::of(&self.dir).ok() == self.drive
+    }
+}
+
 /// What a move leaves of `src`, whose copy landed in `dir`, when a drive of the two is [`unplugged`].
 pub(crate) fn kept_original(src: &Path, dir: &Path) -> Option<LeftOut> {
     let drive = [Some(dir), src.parent()].into_iter().flatten().find_map(unplugged)?;
@@ -240,7 +270,6 @@ impl Drive {
 
     /// Opening `dir` mounted what an automount point stands for.
     fn holding(dir: &std::fs::File) -> io::Result<Drive> {
-        use std::os::fd::AsRawFd;
         let unknown = || io::Error::other("the mount table does not list it");
         let dot = format!("/proc/self/fd/{}/.", dir.as_raw_fd());
         let id = mount_of(Path::new(&dot))?.1.ok_or_else(unknown)?;

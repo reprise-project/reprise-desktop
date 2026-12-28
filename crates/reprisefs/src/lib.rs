@@ -249,6 +249,7 @@ pub(crate) mod testfs {
         /// Holds the call named `step` on `path` ([`at`]) until [`let_go`]: one that went out to a
         /// mount that stopped answering, at a point no path lookup reaches.
         pub fn hold(step: &'static str, path: &Path) {
+            REACHED.lock().unwrap().retain(|(s, p)| (*s, p.as_path()) != (step, path));
             HELD.lock().unwrap().push((step, path.to_path_buf()));
         }
 
