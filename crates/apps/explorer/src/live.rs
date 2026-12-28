@@ -311,6 +311,10 @@ impl Explorer {
         if chrome {
             self.rewear_chrome(ctx);
         }
+        let details = self.details_wait && {
+            self.sync_details(ctx);
+            !self.details_wait
+        };
         let menu = match self.popup.take() {
             Some(mut p) => {
                 let px = crate::fileops::menu_icon_px(&ctx.theme);
@@ -324,7 +328,7 @@ impl Explorer {
         let error = (self.error_icon.as_mut()).is_some_and(|s| s.land(&mut ctx.icons))
             | (self.warning_icon.as_mut()).is_some_and(|s| s.land(&mut ctx.icons));
         let others = dialog | error | self.land_sheet_icons(ctx) | self.land_preview_icon(ctx);
-        (listed || tree || chrome || menu, others, broken)
+        (listed || tree || chrome || details || menu, others, broken)
     }
 
     /// `Event::Wake`: the programs' scan, a put, job, tip walk, late listing or search, drive scan, clash check or Folders node read finished, thumbnails arrived, a
@@ -1980,6 +1984,12 @@ pub(crate) mod tests {
         let want = (Some(BACK), (Some(FOLDER), Some(NEXT)), Some(COMPUTER));
         land_until(&mut ex, &mut ctx, |ex| worn(ex) == want);
         assert_eq!(worn(&ex), want);
+
+        // The details pane's icon in a batch of its own.
+        ex.shell_on = true;
+        ex.sync_details(&mut ctx);
+        assert_eq!(mid(&ex.details.facts.icon), Some(0));
+        land_until(&mut ex, &mut ctx, |ex| mid(&ex.details.facts.icon) == Some(FOLDER));
     }
 
     #[test]
