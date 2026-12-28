@@ -154,7 +154,7 @@ impl Settings {
         let read = IO.ask(reprisexdg::worker::WAIT, || {
             repriseconf::statefile::load::<Settings>(&repriseconf::statefile::path("explorer"))
         });
-        read.unwrap_or_default().clamped()
+        read.and_then(Result::ok).unwrap_or_default().clamped()
     }
 
     pub(crate) fn clamped(mut self) -> Settings {
@@ -477,7 +477,7 @@ mod tests {
         save_at(&broken, &saved, s2);
         assert_eq!(*lock(&saved), s0, "nothing was written");
         save_at(&file, &saved, s3.clone());
-        let read = repriseconf::statefile::load::<Settings>(&file);
+        let read = repriseconf::statefile::load::<Settings>(&file).unwrap();
         assert_eq!(read, s3, "the view, the status bar and the width are written");
     }
 
@@ -815,7 +815,7 @@ mod tests {
         b.keep_folder("/f");
         assert!(statefile::save_changes(&path, &b_base, &b));
 
-        let mut back = statefile::load::<Settings>(&path).clamped();
+        let mut back = statefile::load::<Settings>(&path).unwrap().clamped();
         back.follow_folder(Some("/f"));
         let got: Vec<(String, i32)> =
             (back.folder_columns().into_iter()).map(|c| (c.title, c.width)).collect();
@@ -838,13 +838,13 @@ mod tests {
         let mut b = base.clone();
         b.set_hidden(Field::Kind, true);
         assert!(statefile::save_changes(&path, &base, &b));
-        let back = statefile::load::<Settings>(&path).clamped();
+        let back = statefile::load::<Settings>(&path).unwrap().clamped();
         assert_eq!(back.hidden, ["size", "type"]);
 
         let a_base = a.clone();
         a.set_hidden(Field::Size, false);
         assert!(statefile::save_changes(&path, &a_base, &a));
-        let back = statefile::load::<Settings>(&path).clamped();
+        let back = statefile::load::<Settings>(&path).unwrap().clamped();
         assert_eq!(back.hidden, ["type"], "Size shows again; B's Type stays hidden");
     }
 }

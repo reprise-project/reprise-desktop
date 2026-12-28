@@ -2,7 +2,7 @@
 //! Unsandboxed clients send an empty app id and share the "" slot.
 
 use crate::wayland::Target;
-use reprisebus::mutex::lock;
+use repriseconf::statefile;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -10,9 +10,7 @@ fn path() -> PathBuf {
     reprisexdg::state_home().unwrap_or_default().join("reprise-portal").join("lastpick.toml")
 }
 
-fn read(p: &Path) -> BTreeMap<String, String> {
-    std::fs::read_to_string(p).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
-}
+type Picks = BTreeMap<String, String>;
 
 pub fn encode(t: &Target) -> String {
     match t {
@@ -29,24 +27,17 @@ pub fn decode(s: &str) -> Option<Target> {
 }
 
 pub fn load(app_id: &str) -> Option<Target> {
-    read(&path()).get(app_id).and_then(|s| decode(s))
+    let picks: Picks = statefile::load(&path()).unwrap_or_default();
+    decode(picks.get(app_id)?)
 }
 
 pub fn save(app_id: &str, t: &Target) {
     save_to(&path(), app_id, t);
 }
 
-/// Serializes the read-modify-write, so two Starts finishing together each keep their pick.
-static SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 fn save_to(p: &Path, app_id: &str, t: &Target) {
-    let _held = lock(&SAVE);
-    let mut map = read(p);
-    map.insert(app_id.to_string(), encode(t));
-    let text = toml::to_string(&map).expect("strings, numbers and lists");
-    if let Err(e) = reprisefs::ops::write_atomic(p, text.as_bytes()) {
-        log::warn!("lastpick: {}: {e}", p.display());
-    }
+    let pick = Picks::from([(app_id.to_string(), encode(t))]);
+    statefile::save_changes(p, &Picks::new(), &pick);
 }
 
 #[cfg(test)]
@@ -71,7 +62,7 @@ mod tests {
                 s.spawn(move || save_to(p, &format!("app{i}"), &Target::Output(format!("O-{i}"))));
             }
         });
-        let map = read(&p);
+        let map: Picks = statefile::load(&p).unwrap();
         for i in 0..16 {
             assert_eq!(
                 map.get(&format!("app{i}")),

@@ -5523,7 +5523,6 @@ dependencies = [
  "reprisexdg",
  "rustix 1.1.7",
  "serde",
- "toml",
  "zbus 6.9.0",
  "zbus_polkit",
  "zeroize",

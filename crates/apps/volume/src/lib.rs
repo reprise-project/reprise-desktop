@@ -934,7 +934,8 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     let view = if args.iter().any(|a| a == "--record") { View::Recording } else { View::Playback };
     let snapshot = repriseaudio::snapshot_within(repriseapp::listjob::OPEN_WAIT);
     let path = repriseconf::statefile::path("volume");
-    let mut app = Volume::new(view, snapshot, repriseconf::statefile::load(&path));
+    let mut app =
+        Volume::new(view, snapshot, repriseconf::statefile::load(&path).unwrap_or_default());
     app.state_path = Some(path);
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
 }
@@ -1061,7 +1062,7 @@ mod tests {
             ..Snapshot::default()
         };
         let open = || {
-            let state = repriseconf::statefile::load(&path);
+            let state = repriseconf::statefile::load(&path).unwrap();
             let mut v = Volume::new(View::Playback, snap.clone(), state);
             v.state_path = Some(path.clone());
             v

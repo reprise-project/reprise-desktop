@@ -50,9 +50,10 @@ impl Notes {
                 // A new text size comes first as a Resized at the old size.
                 if let Some(n) = self.note_mut(win)
                     && !ctx.maximized
-                    && n.size.client != ctx.size
+                    && let Some(size) = &mut n.size
+                    && size.client != ctx.size
                 {
-                    n.size = Size { client: ctx.size, text_size: ctx.text_size };
+                    *size = Size { client: ctx.size, text_size: ctx.text_size };
                     self.changed(win);
                 }
                 Reply::redraw()
@@ -95,7 +96,7 @@ impl Notes {
             return Reply::redraw();
         }
         if k.mods.ctrl && !k.mods.alt && matches!(k.sym, 0x6e | 0x4e) {
-            let colour = self.note(win).map_or(Colour::default(), |n| n.colour);
+            let colour = self.note(win).map_or(Colour::default(), Note::colour);
             return self.new_note_raised(colour);
         }
         let Some(n) = self.note(win) else {
@@ -165,7 +166,7 @@ impl Notes {
             secret: false,
             read_only: false,
         };
-        let rows = menu_rows(n.colour);
+        let rows = menu_rows(n.colour());
         let menu = editmenu::Menu::open_with(live, rows, at, &ctx.menu_ctx(), by_keyboard);
         self.menu = Some(menu);
         self.menu_win = win;
@@ -181,14 +182,14 @@ impl Notes {
         match step {
             editmenu::Step::Run(cmd) => self.edit_command(win, cmd, ctx),
             editmenu::Step::Extra(MENU_NEW) => {
-                let colour = self.note(win).map_or(Colour::default(), |n| n.colour);
+                let colour = self.note(win).map_or(Colour::default(), Note::colour);
                 self.new_note_raised(colour)
             }
             editmenu::Step::Extra(MENU_DELETE) => self.ask_delete(win),
             editmenu::Step::Extra(i) => match Colour::ALL.get(i) {
                 Some(&c) => {
                     if let Some(n) = self.note_mut(win) {
-                        n.colour = c;
+                        n.colour = Some(c);
                     }
                     self.changed(win);
                     Reply::redraw()
@@ -300,7 +301,7 @@ impl Notes {
                 };
                 let reply = match clicked {
                     Some(Part::New) => {
-                        let colour = n.colour;
+                        let colour = n.colour();
                         self.new_note_raised(colour)
                     }
                     Some(Part::Delete) => self.ask_delete(win),

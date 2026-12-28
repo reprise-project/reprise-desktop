@@ -63,7 +63,7 @@ mod tests {
         let path = dir.path().join("taskmgr.toml");
         std::fs::write(&path, "page = \"later\"\nspeed = \"low\"\n").unwrap();
         assert_eq!(
-            repriseconf::statefile::load::<State>(&path),
+            repriseconf::statefile::load::<State>(&path).unwrap(),
             State { speed: Speed::Low, ..State::default() }
         );
     }

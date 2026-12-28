@@ -92,7 +92,7 @@ impl Paint {
 
     /// Before the window opens.
     pub(crate) fn restore(&mut self) {
-        self.kept = self.read_state(statefile::load).unwrap_or_default();
+        self.kept = self.read_state(statefile::load).and_then(Result::ok).unwrap_or_default();
     }
 
     /// Makes `change`, for this run and later ones.

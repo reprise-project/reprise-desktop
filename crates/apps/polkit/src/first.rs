@@ -1,13 +1,15 @@
 //! The first prompt each user's last conversation reported, so the next box opens on it and a
 //! one-time code asked ahead of the password is typed where it is asked. Kept in
-//! `$XDG_STATE_HOME/reprise/polkit.toml` (0600): prompt text only, never an answer. Until the
-//! file's read lands, every box opens on the password and nothing is learnt.
+//! `$XDG_STATE_HOME/reprise/polkit.toml` (0600): prompt text only, never an answer. After a start
+//! that could not read the file every box opens on the password until its user's prompt is learnt.
 
-use reprisebus::mutex::lock;
 use std::collections::BTreeMap;
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::LazyLock;
 
+use repriseconf::statefile;
 use reprisexdg::worker::{WAIT, Worker};
 
 use crate::helper::Prompt;
@@ -18,7 +20,7 @@ type Users = BTreeMap<String, Prompt>;
 static FILE: LazyLock<Worker> = LazyLock::new(|| Worker::new("polkit-first"));
 
 pub fn path() -> PathBuf {
-    repriseconf::statefile::path("polkit")
+    statefile::path("polkit")
 }
 
 /// Without a path (the tests) nothing is read or written.
@@ -26,53 +28,29 @@ pub fn path() -> PathBuf {
 pub struct FirstPrompts {
     path: Option<PathBuf>,
     users: Users,
-    /// The read that missed its [`WAIT`]. A write before it lands would drop the users the file
-    /// holds.
-    unread: Option<Arc<Mutex<Option<Users>>>>,
 }
 
 impl FirstPrompts {
     pub fn load(path: PathBuf) -> FirstPrompts {
-        FirstPrompts::load_on(path, &FILE)
-    }
-
-    fn load_on(path: PathBuf, reads: &Worker) -> FirstPrompts {
-        let slot = Arc::new(Mutex::new(None));
-        let landing = slot.clone();
         let file = path.clone();
-        let read = move || repriseconf::statefile::load(&file);
-        let late = move |users| *lock(&landing) = Some(users);
-        let (users, unread) = match reads.ask_or_leave("load", WAIT, read, late) {
-            Some(users) => (users, None),
-            None => {
-                log::warn!("{} does not answer; boxes open on the password", path.display());
-                (Users::new(), Some(slot))
-            }
-        };
-        FirstPrompts { path: Some(path), users, unread }
+        let read = FILE.ask(WAIT, move || statefile::load(&file));
+        if read.is_none() {
+            log::warn!("{} does not answer; boxes open on the password", path.display());
+        }
+        let users = read.and_then(Result::ok).unwrap_or_default();
+        FirstPrompts { path: Some(path), users }
     }
 
     /// The prompt a box for `user` opens on.
     pub fn get(&self, user: &str) -> Prompt {
-        let landed = (self.unread.as_ref()).and_then(|slot| {
-            let landed = lock(slot);
-            landed.as_ref()?.get(user).cloned()
-        });
-        (landed.or_else(|| self.users.get(user).cloned())).unwrap_or_else(Prompt::password)
+        self.users.get(user).cloned().unwrap_or_else(Prompt::password)
     }
 
-    /// Nothing is learnt before the file's read lands.
     pub fn learn(&mut self, user: &str, prompt: &Prompt) {
-        if let Some(slot) = &self.unread {
-            match lock(slot).take() {
-                Some(users) => self.users = users,
-                None => return,
-            }
-            self.unread = None;
-        }
         if self.get(user) == *prompt {
             return;
         }
+        let was = self.users.clone();
         if *prompt == Prompt::password() {
             self.users.remove(user);
         } else {
@@ -81,11 +59,14 @@ impl FirstPrompts {
         let Some(path) = self.path.clone() else {
             return;
         };
-        let text = toml::to_string(&self.users).expect("strings, numbers and lists");
+        let now = self.users.clone();
         // Off the UI thread: the write syncs the file and its directory.
         drop(FILE.send(move || {
-            if let Err(e) = reprisefs::ops::write_private(&path, text.as_bytes()) {
-                log::warn!("{}: could not remember the prompt: {e}", path.display());
+            // The first write makes the file under the umask.
+            if statefile::save_changes(&path, &was, &now)
+                && let Err(e) = std::fs::set_permissions(&path, Permissions::from_mode(0o600))
+            {
+                log::warn!("{} stays open to other accounts: {e}", path.display());
             }
         }));
     }
@@ -100,7 +81,6 @@ impl FirstPrompts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn code() -> Prompt {
         Prompt { text: "Verification code:".into(), echo: false }
@@ -115,28 +95,19 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_does_not_answer_opens_boxes_on_the_password_until_its_read_lands() {
-        let dir = scratch("late");
+    fn a_prompt_learnt_after_a_failed_read_is_kept_beside_those_in_the_file() {
+        let dir = scratch("unread");
         let path = dir.join("polkit.toml");
         let mut first = FirstPrompts::load(path.clone());
         first.learn("alice", &code());
         first.wait();
-        let reads = Worker::new("test");
-        let go = reprisebus::testbus::held(&reads);
-        let mut late = FirstPrompts::load_on(path.clone(), &reads);
-        assert_eq!(late.get("alice"), Prompt::password());
-        late.learn("bob", &code());
-        late.wait();
-        assert_eq!(FirstPrompts::load(path.clone()).get("alice"), code(), "nothing written");
-
-        go.send(()).unwrap();
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while late.get("alice") != code() {
-            assert!(std::time::Instant::now() < until, "the read never landed");
-            std::thread::yield_now();
-        }
-        late.learn("bob", &code());
-        late.wait();
+        let mode = |mode| std::fs::set_permissions(&path, Permissions::from_mode(mode)).unwrap();
+        mode(0o000);
+        let mut unread = FirstPrompts::load(path.clone());
+        assert_eq!(unread.get("alice"), Prompt::password());
+        mode(0o600);
+        unread.learn("bob", &code());
+        unread.wait();
         let again = FirstPrompts::load(path);
         assert_eq!((again.get("alice"), again.get("bob")), (code(), code()));
         let _ = std::fs::remove_dir_all(dir);

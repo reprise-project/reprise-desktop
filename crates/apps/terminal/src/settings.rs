@@ -284,7 +284,7 @@ pub fn state_path() -> PathBuf {
 
 impl State {
     pub fn load(path: &Path) -> State {
-        let state: State = repriseconf::statefile::load(path);
+        let state: State = repriseconf::statefile::load(path).unwrap_or_default();
         State {
             window: state
                 .window

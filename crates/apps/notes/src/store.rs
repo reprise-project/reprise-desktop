@@ -30,7 +30,8 @@ impl Size {
 pub struct Saved {
     pub id: String,
     pub text: String,
-    pub colour: Colour,
+    /// None, and no `size`, when its `.note` was not read: a write leaves there what is None here.
+    pub colour: Option<Colour>,
     pub size: Option<Size>,
 }
 
@@ -54,8 +55,13 @@ pub fn load(dir: &Path) -> Vec<Saved> {
                 return None;
             }
             let text = std::fs::read_to_string(&path).ok()?;
-            let meta = std::fs::read_to_string(path.with_extension("note")).unwrap_or_default();
-            let (colour, size) = parse_meta(&meta);
+            let (colour, size) = match read_meta(&path.with_extension("note")) {
+                Ok((colour, size)) => (Some(colour), size),
+                Err(e) => {
+                    log::warn!("note {id} shows without its colour and size: {e}");
+                    (None, None)
+                }
+            };
             Some(Saved { id, text, colour, size })
         })
         .collect();
@@ -68,10 +74,15 @@ pub fn write(dir: &Path, note: &Saved) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     let path = dir.join(format!("{}.txt", note.id));
     reprisefs::ops::write_private(&path, note.text.as_bytes())?;
-    reprisefs::ops::write_private(
-        &path.with_extension("note"),
-        meta_text(note.colour, note.size).as_bytes(),
-    )
+    let Some(colour) = note.colour else {
+        return Ok(());
+    };
+    let path = path.with_extension("note");
+    let size = match note.size {
+        None => read_meta(&path)?.1,
+        size => size,
+    };
+    reprisefs::ops::write_private(&path, meta_text(colour, size).as_bytes())
 }
 
 pub fn remove(dir: &Path, id: &str) {
@@ -96,6 +107,16 @@ fn meta_text(colour: Colour, size: Option<Size>) -> String {
         out.push_str(&format!("width = {w}\nheight = {h}\ntext_size = {text_size}\n"));
     }
     out
+}
+
+/// The defaults for a file that is missing or not UTF-8.
+fn read_meta(path: &Path) -> io::Result<(Colour, Option<Size>)> {
+    match std::fs::read_to_string(path) {
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidData) => {
+            Ok(parse_meta(""))
+        }
+        read => read.map(|text| parse_meta(&text)),
+    }
 }
 
 fn parse_meta(text: &str) -> (Colour, Option<Size>) {
@@ -162,13 +183,13 @@ mod tests {
             Saved {
                 id: new_id(1_700_000_000_000, |_| false),
                 text: "Milk\n\tEggs\nüber".into(),
-                colour: Colour::Pink,
+                colour: Some(Colour::Pink),
                 size: Some(Size { client: (240, 180), text_size: 150 }),
             },
             Saved {
                 id: new_id(1_700_000_000_001, |_| false),
                 text: String::new(),
-                colour: Colour::Yellow,
+                colour: Some(Colour::Yellow),
                 size: None,
             },
         ];
@@ -186,8 +207,8 @@ mod tests {
     fn a_note_and_its_folder_are_their_owners_alone_also_when_they_were_open_before() {
         let home = tempfile::tempdir().unwrap();
         let dir = home.path().join("notes");
-        let note =
-            Saved { id: "1".into(), text: "PIN".into(), colour: Colour::default(), size: None };
+        let colour = Some(Colour::default());
+        let note = Saved { id: "1".into(), text: "PIN".into(), colour, size: None };
         let paths = [dir.clone(), dir.join("1.txt"), dir.join("1.note")];
         let modes = || {
             let mode = |p: &std::path::PathBuf| p.metadata().unwrap().permissions().mode() & 0o777;
@@ -213,10 +234,10 @@ mod tests {
         std::fs::write(dir.path().join("3.note"), "colour = teal\nwidth = -4\n").unwrap();
         let got = load(dir.path());
         assert_eq!(got.len(), 2);
-        assert_eq!((got[0].colour, got[0].size), (Colour::Yellow, None));
+        assert_eq!((got[0].colour, got[0].size), (Some(Colour::Yellow), None));
         assert_eq!(
             (got[1].colour, got[1].size),
-            (Colour::Yellow, None),
+            (Some(Colour::Yellow), None),
             "an unknown colour and a bad size fall back"
         );
     }

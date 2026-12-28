@@ -97,7 +97,7 @@ impl Calculator {
     }
 
     fn restore(&mut self, path: PathBuf) {
-        let k: Kept = repriseconf::statefile::load(&path);
+        let k: Kept = repriseconf::statefile::load(&path).unwrap_or_default();
         let mode = if k.scientific { Mode::Scientific } else { Mode::Standard };
         self.calc.set_mode(mode);
         self.history = k.history;

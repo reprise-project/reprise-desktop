@@ -51,8 +51,9 @@ struct Note {
     win: WinId,
     edit: MultiEdit,
     view: View,
-    colour: Colour,
-    size: Size,
+    /// None until one is picked, and `size` to the end, for a note whose `.note` was not read.
+    colour: Option<Colour>,
+    size: Option<Size>,
     strip: Strip,
     /// Where the held selection drag's pointer last was; ticks scroll from there.
     dragging: Option<(i32, i32)>,
@@ -85,12 +86,11 @@ struct NoteShown {
 
 impl Note {
     fn saved(&self) -> Saved {
-        Saved {
-            id: self.id.clone(),
-            text: self.edit.text(),
-            colour: self.colour,
-            size: Some(self.size),
-        }
+        Saved { id: self.id.clone(), text: self.edit.text(), colour: self.colour, size: self.size }
+    }
+
+    fn colour(&self) -> Colour {
+        self.colour.unwrap_or_default()
     }
 
     fn is_empty(&self) -> bool {
@@ -236,7 +236,7 @@ impl Notes {
             edit: MultiEdit::new(&s.text),
             view: View::default(),
             colour: s.colour,
-            size: s.size.unwrap_or(NEW_NOTE),
+            size: s.colour.map(|_| s.size.unwrap_or(NEW_NOTE)),
             strip: Strip::default(),
             dragging: None,
             thumb: ThumbDrag::default(),
@@ -281,7 +281,7 @@ impl Notes {
     /// Written at once, so it is kept even if nothing is typed.
     fn new_note(&mut self, colour: Colour) -> WinId {
         let id = self.fresh_id();
-        let win = self.add(Saved { id, text: String::new(), colour, size: None });
+        let win = self.add(Saved { id, text: String::new(), colour: Some(colour), size: None });
         self.write(win);
         win
     }
@@ -457,7 +457,7 @@ impl Notes {
             if req.action.as_ref().is_some_and(|(a, _)| a == RESTORE_ACTION) {
                 continue;
             }
-            let colour = self.notes.last().map_or(Colour::default(), |n| n.colour);
+            let colour = self.notes.last().map_or(Colour::default(), Note::colour);
             let win = self.new_note(colour);
             reply = Reply { activate: Some((win, req.handoff)), ..Reply::redraw_all() };
         }
@@ -491,7 +491,7 @@ impl Notes {
         let caret = reprisekit::textedit::Caret::new(ctx.theme.active, ctx.caret_on);
         Some(NoteShown {
             edit: multiedit::shown(&ctx.text, &self.metrics, &n.edit, n.view, &el, caret, 1),
-            colour: n.colour,
+            colour: n.colour(),
             strip: n.strip,
             menu: self.menu_on(win),
         })
@@ -525,9 +525,9 @@ impl Notes {
         let light = (self.light_theme)();
         let theme = light.as_ref().unwrap_or(&ctx.theme);
         let look = theme.look.at_scale(c.scale());
-        let cs = stickynote::scheme(&theme.colors, n.colour);
+        let cs = stickynote::scheme(&theme.colors, n.colour());
         let paint = Paint { s: 1, cs: &cs, look: &look, ..ctx.theme.paint() };
-        stickynote::draw(c, &paint, Notes::client(ctx), n.colour, n.strip);
+        stickynote::draw(c, &paint, Notes::client(ctx), n.colour(), n.strip);
         let el = self.edit_layout(n, ctx);
         multiedit::draw(
             c,
@@ -602,7 +602,7 @@ impl App for Notes {
             .map(|n| Child {
                 id: n.win,
                 title: n.title(),
-                size: n.size.at(ctx.text_size),
+                size: n.size.unwrap_or(NEW_NOTE).at(ctx.text_size),
                 fixed: false,
                 modal: false,
             })

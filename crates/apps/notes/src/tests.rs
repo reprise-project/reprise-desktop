@@ -38,7 +38,7 @@ fn a_blink_draws_the_notes_caret_alone() {
         let win = n.add(Saved {
             id: "1".into(),
             text: "Milk and apples".into(),
-            colour: Colour::Yellow,
+            colour: Some(Colour::Yellow),
             size: None,
         });
         let (whole, blink) = repriseapp::check_blink_for_tests(&mut n, win, &mut ctx);
@@ -58,7 +58,7 @@ fn typing_draws_the_lines_it_changes() {
             let win = n.add(Saved {
                 id: "1".into(),
                 text: "Milk\nApples and a line that wraps in the note\nTea".into(),
-                colour: Colour::Yellow,
+                colour: Some(Colour::Yellow),
                 size: None,
             });
             let window = NOTE_SIZE.0 * NOTE_SIZE.1;
@@ -152,7 +152,7 @@ fn a_shift_press_selects_from_the_caret() {
     let win = n.add(Saved {
         id: "1".into(),
         text: "milk and apples".into(),
-        colour: Colour::Yellow,
+        colour: Some(Colour::Yellow),
         size: None,
     });
     let r = n.edit_layout(&n.notes[0], &ctx).inner;
@@ -176,8 +176,12 @@ fn a_shift_press_selects_from_the_caret() {
 fn alt_and_a_letter_types_nothing() {
     let mut ctx = test_ctx();
     let mut n = Notes::new(None, false);
-    let win =
-        n.add(Saved { id: "1".into(), text: "milk".into(), colour: Colour::Yellow, size: None });
+    let win = n.add(Saved {
+        id: "1".into(),
+        text: "milk".into(),
+        colour: Some(Colour::Yellow),
+        size: None,
+    });
     let key = |alt: bool| {
         Event::Key(KeyInput {
             sym: 'z' as u32,
@@ -289,7 +293,7 @@ fn kept_notes_come_back_with_their_text_colour_size_and_own_place() {
             &Saved {
                 id: id.into(),
                 text: text.into(),
-                colour,
+                colour: Some(colour),
                 size: Some(Size { client: (300, 220), text_size: 0 }),
             },
         )
@@ -302,9 +306,35 @@ fn kept_notes_come_back_with_their_text_colour_size_and_own_place() {
     assert_eq!(titles, ["one", "two"]);
     assert!(kids.iter().all(|k| k.size == (300, 220)));
     assert_eq!(n.notes[1].edit.text(), "two\nlines");
-    assert_eq!(n.notes[1].colour, Colour::Blue);
+    assert_eq!(n.notes[1].colour(), Colour::Blue);
     assert_eq!(n.place_tag(kids[0].id).as_deref(), Some("note-1"));
     assert_eq!(n.place_tag(kids[1].id).as_deref(), Some("note-2"));
+}
+
+#[test]
+fn a_note_file_that_was_not_read_keeps_all_but_the_colour_picked_since() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let (colour, size) = (Some(Colour::Pink), Some(Size { client: (300, 220), text_size: 100 }));
+    let note = Saved { id: "1".into(), text: "one".into(), colour, size };
+    store::write(dir.path(), &note).unwrap();
+    let file = dir.path().join("1.note");
+    let mode = |mode| std::fs::set_permissions(&file, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o000);
+    let mut n = started(dir.path());
+    let win = n.notes[0].win;
+    n.event(win, typed("!"), &mut ctx);
+    ctx.size = (260, 240);
+    n.event(win, Event::Resized, &mut ctx);
+    n.save_due(later());
+    mode(0o600);
+    let written = Saved { text: n.notes[0].edit.text(), ..note };
+    assert_ne!(written.text, "one");
+    assert_eq!(kept(dir.path()), std::slice::from_ref(&written));
+    n.event(win, press(60, 80, BTN_RIGHT), &mut ctx);
+    n.event(win, char_key('g'), &mut ctx);
+    n.save_due(later());
+    assert_eq!(kept(dir.path()), [Saved { colour: Some(Colour::Green), ..written }]);
 }
 
 #[test]
@@ -362,9 +392,9 @@ fn the_colour_rows_mark_the_notes_colour_and_a_pick_recolours_it() {
     );
     n.event(win, char_key('g'), &mut ctx);
     assert!(n.menu.is_none());
-    assert_eq!(n.notes[0].colour, Colour::Green);
+    assert_eq!(n.notes[0].colour(), Colour::Green);
     n.save_due(later());
-    assert_eq!(kept(dir.path())[0].colour, Colour::Green);
+    assert_eq!(kept(dir.path())[0].colour, Some(Colour::Green));
 }
 
 #[test]
@@ -377,7 +407,7 @@ fn the_menus_new_note_and_delete_note_rows_run_under_the_separator() {
     n.event(win, press(60, 80, BTN_RIGHT), &mut ctx);
     let asked = n.event(win, char_key('n'), &mut ctx);
     assert_eq!(asked.handoffs, 1, "New Note asks for a token");
-    assert_eq!(n.notes[0].colour, Colour::Yellow);
+    assert_eq!(n.notes[0].colour(), Colour::Yellow);
     n.event(win, press(60, 80, BTN_RIGHT), &mut ctx);
     n.event(win, char_key('o'), &mut ctx);
     assert!(n.notes[0].asks.win().is_some());
@@ -418,13 +448,13 @@ fn plus_opens_a_note_in_the_same_colour_and_ctrl_n_too() {
     let mut ctx = test_ctx();
     let mut n = started(dir.path());
     let win = n.notes[0].win;
-    n.notes[0].colour = Colour::Pink;
+    n.notes[0].colour = Some(Colour::Pink);
     let asked = click(&mut n, win, (8, 8), &mut ctx);
     assert_eq!(asked.handoffs, 1, "a token on the click");
     assert_eq!(n.notes.len(), 1, "the note waits for it");
     let handed = n.event(MAIN, Event::Handoff(instance::Handoff::default()), &mut ctx);
     assert_eq!(n.notes.len(), 2);
-    assert_eq!(n.notes[1].colour, Colour::Pink);
+    assert_eq!(n.notes[1].colour(), Colour::Pink);
     assert_eq!(handed.activate.map(|(w, _)| w), Some(n.notes[1].win));
     n.event(win, press(60, 80, BTN_RIGHT), &mut ctx);
     let menu = n.menu.take().expect("a right-click opens the menu");
@@ -536,7 +566,7 @@ fn long_note_in(theme: Theme, scale: i32, light: fn() -> Option<Theme>) -> Canva
     let win = n.add(Saved {
         id: "1".into(),
         text: format!("{PARAGRAPH}\n\n{PARAGRAPH}\n\n{PARAGRAPH}"),
-        colour: Colour::Yellow,
+        colour: Some(Colour::Yellow),
         size: None,
     });
     n.event(win, edit_key(keysym::END, EditKey::End { select: false }), &mut ctx);
@@ -612,8 +642,12 @@ const PARAGRAPH: &str = "Call the plumber about the sink before Friday, and ask 
 fn a_long_paragraph_wraps_and_rewraps_when_the_note_is_resized() {
     let mut ctx = test_ctx();
     let mut n = Notes::new(None, false);
-    let win =
-        n.add(Saved { id: "1".into(), text: PARAGRAPH.into(), colour: Colour::Yellow, size: None });
+    let win = n.add(Saved {
+        id: "1".into(),
+        text: PARAGRAPH.into(),
+        colour: Some(Colour::Yellow),
+        size: None,
+    });
     let rows = |n: &Notes, ctx: &Ctx| {
         let lay = n.edit_layout(n.note(win).unwrap(), ctx);
         assert_eq!(lay.hscroll, None);
@@ -648,7 +682,7 @@ fn wake_until(n: &mut Notes, what: &str, done: impl Fn(&Notes, &Reply) -> bool) 
 }
 
 fn keep(dir: &Path, id: &str, text: &str) {
-    let saved = Saved { id: id.into(), text: text.into(), colour: Colour::Green, size: None };
+    let saved = Saved { id: id.into(), text: text.into(), colour: Some(Colour::Green), size: None };
     store::write(dir, &saved).unwrap();
 }
 
@@ -844,7 +878,7 @@ fn a_held_scroll_arrow_goes_on_until_the_release() {
     let mut ctx = test_ctx();
     let mut n = Notes::new(None, false);
     let text = "milk\n".repeat(200);
-    let win = n.add(Saved { id: "1".into(), text, colour: Colour::Yellow, size: None });
+    let win = n.add(Saved { id: "1".into(), text, colour: Some(Colour::Yellow), size: None });
     let sb = n.edit_layout(n.note(win).unwrap(), &ctx).vscroll.expect("200 lines overflow");
     let (x, y) = (sb.x + 3, sb.bottom() - 3);
     n.note_mut(win).unwrap().view.top = 0;
