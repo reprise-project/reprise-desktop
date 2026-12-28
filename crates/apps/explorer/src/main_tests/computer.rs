@@ -1,4 +1,5 @@
 use super::*;
+use crate::dialogs::Dialog;
 use crate::place::DeviceName;
 use crate::props_dialog::tests::drive_sheet;
 use reprisebus::testsession::TestDir as _;
@@ -1416,8 +1417,9 @@ struct StickState {
     /// Each PowerOff waits until this is cleared.
     held: bool,
     powered_off: Vec<&'static str>,
-    /// Mount puts the folder `STICK.out` here back as `STICK`.
+    /// Mount puts the folder `STICK.out` here back as `STICK`, a read-only one `STICK.ro`.
     mount_in: std::path::PathBuf,
+    mounts: Vec<std::path::PathBuf>,
 }
 
 struct StickDrive(std::sync::Arc<std::sync::Mutex<StickState>>, &'static str);
@@ -1465,6 +1467,8 @@ impl Stick {
                 .into(),
             );
         }
+        let mounts: Vec<Vec<u8>> =
+            st.mounts.iter().map(|m| [m.as_os_str().as_encoded_bytes(), b"\0"].concat()).collect();
         let block = props(vec![
             ("Device", bytes("/dev/sdz1")),
             ("Drive", object(&format!("{STICK_DRIVES}/{}", st.drive))),
@@ -1483,7 +1487,7 @@ impl Stick {
                 (BLOCK_IFACE.to_string(), block),
                 (
                     FILESYSTEM_IFACE.to_string(),
-                    props(vec![("MountPoints", var(Value::from(Vec::<Vec<u8>>::new())))]),
+                    props(vec![("MountPoints", var(Value::from(mounts)))]),
                 ),
             ]
             .into(),
@@ -1507,10 +1511,11 @@ impl StickBlock {
     /// Fails without a folder to mount.
     fn mount(
         &self,
-        _options: std::collections::HashMap<String, zbus::OwnedVariant>,
+        options: std::collections::HashMap<String, zbus::OwnedVariant>,
     ) -> zbus::fdo::Result<String> {
         let dir = self.0.lock().unwrap().mount_in.clone();
-        std::fs::rename(dir.join("STICK.out"), dir.join("STICK"))
+        let ro = options.get("options").is_some_and(|o| **o == zbus::Variant::from("ro"));
+        std::fs::rename(dir.join(if ro { "STICK.ro" } else { "STICK.out" }), dir.join("STICK"))
             .map_err(|_| zbus::fdo::Error::Failed("wrong fs type, bad superblock".into()))?;
         Ok(dir.join("STICK").display().to_string())
     }
@@ -1560,6 +1565,7 @@ fn stick_service() -> StickService {
         held: false,
         powered_off: Vec::new(),
         mount_in: Default::default(),
+        mounts: Vec::new(),
     }));
     let (service, client) = zbus::block_on(async {
         let mut service = zbus::connection::Builder::address(bus.1.as_str())
@@ -1726,9 +1732,110 @@ fn retry_mounts_the_stick_of_the_job_that_was_put_back_in_and_no_other() {
         wake_until(&mut ex, &mut ctx, |ex| holds(ex) || !ex.busy());
         let seen = (t.path().join("STICK").exists(), holds(&ex));
         assert_eq!(seen, (mounts, !mounts), "{job}, {back}, drives first {drives_first}");
-        let check = matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. })
-            if text.contains("check it for errors"));
-        assert_eq!(check, fs == "ntfs", "{job}, {back}, drives first {drives_first}");
+        let offered = matches!(ex.dialog(), Some(Dialog::Question { .. }));
+        assert_eq!(offered, fs == "ntfs", "{job}, {back}, drives first {drives_first}");
+    }
+}
+
+#[test]
+fn a_drive_that_mounts_only_read_only_opens_so_when_told_to() {
+    use reprisekit::controls::msgbox::button_id;
+    let stick = stick_service();
+    let damaged = "The file system on this drive is damaged";
+    for (fs, answer, folder, opens, said) in [
+        ("ntfs", Some(0), "STICK.ro", true, None),
+        ("ntfs", Some(1), "STICK.ro", false, None),
+        ("ntfs", Some(0), "none", false, Some(damaged)),
+        ("vfat", None, "STICK.ro", false, Some(damaged)),
+    ] {
+        let t = tempfile::tempdir().expect("a temp dir");
+        t.folder(folder);
+        stick.state.lock().unwrap().mount_in = t.path().to_path_buf();
+        let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
+        ex.udisks = Some(Udisks::on(stick.client.clone()));
+        let volume = Volume { fs_type: fs.into(), ..stick_volume("Stick", "uuid-stick") };
+        ex.mount_and_open(volume, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        let offered = matches!(ex.dialog(), Some(Dialog::Question { .. }));
+        assert_eq!(offered, answer.is_some(), "{fs}");
+        assert_eq!(ex.warning_icon().is_some(), offered, "{fs}");
+        assert!(!t.path().join("STICK").exists(), "{fs}: nothing mounts unasked");
+        if let Some(i) = answer {
+            let press = reprisekit::controls::form::Event::Pressed(button_id(i));
+            ex.dialog_outcome(press, &mut ctx);
+            wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+        }
+        let here = ex.place == Place::Folder(t.path().join("STICK"));
+        assert_eq!(here, opens, "{fs} {answer:?} {folder}");
+        let text = match ex.dialog() {
+            Some(Dialog::Message { text, .. }) => Some(text.to_string()),
+            _ => None,
+        };
+        assert_eq!(text.is_some(), said.is_some(), "{fs} {answer:?} {folder}: {text:?}");
+        assert!(text.unwrap_or_default().starts_with(said.unwrap_or_default()), "{fs} {folder}");
+    }
+}
+
+#[test]
+fn a_drive_mounted_read_only_says_so_and_refuses_each_change_with_the_reason() {
+    use reprisefs::ops::DropOp;
+    use reprisekit::controls::{dlgtemplate, form};
+    if !reprisebus::testsession::alone_with_mounts() {
+        return;
+    }
+    let (home, drive) = (tempfile::tempdir().expect("a dir"), tempfile::tempdir().expect("a dir"));
+    let at = drive.path();
+    let mount = |args: &[&str]| {
+        let done = std::process::Command::new("mount").args(args).arg(at).status();
+        assert!(done.expect("mount runs").success(), "{args:?}");
+    };
+    mount(&["-t", "tmpfs", "none"]);
+    let (old, new) = (drive.file("a.txt", "a"), home.file("new.txt", "new"));
+    let stick = stick_service();
+    stick.state.lock().unwrap().mounts = vec![at.to_path_buf()];
+    let udisks = Udisks::on(stick.client.clone());
+    let locked = || udisks.snapshot().expect("a snapshot").volumes[0].read_only;
+    assert!(!locked());
+    mount(&["-o", "remount,bind,ro"]);
+    assert!(locked(), "Rename writes no label on it");
+
+    let (mut ctx, mut ex) = folder_window(at);
+    ex.take_folder_free(LIST_WAIT, &mut ctx);
+    assert_eq!(ex.status.panels[0].text, "1 object (Read-only drive)");
+
+    type Change<'a> = &'a dyn Fn(&mut Explorer, &mut Ctx);
+    let changes: [(&str, Change); 5] = [
+        ("copy", &|ex, ctx| {
+            ex.put_all(std::slice::from_ref(&new), at, DropOp::Copy, None, ctx);
+        }),
+        ("move out", &|ex, ctx| {
+            ex.put_all(std::slice::from_ref(&old), home.path(), DropOp::Move, None, ctx);
+        }),
+        ("new folder", &|ex, ctx| {
+            ex.run(Command::NewFolder, ctx);
+        }),
+        ("delete", &|ex, ctx| {
+            ex.run(Command::Delete { erase: false }, ctx);
+            wake_until(ex, ctx, |ex| ex.dialog().is_some());
+            ex.dialog_outcome(form::Event::Pressed(dlgtemplate::BUTTON_IDS[0]), ctx);
+        }),
+        ("rename", &|ex, ctx| {
+            ex.run(Command::Rename, ctx);
+            ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("b.txt", false)));
+            ex.commit_rename(ctx);
+        }),
+    ];
+    for (what, change) in changes {
+        let (mut ctx, mut ex) = folder_window(at);
+        ex.sv.selection.set_only(Some(0));
+        change(&mut ex, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        let text = match ex.dialog() {
+            Some(Dialog::Message { text, .. }) => text.to_string(),
+            Some(Dialog::Confirm(c)) => c.text.to_string(),
+            _ => panic!("{what}: another box"),
+        };
+        assert!(text.contains("is read-only"), "{what}: {text}");
     }
 }
 

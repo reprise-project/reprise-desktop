@@ -140,8 +140,8 @@ pub struct Volume {
     pub system: bool,
     /// `HintAuto`: fine to mount on its own when it appears.
     pub auto: bool,
-    /// `ReadOnly`: the device takes no writes, as a disk image Mount set up does. UDisks2
-    /// answers a relabel of one as done and leaves the label as it was.
+    /// `ReadOnly`, the device takes no writes, as a disk image Mount set up does, or it is mounted
+    /// read-only. UDisks2 answers a relabel of such a device as done and leaves the label.
     pub read_only: bool,
     /// The disk image this user set up the volume's loop device on, the volume itself or a
     /// partition of it.
@@ -737,7 +737,11 @@ async fn run_on(conn: &zbus::Connection, mut post: impl FnMut(Snapshot)) {
 async fn read(conn: &zbus::Connection) -> zbus::Result<Snapshot> {
     let reply =
         conn.call_method(Some(NAME), ROOT, Some(OBJECT_MANAGER), "GetManagedObjects", &()).await?;
-    Ok(fold(&reply.body().deserialize::<Objects>()?))
+    let mut snap = fold(&reply.body().deserialize::<Objects>()?);
+    for v in &mut snap.volumes {
+        v.read_only |= v.mounts.iter().any(|at| crate::props::Mount::by_statfs(at).read_only);
+    }
+    Ok(snap)
 }
 
 #[derive(Clone)]
@@ -808,7 +812,7 @@ impl Udisks {
     }
 
     /// [`Udisks::mount`] read-only.
-    fn mount_read_only(&self, volume: &str) -> Result<PathBuf, Error> {
+    pub fn mount_read_only(&self, volume: &str) -> Result<PathBuf, Error> {
         self.mount_with(volume, HashMap::from([("options", Variant::from("ro"))]))
     }
 
@@ -1247,6 +1251,12 @@ const DAMAGED: [&str; 6] = [
     "structure needs cleaning",
     "unknown filesystem type",
 ];
+/// Whether a read-only mount can open `v`, which [`Udisks::mount`] refused with `e`: the kernel
+/// refuses NTFS that was not ejected for writing only, and libmount words that as this.
+pub fn opens_read_only(v: &Volume, e: &Error) -> bool {
+    Mounting::of(v) == Mounting::Ntfs && e.message.contains("wrong fs type")
+}
+
 /// The most of UDisks2's own reason shown, in characters.
 const REASON_MAX: usize = 200;
 

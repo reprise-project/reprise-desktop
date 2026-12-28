@@ -846,7 +846,7 @@ impl Explorer {
         })
     }
 
-    fn wear_error_icon(&mut self, ctx: &mut Ctx) {
+    pub(crate) fn wear_error_icon(&mut self, ctx: &mut Ctx) {
         if self.error_icon.is_none() {
             self.error_icon = Some(IconSlot::chrome(&mut ctx.icons, ERROR_ICON, 32));
         }
@@ -1178,7 +1178,8 @@ impl Explorer {
                 icon: match about {
                     crate::shares::Asking::NewEnding(..)
                     | crate::shares::Asking::Discard(_)
-                    | crate::shares::Asking::OpenMany(..) => self.warning_icon(),
+                    | crate::shares::Asking::OpenMany(..)
+                    | crate::shares::Asking::ReadOnly(_) => self.warning_icon(),
                     _ => self.error_icon(),
                 },
                 buttons: choices.clone(),
@@ -1902,7 +1903,8 @@ impl Explorer {
                     crate::shares::Asking::Disconnect(_)
                     | crate::shares::Asking::Eject(_)
                     | crate::shares::Asking::Discard(_)
-                    | crate::shares::Asking::OpenMany(..),
+                    | crate::shares::Asking::OpenMany(..)
+                    | crate::shares::Asking::ReadOnly(_),
                 ..
             } => Reply::none(),
         };

@@ -24,6 +24,8 @@ mount-body = Mount it to use the files on it.
 mount-and-open = Mount and Open
 mount = Mount
 mounted-body = Mounted at { $path }. Click here to open it.
+# Under the title "Could not mount BACKUP": an NTFS drive that Explorer can still open read-only.
+opens-read-only = The drive was probably unplugged without being ejected first. You can open it read-only from Computer to copy your files off it.
 
 ## A new phone or camera
 new-device = New device: { $name }
