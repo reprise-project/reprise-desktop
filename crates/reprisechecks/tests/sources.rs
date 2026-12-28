@@ -138,8 +138,7 @@ const RULES: &[Rule] = &[
         part: Part::Product,
         under: "src/",
         home: "",
-        // Without its first commands there is no session to keep.
-        right: &[("src/spawn.rs", "    std::thread::spawn(move || {")],
+        right: &[],
         instead: "reprisebus::thread::start, as a refused thread would end the desktop",
     },
     Rule {

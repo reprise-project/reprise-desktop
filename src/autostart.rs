@@ -15,10 +15,12 @@ use crate::spawn::Ended;
 use reprisefs::autostart::{Entry, opens_at_login};
 use reprisefs::subprocess;
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 /// Entries whose job Reprise does itself: they would take geoclue's agent place from the compositor
@@ -50,14 +52,14 @@ fn on_path(program: &str) -> bool {
 
 /// Runs once `WAYLAND_DISPLAY` is exported. The session's units are read after `session_begun`,
 /// which queues their start jobs, or after [`crate::access::BUS_WAIT_AT_MOST`].
-pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, after_crash: bool) {
+pub fn start(state: &mut State, session_begun: Receiver<Infallible>, after_crash: bool) {
     let at_most = crate::access::BUS_WAIT_AT_MOST;
     start_within(state, session_begun, at_most, after_crash);
 }
 
 fn start_within(
     state: &mut State,
-    session_begun: std::thread::JoinHandle<()>,
+    session_begun: Receiver<Infallible>,
     at_most: Duration,
     after_crash: bool,
 ) {
@@ -70,7 +72,7 @@ fn start_within(
     let (read, launch) = (state.helpers.reread, state.helpers.start);
     let state_file = crate::state::path();
     state.spawn_job(move || {
-        if crate::backend::join_until(vec![session_begun], at_most) > 0 {
+        if session_begun.recv_timeout(at_most) == Err(RecvTimeoutError::Timeout) {
             log::warn!(
                 "autostart: the session's units have not begun after {at_most:?}; going on without them"
             );
@@ -514,11 +516,7 @@ mod tests {
             STARTED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             None
         };
-        let stuck = std::thread::spawn(|| {
-            loop {
-                std::thread::park();
-            }
-        });
+        let (_runs, stuck) = std::sync::mpsc::channel();
         start_within(&mut h.state, stuck, Duration::from_millis(20), false);
         h.until("the restore", |s| s.session.started || s.session.held.is_some());
         assert_eq!(STARTED.load(std::sync::atomic::Ordering::SeqCst), 1);
