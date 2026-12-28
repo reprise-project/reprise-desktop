@@ -888,12 +888,13 @@ fn swap_in(
     }
 }
 
-/// Swaps `new` and the file `there`, unless that goes to the bin of a drive without a journal,
-/// where each of the two waits for the one before it.
+/// Swaps `new` and the file `there`, unless that stays on a drive without a journal, in the bin or
+/// as it was unplugged, where each of the two waits for the one before it.
 fn swap(new: &Path, there: &Replace, moved: bool) -> io::Result<()> {
     let dest = there.dest;
     // With the old file under the source's name, a killed move tried again puts it over the new one.
-    match moved || !there.gone && dest.parent().is_some_and(unjournalled) {
+    let waits = |dir| !there.gone && unjournalled(dir) || unplugged(dir).is_some();
+    match moved || dest.parent().is_some_and(waits) {
         true => Err(io::Error::from_raw_os_error(libc::EINVAL)),
         false => exchange(new, dest),
     }
@@ -1103,6 +1104,12 @@ fn keep_beside(aside: &Path, dest: &Path) -> OsString {
         }
         Err(_) => keep_aside(aside, dir, name),
     };
+    // Until its flush FAT has a renamed file as an empty one.
+    if let Some(at) = kept.as_ref().map(|kept| dir.join(kept))
+        && let Err(e) = sync_renamed(aside, &at)
+    {
+        log::warn!("reprisefs: {} may be empty on the disk: {e}", at.display());
+    }
     kept.unwrap_or_else(|| {
         log::error!(
             "reprisefs: the file {} replaced is only at {}",
