@@ -1066,11 +1066,13 @@ impl Terminal {
             Shortcut::ZoomIn => self.zoom(self.px + 1, ctx),
             Shortcut::ZoomOut => self.zoom(self.px.saturating_sub(1), ctx),
             Shortcut::ZoomReset => self.zoom(self.settings.size_px(), ctx),
-            Shortcut::PageUp | Shortcut::PageDown => {
+            Shortcut::PageUp | Shortcut::PageDown | Shortcut::Top | Shortcut::Bottom => {
                 if let Some(t) = self.w.tabs.current() {
                     t.scroll(match s {
                         Shortcut::PageUp => Scroll::PageUp,
-                        _ => Scroll::PageDown,
+                        Shortcut::PageDown => Scroll::PageDown,
+                        Shortcut::Top => Scroll::Top,
+                        _ => Scroll::Bottom,
                     });
                 }
                 Reply::redraw()

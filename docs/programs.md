@@ -187,6 +187,7 @@ Pick a font and a Unicode block, or search by name or code point (`U+20AC`). A d
 | `Ctrl+Shift+A` | Select all |
 | `Ctrl+Shift+F`, `F3`, `Shift+F3` | Find, next match, the one before |
 | `Shift+Page Up`, `Shift+Page Down` | Scroll |
+| `Shift+Home`, `Shift+End` | To the top, the bottom of the output |
 | `Ctrl+=`, `Ctrl+-`, `Ctrl`+wheel, `Ctrl+0` | Zoom, usual size |
 | `Ctrl+Shift+,` | Settings |
 

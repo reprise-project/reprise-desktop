@@ -24,9 +24,12 @@ pub enum Shortcut {
     ZoomReset,
     PageUp,
     PageDown,
+    Top,
+    Bottom,
 }
 
-/// A full-screen program (alternate screen) takes Shift+PgUp/PgDn, Shift+F10 and Ctrl+Insert itself.
+/// A full-screen program (alternate screen) takes Shift with PgUp, PgDn, Home, End and F10, and
+/// Ctrl+Insert itself.
 pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
     use Shortcut::*;
     let m = k.mods;
@@ -34,8 +37,10 @@ pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
         return None;
     }
     Some(match (m.ctrl, m.shift, lower(k.sym)) {
-        (false, true, PAGE_UP) if !mode.contains(TermMode::ALT_SCREEN) => PageUp,
-        (false, true, PAGE_DOWN) if !mode.contains(TermMode::ALT_SCREEN) => PageDown,
+        (false, true, PAGE_UP | KP_PAGE_UP) if !mode.contains(TermMode::ALT_SCREEN) => PageUp,
+        (false, true, PAGE_DOWN | KP_PAGE_DOWN) if !mode.contains(TermMode::ALT_SCREEN) => PageDown,
+        (false, true, HOME | KP_HOME) if !mode.contains(TermMode::ALT_SCREEN) => Top,
+        (false, true, END | KP_END) if !mode.contains(TermMode::ALT_SCREEN) => Bottom,
         (false, true, F10) if !mode.contains(TermMode::ALT_SCREEN) => ContextMenu,
         (false, false, MENU) => ContextMenu,
         (false, true, INSERT | KP_INSERT) => Paste,
@@ -420,15 +425,22 @@ mod tests {
     }
 
     #[test]
-    fn shift_page_keys_scroll_except_on_the_alternate_screen() {
-        let sp = |sym, mode| shortcut(&key(sym, None, false, true, false), mode);
-        assert_eq!(sp(0xff55, none()), Some(Shortcut::PageUp));
-        assert_eq!(sp(0xff56, none()), Some(Shortcut::PageDown));
-        assert_eq!(sp(0xff55, TermMode::ALT_SCREEN), None);
-        assert_eq!(
-            encode(&key(0xff55, None, false, true, false), TermMode::ALT_SCREEN),
-            Some(b"\x1b[5;2~".to_vec()),
-            "the program gets Shift+PgUp"
-        );
+    fn shift_with_page_home_and_end_keys_scrolls_except_on_the_alternate_screen() {
+        for (sym, scrolls, sent) in [
+            (PAGE_UP, Shortcut::PageUp, "\x1b[5;2~"),
+            (KP_PAGE_UP, Shortcut::PageUp, "\x1b[5;2~"),
+            (PAGE_DOWN, Shortcut::PageDown, "\x1b[6;2~"),
+            (KP_PAGE_DOWN, Shortcut::PageDown, "\x1b[6;2~"),
+            (HOME, Shortcut::Top, "\x1b[1;2H"),
+            (KP_HOME, Shortcut::Top, "\x1b[1;2H"),
+            (END, Shortcut::Bottom, "\x1b[1;2F"),
+            (KP_END, Shortcut::Bottom, "\x1b[1;2F"),
+        ] {
+            let k = key(sym, None, false, true, false);
+            assert_eq!(shortcut(&k, none()), Some(scrolls));
+            let alt = TermMode::ALT_SCREEN;
+            assert_eq!(shortcut(&k, alt), None, "{scrolls:?}");
+            assert_eq!(encode(&k, alt), Some(sent.as_bytes().to_vec()));
+        }
     }
 }
