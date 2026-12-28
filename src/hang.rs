@@ -829,7 +829,8 @@ impl State {
                 Ended::Failed(e) => log::warn!("kill {pid}: {e}"),
             }
             Box::new(gone)
-        })
+        });
+        true
     }
 
     /// Also once it exited while a child holds the connection.

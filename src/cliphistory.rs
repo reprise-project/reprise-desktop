@@ -629,17 +629,14 @@ impl State {
             }
         };
         r.thumbing = true;
-        let started = self.spawn_job(move || {
+        self.spawn_job(move || {
             // Caught here, so a panic still lands and the next decode starts.
             let thumb = crate::crash::guarded(|| thumbnail(&png, size)).ok().flatten();
             Box::new(move |state: &mut State| state.thumb_landed(id, thumb))
         });
-        let r = &mut self.panels.history;
-        if !started {
-            r.thumbing = false;
-        }
         #[cfg(test)]
-        if started {
+        {
+            let r = &mut self.panels.history;
             r.thumbs_in_flight += 1;
             r.thumbs_in_flight_peak = r.thumbs_in_flight_peak.max(r.thumbs_in_flight);
         }

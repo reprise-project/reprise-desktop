@@ -162,7 +162,7 @@ impl State {
         view.pictures.round = Some((px, stop.clone()));
         let scale = px / ICON_PX;
         // The job opens no file itself, so it never waits behind file jobs stuck on a mount.
-        let started = self.spawn_job(move || {
+        self.spawn_job(move || {
             let paths: Vec<PathBuf> = want.iter().map(|p| p.path.clone()).collect();
             let mut want = want.into_iter();
             fetch(helper_command, &paths, px as u32, &stop, ANSWER_WITHIN, |path, thumb| {
@@ -184,9 +184,6 @@ impl State {
                 state.ask_desktop_pictures();
             })
         });
-        if !started && let Some(view) = self.desktop.as_mut() {
-            view.pictures.round = None;
-        }
     }
 
     fn desktop_picture_landed(&mut self, picture: FolderPicture, px: i32, canvas: Option<Canvas>) {

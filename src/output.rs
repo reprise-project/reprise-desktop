@@ -797,7 +797,7 @@ impl State {
         let (theme, icon_scale) = (self.icons.theme(), self.icons.scale());
         log::debug!("output scales {scales:?}: painting their art before the change");
         self.scale_warm = Some(ScaleWarm { old: None, heads: Vec::new(), scales });
-        let spawned = self.spawn_job(move || {
+        let spawned = self.try_job(move || {
             let desk: Vec<_> = (desk.into_iter())
                 .map(|(name, px)| {
                     let icon = reprisekit::icontheme::load_icon(&theme, &name, px, icon_scale);

@@ -86,13 +86,10 @@ pub fn refresh(state: &mut State) {
     }
     o.reading = true;
     let bus = Arc::clone(&o.bus);
-    let spawned = state.spawn_job(move || {
+    state.spawn_job(move || {
         let status = bus.status();
         Box::new(move |state: &mut State| known(state, status))
     });
-    if !spawned {
-        state.offline.reading = false;
-    }
 }
 
 fn known(state: &mut State, status: Option<Status>) {

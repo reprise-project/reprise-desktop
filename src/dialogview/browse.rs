@@ -100,7 +100,7 @@ impl State {
         let (env, turns) = (self.env.clone(), self.turns.at_act());
         let to_loop = self.fsjobs.sender();
         // The thread waits for as long as the child runs.
-        let started = self.spawn_job(move || {
+        self.spawn_job(move || {
             let out = run_child(&env, &input, turns, |p| {
                 let pidfd = (crate::hang::process_pidfd(p))
                     .map_err(|e| log::warn!("browse: no pidfd for pid {p}: {e}"))
@@ -113,9 +113,6 @@ impl State {
             });
             Box::new(move |state: &mut State| state.browse_answered(over, out))
         });
-        if !started {
-            self.dialogs.browsing.retain(|b| b.over != over);
-        }
     }
 
     /// The child `b` started: its windows, mapped already or later, stand over its dialog. One

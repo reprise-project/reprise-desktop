@@ -90,7 +90,7 @@ impl State {
         self.screen_reader_busy = true;
         let env = self.env.clone();
         let bare = crate::spawn::Launch::bare(self.turns.at_act());
-        let spawned = self.spawn_job(move || {
+        self.spawn_job(move || {
             let switched = match screenreader::stop(SETTLE) {
                 Stopped::Quit => Switched::Off,
                 Stopped::StillRuns => Switched::Stuck,
@@ -117,10 +117,6 @@ impl State {
             };
             Box::new(move |state: &mut State| state.screen_reader_switched(switched))
         });
-        if !spawned {
-            log::warn!("screen reader: no thread to switch it");
-            self.screen_reader_busy = false;
-        }
     }
 
     fn screen_reader_switched(&mut self, switched: Switched) {
@@ -248,10 +244,8 @@ mod tests {
         crate::fsjobs::setup(&mut h.state);
         h.state.fsjobs.refuse_threads = true;
         h.state.toggle_screen_reader();
-        assert!(!h.state.screen_reader_busy, "a refused thread frees the key");
-        h.state.screen_reader_busy = true;
         h.state.toggle_screen_reader();
-        assert!(h.state.screen_reader_busy, "no second switch was tried");
+        assert_eq!(h.state.fsjobs.waiting(crate::fsjobs::Queue::Actions), 1);
     }
 
     #[test]
