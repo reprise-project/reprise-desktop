@@ -1,4 +1,4 @@
-use crate::listing::Item;
+use crate::listing::{Item, LINK_WAIT, follow_links};
 use crate::mimetree::MimeTree;
 use std::path::{Path, PathBuf};
 
@@ -109,20 +109,22 @@ pub fn pick_program_icon(mime: Option<&str>, has: &dyn Fn(&str) -> bool) -> Stri
     }
 }
 
-fn appimage_icon(it: &Item) -> Option<String> {
-    let file = crate::appimage::icon_file(&it.path)?;
+fn appimage_icon(path: &Path) -> Option<String> {
+    let file = crate::appimage::icon_file(path)?;
     file.into_os_string().into_string().ok()
 }
 
-/// The item's own icon and a folder's picture from its `.directory`. A drive row's or mount point's
-/// top is not read: the mount may never answer, and a drive wears its drive icon.
+/// The item's own icon and a folder's picture from its `.directory`. The top of a drive or a mount
+/// may never answer and is not read. A link's target has [`LINK_WAIT`] to answer.
 pub fn own_look(it: &Item) -> (Option<String>, Option<PathBuf>) {
-    if crate::appimage::is(it) {
-        return (appimage_icon(it), None);
-    }
-    match reads_own_look(it) {
-        true => crate::meta::folder_look(&it.path),
-        false => (None, None),
+    let read = match crate::appimage::is(it) {
+        true => |p: &Path| (appimage_icon(p), None),
+        false if reads_own_look(it) => crate::meta::folder_look,
+        false => return (None, None),
+    };
+    match it.is_link {
+        true => follow_links(vec![it.path.clone()], read, LINK_WAIT, None).remove(0),
+        false => read(&it.path),
     }
 }
 
@@ -392,10 +394,28 @@ mod tests {
             crate::meta::set_folder_icon(dir.path(), Some(set)).unwrap();
             assert_eq!(icon_of(&folder, &[], &has), icon, "{set}");
         }
+        let link = Item { is_link: true, ..folder.clone() };
+        assert_eq!(icon_of(&link, &[], &has), "folder-music");
         let drive = Item { drive: Some(DriveKind::Removable), ..folder.clone() };
         assert_eq!(icon_of(&drive, &[], &has), DriveKind::Removable.icon());
         let mount_point = Item { mount_root: true, ..folder };
         assert_eq!(own_look(&mount_point).0, None, "a mount point's .directory is not read");
         assert_eq!(icon_of(&mount_point, &[], &has), "folder");
+    }
+
+    #[test]
+    fn a_link_into_a_share_that_does_not_answer_wears_no_icon_of_its_own() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let (nas, link) = (t.path().join("nas"), t.path().join("link"));
+        std::fs::create_dir(&nas).unwrap();
+        std::os::unix::fs::symlink(nas.join("share"), &link).unwrap();
+        let _stopped = reprisebus::testsession::StoppedMount::over(&nas);
+        for (is_dir, mime) in [(true, None), (false, Some(crate::appimage::MIME))] {
+            let it = Item { path: link.clone(), is_link: true, ..item(is_dir, None, mime) };
+            assert_eq!(crate::testfs::within(move || own_look(&it)), (None, None), "{mime:?}");
+        }
     }
 }
