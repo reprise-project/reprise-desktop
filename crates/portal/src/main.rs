@@ -152,6 +152,8 @@ struct Open {
     cancel: Arc<AtomicBool>,
     /// The program that asked left the bus and the box stays up without it ([`OnLeave::Stay`]).
     left: bool,
+    /// It asks whether the app may go on without a window.
+    background: bool,
 }
 
 /// An end of a sandboxed app's request that makes the app wait once it comes too often: the request
@@ -182,9 +184,21 @@ struct Ledger {
     ended: Vec<(String, Ending, Instant)>,
     /// An app id held off: until when, and the wait that set it.
     held_off: HashMap<(String, Ending), (Instant, Duration)>,
+    changed: Option<async_channel::Sender<()>>,
 }
 
 impl Ledger {
+    fn request(&mut self, cancel: &Arc<AtomicBool>) -> Option<&mut Open> {
+        self.open.iter_mut().find(|o| Arc::ptr_eq(&o.cancel, cancel))
+    }
+
+    /// Wakes the listener of [`Frontend::changes`].
+    fn tell(&self) {
+        if let Some(c) = &self.changed {
+            let _ = c.try_send(());
+        }
+    }
+
     /// Whether sandboxed `app` waits at `now` for its requests that ended in `ending`. A wait that
     /// starts within [`QUIET`] of the last one is twice as long, up to [`HOLD_OFF_MAX`].
     fn held_off(&mut self, app: &str, ending: Ending, now: Instant) -> bool {
@@ -274,7 +288,9 @@ impl Caller {
             sandboxed,
             cancel: cancel.clone(),
             left: false,
+            background: false,
         });
+        ledger.tell();
         drop(ledger);
         if !self.frontend.owns(&self.name) {
             cancel.store(true, Ordering::SeqCst);
@@ -299,6 +315,7 @@ impl Drop for Held {
             return;
         };
         let o = ledger.open.remove(i);
+        ledger.tell();
         let ending = match (o.cancel.load(Ordering::SeqCst), self.refused.load(Ordering::SeqCst)) {
             (true, _) => Ending::Closed,
             (false, true) => Ending::Refused,
@@ -327,7 +344,7 @@ impl Frontend {
     /// frontend holds its own Close back while a location, screenshot or background box is up.
     fn follow(&self, cancel: &Arc<AtomicBool>, handle: &str) {
         let mut ledger = lock(&self.requests);
-        if let Some(o) = (ledger.open.iter_mut()).find(|o| Arc::ptr_eq(&o.cancel, cancel)) {
+        if let Some(o) = ledger.request(cancel) {
             o.follows = trusted::request_sender(handle);
         }
     }
@@ -336,7 +353,7 @@ impl Frontend {
     /// left, only the one asked for last stays.
     fn leave(&self, cancel: &Arc<AtomicBool>) {
         let mut ledger = lock(&self.requests);
-        let Some(o) = (ledger.open.iter_mut()).find(|o| Arc::ptr_eq(&o.cancel, cancel)) else {
+        let Some(o) = ledger.request(cancel) else {
             return;
         };
         o.left = true;
@@ -345,6 +362,20 @@ impl Frontend {
         for o in ledger.open.iter().filter(of_app).rev().skip(1) {
             o.cancel.store(true, Ordering::SeqCst);
         }
+    }
+
+    /// The sandboxed apps that a box may be up for; the background question is none.
+    fn asking(&self) -> Vec<String> {
+        let ledger = lock(&self.requests);
+        let asking = ledger.open.iter().filter(|o| o.sandboxed && !o.background);
+        asking.map(|o| o.app_id.clone()).collect()
+    }
+
+    /// Wakes after requests open or end, for one listener.
+    fn changes(&self) -> async_channel::Receiver<()> {
+        let (tx, rx) = async_channel::bounded(1);
+        lock(&self.requests).changed = Some(tx);
+        rx
     }
 
     /// Whether the app behind request or session `handle` may run in a sandbox: true unless the
@@ -593,7 +624,8 @@ impl<'a> Served<'a> {
         self.handle.as_str()
     }
 
-    /// For a call the frontend makes of its own, whose handles it puts below `prefix`.
+    /// For the background question, a call the frontend makes of its own, whose handles it puts
+    /// below `prefix`.
     pub(crate) async fn under(
         prefix: &str,
         server: &'a zbus::ObjectServer,
@@ -601,8 +633,12 @@ impl<'a> Served<'a> {
         asker: &Caller,
         app_id: &str,
     ) -> zbus::fdo::Result<Served<'a>> {
-        let endings = &[Ending::Closed];
-        Self::serve(prefix, server, handle, asker, app_id, OnLeave::Close, endings).await
+        let (close, endings) = (OnLeave::Close, &[Ending::Closed]);
+        let served = Self::serve(prefix, server, handle, asker, app_id, close, endings).await?;
+        if let Some(o) = lock(&asker.frontend.requests).request(&served.cancel) {
+            o.background = true;
+        }
+        Ok(served)
     }
 
     async fn serve(
@@ -2273,7 +2309,8 @@ fn main() {
         zruntime::spawn(inhibit::watch_lock(conn.clone(), inhibits.clone(), pid)).detach();
         let lock = inhibits.clone();
         zruntime::spawn(follow_stops(conn.clone(), sessions.clone(), lock, stops_link)).detach();
-        zruntime::spawn(background::announce(conn.clone(), background_link)).detach();
+        zruntime::spawn(background::announce(conn.clone(), background_link, frontend.clone()))
+            .detach();
         watch_frontends(conn, changes, frontend, sessions, inhibits).await;
         std::future::pending::<()>().await;
     });
