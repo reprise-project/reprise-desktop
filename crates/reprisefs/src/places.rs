@@ -634,8 +634,13 @@ pub fn drive_away(dir: &Path) -> Option<std::io::Error> {
         let on = drive_folders(dir).into_iter().next()?;
         (!near.starts_with(on) && !crate::listing::is_mount_root(near)).then_some(on)
     })?;
-    let why = tr!("bin-drive-away", drive = crate::trash::drive_name(top));
-    Some(std::io::Error::new(std::io::ErrorKind::NotConnected, why))
+    Some(not_connected(crate::trash::drive_name(top)))
+}
+
+/// The error that names `drive`, which is not there.
+pub(crate) fn not_connected(drive: String) -> std::io::Error {
+    let why = tr!("bin-drive-away", drive = drive);
+    std::io::Error::new(std::io::ErrorKind::NotConnected, why)
 }
 
 #[cfg(test)]

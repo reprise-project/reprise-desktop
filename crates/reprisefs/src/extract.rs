@@ -618,6 +618,7 @@ fn run(
         }
         let dir = a.to.as_deref().or(a.src.parent()).unwrap_or(Path::new("/"));
         flushes.before(dir);
+        [Some(dir), a.src.parent()].into_iter().flatten().for_each(crate::ops::uses);
         let mut half = None;
         let r = match &lists[index] {
             Ok(l) => loop {
@@ -670,7 +671,9 @@ fn run(
             Err(Failure::Locked) => None,
             Err(e) => {
                 let e = match e {
-                    Failure::Tool(why) => Failure::Tool(unless_pulled(why, [dir, &a.src])),
+                    Failure::Tool(why) | Failure::Refused(why) | Failure::Full(why) => {
+                        Failure::Tool(unless_pulled(why, [dir, &a.src]))
+                    }
                     e => e,
                 };
                 Some(ArchiveEvent::Failed {
@@ -709,7 +712,7 @@ fn run(
     // Another folder can have the name by now, also the one that landed.
     let still = |(path, made): Made| {
         let there = crate::ops::born_at(&path).is_some_and(|b| crate::ops::made_at_once(b, made));
-        (there || crate::places::drive_away(&path).is_some()).then_some(path)
+        (there || crate::ops::drive_gone(&path).is_some()).then_some(path)
     };
     let paths: Vec<PathBuf> = halves.into_iter().filter_map(still).collect();
     if !paths.is_empty() {
@@ -721,7 +724,7 @@ fn run(
 /// `why` a job failed, or that a drive of `paths` was pulled out: to bsdtar an archive there ends
 /// too early.
 pub(crate) fn unless_pulled<'a>(why: String, paths: impl IntoIterator<Item = &'a Path>) -> String {
-    let away = paths.into_iter().find_map(crate::places::drive_away);
+    let away = paths.into_iter().find_map(crate::ops::drive_gone);
     away.map_or(why, |e| reprisekit::ioerr::why(&e))
 }
 
@@ -2669,6 +2672,47 @@ pub(crate) mod tests {
             assert_eq!((unsure.take(), half.take()), (named("a"), named("cut")), "{first} {fs:?}");
             assert_eq!(names_in(&stick).is_empty(), first == "cut.gz" && fs.is_none(), "{first}");
         }
+    }
+
+    #[test]
+    fn an_extraction_to_a_drive_that_left_only_its_folder_there_names_it_and_the_half() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        // `/run`, which holds the folder, has little room.
+        fn limits(dir: &Path) -> Limits {
+            let bare = !crate::listing::is_mount_root(dir);
+            Limits { entries: if bare { 0 } else { 9 }, ..Limits::of(dir) }
+        }
+        let stick = crate::testfs::stick();
+        let t = tempfile::tempdir().unwrap();
+        let src = t.file("cut.gz", b"\x1f\x8b\x08");
+        let (said, half) = (std::cell::RefCell::new(Vec::new()), std::cell::RefCell::default());
+        let m = Meter::default();
+        m.ask_on_failure();
+        let send = |ev| {
+            match ev {
+                ArchiveEvent::Failed { why, .. } => {
+                    let first = said.borrow().is_empty();
+                    if first {
+                        crate::places::PULLED.set(None);
+                        crate::testfs::sh("umount -l /run/media/u/STICK");
+                    }
+                    said.borrow_mut().extend(why);
+                    m.decide(if first { Decision::Retry } else { Decision::Skip });
+                }
+                ArchiveEvent::Unfinished { paths } => _ = half.replace(paths),
+                _ => {}
+            }
+            true
+        };
+        let archive = [Archive { src, here: false, to: Some(stick.clone()) }];
+        crate::places::PULLED.set(Some(stick.clone()));
+        crate::ops::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+        run(&archive, (&Listings::default(), &Given::default()), limits, &m, &send);
+        crate::ops::FS_TYPE.set(None);
+        assert_eq!(said.take(), ["the drive STICK is not connected"; 2]);
+        assert_eq!(half.take(), [stick.join("cut")]);
     }
 
     #[test]

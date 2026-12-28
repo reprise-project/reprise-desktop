@@ -776,7 +776,7 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
 fn met(e: ops::PutError, dir: &Path, src: &Path, from: &Path) -> ops::PutError {
     match e {
         ops::PutError::Io(e) => {
-            if let Some(away) = [dir, src].into_iter().find_map(crate::places::drive_away) {
+            if let Some(away) = [dir, src].into_iter().find_map(ops::drive_gone) {
                 return ops::PutError::Io(away);
             }
             let e = crate::netshare::met_among(&[src, dir], e);
@@ -1235,6 +1235,40 @@ mod tests {
             assert_eq!(there(&stick), landed, "{row}");
             until("the job settles", || job.settled());
             assert_eq!(job.filled().is_none(), out, "{row}");
+        }
+    }
+
+    #[test]
+    fn a_drive_that_left_only_its_folder_there_counts_as_not_connected() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
+        let t = tempfile::tempdir().unwrap();
+        let out: fn() = || crate::testfs::sh("umount -l /run/media/u/STICK");
+        let rows = [(fat, out, true), (fat, crate::testfs::replug, false), (None, out, false)];
+        for (row, (fs, pull, away)) in rows.into_iter().enumerate() {
+            let stick = crate::testfs::stick();
+            let (wake, woke) = waker();
+            let missing = vec![item(t.path().join("missing"), DropOp::Copy)];
+            ops::FS_TYPE.set(fs);
+            let job = PutJob::start_asking(missing, stick, ACTION_DEADLINE, wake);
+            ops::FS_TYPE.set(None);
+            let mut first = true;
+            let got = run_deciding(job, woke, |job| {
+                if first {
+                    pull();
+                }
+                job.meter().decide(if first { Decision::Retry } else { Decision::Skip });
+                first = false;
+            });
+            let said = got.iter().filter_map(|ev| match ev {
+                PutEvent::Failed { error, .. } => {
+                    Some(error.to_string() == "the drive STICK is not connected")
+                }
+                _ => None,
+            });
+            assert_eq!(said.collect::<Vec<_>>(), [false, away], "{row}: {got:?}");
         }
     }
 

@@ -56,8 +56,8 @@ pub use mounts::{
     refuse_mount_point,
 };
 pub(crate) use mounts::{
-    crosses_mounts, kept_original, mount_root_error, mounted, mounted_at, out_since, unplugged,
-    uses,
+    crosses_mounts, drive_gone, kept_original, mount_root_error, mounted, mounted_at, out_since,
+    unplugged, uses,
 };
 #[cfg(test)]
 pub(crate) use parts::own as own_part;
