@@ -4372,6 +4372,7 @@ pub(crate) mod tests {
                 ArchiveEvent::Left { .. }
                 | ArchiveEvent::Unread { .. }
                 | ArchiveEvent::Unflushed { .. }
+                | ArchiveEvent::Unfinished { .. }
                 | ArchiveEvent::Locked { .. }
                 | ArchiveEvent::Unkept { .. }
                 | ArchiveEvent::Changed { .. }

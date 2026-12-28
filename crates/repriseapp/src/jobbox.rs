@@ -165,6 +165,7 @@ impl JobBox {
                 ArchiveEvent::Changed { now } => r.changed = Some(now),
                 ArchiveEvent::Left { .. }
                 | ArchiveEvent::Unread { .. }
+                | ArchiveEvent::Unfinished { .. }
                 | ArchiveEvent::Locked { .. }
                 | ArchiveEvent::Unkept { .. } => {}
                 ArchiveEvent::Finished => finished = true,

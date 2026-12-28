@@ -258,6 +258,10 @@ pub enum ArchiveEvent {
     Unflushed {
         text: String,
     },
+    /// Folders that failed tries left on a drive that was pulled out. Comes last.
+    Unfinished {
+        paths: Vec<PathBuf>,
+    },
     /// An encrypted zip: the job waits for a password ([`ArchiveJob::unlock`]).
     Locked {
         index: usize,
@@ -461,6 +465,14 @@ impl ArchiveJob {
         asked.answer(Decision::Retry);
     }
 
+    /// For tests in other crates: a job whose poll reads `events`.
+    #[doc(hidden)]
+    pub fn replaying(events: Vec<ArchiveEvent>) -> ArchiveJob {
+        let (tx, rx) = mpsc::channel();
+        events.into_iter().for_each(|ev| drop(tx.send(ev)));
+        ArchiveJob { events: rx, meter: Arc::default(), finished: false, given: Given::default() }
+    }
+
     pub fn meter(&self) -> &Arc<Meter> {
         &self.meter
     }
@@ -543,6 +555,7 @@ fn run(
     let mut index = 0;
     let mut again = false;
     let mut flushes = Flushes::default();
+    let mut halves: Vec<Made> = Vec::new();
     while let Some(a) = items.get(index) {
         if m.hold().is_err() {
             break;
@@ -557,11 +570,12 @@ fn run(
         }
         let dir = a.to.as_deref().or(a.src.parent()).unwrap_or(Path::new("/"));
         flushes.before(dir);
+        let mut half = None;
         let r = match &lists[index] {
             Ok(l) => loop {
                 let mut failed = Vec::new();
                 let on = (a, keys[index].as_slice(), apart[index].as_slice());
-                match extract(on, &mut failed, m, done, *l, limits) {
+                match extract(on, &mut failed, &mut half, m, done, *l, limits) {
                     Err(Failure::WrongKey) if keys[index].len() < MOST_KEYS => {
                         match ask_key(index, Ask::Another, passwords.1, m, send) {
                             Ok(typed) => {
@@ -580,6 +594,10 @@ fn run(
             Err(e) => cause(e, a, lists[index].as_ref().ok(), limits),
             Ok(_) => Cause::Item,
         };
+        // The folder's removal did not reach the drive.
+        if r.is_err() && crate::places::drive_away(dir).is_some() {
+            halves.extend(half);
+        }
         let ev = match r {
             Ok(Extracted { into, made, put, left }) => {
                 flushes.landed(dir);
@@ -638,6 +656,15 @@ fn run(
         index += 1;
     }
     flushes.end(m, send);
+    // Another folder can have the name by now, also the one that landed.
+    let still = |(path, made): Made| {
+        let there = crate::ops::born_at(&path).is_some_and(|b| crate::ops::made_at_once(b, made));
+        (there || crate::places::drive_away(&path).is_some()).then_some(path)
+    };
+    let paths: Vec<PathBuf> = halves.into_iter().filter_map(still).collect();
+    if !paths.is_empty() {
+        send(ArchiveEvent::Unfinished { paths });
+    }
     send(ArchiveEvent::Finished);
 }
 
@@ -910,11 +937,15 @@ impl Extracted {
     }
 }
 
+/// The folder an extraction made to fill, and when.
+type Made = (PathBuf, std::time::SystemTime);
+
 /// The bar stands at `before`. Entries of `apart` come out with the one key each names; on
 /// [`Failure::WrongKey`] `failed` holds those for the next key. Rules: docs/security.md.
 fn extract(
     (a, keys, apart): (&Archive, &[Key], &[Apart]),
     failed: &mut Vec<Vec<u8>>,
+    half: &mut Option<Made>,
     m: &Meter,
     before: Totals,
     listed: Listed,
@@ -928,6 +959,7 @@ fn extract(
     let here = a.here && !kept_apart(listed, dir, home.as_deref());
     let name = folder_name(a.src.file_name().unwrap_or_default());
     let (into, made) = make_folder(dir, &if here { staging(&name) } else { name.clone() })?;
+    *half = crate::ops::born_at(&into).map(|born| (into.clone(), born));
     let remove = || discard(&into, made);
     let undo = |e: Failure| {
         remove();
@@ -2313,7 +2345,7 @@ pub(crate) mod tests {
         let listed = Listed { entries: 1, bytes: 4 << 20, longest: 7, ..Listed::default() };
         let before = Totals { bytes: 100, items: 5 };
         let on = (&a, &[][..], &[][..]);
-        let out = extract(on, &mut Vec::new(), &m, before, listed, Limits::of);
+        let out = extract(on, &mut Vec::new(), &mut None, &m, before, listed, Limits::of);
         assert!(out.is_ok(), "{out:?}");
         let half = half.join().unwrap();
         assert_eq!((half.current.as_str(), half.items), ("big.bin", 5));
@@ -2466,6 +2498,73 @@ pub(crate) mod tests {
             };
             assert_eq!(said(None), tr!("archive-cut-off"));
             assert_eq!(said(Some(&stick)), "the drive STICK is not connected");
+        }
+    }
+
+    #[test]
+    fn a_half_folder_is_named_while_it_is_on_the_drive_put_back_in() {
+        let (retry, skip, cancel) = (Decision::Retry, Decision::Skip, Decision::Abort);
+        for (here, pulled, back, answer, named, there) in [
+            (false, true, "half", retry, true, &["a", "a (2)"][..]),
+            (true, true, "half", retry, true, &[".a.extracting", "a.txt"]),
+            (false, true, "half", skip, true, &["a"]),
+            (false, true, "nothing", skip, false, &[]),
+            (false, true, "nothing", retry, false, &["a"]),
+            (false, true, "another", retry, false, &["a", "a (2)"]),
+            (false, false, "half", retry, false, &["a", "a (2)"]),
+            (false, true, "still out", cancel, true, &[]),
+            (false, true, "cancelled before the question", cancel, true, &[]),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            t.file("a.txt", "a");
+            bsdtar(t.path(), &["-cf", "a.tar", "a.txt"]);
+            let (stick, out) = (t.folder("STICK"), t.path().join("out"));
+            let half = stick.join(if here { ".a.extracting" } else { "a" });
+            let went = (half.clone(), out.clone());
+            let m = Arc::new(Meter::default());
+            m.ask_on_failure();
+            let stopped = m.clone();
+            // The drive goes as the failed try removes its folder.
+            crate::ops::LISTED.set(Some(Box::new(move |_| {
+                std::fs::rename(&went.0, &went.1).unwrap();
+                if back == "cancelled before the question" {
+                    stopped.cancel();
+                }
+            })));
+            crate::places::PULLED.set(pulled.then(|| stick.clone()));
+            let got = std::cell::RefCell::new(Vec::new());
+            let send = |ev| {
+                match ev {
+                    ArchiveEvent::Failed { .. } => {
+                        crate::ops::LISTED.set(None);
+                        if back != "still out" {
+                            crate::places::PULLED.set(None);
+                        }
+                        FLUSH_FAULT.set(None);
+                        let made = crate::ops::born_at(&out).unwrap();
+                        reprisebus::testbus::until("a later folder is told apart", || {
+                            made.elapsed().unwrap() > Duration::from_millis(50)
+                        });
+                        match back {
+                            "half" => std::fs::rename(&out, &half).unwrap(),
+                            "another" => std::fs::create_dir(&half).unwrap(),
+                            _ => {}
+                        }
+                        m.decide(answer);
+                    }
+                    ArchiveEvent::Unfinished { paths } => got.borrow_mut().extend(paths),
+                    _ => {}
+                }
+                true
+            };
+            let archive = [Archive { src: t.path().join("a.tar"), here, to: Some(stick.clone()) }];
+            let given = (&Listings::default(), &Given::default());
+            crate::testfs::hiding(crate::progress::Hidden::Cut, 0, || {
+                run(&archive, given, Limits::of, &m, &send);
+            });
+            crate::places::PULLED.set(None);
+            assert_eq!(names_in(&stick), there, "{back} {answer:?}");
+            assert_eq!(got.into_inner(), Vec::from_iter(named.then_some(half)), "{back} {pulled}");
         }
     }
 
@@ -2887,7 +2986,15 @@ pub(crate) mod tests {
             let a = Archive { src: src.into(), here: false, to: Some(out.clone()) };
             let listed = Listed { entries: 1, bytes: 5, ..Listed::default() };
             let limits = |_: &Path| Limits::from_free(u64::MAX, None);
-            drop(extract((&a, &[], &[]), &mut Vec::new(), m, Totals::default(), listed, limits));
+            drop(extract(
+                (&a, &[], &[]),
+                &mut Vec::new(),
+                &mut None,
+                m,
+                Totals::default(),
+                listed,
+                limits,
+            ));
         };
         type Job<'a> = (&'a str, &'a dyn Fn(&Meter));
         let jobs: [Job; 6] = [
@@ -3166,6 +3273,7 @@ pub(crate) mod tests {
                 extract(
                     (&a, &[], &[]),
                     &mut Vec::new(),
+                    &mut None,
                     &Meter::default(),
                     Totals::default(),
                     lying,
@@ -3199,9 +3307,15 @@ pub(crate) mod tests {
         let lying = Listed { entries: files as u64, bytes: 100 << 10, ..Listed::default() };
         let m = Meter::default();
         assert_eq!(
-            extract((&a, &[], &[]), &mut Vec::new(), &m, Totals::default(), lying, |_| {
-                Limits::from_free(u64::MAX, None)
-            }),
+            extract(
+                (&a, &[], &[]),
+                &mut Vec::new(),
+                &mut None,
+                &m,
+                Totals::default(),
+                lying,
+                |_| { Limits::from_free(u64::MAX, None) }
+            ),
             Err(Failure::Refused("it holds more than its listing says.".into()))
         );
         IO_COUNTS_LEFT.with(|c| c.set(u32::MAX));
@@ -3725,7 +3839,8 @@ pub(crate) mod tests {
         let lying = Listed { entries: 1, ..Listed::default() };
         let room = |_: &Path| Limits::from_free(u64::MAX, None);
         let m = Meter::default();
-        extract((&a, &[], &[]), &mut Vec::new(), &m, Totals::default(), lying, room).unwrap();
+        extract((&a, &[], &[]), &mut Vec::new(), &mut None, &m, Totals::default(), lying, room)
+            .unwrap();
         assert_eq!(names_in(t.path()), ["pack", "pack.tar", "src"]);
     }
 

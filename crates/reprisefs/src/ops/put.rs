@@ -1142,7 +1142,7 @@ fn still_placed(placed: Option<Placed>, born: Option<SystemTime>, dest: &Path) -
 
 /// When the entry at `path`, a link taken as a link, was made; None where its file system keeps no
 /// birth time.
-fn born_at(path: &Path) -> Option<SystemTime> {
+pub(crate) fn born_at(path: &Path) -> Option<SystemTime> {
     std::fs::symlink_metadata(path).and_then(|m| m.created()).ok()
 }
 

@@ -215,8 +215,10 @@ pub enum Reason {
     RotateAll(String),
     /// Items a change of everything inside a folder left with the rights they had.
     Allow(String),
-    /// Unfinished copies a put could not remove.
-    Unfinished,
+    /// What a put or an extraction left unfinished and could not remove.
+    Unfinished {
+        hidden: bool,
+    },
     /// Copies the drive or server refused their dates, which are not named.
     Undated,
     /// Items answered Yes that changed since, with the ones coming in put beside them.
@@ -245,7 +247,10 @@ impl Reason {
             Reason::Rotate(why) => tr!("not-turned-many", count = count, why = why.as_str()),
             Reason::RotateAll(why) => tr!("not-turned-all", count = count, why = why.as_str()),
             Reason::Allow(why) => tr!("left-out-failed-many", count = count, why = why.as_str()),
-            Reason::Unfinished => tr!("unfinished-copy-many", count = count),
+            Reason::Unfinished { hidden } => {
+                let hidden = if *hidden { "yes" } else { "no" };
+                tr!("unfinished-copy-many", count = count, hidden = hidden)
+            }
             Reason::Undated => tr!("undated"),
             Reason::Beside => tr!("not-replaced-many", count = count),
             Reason::OldBeside => tr!("old-beside-many", count = count),
@@ -405,7 +410,7 @@ pub struct Told {
     items: ByReason,
     /// The box of the one item told of so far, when that one landed ([`Told::left_out`]).
     alone: Option<Message>,
-    last_failed: Option<String>,
+    last_failed: Option<(String, String)>,
     asked: Option<Failed>,
 }
 
@@ -429,19 +434,22 @@ impl Told {
     /// Takes in the item `name` the job failed at for `reason`, by its error box's `title` and
     /// `line`.
     pub fn failed(&mut self, (title, line): (String, String), name: &str, reason: Reason) {
-        self.title.get_or_insert(title);
+        self.title.get_or_insert_with(|| title.clone());
         self.alone = None;
-        self.last_failed = Some(line.clone());
+        self.last_failed = Some((title, line.clone()));
         self.items.add(reason, name.to_string(), || line);
     }
 
-    /// Takes in the unfinished copies a put could not remove ([`crate::jobs::PutEvent::Unfinished`]).
+    /// Takes in what a put ([`crate::jobs::PutEvent::Unfinished`]) or an extraction
+    /// ([`crate::extract::ArchiveEvent::Unfinished`]) left unfinished.
     pub fn unfinished(&mut self, paths: &[PathBuf]) {
         for path in paths {
+            let hidden = crate::hidden::is_hidden(path);
             let path = crate::netshare::shown_path(path);
-            let line = tr!("unfinished-copy", path = path.as_str());
+            let yes = if hidden { "yes" } else { "no" };
+            let line = tr!("unfinished-copy", path = path.as_str(), hidden = yes);
             let failure = (tr!("unfinished-copy-title"), line);
-            self.failed(failure, &path, Reason::Unfinished);
+            self.failed(failure, &path, Reason::Unfinished { hidden });
         }
     }
 
@@ -465,9 +473,10 @@ impl Told {
         self.items.left(name, left, failed);
     }
 
-    /// The line of the last item the job failed at, for a balloon, which has no room for the box's.
-    pub fn last_failed(&self) -> Option<&str> {
-        self.last_failed.as_deref()
+    /// The title and line of the last item the job failed at, for a balloon, which has no room for
+    /// the box's.
+    pub fn last_failed(&self) -> Option<&(String, String)> {
+        self.last_failed.as_ref()
     }
 
     /// Takes in the item at `path` that was not replaced after its Yes at the replace prompt, as it
@@ -593,8 +602,8 @@ mod tests {
             let failure = ("Error".into(), format!("Cannot copy #{n}"));
             told.failed(failure, &n.to_string(), copy("no"));
         }
-        let last = format!("Cannot copy #{}", LeftOut::NAMED + 2);
-        assert_eq!(told.last_failed(), Some(&*last));
+        let last = ("Error".into(), format!("Cannot copy #{}", LeftOut::NAMED + 2));
+        assert_eq!(told.last_failed(), Some(&last));
     }
 
     fn copy_failed(why: String) -> Reason {
@@ -743,7 +752,7 @@ mod tests {
         told.asks(Some(item("later")));
         told.asks(None);
         told.skipped_all();
-        assert_eq!(told.last_failed(), Some("Cannot copy 'b': full."));
+        assert_eq!(told.last_failed(), Some(&item("b").0));
         let (_, text) = told.into_box().unwrap();
         assert_eq!(text, "Cannot copy 2 items: full\na\nb");
     }

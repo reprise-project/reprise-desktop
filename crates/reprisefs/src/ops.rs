@@ -56,7 +56,7 @@ pub use mounts::{
     refuse_mount_point,
 };
 pub(crate) use mounts::{crosses_mounts, mount_root_error, mounted_at};
-pub(crate) use parts::{Part, collect_left, settle_left};
+pub(crate) use parts::{Part, collect_left, made_at_once, settle_left};
 pub(crate) use program::{close_written, full_in, is_full, read_back, sync_written, written};
 pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;
@@ -69,7 +69,7 @@ pub use put::{
     same_device, same_file, same_folder, sync_renamed,
 };
 pub(crate) use put::{
-    Landing, Unlanded, exchange, go_on, land_part, make_room, merge_back, merge_clashes,
+    Landing, Unlanded, born_at, exchange, go_on, land_part, make_room, merge_back, merge_clashes,
     merge_restoring, put_in_until, put_restored, refuse_stuck_move, remove_moved, sync_each,
     sync_landed, unsupported,
 };

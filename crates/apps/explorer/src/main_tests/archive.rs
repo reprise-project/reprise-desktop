@@ -457,6 +457,27 @@ fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
 }
 
 #[test]
+fn an_extraction_that_left_a_half_folder_names_it_in_a_box_and_its_balloon() {
+    use reprisefs::extract::{ArchiveEvent, ArchiveJob};
+    let (dir, zip) = pack();
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.extract_into(vec![zip], dir.folder("to"), &ctx);
+    let running = ex.extracting.as_mut().expect("the extraction");
+    let paths = vec!["/run/media/u/STICK/pack".into()];
+    running.job =
+        ArchiveJob::replaying(vec![ArchiveEvent::Unfinished { paths }, ArchiveEvent::Finished]);
+    running.progress.meter = running.job.meter().clone();
+    running.progress.show_unwatched();
+    ex.poll_extract(&mut ctx);
+    let Some(crate::dialogs::Dialog::Message { title, text, .. }) = ex.dialog() else {
+        panic!("a box names the folder");
+    };
+    assert_eq!(title, "Unfinished Copy Left Behind");
+    assert!(text.starts_with("/run/media/u/STICK/pack is an unfinished folder"), "{text}");
+    assert_eq!(crate::copydlg::TOLD.take(), Some((title.clone(), text.to_string())));
+}
+
+#[test]
 fn a_zip_asks_about_what_cannot_be_read_and_names_what_it_left_out() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let docs = dir.folder("Docs");

@@ -28,6 +28,11 @@ const SUFFIX: &str = ".part";
 /// Above the 10 ms to which FAT and exFAT keep the time a file was made.
 const SAME_TIME: Duration = Duration::from_millis(20);
 
+/// Whether `a` and `b` are when one entry was made, as each mount of its drive tells it.
+pub(crate) fn made_at_once(a: SystemTime, b: SystemTime) -> bool {
+    a.duration_since(b).unwrap_or_else(|e| e.duration()) < SAME_TIME
+}
+
 /// The folder of part records: `$XDG_STATE_HOME/reprise/parts`.
 fn records() -> Option<PathBuf> {
     Some(reprisexdg::state_home()?.join("reprise/parts"))
@@ -314,8 +319,7 @@ impl Part {
             return true;
         };
         // Never a folder, which may hold files that somebody put into it since: it takes no unlink.
-        made.duration_since(there).unwrap_or_else(|e| e.duration()) < SAME_TIME
-            && super::unlink_at(dir.as_fd(), &name, 0).is_err()
+        made_at_once(made, there) && super::unlink_at(dir.as_fd(), &name, 0).is_err()
     }
 
     /// When the entry held open was made, None without one or on a drive that does not say.
