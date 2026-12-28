@@ -12,6 +12,7 @@ use smithay::reexports::calloop::{
 use smithay::reexports::wayland_server::Client;
 
 use reprisefs::apps::{AppEntry, AppId, entry_of_app_id};
+use reprisefs::names::Who;
 
 use crate::capture::{Share, Sharer};
 use crate::fsjobs::on_loop;
@@ -293,25 +294,6 @@ pub(crate) fn unnamed_app(state: &State, shares: &[Share]) -> Option<String> {
 fn control_label(apps: &[String]) -> String {
     let who = Who::of(apps);
     tr!("privacy-controlling", count = who.count, one = who.one, rest = who.rest, last = who.last)
-}
-
-/// The ends of a list of app names for a message that picks its wording by `count`: `one` is
-/// the only name, `rest` the names before `last`, comma separated.
-pub(crate) struct Who {
-    pub count: usize,
-    pub one: String,
-    pub rest: String,
-    pub last: String,
-}
-
-impl Who {
-    pub(crate) fn of(apps: &[String]) -> Who {
-        let (rest, last) = match apps {
-            [rest @ .., last] => (rest.join(", "), last.clone()),
-            [] => Default::default(),
-        };
-        Who { count: apps.len(), one: apps.first().cloned().unwrap_or_default(), rest, last }
-    }
 }
 
 /// An app's RemoteDesktop sender bound or lost a device, or its keys object came or went.

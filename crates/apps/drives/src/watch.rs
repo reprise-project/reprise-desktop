@@ -171,6 +171,7 @@ fn not_run(e: &std::io::Error) -> Error {
         message: reprisekit::ioerr::why(e),
         came_off: Vec::new(),
         stuck: None,
+        programs: Vec::new(),
     }
 }
 

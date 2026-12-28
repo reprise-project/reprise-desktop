@@ -1310,8 +1310,13 @@ mod tests {
         assert_eq!(balloons(&sent), [Seen::Withdrawn(0), safe]);
 
         app.snapshot_in(snap(true));
-        let error =
-            |kind| Error { kind, message: String::new(), came_off: Vec::new(), stuck: None };
+        let error = |kind| Error {
+            kind,
+            message: String::new(),
+            came_off: Vec::new(),
+            stuck: None,
+            programs: Vec::new(),
+        };
         let failed = Seen::Balloon("Problem Ejecting Kingston DataTraveler".into());
         for (kind, told) in [(ErrorKind::Busy, vec![failed]), (ErrorKind::Cancelled, Vec::new())] {
             app.remove(&entry);

@@ -1730,6 +1730,7 @@ fn a_relabel_refusal_reads_in_words() {
         message: message.into(),
         came_off: Vec::new(),
         stuck: None,
+        programs: Vec::new(),
     };
     let text = |message: &str| crate::volumes::relabel_failed_text("STICK", &failed(message));
     assert_eq!(text(""), "Cannot rename STICK.");

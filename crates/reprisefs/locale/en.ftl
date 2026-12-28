@@ -962,7 +962,13 @@ eject-late = The password prompt was open too long, so '{ $volume }' was not eje
 eject-unsure = No answer came, so data may still be written to '{ $volume }'. Do not unplug it. Eject it again in a while.
 # The same for a volume of a disk image, which is only read.
 eject-image-unsure = No answer came, so '{ $volume }' may still be in use. Check it and try again.
-eject-busy = '{ $volume }' is in use: a program is using a file on it. Close any program or window using it, and then try again.
+# $count is how many programs are named: $last, after $rest.
+eject-busy =
+    { $count ->
+        [0] '{ $volume }' is in use: a program is using a file on it. Close any program or window using it, and then try again.
+        [1] '{ $volume }' is in use: { $last } is using a file on it. Close any program or window using it, and then try again.
+       *[other] '{ $volume }' is in use: { $rest } and { $last } are using files on it. Close any program or window using it, and then try again.
+    }
 eject-denied = You do not have permission to eject '{ $volume }'.
 eject-failed = '{ $volume }' could not be ejected.
 already-unmounted-one = '{ $name }' was already unmounted.
