@@ -180,7 +180,7 @@ struct Notepad {
     saves: Option<reprisexdg::worker::Worker>,
     /// Its box holds the windows' input back until the job answers.
     saving: Option<saving::Saving>,
-    wrote: saving::Wrote,
+    wrote: repriseapp::stamp::Wrote,
     /// A save whose write was under way when Cancel came ([`Notepad::still_writing`]).
     unstopped: Option<(saving::Step, PathBuf)>,
     /// Holds the next save's job until a test sends.

@@ -36,7 +36,7 @@ use repriseapp::keys::AltArm;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
-use repriseapp::stamp::{Seen, Stamp};
+use repriseapp::stamp::{Seen, Stamp, Wrote};
 use repriseapp::{
     App, Caption, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, ReaderForm, Reply, Start,
     Waker, WinId,
@@ -124,6 +124,7 @@ struct Paint {
     path: Option<PathBuf>,
     /// The file at `path` as Paint last read or wrote it.
     stamp: Option<Stamp>,
+    wrote: Wrote,
     /// Where the recovery file of the picture goes ([`reprisefs::recovery::beside`]).
     beside: Option<PathBuf>,
     /// The file of a zip that the picture was copied out of, and whether a Yes to updating the zip
@@ -289,6 +290,7 @@ impl Paint {
             fx: effects::Effects::default(),
             path: None,
             stamp: None,
+            wrote: Wrote::default(),
             beside: None,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
             zoom: view::ACTUAL,

@@ -6,8 +6,7 @@
 
 use crate::document::{Format, same_file};
 use crate::{Ask, Notepad, Reply, WinId};
-use repriseapp::stamp::{Seen, Stamp};
-use reprisebus::mutex::lock;
+use repriseapp::stamp::{Seen, Stamp, Wrote};
 use reprisefs::names;
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::tr;
@@ -15,18 +14,13 @@ use reprisexdg::worker::{Answer, Worker};
 use std::fs::Metadata;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::TryRecvError;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Before the save's box comes up. Tests wait as long as it takes.
 const SAVE_WAIT: Duration = if cfg!(test) { Duration::from_secs(60) } else { SHOW_AFTER };
-
-/// The last file a save wrote and the stamp the write left, taken as unchanged by a later look: a
-/// save cancelled while it wrote lands after its window stopped waiting. None once the window took
-/// the file anew ([`Notepad::stamped_anew`]).
-pub(crate) type Wrote = Arc<Mutex<Option<(PathBuf, Stamp)>>>;
 
 /// One of the steps below; Cancel moves it from [`WAITING`] only.
 pub(crate) type Step = Arc<AtomicU8>;
@@ -116,12 +110,8 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
             let why = reprisekit::kit_tr!("folder-away");
             return Found::Failed(tr!("save-failed-why", name = names::of(p), why = why));
         }
-        let ours = || {
-            let wrote = lock(wrote);
-            (wrote.as_ref()).and_then(|(w, s)| (w == p).then_some(*s))
-        };
         let same = match now {
-            Some(now) => [stamp, ours()].iter().flatten().any(|s| s.holds(p, now)),
+            Some(now) => stamp.is_some_and(|s| s.holds(p, now)) || wrote.holds(p, now),
             None => stamp.is_none(),
         };
         if !same {
@@ -158,8 +148,8 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     if let Some(then) = tests::BEFORE_WRITE.take() {
         then(p);
     }
-    let stat = match reprisefs::ops::write_document(p, there.as_ref(), &bytes) {
-        Ok(stat) => stat,
+    let stamp = match wrote.write(p, there.as_ref(), &bytes) {
+        Ok(stamp) => stamp,
         Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
             let there = reprisefs::ops::stat_there(p);
             return there.map_or_else(
@@ -169,10 +159,6 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
         }
         Err(e) => return Found::Failed(unsaved(p, &e)),
     };
-    let stamp = stat.map(|m| Stamp::from(Seen::of(&m)).holding(&bytes));
-    if let Some(s) = stamp {
-        *lock(wrote) = Some((p.clone(), s));
-    }
     Found::Written(stamp, reprisefs::recovery::beside(p))
 }
 
@@ -189,11 +175,10 @@ pub(crate) fn unsaved(p: &Path, e: &io::Error) -> String {
 }
 
 impl Notepad {
-    /// The document was read or written by other means than a save, so what a save wrote before is
-    /// a change like any other.
+    /// The document was read or written by other means than a save.
     pub(crate) fn stamped_anew(&mut self, stamp: Option<Stamp>) {
         self.stamp = stamp;
-        *lock(&self.wrote) = None;
+        self.wrote.forget();
     }
 
     /// Runs the saves in order, waking the loop after each.

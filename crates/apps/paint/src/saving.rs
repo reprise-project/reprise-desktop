@@ -81,6 +81,7 @@ struct Look {
     loses: Option<Loss>,
     /// That file as Paint last read or wrote it.
     stamp: Option<Stamp>,
+    wrote: Wrote,
     /// What [`reprisefs::recovery::beside`] said of it.
     beside: Option<PathBuf>,
     /// The file whose comment the new one takes.
@@ -156,7 +157,11 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
     match there.as_ref().map(|there| Seen::there(path, there)) {
         // Its encrypted drive went and may have left a folder on plain storage.
         None if over && away() => return Found::Failed(reprisekit::kit_tr!("folder-away")),
-        Some(now) if over && !l.stamp.is_some_and(|s| s.holds(path, now)) => {
+        Some(now)
+            if over
+                && !l.stamp.is_some_and(|s| s.holds(path, now))
+                && !l.wrote.holds(path, now) =>
+        {
             return Found::Changed(now);
         }
         // One that is gone is no change: the save replaces nothing.
@@ -169,7 +174,7 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
     if settled.swap(true, Ordering::AcqRel) {
         return Found::Cancelled;
     }
-    let stamp = match file::write(path, there.as_ref(), &coded.bytes) {
+    let stamp = match l.wrote.write(path, there.as_ref(), &coded.bytes) {
         Ok(stamp) => stamp,
         Err(e) if e.kind() == ErrorKind::WouldBlock => {
             let now = reprisefs::ops::stat_there(path).ok().flatten().or(there);
@@ -242,6 +247,7 @@ impl Paint {
                 copy,
                 loses,
                 stamp: self.stamp,
+                wrote: self.wrote.clone(),
                 beside: self.beside.clone(),
                 comment_of: (self.path.clone())
                     .filter(|_| elsewhere && matches!(to, Dest::File(_, After::SaveAs))),
@@ -607,6 +613,7 @@ mod tests {
             copy: false,
             loses: None,
             stamp: None,
+            wrote: Wrote::default(),
             beside: None,
             comment_of: None,
         }
@@ -681,8 +688,7 @@ mod tests {
         assert_eq!(file::load(&path).unwrap(), p.doc.img);
         assert!(p.doc.dirty && p.prompt.is_empty() && kept.exists());
         p.event(MAIN, key(0x73, true), &mut ctx);
-        let asked = p.prompt.close();
-        assert!(matches!(asked, Some(Prompt::Changed(..))), "{asked:?}");
+        assert!(p.prompt.is_empty() && !p.doc.dirty, "no other program wrote the file");
     }
 
     #[test]

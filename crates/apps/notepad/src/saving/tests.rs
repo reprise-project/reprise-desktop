@@ -270,6 +270,39 @@ fn a_file_that_another_program_saves_while_this_one_is_written_is_asked_about() 
     }
 }
 
+#[test]
+fn a_save_after_one_that_failed_with_its_drive_asks_only_about_another_text() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("stick/a.txt");
+    let folder = path.parent().expect("the stick");
+    for (left, asks) in [("new", false), ("theirs", true)] {
+        std::fs::create_dir_all(folder).expect("mount");
+        std::fs::write(&path, "old").expect("write");
+        let (unchanged, wrote) = (Some(Stamp::of(&path)), Wrote::default());
+        let save = |text: &str| {
+            let look_at = Look {
+                path: path.clone(),
+                unchanged,
+                beside: None,
+                rescued: None,
+                into_zip: false,
+                taken: false,
+                bytes: Some(text.into()),
+            };
+            look(look_at, &wrote, &Step::default())
+        };
+        BEFORE_WRITE.set(Some(|path| {
+            std::fs::remove_dir_all(path.parent().expect("the stick")).expect("unplug")
+        }));
+        assert!(matches!(save("new"), Found::Failed(_)));
+        std::fs::create_dir(folder).expect("mount");
+        std::fs::write(&path, left).expect("write");
+        assert_eq!(matches!(save("newer"), Found::Changed(_)), asks, "{left}");
+        let holds = if asks { left } else { "newer" };
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), holds);
+    }
+}
+
 fn seen(stamp: Option<Stamp>) -> Option<crate::Seen> {
     stamp.map(|s| s.file)
 }
