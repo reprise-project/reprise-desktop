@@ -290,8 +290,8 @@ impl Part {
         }
     }
 
-    /// [`Part::stays`] on a drive put back in, whose old mount `at` leads to. FAT numbers its files
-    /// anew then, so only the time the entry was made tells it from another with its name.
+    /// [`Part::stays`] on a drive put back in, whose old mount `at` leads to. Its numbers may be
+    /// others then, so only the time the entry was made tells it from another with its name.
     fn stays_by_path(&self) -> bool {
         use crate::places::{drive_away, drive_root};
         if drive_root(&self.shown).is_none() || drive_away(&self.shown).is_some() {
@@ -305,6 +305,11 @@ impl Part {
             Ok(found) => found,
             Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
         };
+        // The pull may have cut its entry off from the space it names, which the drive then calls
+        // free. What was written since can lie there, and a removal would free it.
+        if super::put::unjournalled(&self.shown) {
+            return true;
+        }
         let Some((made, there)) = self.made_at().zip(now.created().ok()) else {
             return true;
         };
@@ -912,13 +917,28 @@ mod tests {
         let back_in = "mount --bind /run/stick /run/media/u/STICK";
         let without_it = "mount -t tmpfs none /run/media/u/STICK";
         let theirs = path.join("theirs");
-        for (folder, then, named, stays) in [
-            (false, back_in.into(), false, None),
-            (false, "true".into(), true, None),
-            (false, without_it.into(), false, None),
-            (false, format!("{without_it}; echo mine >{}", path.display()), false, Some(&path)),
-            (true, format!("{back_in}; echo mine >{}", theirs.display()), true, Some(&theirs)),
+        let (journal, fat) = (None, Some(libc::MSDOS_SUPER_MAGIC as u64));
+        for (folder, fs_type, then, named, stays) in [
+            (false, journal, back_in.into(), false, None),
+            (false, fat, back_in.into(), true, Some(&path)),
+            (false, journal, "true".into(), true, None),
+            (false, journal, without_it.into(), false, None),
+            (
+                false,
+                journal,
+                format!("{without_it}; echo mine >{}", path.display()),
+                false,
+                Some(&path),
+            ),
+            (
+                true,
+                journal,
+                format!("{back_in}; echo mine >{}", theirs.display()),
+                true,
+                Some(&theirs),
+            ),
         ] {
+            super::super::FS_TYPE.set(fs_type);
             run(&format!("rm -rf /run/stick/.reprise*; {back_in}"));
             let _ = fs::remove_dir_all(records().unwrap());
             let part = Part::making(path.clone()).unwrap();
