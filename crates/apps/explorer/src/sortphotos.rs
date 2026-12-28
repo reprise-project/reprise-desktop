@@ -578,7 +578,7 @@ impl Explorer {
                 (kept.sort_photos_by_month, kept.sort_photos_alone, kept.sort_photos_by_change) =
                     now;
                 self.take_up();
-                let at = dir.clone();
+                let (at, first) = (dir.clone(), moves[0].path.clone());
                 let check = move || -> JobDone {
                     let found = clashes(&dir, &moves);
                     let (go, stay) = go_or_stay(moves, found);
@@ -596,7 +596,7 @@ impl Explorer {
                         told.unwrap_or_default().and(ex.sort_photos(dir, moves, found, ctx))
                     })
                 };
-                let sorting = self.check_put(&at, &title(), check, ctx);
+                let sorting = self.check_put((&first, DropOp::Move, &at), &title(), check, ctx);
                 Reply::redraw_all().and(sorting)
             }
             form::Event::None => Reply::none(),

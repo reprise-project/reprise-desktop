@@ -1195,6 +1195,7 @@ impl Explorer {
             }
         }
         let title = op.failure_title();
+        let first = paths[0].clone();
         let (paths, into) = (paths.to_vec(), dir.to_path_buf());
         let apps_dirs = apps::default_dirs();
         let read = move || {
@@ -1238,15 +1239,14 @@ impl Explorer {
             let checked = read();
             Box::new(move |ex, ctx| ex.checked_put(to, cut, checked, ctx))
         };
-        self.check_put(dir, &title, check, ctx)
+        self.check_put((&first, op, dir), &title, check, ctx)
     }
 
-    /// Runs `check`, which reads what a put into `dir` would meet there, on a listing thread as a
-    /// [`Look`] and what it gives on the window. The window is busy until then, and `title`'s box
-    /// says so when the look is given up ([`Explorer::take_clashes`]).
+    /// Runs `check`, which looks at a put of `first` and more, off the loop, under the put's own
+    /// progress window. `title`'s box says when it is given up ([`Explorer::take_clashes`]).
     pub(crate) fn check_put(
         &mut self,
-        dir: &Path,
+        (first, op, dir): (&Path, DropOp, &Path),
         title: &str,
         check: impl FnOnce() -> JobDone + Send + 'static,
         ctx: &mut Ctx,
@@ -1263,13 +1263,34 @@ impl Explorer {
             repriseapp::listjob::Job::spawn(Some(&ctx.wake), check)
         };
         look.give_up_after(self.action_deadline, ctx.wake.waking());
+        let progress = self.put_progress(look.meter(), op, Some(first), dir);
+        wake_to_show(ctx);
         self.clashing.push_back(Clashing {
             dir: dir.to_path_buf(),
             job,
             look,
             title: title.to_string(),
+            progress,
         });
         Reply::none()
+    }
+
+    /// The progress window of a put by `op` of `first` and more into `dir`, which counts on `meter`.
+    fn put_progress(
+        &self,
+        meter: &std::sync::Arc<progress::Meter>,
+        op: DropOp,
+        first: Option<&Path>,
+        dir: &Path,
+    ) -> crate::copydlg::Progress {
+        let title = |folder: &Path| self.title_of(&Place::from_path(folder));
+        let kind = match op {
+            DropOp::Copy => Kind::Copy,
+            DropOp::Move => Kind::Move,
+            DropOp::Shortcut => Kind::Shortcut,
+        };
+        let from = first.and_then(Path::parent).map(title).unwrap_or_default();
+        crate::copydlg::Progress::new(meter.clone(), kind, from, title(dir))
     }
 
     /// Asks about the batches whose check ([`Explorer::check_put`]) answered late, in order; one
@@ -1278,8 +1299,12 @@ impl Explorer {
         let mut reply: Option<Reply> = None;
         while let Some(front) = self.clashing.front() {
             if let Some(Some(done)) = front.job.take() {
-                self.clashing.pop_front();
+                let looked = self.clashing.pop_front()?;
+                let idle = self.put.is_none();
                 let put = done(self, ctx);
+                if idle && let Some(put) = &mut self.put {
+                    put.progress.shown = looked.progress.shown;
+                }
                 reply = Some(reply.unwrap_or_default().and(put));
             } else if front.look.gave_up() {
                 let c = self.clashing.pop_front()?;
@@ -1549,9 +1574,6 @@ impl Explorer {
 
     pub(crate) fn start_put(&mut self, pending: PendingPut, items: Vec<Item>, ctx: &Ctx) {
         let wake = ctx.wake.clone();
-        let from = (items.first().and_then(|(src, ..)| src.parent()))
-            .map(|p| self.title_of(&Place::from_path(p)))
-            .unwrap_or_default();
         let batch = reprisefs::jobs::Batch {
             items: pending.items,
             bins: pending.bins.map(|b| *b),
@@ -1561,13 +1583,8 @@ impl Explorer {
             PutJob::start_asking(batch, pending.dir.clone(), self.action_deadline, move || {
                 wake.wake()
             });
-        let to = self.title_of(&Place::from_path(&pending.dir));
-        let kind = match pending.op {
-            DropOp::Copy => Kind::Copy,
-            DropOp::Move => Kind::Move,
-            DropOp::Shortcut => Kind::Shortcut,
-        };
-        let mut progress = crate::copydlg::Progress::new(job.meter().clone(), kind, from, to);
+        let first = items.first().map(|(src, ..)| src.as_path());
+        let mut progress = self.put_progress(job.meter(), pending.op, first, &pending.dir);
         progress.follows_unwatched = (items.first()).is_some_and(|(src, ..)| {
             (self.put_holds.iter()).any(|(h, unwatched)| *unwatched && src.starts_with(h.path()))
         });
@@ -2222,7 +2239,7 @@ impl Explorer {
             });
             (read_mode(&read, erase), bin)
         };
-        let action = Action::looks(delete_title());
+        let action = self.looks_before_delete(erase || in_bin);
         self.act(ctx, action, work, move |ex, (read, bin), ctx| {
             let (mode, others) = match read {
                 Ok(read) => read,
@@ -2246,6 +2263,12 @@ impl Explorer {
         })
     }
 
+    /// The look before the question of a Delete, or of an `erase`, under its progress window.
+    fn looks_before_delete(&self, erase: bool) -> Action {
+        let kind = if erase { Kind::Erase } else { Kind::Delete };
+        Action { shows: Some((kind, self.title_of(&self.place))), ..Action::looks(delete_title()) }
+    }
+
     /// The name of the theme icon that entry `i` wears, whatever its size.
     fn own_icon_name(&self, i: usize) -> Option<String> {
         let e = self.sv.entries.get(i)?;
@@ -2267,7 +2290,7 @@ impl Explorer {
     ) -> Reply {
         let read = vec![path.clone()];
         let work = move |_: &Gate| read_mode(&read, erase);
-        let action = Action::looks(delete_title());
+        let action = self.looks_before_delete(erase);
         self.act(ctx, action, work, move |ex, read, ctx| {
             let (mode, others) = match read {
                 Ok(read) => read,
@@ -2425,7 +2448,8 @@ impl Explorer {
             };
             (read_mode(&read, erase), one)
         };
-        self.act(ctx, Action::looks(delete_title()), work, move |ex, (read, one), ctx| {
+        let action = self.looks_before_delete(erase);
+        self.act(ctx, action, work, move |ex, (read, one), ctx| {
             let (mode, others) = match read {
                 Ok(read) => read,
                 Err(why) => return ex.message_box(&delete_title(), why, ctx),
@@ -3513,6 +3537,7 @@ pub(crate) struct Clashing {
     job: repriseapp::listjob::Job<Option<JobDone>>,
     look: Look,
     title: String,
+    pub(crate) progress: crate::copydlg::Progress,
 }
 
 /// A replace prompt whose sides are still being read, and when the read gives up.
