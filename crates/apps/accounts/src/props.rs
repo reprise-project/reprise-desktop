@@ -12,6 +12,7 @@ use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::remotepassword::{self, Action, Section};
 use reprisekit::controls::userpicture::{self, BROWSE, PREVIEW, STOCK};
 use reprisekit::raster::{Canvas, Rect};
+use reprisekit::text::split_mnemonic;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use zeroize::Zeroizing;
@@ -156,8 +157,15 @@ fn may_switch(user: &User, last_admin: bool) -> bool {
 /// The longest group name `groupadd` takes; a longer one in the settings is cut to it.
 const GROUP_CHARS: usize = 32;
 
-fn may_log_on(user: &User, log_on: &LogOn) -> bool {
+/// Whether General's check box can change it.
+pub fn may_log_on(user: &User, log_on: &LogOn) -> bool {
     user.remote.is_some() && log_on.settable() && helper::takes(user.uid, &user.login)
+}
+
+/// The Password page's note while that check box is clear.
+pub fn log_on_unticked() -> String {
+    let check = split_mnemonic(&tr!("props-remote")).0;
+    tr!("props-remote-unticked", check = check, tab = tr!("props-tab-general"))
 }
 
 /// What the page says under the check box for `user`: why it greys, else what it does now.

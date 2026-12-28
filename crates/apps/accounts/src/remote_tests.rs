@@ -3,6 +3,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use reprisebus::login;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::form::{self, Control, Form};
 use reprisekit::controls::remotepassword::{self, Action};
 use repriselogin::account::{
@@ -287,18 +288,22 @@ fn a_silent_login_manager_is_not_asked_again_for_another_accounts_page() {
 
 #[test]
 fn outside_the_group_change_greys_and_remove_stays_lit() {
-    let dir = tmp("rd-outside");
-    let outside = RemoteAccess::NotInGroup { group: "staff".into() };
-    let (socket, _seen) = account_daemon(&dir, vec![answering(true, outside)]);
-    let a = app_with(running(socket), true);
-    assert!(!lit(&a, remotepassword::CHANGE));
-    assert!(lit(&a, remotepassword::REMOVE));
-    let note = page(&a).control(remotepassword::NOTE).cloned();
-    let Some(Control::Lines(l)) = note else {
-        panic!("a note says why: {note:?}");
-    };
-    assert!(l[0].contains("aren't in the staff group"), "{l:?}");
-    assert_eq!(status(&a), [remotepassword::has_one_short()]);
+    let config =
+        tmp("rd-outside-config").file("login.toml", "[remote_desktop]\ngroup = \"staff\"\n");
+    for (group, config, says) in [
+        ("staff", config, "aren't in the staff group"),
+        (REMOTE_GROUP, "/nonexistent/login.toml".into(), "\"Can log on to this computer from"),
+    ] {
+        let outside = RemoteAccess::NotInGroup { group: group.into() };
+        let dir = tmp(&format!("rd-outside-{group}"));
+        let (socket, _seen) = account_daemon(&dir, vec![answering(true, outside)]);
+        let a = app_with(Sources { config, ..running(socket) }, true);
+        assert!(!lit(&a, remotepassword::CHANGE));
+        assert!(lit(&a, remotepassword::REMOVE));
+        let note = page(&a).lines(remotepassword::NOTE).unwrap_or_default();
+        assert!(note[0].contains(says), "{note:?}");
+        assert_eq!(status(&a), [remotepassword::has_one_short()]);
+    }
 }
 
 #[test]

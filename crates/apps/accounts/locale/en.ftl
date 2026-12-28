@@ -39,6 +39,8 @@ props-remote-missing = This needs Reprise's login manager, which is not installe
 props-remote-fixed = User Accounts can't change this for this account.
 props-remote-unread = Reprise could not read who can log on from another computer.
 props-remote-other-group = The login manager asks for the group { $group } instead, which User Accounts does not change.
+# On the Password tab while props-remote is clear for your account. $check is its label, $tab its tab's.
+props-remote-unticked = You can't set a Remote Desktop password until an administrator ticks "{ $check }" on the { $tab } tab.
 # Under the account type of another person's account. While it is ticked nobody can log on with
 # the account, by any way; its files stay.
 props-off = S&witch this account off, so that nobody can log on with it
