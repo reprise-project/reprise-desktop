@@ -2,24 +2,84 @@
 
 Reprise targets current desktop Linux: systemd and logind, PipeWire with WirePlumber, and NetworkManager.
 
-## Build and run
+## Install a package
 
-Install the packages under [To build](#to-build) and [To run](#to-run), then get the source and build every component (compositor, programs, portal, and Remote Desktop server):
+Arch and Ubuntu 26.04 have a ready package, the [Nightly](https://github.com/reprise-project/reprise-desktop/releases/tag/nightly), built from `main` every night. Ubuntu 24.04 and Debian 13 have none: their FFmpeg and other libraries, or their kernel, are too old. On another distribution, [build](#build-and-run) Reprise and [install it by hand](#install-by-hand).
 
-    git clone https://github.com/reprise-project/reprise-desktop.git
-    cd reprise-desktop
-    cargo build --release --workspace
-    scripts/link-apps target/release
+Open a terminal and type or paste the commands for your system.
 
-Reprise's programs share one binary, `reprise-apps`. `scripts/link-apps` links each program's name to it.
+### Download the Nightly
 
-To try a build, log in on a free TTY (Ctrl+Alt+F3) and run:
+**Arch:** Update the system first, as an older one lacks library versions that the package needs.
 
-    PATH="$PWD/target/release:$PATH" ./target/release/reprise --startup reprise-terminal
+    sudo pacman -Syu
+    curl -LO https://github.com/reprise-project/reprise-desktop/releases/download/nightly/reprise-nightly-x86_64.pkg.tar.zst
 
-Reprise opens display and input through logind, so it does not run inside another session. Keep `target/release` on `PATH`, as Reprise starts its programs by name. They appear in the Start menu, and the tray programs start at login, once their entries are [installed](#install-by-hand).
+**Ubuntu 26.04:**
 
-### Read the logs
+    wget -N https://github.com/reprise-project/reprise-desktop/releases/download/nightly/reprise-nightly-ubuntu26.04-amd64.deb
+
+### Check a Nightly download
+
+This step is optional and needs a GitHub account. The packages are unsigned, but GitHub keeps a record of the build that made each one. With the [GitHub CLI](https://cli.github.com) logged in (`gh auth login`), this command checks a file against it before you install it as root. For Ubuntu, give the name of the `.deb`:
+
+    gh attestation verify ./reprise-nightly-x86_64.pkg.tar.zst \
+        --repo reprise-project/reprise-desktop \
+        --signer-workflow reprise-project/reprise-desktop/.github/workflows/nightly.yml \
+        --source-ref refs/heads/main
+
+It ends without an error only for a file that Reprise's nightly job built from `main`. When it refuses a file, do not install it: download it again, and [open an issue](https://github.com/reprise-project/reprise-desktop/issues) if it is refused again. The check says who built the file, not that the file has no faults.
+
+### Install the Nightly
+
+**Arch:**
+
+    sudo pacman -U ./reprise-nightly-x86_64.pkg.tar.zst
+    sudo updatedb
+
+If `pacman` asks which package provides `jack`, pick `pipewire-jack`: programs made for JACK then play through PipeWire, as all others do. Pick `jack2` only if you run a JACK server. `updatedb` lists your files for the search, which happens every night from then on.
+
+A new Arch has no web browser, and Help and Support opens in one: `sudo pacman -S firefox`.
+
+**Ubuntu 26.04:**
+
+    sudo apt install ./reprise-nightly-ubuntu26.04-amd64.deb
+
+A last line that ends in `Permission denied` is normal.
+
+### Start Reprise
+
+- **Ubuntu, and any other system with GDM:** Log out and click your name. Then click the gear at the lower right, pick Reprise and type your password.
+- **SDDM, LightDM and others:** Log out and pick Reprise in the list of sessions.
+- **No login screen**, as on a new Arch: Restart the computer, as there is no sound before that. Log in and run `reprise`.
+
+### Update the Nightly
+
+Software Updates does not know the Nightly. To update it, download and install it again, then restart the computer.
+
+### Notes for Ubuntu
+
+On an Ubuntu without a desktop, such as Ubuntu Server, update the system first (`sudo apt update`, then `sudo apt upgrade`), or apt may leave out packages that Reprise recommends. They bring NetworkManager, UDisks2, UPower, polkit and GNOME Keyring, for the network icon, drives, the battery, administrator prompts and saved passwords. `sudo apt install --no-install-recommends ./reprise-nightly-ubuntu26.04-amd64.deb` installs the bare desktop.
+
+A server's wired connection stays with systemd-networkd, so the network icon shows no connection. To hand it to NetworkManager, run these commands at the computer itself, as its address can change:
+
+    printf 'network:\n  version: 2\n  renderer: NetworkManager\n' | sudo install -m 600 /dev/stdin /etc/netplan/90-networkmanager.yaml
+    sudo netplan apply
+
+The `.deb` brings its own login stacks, `reprise-system-login` and `reprise-password-auth`. Reprise's password prompts do not read `common-auth`, so add extra modules (`sss`, `krb5`, a second factor, `pam_faillock` `authfail`) to `reprise-password-auth`.
+
+### Remove the package
+
+If Reprise's login screen is on, [switch back](#use-the-login-manager) first. Otherwise the next start has only a text login.
+
+- **Ubuntu:** `sudo apt remove reprise` closes the port of remote logins and keeps the settings. `sudo apt purge reprise` also deletes the login manager's settings, the Remote Desktop password hashes and the server's key.
+- **Arch:** `sudo pacman -R reprise` closes the port too, but deletes none of these. Delete `/etc/reprise`, `/var/lib/reprise-login`, `/var/lib/reprise-login-rdp`, `/var/lib/reprise-greeter` and `/etc/systemd/system.control/reprise-login-rdp.socket.d` yourself.
+
+`/var/lib/reprise-accounts` stays in both cases. It holds the highest user ID given out, so that a new account never gets the files of a deleted one.
+
+Changing between `reprise` and `reprise-git` closes the port as well. Run `sudo systemctl restart reprise-login` to open it again.
+
+## Read the logs
 
 Under a login manager, Reprise logs to the user journal:
 
@@ -42,70 +102,36 @@ When clicks or keys stop working, this command prints where input goes: the surf
 
 Logs hold no window titles, notification text, clipboard contents or typed text. They can hold file paths, network and device names, and the addresses of remote clients, so read a log before you post it. `Save Report` in About Reprise saves one without them ([programs](programs.md)).
 
-## Install a package
+## Build and run
 
-Once installed, pick "Reprise" in your login manager or run `reprise` from a TTY.
+Install the packages under [To build](#to-build), [To run](#to-run) and [For a normal desktop](#for-a-normal-desktop), then get the source and build every component (compositor, programs, portal, and Remote Desktop server):
 
-On Arch, `packaging/arch/PKGBUILD` packages the compositor, programs, session file, PAM files, portal backend, and [login manager](#use-the-login-manager). To build it from a checkout and install it:
+    git clone https://github.com/reprise-project/reprise-desktop.git
+    cd reprise-desktop
+    cargo build --release --workspace
+    scripts/link-apps target/release
+
+Reprise's programs share one binary, `reprise-apps`. `scripts/link-apps` links each program's name to it.
+
+To try a build, log in on a free TTY (Ctrl+Alt+F3) and run:
+
+    PATH="$PWD/target/release:$PATH" ./target/release/reprise --startup reprise-terminal
+
+Reprise opens display and input through logind, so it does not run inside another session. Keep `target/release` on `PATH`, as Reprise starts its programs by name. They appear in the Start menu, and the tray programs start at login, once their entries are [installed](#install-by-hand).
+
+### Build a package
+
+On Arch, this builds a package from the checkout and installs it:
 
     packaging/arch/local/build.sh -si
 
-Every night the [Nightly release](https://github.com/reprise-project/reprise-desktop/releases/tag/nightly) gets an unsigned Arch package built from `main`. Download it first because `pacman` rejects unsigned URLs:
-
-    curl -LO https://github.com/reprise-project/reprise-desktop/releases/download/nightly/reprise-nightly-x86_64.pkg.tar.zst
-    sudo pacman -U ./reprise-nightly-x86_64.pkg.tar.zst
-
-See [Check a Nightly download](#check-a-nightly-download) before you install it.
-
-### Check a Nightly download
-
-The packages are unsigned, but GitHub keeps a record of the build that made each one. With the [GitHub CLI](https://cli.github.com) logged in (`gh auth login`), this command checks a file against it before you install it as root. For Ubuntu, give the name of the `.deb`:
-
-    gh attestation verify ./reprise-nightly-x86_64.pkg.tar.zst \
-        --repo reprise-project/reprise-desktop \
-        --signer-workflow reprise-project/reprise-desktop/.github/workflows/nightly.yml \
-        --source-ref refs/heads/main
-
-It ends without an error only for a file that Reprise's nightly job built from `main`. When it refuses a file, do not install it: download it again, and [open an issue](https://github.com/reprise-project/reprise-desktop/issues) if it is refused again. The check says who built the file, not that the file has no faults.
-
-### Install on Ubuntu 26.04
-
-Download and install the unsigned Nightly `.deb`:
-
-    curl -LO https://github.com/reprise-project/reprise-desktop/releases/download/nightly/reprise-nightly-ubuntu26.04-amd64.deb
-    sudo apt install ./reprise-nightly-ubuntu26.04-amd64.deb
-
-See [Check a Nightly download](#check-a-nightly-download) before you install it.
-
-On an Ubuntu without a desktop, such as Ubuntu Server, update the system first (`sudo apt update`, then `sudo apt upgrade`), or apt may leave out packages that Reprise recommends. They bring NetworkManager, UDisks2, UPower, polkit and GNOME Keyring, for the network icon, drives, the battery, administrator prompts and saved passwords. `sudo apt install --no-install-recommends ./reprise-nightly-ubuntu26.04-amd64.deb` installs the bare desktop.
-
-A server's wired connection stays with systemd-networkd, so the network icon shows no connection. To hand it to NetworkManager, run these commands at the computer itself, as its address can change:
-
-    printf 'network:\n  version: 2\n  renderer: NetworkManager\n' | sudo install -m 600 /dev/stdin /etc/netplan/90-networkmanager.yaml
-    sudo netplan apply
-
-To build the `.deb` from a checkout on Ubuntu 26.04:
+On Ubuntu 26.04:
 
     xargs -a packaging/deb/build-depends sudo apt-get install -y --no-install-recommends
     rustup default stable
     packaging/deb/build.sh
 
 Use `rustup`, as Ubuntu's `rustc` is too old. The package lands in `~/.cache/reprise-deb/`.
-
-The `.deb` brings its own login stacks, `reprise-system-login` and `reprise-password-auth`. Reprise's password prompts do not read `common-auth`, so add extra modules (`sss`, `krb5`, a second factor, `pam_faillock` `authfail`) to `reprise-password-auth`.
-
-Ubuntu 24.04 and Debian 13 have no package: their FFmpeg and other libraries, or their kernel, are too old. An install by hand on Debian 13 gets no password box for administrators, because its polkit 126 comes without `polkit-agent-helper.socket`.
-
-### Remove the package
-
-If Reprise's login screen is on, [switch back](#use-the-login-manager) first. Otherwise the next start has only a text login.
-
-- **Ubuntu:** `sudo apt remove reprise` closes the port of remote logins and keeps the settings. `sudo apt purge reprise` also deletes the login manager's settings, the Remote Desktop password hashes and the server's key.
-- **Arch:** `sudo pacman -R reprise` closes the port too, but deletes none of these. Delete `/etc/reprise`, `/var/lib/reprise-login`, `/var/lib/reprise-login-rdp`, `/var/lib/reprise-greeter` and `/etc/systemd/system.control/reprise-login-rdp.socket.d` yourself.
-
-`/var/lib/reprise-accounts` stays in both cases. It holds the highest user ID given out, so that a new account never gets the files of a deleted one.
-
-Changing between `reprise` and `reprise-git` closes the port as well. Run `sudo systemctl restart reprise-login` to open it again.
 
 ### Install by hand
 
@@ -135,6 +161,8 @@ Copy the files and run the post-install commands:
     sudo update-desktop-database
     sudo gtk-update-icon-cache -f /usr/share/icons/hicolor
     sudo systemctl daemon-reload
+
+On Debian 13 administrators get no password box, because its polkit 126 comes without `polkit-agent-helper.socket`.
 
 Leave `reprise-login-rdp.socket` disabled, as `reprise-login` manages it.
 
