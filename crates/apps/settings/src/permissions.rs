@@ -10,11 +10,12 @@ use reprisekit::tr;
 use std::sync::mpsc::Receiver;
 
 reprisexdg::names! {
-    /// Its portal keeps it in the permission store table [`name`](Self::name): under an id of the
-    /// same name, or one id per restore token for screen sharing and remote control.
+    /// Its portal keeps it in the permission store's [`table`](Self::table): under the id
+    /// [`name`](Self::name), or one id per restore token for screen sharing and remote control.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(crate) enum Kind {
         Location = "location",
+        Camera = "camera",
         Background = "background",
         Screenshot = "screenshot",
         Wallpaper = "wallpaper",
@@ -29,6 +30,7 @@ impl Kind {
     pub(crate) fn label(self) -> String {
         match self {
             Kind::Location => tr!("permissions-location"),
+            Kind::Camera => tr!("permissions-use-the-camera"),
             Kind::Background => tr!("permissions-run-in-background"),
             Kind::Screenshot => tr!("permissions-screenshots"),
             Kind::Wallpaper => tr!("permissions-change-desktop-background"),
@@ -36,6 +38,13 @@ impl Kind {
             Kind::Usb => tr!("permissions-use-usb-devices"),
             Kind::ScreenCast => tr!("permissions-share-the-screen"),
             Kind::RemoteDesktop => tr!("permissions-remote-control"),
+        }
+    }
+
+    pub(crate) fn table(self) -> &'static str {
+        match self {
+            Kind::Camera => "devices",
+            _ => self.name(),
         }
     }
 
@@ -65,7 +74,7 @@ pub(crate) struct Held {
     pub(crate) ids: Vec<String>,
 }
 
-/// The values of a table kept under an id named after it, by app id.
+/// The values of a table kept under the id of `kind`, by app id.
 pub(crate) fn by_id(kind: Kind, apps: Vec<(String, Vec<String>)>) -> Vec<Held> {
     let ids = vec![kind.name().to_string()];
     (apps.into_iter())
@@ -160,12 +169,12 @@ fn portal_answers() -> (Vec<(Kind, Vec<Held>)>, bool) {
     use reprisebus::permissions::{answers, entries};
     let mut out = Vec::new();
     for kind in Kind::ALL {
-        let t = kind.name();
+        let t = kind.table();
         let held = match kind.by_restore_token() {
             true => reprisebus::session()
                 .and_then(|conn| reprisebus::wait(entries(&conn, t)))
                 .map(|e| by_token(tokens(kind, e))),
-            false => answers(t, t).map(|apps| by_id(kind, apps)),
+            false => answers(t, kind.name()).map(|apps| by_id(kind, apps)),
         };
         match held {
             Ok(held) => out.push((kind, held)),
@@ -186,7 +195,7 @@ fn forget(a: &PermissionAnswer, location_file: &std::path::Path) -> Result<bool,
         let forgot = repriseconf::location::forget_in(location_file, &a.app);
         return forgot.map(|()| false).map_err(|e| reprisekit::ioerr::why_ended(&e));
     }
-    let table = a.kind.name();
+    let table = a.kind.table();
     let goes_on = match a.kind.by_restore_token() {
         true => forget_grants(table, &a.app)?,
         false => None,

@@ -918,6 +918,7 @@ monitordlg-reverting = Reverting in { $left } { $left ->
 outputwrite-not-absolute-path = { $path } is not an absolute UTF-8 path.
 
 permissions-location = Location
+permissions-use-the-camera = Use the camera
 permissions-run-in-background = Run in background
 permissions-screenshots = Screenshots
 permissions-change-desktop-background = Change desktop background

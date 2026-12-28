@@ -69,9 +69,10 @@ fn permission_answers_list_the_prompts_then_each_tables_and_skip_the_ones_still_
 
 #[test]
 fn each_permission_is_kept_in_the_store_table_and_id_of_its_portal() {
-    let tables: Vec<&str> = Kind::ALL.iter().map(|k| k.name()).collect();
+    let own: Vec<_> =
+        Kind::ALL.iter().filter(|k| k.table() == k.name()).map(|k| k.name()).collect();
     assert_eq!(
-        tables,
+        own,
         [
             "location",
             "background",
@@ -83,6 +84,7 @@ fn each_permission_is_kept_in_the_store_table_and_id_of_its_portal() {
             "remote-desktop"
         ]
     );
+    assert_eq!((Kind::Camera.table(), Kind::Camera.name()), ("devices", "camera"));
 }
 
 #[test]
@@ -318,11 +320,11 @@ fn forget_deletes_the_picked_answer_from_its_table_in_the_store() {
     app.show_permissions(crate::permissions::PermissionList {
         answers: vec![
             answer("org.example.Shot", Kind::Screenshot),
-            answer("org.example.Share", Kind::InputCapture),
+            answer("org.example.Call", Kind::Camera),
         ],
         rows: vec![
             ("Shot".into(), Kind::Screenshot.label(), true),
-            ("Share".into(), Kind::InputCapture.label(), true),
+            ("Call".into(), Kind::Camera.label(), true),
         ],
         icons: vec![None, None],
         unread: false,
@@ -332,7 +334,7 @@ fn forget_deletes_the_picked_answer_from_its_table_in_the_store() {
     app.forget_permission();
     assert_eq!(
         crate::permissions::FORGOTTEN.take(),
-        [["input-capture", "input-capture", "org.example.Share"].map(String::from)]
+        [["devices", "camera", "org.example.Call"].map(String::from)]
     );
     assert_eq!(app.permissions.rows.len(), 2, "the row stays until the job answers");
     assert!(!forget_enabled(&app), "Forget greys while the job runs");
