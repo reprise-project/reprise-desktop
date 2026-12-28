@@ -9,3 +9,4 @@ Icon=system-software-update
 Categories=Settings;System;
 Keywords=update;upgrade;packages;
 StartupWMClass=reprise.updates
+OnlyShowIn=reprise;

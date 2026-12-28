@@ -9,3 +9,4 @@ Icon=reprise-notes
 Categories=Utility;
 Keywords=memo;reminder;
 StartupWMClass=reprise.notes
+OnlyShowIn=reprise;

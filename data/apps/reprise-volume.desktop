@@ -9,3 +9,4 @@ Icon=multimedia-volume-control
 Categories=AudioVideo;Audio;Mixer;Settings;
 Keywords=sound;audio;mixer;
 StartupWMClass=reprise.volume
+OnlyShowIn=reprise;

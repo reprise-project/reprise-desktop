@@ -8,3 +8,4 @@ Icon=system-software-install
 MimeType=application/vnd.flatpak.ref;application/vnd.flatpak;application/x-alpm-package;application/vnd.debian.binary-package;
 NoDisplay=true
 StartupWMClass=reprise.install
+OnlyShowIn=reprise;

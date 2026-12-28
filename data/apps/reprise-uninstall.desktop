@@ -7,3 +7,4 @@ StartupNotify=true
 Icon=system-software-install
 Categories=Settings;
 StartupWMClass=reprise.uninstall
+OnlyShowIn=reprise;

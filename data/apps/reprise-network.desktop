@@ -9,3 +9,4 @@ Icon=preferences-system-network
 Categories=Settings;
 Keywords=wifi;wi-fi;wireless;ethernet;vpn;internet;
 StartupWMClass=reprise.network
+OnlyShowIn=reprise;
