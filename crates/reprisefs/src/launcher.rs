@@ -243,7 +243,13 @@ fn program(exec: &str) -> Option<PathBuf> {
 
 /// Of the folder that holds `path`.
 pub fn folder_name(path: &Path) -> String {
-    path.parent().map_or(String::new(), folder_label)
+    match path.parent() {
+        Some(dir) if std::env::var_os("HOME").is_some_and(|home| dir == Path::new(&home)) => {
+            crate::places::home_label()
+        }
+        Some(dir) => folder_label(dir),
+        None => String::new(),
+    }
 }
 
 /// Edits `text`'s `[Desktop Entry]` group; every other line stays as it is. An empty `Exec` or
@@ -566,6 +572,8 @@ Exec=firefox --new-window %u
         assert_eq!(l.opens(), Some(PathBuf::from("/usr/lib/firefox/firefox")));
         assert_eq!(folder_name(&l.opens().unwrap()), "firefox");
         assert_eq!(folder_name(Path::new("/etc")), "/");
+        let home = PathBuf::from(std::env::var_os("HOME").expect("a test home"));
+        assert_eq!(folder_name(&home.join("todo.txt")), crate::places::home_label());
         let on_share = "/run/user/1000/gvfs/smb-share:server=nas,share=public/a.txt";
         assert_eq!(folder_name(Path::new(on_share)), "public on nas");
         assert_eq!(program(""), None);
