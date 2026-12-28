@@ -1305,7 +1305,7 @@ remotepassword-not-yours = Each user sets their own Remote Desktop password. You
 
 ## Messages that took a value, and enum labels
 installsheet-title-install = { $name } - Install Software
-installsheet-title-uninstall = { $name } - Uninstall Software
+installsheet-title-uninstall = { $name } - Uninstall a Program
 installsheet-reading = Looking up { $name }...
 installsheet-ask-install = Do you want to install { $name }?
 installsheet-ask-uninstall = Do you want to uninstall { $name }?
