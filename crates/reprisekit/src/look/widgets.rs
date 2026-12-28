@@ -1285,13 +1285,9 @@ pub fn draw_marquee(c: &mut Canvas, p: &Paint, ring: Rect, ink: Color) {
     classic::widgets::draw_focus_ring(c, ring, p.s, ink)
 }
 
-/// Without a style's selection box, black dots on a white line, which read on any picture.
+/// Black dots on a white line, which read on any picture. A style's selection box would tint the
+/// colours under it.
 pub fn draw_picture_marquee(c: &mut Canvas, p: &Paint, ring: Rect) {
-    if let Some(st) = p.look.style()
-        && styled::selbox::draw_marquee(st, c, ring, p.s)
-    {
-        return;
-    }
     classic::widgets::draw_focus_ring_on(
         c,
         ring,

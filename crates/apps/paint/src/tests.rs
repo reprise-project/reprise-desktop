@@ -4393,13 +4393,20 @@ fn every_dialog_fits_its_text() {
 fn the_selection_outline_is_black_dots_on_a_white_line_over_a_dark_picture() {
     reprisekit::pins::fonts();
     let mut got = Vec::new();
-    for s in [1, 2] {
+    for (look, s) in [
+        (Interface::Classic, 1),
+        (Interface::Classic, 2),
+        (Interface::Glass, 1),
+        (Interface::Glass, 2),
+    ] {
         let (mut p, mut ctx) = fresh();
+        ctx.theme = reprisekit::interfaces::theme_for(look);
         p.doc.img = Bitmap::new(120, 80, BLACK);
         // A picture px is a logical px, as at scale 1.
         at_output(&mut p, f64::from(s), &mut ctx);
         p.zoom = Zoom::times(s);
-        pick(&mut p, &mut ctx, Tool::Select);
+        p.pick_tool(Tool::Select);
+        p.sync_ribbon(&ctx, Some(s));
         drag(&mut p, &mut ctx, (10, 10), (60, 40), BTN_LEFT);
         let l = p.lay(&ctx);
         let ring = p.on_window(&l, p.doc.sel.as_ref().unwrap().rect).inset(-1);
@@ -4415,12 +4422,14 @@ fn the_selection_outline_is_black_dots_on_a_white_line_over_a_dark_picture() {
                 v => panic!("({x}, {y}) is {v:08x}, want black or white"),
             }
         }
+        let inside = (ring.x + ring.width / 2, ring.y + ring.height / 2);
+        assert_eq!(c.get(inside.0, inside.1), BLACK, "{look:?} tints what is selected");
         let third = 2 * (ring.width + ring.height) / 3;
         assert!(
             seen.iter().all(|&n| n > third),
-            "black dots and white gaps each fill about half the edge at scale {s}: {seen:?}"
+            "black dots and white gaps each fill about half the edge, {look:?} {s}: {seen:?}"
         );
-        got.push((format!("Classic {s}"), fnv(&c)));
+        got.push((format!("{look:?} {s}"), fnv(&c)));
     }
     reprisekit::check_pins!("marquee", &got);
 }
