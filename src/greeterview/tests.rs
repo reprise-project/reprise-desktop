@@ -1424,18 +1424,72 @@ fn super_alt_h_on_the_login_screen_asks_and_switches_through_the_login_manager()
     assert_eq!(h.state.config.theme, reprisekit::interfaces::theme_for(Interface::Classic));
 }
 
+/// The name, the tick and the focus of each check box of the open Ease of Access box, as a screen
+/// reader hears them.
+fn aids(h: &Harness) -> Vec<(String, bool, bool)> {
+    use reprisekit::access::accesskit::{Role, Toggled};
+    let top = h.state.dialogs.views.last().expect("the Ease of Access box");
+    assert_eq!(top.dialog.title, "Ease of Access");
+    let tree = h.state.dialog_access(top.id).expect("its tree");
+    (tree.nodes().filter(|(_, n)| n.role() == Role::CheckBox))
+        .map(|(id, n)| {
+            let on = n.toggled() == Some(Toggled::True);
+            (n.label().unwrap_or_default().to_string(), on, tree.focus() == id)
+        })
+        .collect()
+}
+
 #[test]
-fn the_ease_of_access_button_asks_the_same_question() {
+fn the_ease_of_access_box_switches_high_contrast_with_ok_and_cancel_leaves_it() {
     for i in [
         repriselogin::Interface::Classic,
         repriselogin::Interface::Blue,
         repriselogin::Interface::Glass,
     ] {
         let (mut h, mut d) = login_with(i, vec![user("anna")], |_| {});
+        let contrast = |h: &Harness| aids(h).swap_remove(0);
+        let shown = |on| ("High Contrast (Super+Alt+H)".to_string(), on, true);
         click_part(&mut h, Part::EaseOfAccess);
-        high_contrast_yes(&mut h, "Turn on High Contrast?");
+        assert_eq!(contrast(&h), shown(false), "{i:?}");
+        tap(&mut h, &[KEY_SPACE, KEY_ESC]);
+        assert!(h.state.dialogs.views.is_empty(), "{i:?}");
+        click_part(&mut h, Part::EaseOfAccess);
+        tap(&mut h, &[KEY_SPACE, KEY_ENTER]);
         assert_eq!(d.heard(), GreeterRequest::HighContrast { on: true }, "{i:?}");
+        d.says(&mut h, GreeterReply::Greeting(greeting_in(i, Some(true))));
+        click_part(&mut h, Part::EaseOfAccess);
+        assert_eq!(contrast(&h), shown(true), "{i:?}");
+        tap(&mut h, &[KEY_SPACE, KEY_ENTER]);
+        assert_eq!(
+            d.heard(),
+            GreeterRequest::HighContrast { on: false },
+            "{i:?}: Escape sent none"
+        );
     }
+}
+
+#[test]
+fn the_ease_of_access_box_stops_the_screen_reader_and_follows_both_shortcuts() {
+    let blue = repriselogin::Interface::Blue;
+    let (mut h, mut d) = login_with(blue, vec![user("anna")], |_| {});
+    let reader = |h: &mut Harness| {
+        let child = std::process::Command::new("sleep").arg("30").spawn();
+        h.state.greeter.reader = Some(child.expect("a stand-in"));
+    };
+    let ticks = |h: &Harness| aids(h).into_iter().map(|a| a.1).collect::<Vec<_>>();
+    reader(&mut h);
+    click_part(&mut h, Part::EaseOfAccess);
+    assert_eq!(aids(&h)[1].0, "Screen reader (Super+Alt+S)");
+    assert_eq!(ticks(&h), [false, true]);
+    tap(&mut h, &[KEY_TAB, KEY_SPACE, KEY_ENTER]);
+    assert!(h.state.greeter.reader.is_none(), "OK stops it");
+
+    reader(&mut h);
+    click_part(&mut h, Part::EaseOfAccess);
+    chord(&mut h, &[LEFTMETA, LEFTALT, KEY_S]);
+    assert_eq!(ticks(&h), [false, false]);
+    d.says(&mut h, GreeterReply::Greeting(greeting_in(blue, Some(true))));
+    assert_eq!(ticks(&h), [true, false]);
 }
 
 #[test]

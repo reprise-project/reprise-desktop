@@ -133,7 +133,7 @@ The lock screen offers Restart and Turn Off only under `reprise-login`, while no
 
 - **Daemon (`reprise-login.service`).** Runs as root and opens no network socket except for [remote logins](#remote-logins). It decodes no picture. Its unit has no systemd sandboxing, because user sessions descend from it. Restarting it leaves running sessions alive.
 - **PAM workers.** One root worker per login runs PAM from authentication to the session's end and drops its privileges for the session. The session id it reports counts only when logind lists that session as the worker's user on its VT.
-- **Login screen.** Runs on VT 1 as `reprise-greeter`, an account with no password and no login shell, with `no_new_privs` and no Wayland socket. `Super+Alt+S` starts `/usr/bin/orca` as a sandboxed Wayland client.
+- **Login screen.** Runs on VT 1 as `reprise-greeter`, an account with no password and no login shell, with `no_new_privs` and no Wayland socket. `Super+Alt+S` and the Ease of Access button start `/usr/bin/orca` as a sandboxed Wayland client.
 - **Sessions.** Run as each user through their login shell, with PAM's environment.
 - **Settings helper (`reprise-login-settings`).** Runs as root through `pkexec` on each save (polkit action `org.reprise.login.configure`). The confined `reprise-decode` ([Programs and files](#programs-and-files)) decodes a new background as `nobody`, within 60 s. Root writes only the pixels it gets back, as a new PNG. A picture that does not decode changes nothing.
 

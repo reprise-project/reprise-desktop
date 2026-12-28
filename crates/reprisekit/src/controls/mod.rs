@@ -31,6 +31,7 @@ pub mod displaypanel;
 pub mod dlgtemplate;
 pub mod doctabs;
 pub mod droplist;
+pub mod easeofaccess;
 pub mod editmenu;
 pub mod emojipicker;
 pub mod endsession;

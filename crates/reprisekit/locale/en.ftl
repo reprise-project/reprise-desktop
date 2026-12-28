@@ -462,6 +462,11 @@ logon-remote-in-use-from =
 logon-unlock-begin = To unlock, type your password
 logon-unlock-to-power = Unlock the computer to restart or turn it off.
 
+## The box of the login screen's Ease of Access button. $keys is the shortcut.
+easeofaccess-high-contrast = &High Contrast ({ $keys })
+easeofaccess-reader = &Screen reader ({ $keys })
+easeofaccess-no-reader = No screen reader installed
+
 ## The security page Ctrl+Alt+Delete opens
 security-title = Reprise Security
 security-lock = &Lock

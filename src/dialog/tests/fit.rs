@@ -281,6 +281,10 @@ fn template_dialogs() -> Vec<Dialog> {
     for settings in [true, false] {
         ds.extend([true, false].map(|on| Dialog::high_contrast_prompt(on, settings)));
     }
+    ds.push(Dialog::ease_of_access(&reprisekit::controls::easeofaccess::Fields {
+        high_contrast: true,
+        reader: None,
+    }));
     ds
 }
 

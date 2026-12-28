@@ -236,6 +236,7 @@ const ONCE: &[(&str, Once)] = &[
     ("monitors", dialogs::render_monitors),
     ("location-prompt", dialogs::render_location_prompt),
     ("power-box", dialogs::render_power_box),
+    ("ease-of-access", dialogs::render_ease_of_access),
     ("font-dialog", || dialogs::render_font_dialog(1)),
     ("font-dialog-2x", || dialogs::render_font_dialog(2)),
     ("print-dialogs", || dialogs::render_print_dialogs(1)),
