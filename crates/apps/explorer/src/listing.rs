@@ -125,7 +125,7 @@ impl Explorer {
         let Some(found) = c.job.take() else {
             c.tells.take_if(past)?;
             let place = c.place.clone();
-            return Some(self.tell_silent(&place, ctx));
+            return Some(self.tell_silent(&self.title_of(&place), ctx));
         };
         let c = self.checking.take()?;
         (c.from == self.place).then(|| self.checked(c.typed.as_deref(), c.place, found, ctx))
@@ -553,16 +553,16 @@ impl Explorer {
     }
 
     /// When a place asked for now is said not to answer.
-    fn tells(&self, ctx: &Ctx) -> Option<Instant> {
+    pub(crate) fn tells(&self, ctx: &Ctx) -> Option<Instant> {
         let at = Instant::now() + self.action_deadline;
         ctx.wake.wake_after(self.action_deadline);
         Some(at)
     }
 
-    /// Its read goes on, and shows it once it answers.
-    fn tell_silent(&mut self, place: &Place, ctx: &mut Ctx) -> Reply {
+    /// The read of the place or file `title` goes on, and shows or opens it once it answers.
+    pub(crate) fn tell_silent(&mut self, title: &str, ctx: &mut Ctx) -> Reply {
         let text = reprisefs::deadline::not_responding(false, false);
-        self.message_box(&self.title_of(place), text, ctx)
+        self.message_box(title, text, ctx)
     }
 
     /// Keeps `r`, a read of a place navigated away from, for a visit back to join, dropping the
@@ -649,7 +649,7 @@ impl Explorer {
         let Some(read) = r.job.take() else {
             r.tells.take_if(past)?;
             let place = r.key.0.clone();
-            return Some(self.tell_silent(&place, ctx));
+            return Some(self.tell_silent(&self.title_of(&place), ctx));
         };
         let Reading { begun, again, after, fresh, asked, .. } = self.reading.take()?;
         self.departures.landed(begun);

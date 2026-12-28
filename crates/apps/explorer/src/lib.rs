@@ -319,6 +319,8 @@ impl Reading {
 struct Opening {
     at: PathBuf,
     job: Job<Opened>,
+    /// As [`Reading::tells`].
+    tells: Option<std::time::Instant>,
     /// For a file that a compressed folder's copy opens.
     progress: Option<copydlg::Progress>,
 }

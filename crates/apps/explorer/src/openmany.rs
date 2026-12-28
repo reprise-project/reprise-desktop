@@ -98,8 +98,13 @@ impl Explorer {
             closing || !reads && !asks
         };
         let ready: Vec<Pick> = self.picks.extract_if(.., |p| start(p)).collect();
-        (ready.into_iter().flat_map(|p| p.ready))
-            .fold(Reply::none(), |reply, (path, opened)| reply.and(self.go_on(&path, opened, ctx)))
+        let reply = (ready.into_iter().flat_map(|p| p.ready))
+            .fold(Reply::none(), |reply, (path, opened)| reply.and(self.go_on(&path, opened, ctx)));
+        // Its box would hold back what still waits.
+        match self.picks.is_empty() {
+            true => reply.and(self.tell_unopened(ctx)),
+            false => reply,
+        }
     }
 
     /// A Desktop row with no folder, such as Computer, gets its tab or window too.

@@ -14,6 +14,7 @@ use reprisekit::controls::shellview::Field;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 impl Explorer {
     /// The one selected item, when it opens as a folder.
@@ -149,7 +150,7 @@ impl Explorer {
                 Some(doc) => Opened::Target(doc.file.clone(), Box::new(by_type(doc, how))),
                 None => Opened::Open(shortcut.opening(&terminal)),
             };
-            return self.open_off_loop(it.path, open, ctx);
+            return self.open_off_loop(it.path, true, open, ctx);
         }
         if let Some((file, path)) = self.place.archive_entry(&it.path) {
             let entry = reprisefs::archive::Entry {
@@ -204,7 +205,7 @@ impl Explorer {
                 }
                 Opened::Copied(copy.clone(), Box::new(by_type(copy.into(), how)))
             };
-            let reply = self.open_off_loop(it.path.clone(), copy, ctx);
+            let reply = self.open_off_loop(it.path.clone(), false, copy, ctx);
             if let Some(opening) = self.opening.iter_mut().find(|o| o.at == it.path) {
                 let to = tr!("extracting-to-open");
                 let kind = reprisekit::controls::copyprogress::Kind::Extract;
@@ -255,7 +256,7 @@ impl Explorer {
                     Ok(()) => Opened::Ran(Ok(())),
                     Err(e) => Opened::NotStarted(name, e),
                 };
-                self.open_off_loop(at, run, ctx)
+                self.open_off_loop(at, false, run, ctx)
             }
             Some(Launch::Run(path, argv, scope, how)) => {
                 let at = path.clone();
@@ -265,7 +266,7 @@ impl Explorer {
                     });
                     Opened::Ran(ran)
                 };
-                self.open_off_loop(at, run, ctx)
+                self.open_off_loop(at, false, run, ctx)
             }
             Some(Launch::App { argv, dir, scope, name, bus, answered }) => {
                 let at = match &answered {
@@ -314,7 +315,7 @@ impl Explorer {
                         Err(e) => Opened::NotStarted(name, e),
                     }
                 };
-                self.open_off_loop(at, run, ctx)
+                self.open_off_loop(at, false, run, ctx)
             }
         }
     }
@@ -396,7 +397,7 @@ impl Explorer {
             )),
             Err(e) => Opened::NotAllowed(reprisefs::apps::allow_failed_why(&e)),
         };
-        self.open_off_loop(at, allow, ctx)
+        self.open_off_loop(at, true, allow, ctx)
     }
 
     /// Runs the program file at `path`, or opens another file in its type's program, unless `how`
@@ -412,7 +413,7 @@ impl Explorer {
     ) -> Reply {
         let (path, open) = (path.to_path_buf(), self.opening(exec, open, to));
         let at = path.clone();
-        self.open_off_loop(at, move || open(path.into(), how), ctx)
+        self.open_off_loop(at, true, move || open(path.into(), how), ctx)
     }
 
     /// Allow and Run on the program at `path`, while it is the file `shown`: its execute bit set,
@@ -430,7 +431,7 @@ impl Explorer {
             Ok(allowed) => run(path.into(), Confirm::Answered(allowed)),
             Err(e) => Opened::Ran(Err(e)),
         };
-        self.open_off_loop(at, allow, ctx)
+        self.open_off_loop(at, true, allow, ctx)
     }
 
     /// Opens `docs` in the AppImage `image` ([`reprisefs::appimage::open_in`]), read on a listing
@@ -449,7 +450,7 @@ impl Explorer {
             record(&docs, &how);
             Opened::in_image(&image, docs, how)
         };
-        self.open_off_loop(at, read, ctx)
+        self.open_off_loop(at, true, read, ctx)
     }
 
     /// Puts a lone document into the recent files once `image` opens it, its question answered; a
@@ -490,7 +491,7 @@ impl Explorer {
             record(&docs, &how);
             Opened::in_image(&image, docs, how)
         };
-        self.open_off_loop(at, read, ctx)
+        self.open_off_loop(at, true, read, ctx)
     }
 
     /// What opening a file comes to, for a listing thread: [`Explorer::open_file`]'s reading of it,
@@ -604,21 +605,35 @@ impl Explorer {
         }
     }
 
-    /// Runs `read` for the opening of `at` on a listing thread, answered now or, late, by
-    /// [`Explorer::take_opened`].
+    /// `read` runs on a listing thread, answered now or, late, by [`Explorer::take_opened`]. A
+    /// start, or a copy with a progress dialog, may be slow where `at` answers and never `tells`.
     fn open_off_loop(
         &mut self,
         at: PathBuf,
+        tells: bool,
         read: impl FnOnce() -> Opened + Send + 'static,
         ctx: &mut Ctx,
     ) -> Reply {
         match self.read_job(ctx, read) {
             Ok(opened) => self.opened(&at, opened, ctx),
             Err(job) => {
-                self.opening.push(Opening { at, job, progress: None });
+                let tells = if tells { self.tells(ctx) } else { None };
+                self.opening.push(Opening { at, job, tells, progress: None });
                 Reply::none()
             }
         }
+    }
+
+    /// Says once for all files still out that their location does not answer. They still open once
+    /// it does.
+    pub(crate) fn tell_unopened(&mut self, ctx: &mut Ctx) -> Reply {
+        let now = Instant::now();
+        let Some(silent) = self.opening.iter().find(|o| o.tells.is_some_and(|at| at <= now)) else {
+            return Reply::none();
+        };
+        let name = silent.at.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        self.opening.iter_mut().for_each(|o| o.tells = None);
+        self.tell_silent(&name, ctx)
     }
 
     /// Takes the openings ([`Explorer::open_file`]) that answered late, their spawns joined as
