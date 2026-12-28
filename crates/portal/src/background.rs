@@ -16,8 +16,8 @@ const RESULT_ALLOW_ONCE: u32 = 2;
 /// Where xdg-desktop-portal puts NotifyBackground's handles, unlike every other request's.
 const NOTIFY_PREFIX: &str = "/org/freedesktop/portal/desktop/notify/";
 
-/// How long after a change to the list of sandboxed apps with a window the list is read again for
-/// RunningApplicationsChanged, so a window swapped for another within it sends nothing.
+/// How long after a change [`running`] is read again for RunningApplicationsChanged, so a window
+/// swapped for another, or for a box, within it sends nothing.
 const SETTLE: Duration = Duration::from_millis(500);
 
 pub struct Background {
@@ -47,10 +47,9 @@ impl Background {
         self.frontend.check(&hdr).await?;
         // An app left out reads as in the background, and xdg-desktop-portal kills a background app
         // the user forbade; an error skips the round.
-        let sandboxed = (self.link)
-            .sandboxed()
+        let running = running(&self.link, &self.frontend)
             .ok_or_else(|| zbus::fdo::Error::Failed("no list of sandboxed windows".into()))?;
-        Ok(sandboxed.into_iter().map(|id| (id, OwnedVariant::from(STATE_RUNNING))).collect())
+        Ok(running.into_iter().map(|id| (id, OwnedVariant::from(STATE_RUNNING))).collect())
     }
 
     #[zbus(signal)]
@@ -92,18 +91,29 @@ impl Background {
     }
 }
 
-/// Send RunningApplicationsChanged each time the compositor's list of
-/// sandboxed apps with a window settles on a new set.
-pub async fn announce(conn: zbus::Connection, link: crate::inputlink::Link) {
+/// The sandboxed apps with a window, and those that wait for the answer to a box of ours, which
+/// may have hidden theirs for it. None before the compositor's first list.
+fn running(link: &crate::inputlink::Link, frontend: &crate::Frontend) -> Option<BTreeSet<String>> {
+    let mut apps = link.sandboxed()?;
+    apps.extend(frontend.asking());
+    Some(apps)
+}
+
+/// Send RunningApplicationsChanged each time [`running`] settles on a new set.
+pub async fn announce(
+    conn: zbus::Connection,
+    link: crate::inputlink::Link,
+    frontend: crate::Frontend,
+) {
     let Ok(emitter) = SignalEmitter::new(&conn, crate::PATH) else {
         return;
     };
-    let changes = link.sandboxed_changes();
-    let mut emitted = link.sandboxed().unwrap_or_default();
-    while changes.recv().await.is_ok() {
+    let (windows, requests) = (link.sandboxed_changes(), frontend.changes());
+    let mut emitted = running(&link, &frontend).unwrap_or_default();
+    while futures_lite::future::or(windows.recv(), requests.recv()).await.is_ok() {
         async_io::Timer::after(SETTLE).await;
-        while changes.try_recv().is_ok() {}
-        if settled(&mut emitted, link.sandboxed().unwrap_or_default())
+        while windows.try_recv().is_ok() || requests.try_recv().is_ok() {}
+        if settled(&mut emitted, running(&link, &frontend).unwrap_or_default())
             && let Err(e) = Background::running_applications_changed(&emitter).await
         {
             log::warn!("RunningApplicationsChanged: {e}");
@@ -134,6 +144,7 @@ fn background_result(answer: crate::permit::Answer) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::until_async;
 
     #[test]
     fn a_change_is_announced_once_and_a_set_back_where_it_was_not_at_all() {
@@ -180,6 +191,61 @@ mod tests {
                 assert_eq!(states.len(), 1);
                 assert_eq!(u32::try_from(&states["org.example.Chat"]).ok(), Some(state));
             }
+        });
+    }
+
+    const CHAT: &str = "org.example.Chat";
+    const SHOT: &str = "org.example.Shot";
+
+    /// A portal whose [`announce`] runs, with [`CHAT`] the one sandboxed app that has a window.
+    async fn announcing(
+        bus: &crate::lockmode::tests::Bus,
+        ask: Ask,
+    ) -> (zbus::Connection, zbus::Connection, crate::inputlink::Link, crate::Frontend) {
+        let link = crate::inputlink::tests::link_listing(CHAT);
+        let mut served = None;
+        let (client, portal) = crate::tests::portal_with(bus, |frontend| {
+            served = Some(frontend.clone());
+            Background { frontend, link: link.clone(), ask }
+        })
+        .await;
+        let frontend = served.unwrap();
+        zruntime::spawn(announce(portal.clone(), link.clone(), frontend.clone())).detach();
+        let requests = &frontend.requests;
+        until_async("the listener", || requests.lock().unwrap().changed.is_some()).await;
+        (client, portal, link, frontend)
+    }
+
+    async fn apps_running(client: &zbus::Connection, portal: &zbus::Connection) -> Vec<String> {
+        let answer = crate::tests::call_portal(client, portal, "Background", "GetAppState", &());
+        let body = answer.await.unwrap().body();
+        let mut apps: Vec<_> = body.deserialize::<crate::Results>().unwrap().into_keys().collect();
+        apps.sort();
+        apps
+    }
+
+    #[test]
+    fn an_app_runs_while_a_box_is_up_for_it_and_both_ends_of_that_are_announced() {
+        use futures_lite::StreamExt;
+        let bus = crate::lockmode::tests::bus();
+        zbus::block_on(async {
+            let (client, portal, _link, frontend) = announcing(&bus, allow_for_good).await;
+            let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal);
+            let rule = rule.member("RunningApplicationsChanged").build().unwrap();
+            let mut signals =
+                zbus::MessageStream::for_match_rule(rule, &client, None).await.unwrap();
+            let announced = async |signals: &mut zbus::MessageStream| {
+                let signal = reprisebus::or_late(reprisebus::testbus::CEILING, signals.next());
+                signal.await.flatten().expect("a signal").unwrap();
+            };
+            let name = client.unique_name().unwrap().to_string();
+            let asker = crate::Caller { frontend, name };
+            let held = asker.hold(&Default::default(), SHOT, true, &[]).unwrap();
+            announced(&mut signals).await;
+            assert_eq!(apps_running(&client, &portal).await, [CHAT, SHOT]);
+            drop(held);
+            announced(&mut signals).await;
+            assert_eq!(apps_running(&client, &portal).await, [CHAT]);
         });
     }
 
