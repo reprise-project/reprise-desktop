@@ -16,20 +16,30 @@ pub fn snap_of(unit: &str) -> Option<&str> {
     Some(unit.strip_prefix("snap.")?.split_once('.')?.0)
 }
 
-/// `known` gets the name of each unit that holds a process, and the desktop entry id (no
-/// `.desktop`) of the program Reprise, snapd or Flatpak runs in it.
+/// `known` gets the path under `slice` of each unit that holds a process, and the desktop entry id
+/// (no `.desktop`) of the program Reprise, snapd or Flatpak runs in it.
 pub fn running<T>(slice: &Path, known: impl Fn(&str, &str) -> Option<T>) -> Vec<T> {
-    let units = std::fs::read_dir(slice).into_iter().flatten().flatten();
+    let names = |dir: &Path| {
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        entries.filter_map(|e| e.file_name().into_string().ok())
+    };
+    // systemd 263 puts a Flatpak's scope into a slice of its app.
+    let units = names(slice).flat_map(|name| {
+        let inside = name.starts_with("app-") && name.ends_with(".slice");
+        match inside {
+            true => names(&slice.join(&name)).map(|unit| format!("{name}/{unit}")).collect(),
+            false => vec![name],
+        }
+    });
     let holds_a_process = |unit: &Path| {
         let events = std::fs::read_to_string(unit.join("cgroup.events"));
         events.is_ok_and(|t| t.lines().any(|l| l == "populated 1"))
     };
     units
-        .filter_map(|e| {
-            let unit = e.file_name();
-            let unit = unit.to_str()?;
-            let app = app_of(unit).or_else(|| flatpak_scope_app(unit))?;
-            known(unit, &app).filter(|_| holds_a_process(&e.path()))
+        .filter_map(|unit| {
+            let name = unit.rsplit('/').next()?;
+            let app = app_of(name).or_else(|| flatpak_scope_app(name))?;
+            known(&unit, &app).filter(|_| holds_a_process(&slice.join(&unit)))
         })
         .collect()
 }
@@ -134,6 +144,8 @@ mod tests {
             ("app-reprise-xfce4\\x2dterminal-1ax2x3.scope", 1),
             ("app-reprise-org.kde.ark-1ax2x3.scope", 0),
             ("app-flatpak-com.github.tchx84.Flatseal-4242.scope", 1),
+            ("app-org.example.Calc.slice/app-flatpak-org.example.Calc-77.scope", 1),
+            ("app-org.example.Shut.slice/app-flatpak-org.example.Shut-78.scope", 0),
             (
                 "snap.gnome-characters.gnome-characters-8e9cd6a2-e943-4957-ace9-1bdf78a5316c.scope",
                 1,
@@ -141,11 +153,12 @@ mod tests {
             ("dbus.service", 1),
         ] {
             let dir = slice.path().join(unit);
-            std::fs::create_dir(&dir).unwrap();
+            std::fs::create_dir_all(&dir).unwrap();
             let events = format!("populated {populated}\nfrozen 0\n");
             std::fs::write(dir.join("cgroup.events"), events).unwrap();
         }
         let mut apps = running(slice.path(), |unit, app| {
+            assert!(slice.path().join(unit).is_dir());
             Some((app.to_string(), snap_of(unit).map(String::from)))
         });
         apps.sort();
@@ -155,9 +168,10 @@ mod tests {
             [
                 plain("com.github.tchx84.Flatseal"),
                 ("gnome-characters_gnome-characters".into(), Some("gnome-characters".into())),
+                plain("org.example.Calc"),
                 plain("xfce4-terminal"),
             ],
-            "nothing is in org.kde.ark's scope"
+            "nothing is in the scopes of org.kde.ark and org.example.Shut"
         );
         assert!(running(&slice.path().join("none"), |_, _| Some(())).is_empty());
     }
