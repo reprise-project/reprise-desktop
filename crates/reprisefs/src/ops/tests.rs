@@ -5938,6 +5938,27 @@ fn a_put_over_a_file_flushes_the_old_one_in_the_bin_and_then_the_new_one_where_i
 }
 
 #[test]
+fn an_old_file_that_an_unplugged_stick_keeps_is_flushed_under_its_new_name() {
+    if !reprisebus::testsession::alone_with_mounts() {
+        return;
+    }
+    let (t, stick) = (tempfile::tempdir().unwrap(), crate::testfs::stick());
+    let new = t.file("a.txt", "new");
+    let over =
+        Replacing { seen: Seen::of(&stick.file("a.txt", "old")).unwrap(), ..Replacing::default() };
+    let mut synced = crate::testfs::synced(0x4d44, &stick, || {
+        super::mounts::uses(&stick);
+        crate::testfs::replug();
+        let over = over.for_good();
+        put_in_with(&new, "a.txt", false, &stick, DropOp::Copy, &[], &|_| None, Some(&over))
+            .unwrap();
+    });
+    assert_eq!(fs::read_to_string(stick.join("a (2).txt")).unwrap(), "old");
+    synced[0] = synced[0].ends_with(".part").to_string();
+    assert_eq!(synced, ["true", "", "a (2).txt", "", "a.txt", ""]);
+}
+
+#[test]
 fn a_move_over_a_file_that_goes_for_good_has_the_new_name_on_the_disk_before_the_old_file_goes() {
     let landed = &["dest/a.txt", "dest", "", "src"][..];
     for (fs, swaps, order) in [
