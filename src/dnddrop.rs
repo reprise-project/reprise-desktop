@@ -301,15 +301,26 @@ pub struct Drops {
 fn split(items: Vec<Dropped>, target: &DropTarget) -> (Vec<DragSource>, Vec<Dropped>) {
     let mut files = Vec::new();
     let mut links = Vec::new();
+    let own = match target {
+        DropTarget::Folder(path) | DropTarget::Zip(path) | DropTarget::Launch { path, .. } => {
+            Some((path, std::fs::canonicalize(path).unwrap_or_default()))
+        }
+        _ => None,
+    };
+    // Only one named as a part of the target's path is resolved: a slow server takes seconds over
+    // some hundred, with nothing shown.
+    let is_own = |file: &std::path::Path| {
+        own.as_ref().is_some_and(|(path, real)| {
+            path.iter().chain(real).any(|part| Some(part) == file.file_name())
+                && match target {
+                    DropTarget::Zip(zip) => holds(file, zip),
+                    _ => same_path(path, file),
+                }
+        })
+    };
     for item in items {
-        // Each item resolves two paths: a step for the drop's time limit.
-        reprisefs::progress::go_on();
         match item {
-            Dropped::File(path) if matches!(target, DropTarget::Folder(d) if same_path(d, &path)) =>
-                {}
-            Dropped::File(path) if matches!(target, DropTarget::Zip(z) if holds(&path, z)) => {}
-            Dropped::File(path) if matches!(target, DropTarget::Launch { path: own, .. } if same_path(own, &path)) =>
-                {}
+            Dropped::File(path) if is_own(&path) => {}
             Dropped::File(path) => files.push(DragSource::file(path)),
             link if Spot::of(target) == Spot::Place => links.push(link),
             Dropped::Url { .. } | Dropped::Picture { .. } => {}
@@ -1109,12 +1120,14 @@ mod tests {
         let t = crate::harness::scratch_dir("dnddrop");
         std::fs::create_dir_all(t.join("real/Photos")).unwrap();
         std::os::unix::fs::symlink(t.join("real"), t.join("link")).unwrap();
+        std::os::unix::fs::symlink(t.join("real/Photos"), t.join("Pictures")).unwrap();
         let (files, _) = split(
-            vec![Dropped::File(t.join("link/Photos"))],
+            ["link/Photos", "Pictures"].map(|p| Dropped::File(t.join(p))).to_vec(),
             &DropTarget::Folder(t.join("real/./Photos")),
         );
+        let link = DragSource::file(t.join("Pictures"));
         std::fs::remove_dir_all(&t).unwrap();
-        assert!(files.is_empty());
+        assert_eq!(files, [link], "a file of another name is not resolved");
     }
 
     #[test]
