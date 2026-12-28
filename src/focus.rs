@@ -242,6 +242,10 @@ impl State {
         if client.is_some() {
             self.desktop_pressed = false;
         }
+        use smithay::reexports::wayland_server::Resource;
+        // A tap on the on-screen keyboard types on.
+        let im = self.ime.im.as_ref().and_then(|im| im.client());
+        self.keys_nowhere &= client.is_some() && client == im.as_ref();
         self.turns.pressed(at);
         self.turns.input_to(client);
         self.note_password_input(client);
@@ -578,6 +582,9 @@ impl State {
     }
 
     pub(crate) fn focus_with(&mut self, w: WindowId, keys: Keys) {
+        if self.keys_nowhere {
+            return self.open_without_keyboard(w, None);
+        }
         self.redraw_changed(|s| {
             s.raise_and_focus(w, keys);
             crate::dim::frame(s);

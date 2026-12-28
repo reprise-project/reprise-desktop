@@ -1476,7 +1476,10 @@ mod tests {
         h.state.unmap_window(unlock.id);
         assert_eq!(h.state.focused, None, "the closed prompt hands the keyboard to nobody");
         assert_eq!(h.state.keyring_grant.closed, None);
+        h.map_toplevel(&mut c, "editor", 400, 300);
+        assert_eq!(h.state.focused, None, "nor to a window that opens");
 
+        h.state.pressed_into(None, Default::default());
         h.state.focus_window(terminal.id);
         let serial = arm(&mut h);
         // A new prompter, as the closed one's client would take a handover from its last window.
@@ -1490,6 +1493,105 @@ mod tests {
             Some(terminal.id),
             "one closed behind leaves the keyboard where it was"
         );
+    }
+
+    #[test]
+    fn keys_after_a_password_box_whose_program_ended_go_nowhere_until_the_person_acts() {
+        use crate::harness::keys::{KEY_D, KEY_ENTER, KEY_LEFTALT, KEY_TAB};
+        use crate::harness::{Harness, TestClient, Toplevel};
+        use crate::window::FIXED_DIALOG_TAG;
+        use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
+        const APP: &str = "org.example.App";
+        type Then<'a> = &'a dyn Fn(&mut Harness, &mut TestClient, Toplevel);
+        let mut h = Harness::new();
+        h.output("o", 1024, 768);
+        let mut portal = h.connect_as(TEST_PROMPT_PID);
+        let chooser = h.map_dialog(&mut portal, APP, None, FIXED_DIALOG_TAG, (400, 300));
+        let mark = reprisebus::tagmark::PASSWORD.onto(FIXED_DIALOG_TAG);
+        let asks = h.map_dialog(&mut portal, APP, Some(chooser), &mark, (300, 150));
+        assert_eq!(h.state.focused, Some(asks.id));
+        portal.destroy(asks);
+        h.roundtrip(&mut portal);
+        assert_eq!(h.state.focused, Some(chooser.id), "Cancel goes back to the chooser");
+
+        let left: Then = &|_, _, _| {};
+        let maps: Then = &|h, c, _| _ = h.map_toplevel(c, APP, 200, 100);
+        let token: Then = &|h, c, w| {
+            let token = h.state.new_activation_token();
+            c.activate(&token, w);
+            h.roundtrip(c);
+        };
+        let asks_again: Then = &|h, _, _| {
+            let mut portal = h.connect_as(TEST_PROMPT_PID);
+            h.map_dialog(&mut portal, APP, None, FIXED_DIALOG_TAG, (400, 300));
+            std::mem::forget(portal);
+        };
+        let locates: Then = &|h, _, _| crate::consent::tests::open_location_prompt(h);
+        let panel: Then = &|h, _, _| {
+            let mut c = h.connect();
+            h.map_exclusive_layer_on(&mut c, None, Layer::Overlay);
+            std::mem::forget(c);
+        };
+        let taps: Then = &|h, _, _| {
+            let mut c = h.connect();
+            c.input_method();
+            let vk = c.virtual_keyboard();
+            h.map_reserving_panel(&mut c, 40);
+            h.click(1000.0, 20.0);
+            c.vk_key(vk, KEY_D, true);
+            c.vk_key(vk, KEY_D, false);
+            h.roundtrip(&mut c);
+            std::mem::forget(c);
+        };
+        for (what, then) in [
+            ("it does nothing more", left),
+            ("it opens a window", maps),
+            ("it raises its window with a good token", token),
+            ("it opens the chooser again", asks_again),
+            ("it asks for the location", locates),
+            ("a panel opens", panel),
+            ("the person taps the on-screen keyboard", taps),
+        ] {
+            let mut h = Harness::new();
+            h.output("o", 1024, 768);
+            let (mut other, _) = h.client("other", 400, 300);
+            let mut app = h.connect_in_flatpak_as(APP, i32::MAX - 46);
+            let w = h.map_toplevel(&mut app, APP, 400, 300);
+            h.state.focus_window(w.id);
+            let mut portal = h.connect_as(TEST_PROMPT_PID);
+            let chooser = h.map_dialog(&mut portal, APP, None, FIXED_DIALOG_TAG, (400, 300));
+            let asks = h.map_dialog(&mut portal, APP, Some(chooser), &mark, (300, 150));
+            h.click_into(&mut portal, asks);
+            h.tap_key(KEY_D);
+            for c in [&mut app, &mut other] {
+                h.roundtrip(c);
+                c.side.keys.clear();
+            }
+            portal.hang_up();
+            h.until("both windows go", |s| s.windows.len() == 2);
+            then(&mut h, &mut app, w);
+            for code in [KEY_D, KEY_ENTER] {
+                h.tap_key(code);
+            }
+            for c in [&mut app, &mut other] {
+                h.roundtrip(c);
+                assert_eq!(c.side.keys, [], "{what}");
+            }
+            let s = &h.state;
+            let holds = (s.focused, s.dialog_has_keyboard(), s.desktop_has_keyboard());
+            assert_eq!(holds, (None, false, false), "{what}");
+            assert_eq!(s.keyboard().current_focus(), None, "{what}");
+            match what {
+                "it does nothing more" => h.click_into(&mut app, w),
+                "it opens a window" => {
+                    h.key(KEY_LEFTALT, true);
+                    h.tap_key(KEY_TAB);
+                    h.key(KEY_LEFTALT, false);
+                    assert!(h.state.focused.is_some(), "Alt+Tab gives the keyboard");
+                }
+                _ => {}
+            }
+        }
     }
 
     #[test]

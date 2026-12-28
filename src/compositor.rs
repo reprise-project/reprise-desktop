@@ -260,6 +260,9 @@ pub struct State {
     /// The user gave the keyboard to the desktop by a press on it, and no press elsewhere, window
     /// or panel took it since ([`State::desktop_holds`]).
     pub desktop_pressed: bool,
+    /// Half a password was typed as its box went ([`State::park_keyboard`]): no window, box, panel
+    /// or icon gets the keys before the next press or key that Reprise takes.
+    pub keys_nowhere: bool,
     pub frame_batch: crate::window::FrameBatch,
     pub focus_order: Vec<WindowId>,
     /// What each desktop's last Show Desktop press minimized, for its next press.
@@ -801,6 +804,7 @@ impl State {
             placing: false,
             focused: None,
             desktop_pressed: false,
+            keys_nowhere: false,
             frame_batch: Default::default(),
             focus_order: Vec::new(),
             shown_desktops: Default::default(),

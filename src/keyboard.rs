@@ -494,6 +494,9 @@ impl State {
                 .filter(|_| (forward || composing) && !to_ime)
                 .and_then(|f| f.client());
             self.count_key(to.as_ref());
+            if !matches!(routed.route, KeyRoute::Client | KeyRoute::Swallow) {
+                self.keys_nowhere = false;
+            }
         }
         if let Some(k) = field_key.as_mut() {
             k.edit = crate::editkeys::from_keyboard(&keyboard, self, code);
@@ -649,6 +652,7 @@ impl State {
             // Its keys went to the client holding the keyboard; the chord itself is for Reprise.
             self.input_to_reprise();
             if a != Action::NextLayout {
+                self.keys_nowhere = false;
                 self.close_popups_past(&modes, std::slice::from_ref(&a));
             }
             self.run_action(&a, 0);
@@ -875,7 +879,7 @@ impl State {
 
     /// Whether the desktop holds the keyboard: no window and no layer surface has it.
     pub fn desktop_has_keyboard(&self) -> bool {
-        self.focused.is_none() && self.layers_shell.focused.is_none()
+        self.focused.is_none() && self.layers_shell.focused.is_none() && !self.keys_nowhere
     }
 
     /// The `[[global_shortcuts]]` chords whose program holds a shortcuts

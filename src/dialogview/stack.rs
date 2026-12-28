@@ -445,7 +445,7 @@ impl State {
     /// Give the keyboard to the top dialog; the focused window goes inactive (`focus_top` returns it
     /// when the last dialog closes). Returns whether the dialogs lacked it before.
     fn activate_dialogs(&mut self) -> bool {
-        if self.dialogs.active {
+        if self.dialogs.active || self.keys_nowhere {
             return false;
         }
         self.dialogs.active = true;

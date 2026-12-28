@@ -1044,7 +1044,7 @@ impl State {
         }
         self.remember_window(w, true);
         let over = self.win(w).and_then(|x| x.over_dialog);
-        let parks = was_focused && self.keyring_grant.closed == Some(w);
+        let parks = was_focused && self.cuts_password(w);
         if (was_focused || was_back) && !parks {
             self.owner_next(w);
         }
@@ -1228,12 +1228,18 @@ impl State {
         }
     }
 
-    /// After `w`, a keyring prompt closed on its withdrawal, left with the keyboard: no window gets
-    /// it, so the rest of a half-typed password goes nowhere until a click or a new window. A
-    /// prompt that waited behind it stays in view without the keyboard, and the location prompt
-    /// opens so.
+    /// Whether `w`, leaving, goes under a password being typed: the keyring's withdrawn prompt, or
+    /// a password box whose program ended, as the portal ends the one of a withdrawn request.
+    fn cuts_password(&self, w: WindowId) -> bool {
+        self.keyring_grant.closed == Some(w)
+            || self.win(w).is_some_and(|x| x.asks && x.password) && self.connected_pid(w).is_none()
+    }
+
+    /// After `w` cut a password off ([`State::cuts_password`]), its rest goes nowhere. A prompt
+    /// that waited behind it stays in view without the keyboard, and the location prompt opens so.
     fn park_keyboard(&mut self, w: WindowId) {
-        log::info!("the keyboard goes nowhere after the keyring's closed prompt {w:?}");
+        log::info!("the keyboard goes nowhere after the password box {w:?}");
+        self.keys_nowhere = true;
         for x in &mut self.windows {
             x.waits = false;
         }
@@ -1273,7 +1279,7 @@ impl State {
         }
         self.finish_window_anim(w);
         let over = (self.win(w).filter(|_| focused || back)).and_then(|x| x.over_dialog);
-        let parks = focused && self.keyring_grant.closed == Some(w);
+        let parks = focused && self.cuts_password(w);
         if (focused || back) && !parks {
             self.owner_next(w);
         }
