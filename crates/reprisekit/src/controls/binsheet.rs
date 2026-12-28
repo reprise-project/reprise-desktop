@@ -116,14 +116,14 @@ fn size_controls(
     rule: Rule,
     live: bool,
 ) -> Vec<Item> {
-    let mut bar = TrackBar::new(usize::from(rule.max_percent), STOPS).paged(TICK_EVERY, TICK_EVERY);
+    let bar = TrackBar::new(usize::from(rule.max_percent), STOPS).paged(TICK_EVERY, TICK_EVERY);
     let sized = live && !rule.remove_immediately;
-    bar.enabled = sized;
     let mut items = vec![
         Item::check("no_bin", check_x, 93, &tr!("binsheet-do-not-move-files-to-the"))
             .checked(rule.remove_immediately)
             .enabled(live),
         Item::new("size", Rect::new(bar_x, 143, 211, trackbar::HEIGHT), Control::TrackBar(bar))
+            .enabled(sized)
             .named(split_mnemonic(&caption.join(" ")).0),
         Item::aligned(
             "pct",
@@ -188,15 +188,15 @@ impl BinSheet {
                 .checked(p.confirm),
         );
         let aging = p.older_than_days > 0;
-        let mut days = UpDown::new(i32::from(self.days), 1, i32::from(MAX_DAYS));
-        days.enabled = aging;
+        let days = UpDown::new(i32::from(self.days), 1, i32::from(MAX_DAYS));
         items.extend([
             Item::check("aging", 30, 266, &tr!("binsheet-delete-items-older-than")).checked(aging),
             Item::new(
                 "days",
                 Rect::new(190, 262, updown::WIDTH, updown::HEIGHT),
                 Control::UpDown(days),
-            ),
+            )
+            .enabled(aging),
             Item::label("days_l", Rect::new(246, 266, 40, 13), &tr!("binsheet-days"))
                 .enabled(aging),
         ]);

@@ -157,8 +157,7 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
     let several = pages > 1;
     let page_box =
         |id, x, text: String| Item::edit(id, Rect::new(x, 168, PAGE_W, EDIT_H), &text, several);
-    let mut copies = UpDown::new(1, 1, MAX_COPIES);
-    copies.enabled = live;
+    let copies = UpDown::new(1, 1, MAX_COPIES);
     let (cx, cy) = (COPIES_GROUP.x + 12, COPIES_GROUP.y);
     let mut f = Form::new(vec![
         Item::group("printergroup", PRINTER_GROUP, &tr!("printdlg-printer")),
@@ -196,7 +195,8 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
             COPIES,
             Rect::new(cx, cy + 42, updown::WIDTH, updown::HEIGHT),
             Control::UpDown(copies),
-        ),
+        )
+        .enabled(live),
         Item::push_button(PRINTERS, PAD, BUTTONS_Y, &tr!("printdlg-printers")),
         Item::push_button(
             PRINT,

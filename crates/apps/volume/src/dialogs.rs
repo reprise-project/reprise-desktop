@@ -47,8 +47,7 @@ impl Props {
         combo.enabled = !labels.is_empty() && o.view == View::Playback;
         let live = combo.enabled;
         // The Other radio's list: nothing maps to a third kind of line.
-        let mut other = Combo::new(&[], 0, 1);
-        other.enabled = false;
+        let other = Combo::new(&[], 0, 1);
         let items = vec![
             Item::label_at(DEVICE_LABEL, 11, 14, 70, &tr!("properties-device")).enabled(live),
             Item::new(DEVICE, Rect::new(83, 14, 243, COMBO_H), Control::Combo(combo)),
@@ -58,7 +57,8 @@ impl Props {
             Item::radio(RECORDING, 21, 100, &tr!("properties-recording"), RADIOS)
                 .checked(o.view == View::Recording),
             Item::radio(OTHER, 21, 131, &tr!("properties-other"), RADIOS).enabled(false),
-            Item::new(OTHER_LIST, Rect::new(83, 131, 233, COMBO_H), Control::Combo(other)),
+            Item::new(OTHER_LIST, Rect::new(83, 131, 233, COMBO_H), Control::Combo(other))
+                .enabled(false),
             Item::label_at("shown_label", 11, 178, 317, &tr!("properties-shown")),
             Item::new(
                 SHOWN,
@@ -152,9 +152,9 @@ pub const ADVANCED: (i32, i32) = (383, 345);
 /// carry no tone controls and no switches of a card's own.
 pub fn advanced(icon: Option<Canvas>) -> Form {
     let track = |id: &'static str, y: i32, label: &str| {
-        let mut t = TrackBar::new(0, 7);
-        t.enabled = false;
-        Item::new(id, Rect::new(154, y, 104, trackbar::HEIGHT), Control::TrackBar(t))
+        let t = Control::TrackBar(TrackBar::new(0, 7));
+        Item::new(id, Rect::new(154, y, 104, trackbar::HEIGHT), t)
+            .enabled(false)
             .named(split_mnemonic(label).0)
     };
     let greyed = |id, x, y, w, text| Item::label_at(id, x, y, w, text).enabled(false);

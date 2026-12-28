@@ -511,24 +511,8 @@ impl Form {
     pub fn set_enabled(&mut self, id: &str, on: bool) {
         let at_stop = self.group_with_focused_stop(id).filter(|_| on);
         for it in self.items.iter_mut().filter(|i| i.id == id || i.of == Some(id)) {
-            match &mut it.control {
-                Control::Label { enabled, .. }
-                | Control::Check { enabled, .. }
-                | Control::Radio { enabled, .. }
-                | Control::Button { enabled, .. }
-                | Control::Link { enabled, .. }
-                | Control::Edit { enabled, .. }
-                | Control::Group { enabled, .. } => *enabled = on,
-                Control::Combo(c) => c.enabled = on,
-                Control::UpDown(u) => u.enabled = on,
-                Control::Color(b) => b.enabled = on,
-                Control::TrackBar(t) => t.enabled = on,
-                Control::Calendar(cal) => cal.enabled = on,
-                Control::Time(tf) => tf.enabled = on,
-                Control::HotKey(h) => h.enabled = on,
-                Control::Memo(m) => m.enabled = on,
-                Control::ListBox { list, .. } => list.enabled = on,
-                _ => {}
+            if let Some(enabled) = it.control.enabled_mut() {
+                *enabled = on;
             }
         }
         let Some(i) = self.index_of(id) else {
