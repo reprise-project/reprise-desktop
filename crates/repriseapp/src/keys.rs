@@ -408,6 +408,44 @@ pub fn show_caps_note(form: &mut Form, note: &str, on: bool) {
     form.set_text(note, &said);
 }
 
+/// A new password's field and the one it is typed in again.
+pub struct Retyped {
+    new: &'static str,
+    again: &'static str,
+    /// Whether the keys went to `again` at the last look, with no Enter since.
+    typing: bool,
+}
+
+impl Retyped {
+    pub fn new(new: &'static str, again: &'static str) -> Retyped {
+        Retyped { new, again, typing: false }
+    }
+
+    /// Live label `note` says `why`, else `differs` once `again` cannot become `new`, was left or
+    /// got an Enter. The last two tell it anew: a reader drops what it is saying at a key.
+    pub fn follow(
+        &mut self,
+        form: &mut Form,
+        ev: form::Event,
+        note: &str,
+        why: String,
+        differs: String,
+    ) {
+        let (new, again) = (form.edit_text(self.new), form.edit_text(self.again));
+        let on = |id| form.focus().is_some_and(|i| form.items[i].id == id);
+        let typing = on(self.again) && ev != form::Event::Default;
+        let wrong = match typing {
+            true => !new.starts_with(again),
+            false => new != again && !(again.is_empty() && on(self.new)),
+        };
+        let said = if why.is_empty() && wrong { differs } else { why };
+        form.set_text(note, &said);
+        if std::mem::replace(&mut self.typing, typing) && !typing && !said.is_empty() {
+            form.tell_anew(note);
+        }
+    }
+}
+
 /// [`armed`] for an armed form's window ([`Form::set_armed`]), for
 /// [`Extended::holds_back`](crate::Extended::holds_back); false on any other form.
 pub fn form_holds_back(form: &mut Form, ev: &Event) -> bool {
@@ -597,6 +635,52 @@ mod tests {
             a.press_alt(Mods::default());
             a.press_alt(mods);
             assert!(!a.release_alt(), "{mods:?} then Alt is a chord");
+        }
+    }
+
+    #[test]
+    fn a_password_typed_again_wrongly_is_told_once_it_is_sure_and_anew_when_left() {
+        use reprisekit::access::{ROOT, Tree};
+        use reprisekit::controls::form::Key;
+        let field = |id, y| Item::secret(id, Rect::new(10, y, 100, 20));
+        let mut form = Form::new(vec![
+            field("new", 10),
+            field("again", 40),
+            Item::check("other", 10, 70, "Other"),
+            Item::label_at("note", 10, 100, 180, "").live(),
+        ]);
+        form.focus_id("new");
+        let mut retyped = Retyped::new("new", "again");
+        let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::Theme::default().fonts);
+        let mut last = None;
+        let tab = Key::Tab { back: false };
+        let typed = |s: &str| Key::Edit(EditKey::Insert(s.into()));
+        // The key, whether the note stands after it, and whether a reader hears it at that key.
+        let steps = [
+            (typed("abcd"), false, false),
+            (tab.clone(), false, false),
+            (tab.clone(), true, true),
+            (Key::Tab { back: true }, false, false),
+            (typed("ab"), false, false),
+            (Key::Enter, true, true),
+            (typed("x"), true, false),
+            (typed("d"), true, false),
+            (tab.clone(), true, true),
+            (Key::Tab { back: true }, true, false),
+            (Key::Edit(EditKey::SelectAll), true, false),
+            (typed("abcd"), false, false),
+            (tab, false, false),
+        ];
+        for (step, (key, stands, heard)) in steps.into_iter().enumerate() {
+            let ev = form.key(key);
+            retyped.follow(&mut form, ev, "note", String::new(), "They differ.".into());
+            let mut tree = Tree::window("", (200, 120));
+            form.access(&mut tree, ROOT, &text, 11);
+            let note = tree.nodes().find(|(_, n)| n.live().is_some());
+            let now = note.map(|(id, n)| (id, n.value().unwrap_or_default().to_owned()));
+            let said = now.as_ref().is_some_and(|(_, said)| !said.is_empty());
+            assert_eq!((said, said && now != last), (stands, heard), "step {step}");
+            last = now;
         }
     }
 

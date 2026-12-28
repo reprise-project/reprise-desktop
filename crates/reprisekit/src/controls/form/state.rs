@@ -307,6 +307,13 @@ impl Form {
         }
     }
 
+    /// Has a reader hear [`Item::live`] label `id` once more, though its text stays the same.
+    pub fn tell_anew(&mut self, id: &str) {
+        if let Some(it) = self.item_mut(id) {
+            it.told += 1;
+        }
+    }
+
     pub fn set_lines(&mut self, id: &str, s: &[String]) {
         if let Some(Control::Lines(lines) | Control::GreyedLines(lines)) = self.control_mut(id) {
             *lines = s.to_vec();

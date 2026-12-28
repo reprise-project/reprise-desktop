@@ -98,7 +98,10 @@ impl Form {
             let (target, bare) = match &it.control {
                 Control::Label { text: t, enabled, .. } => {
                     let n = access::static_text(r, &spoken(it).unwrap_or_default(), *enabled);
-                    let id = tree.push(up, key, said(it, n));
+                    let id = match it.told {
+                        0 => tree.push(up, key, said(it, n)),
+                        told => tree.push(up, (key, told), said(it, n)),
+                    };
                     label = (!t.is_empty()).then_some(id);
                     noted = (it.indent == Indent::UnderCheck).then_some(r);
                     continue;
