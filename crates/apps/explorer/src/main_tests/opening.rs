@@ -540,7 +540,6 @@ fn a_file_that_does_not_answer_holds_back_only_what_was_opened_with_it_and_not_f
     let mut ctx = test_ctx();
     let bin = tempfile::tempdir().expect("a temp dir");
     let mut ex = explorer_with_opener(dir.path(), bin.path(), &mut ctx);
-    ex.action_deadline = std::time::Duration::from_millis(20);
     let mut open = |ex: &mut crate::Explorer, rows: &[usize]| {
         ex.sv.selection.set = rows.iter().copied().collect();
         opened_names(&ex.open_selected(&mut ctx))
@@ -550,6 +549,7 @@ fn a_file_that_does_not_answer_holds_back_only_what_was_opened_with_it_and_not_f
     ex.held = None;
     assert_eq!(open(&mut ex, &[0, 1]), ["a.txt", "b.txt"]);
 
+    ex.action_deadline = std::time::Duration::from_millis(20);
     assert!(open(&mut ex, &[1, 2]).is_empty(), "b.txt waits for it");
     assert_eq!(open(&mut ex, &[3]), ["z.txt"], "another opens at once");
     let mut opened = Vec::new();
@@ -558,6 +558,42 @@ fn a_file_that_does_not_answer_holds_back_only_what_was_opened_with_it_and_not_f
         !opened.is_empty()
     });
     assert!(opened.contains(&"b.txt".to_string()), "{opened:?}");
+}
+
+#[test]
+fn files_on_a_share_that_does_not_answer_raise_one_box_which_holds_back_no_other_file() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "dead.txt", "silent.txt"] {
+        dir.file(name, name);
+    }
+    let mut ctx = test_ctx();
+    let bin = tempfile::tempdir().expect("a temp dir");
+    let mut ex = explorer_with_opener(dir.path(), bin.path(), &mut ctx);
+    ex.action_deadline = std::time::Duration::from_millis(20);
+    let _shut = Held::reads(&mut ex);
+    let slow = crate::Launch::Terminal(vec!["true".into()], bin.path().into(), None, "True".into());
+    ex.launches.push_back(slow);
+    hand(&mut ex, None, &mut ctx);
+    for row in [1, 2] {
+        ex.sv.selection.set_only(Some(row));
+        ex.open_selected(&mut ctx);
+    }
+    ex.held = None;
+    ex.action_deadline *= 10;
+    ex.sv.selection.set = [0, 1].into();
+    assert_eq!(ex.open_selected(&mut ctx).spawn.len(), 0, "a.txt waits for dead.txt");
+    until("a.txt opens", || {
+        opened_names(&ex.event(MAIN, Event::Wake, &mut ctx)).contains(&"a.txt".to_string())
+    });
+
+    let Some(crate::dialogs::Dialog::Message { title, text, .. }) = ex.dialog() else {
+        panic!("a box says so")
+    };
+    let said = (title.as_str(), &**text);
+    assert_eq!(said, ("dead.txt", "The location is not responding."));
+    ex.dismiss_up(&mut ctx);
+    ex.event(MAIN, Event::Wake, &mut ctx);
+    assert!(ex.dialog().is_none(), "one box for both");
 }
 
 #[test]
