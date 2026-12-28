@@ -119,6 +119,8 @@ const LOG: WinId = WinId::named("log");
 
 /// How many samples a history graph spans.
 const HISTORY: usize = 100;
+/// 100% px, half the list in the least window.
+const HUNG_NAME_MAX: i32 = 200;
 /// Until End Now is offered. The desktop gives a program as long to answer a close.
 pub(crate) const END_WAIT: Duration = Duration::from_secs(5);
 /// That time starts once the close is with the desktop: only a window list asked this long past
@@ -1166,6 +1168,10 @@ impl TaskMgr {
         let at = keep.and_then(|k| self.lines.iter().position(|l| l.key == k));
         v.selection.set_only(at);
         v.top = v.top.min(self.lines.len().saturating_sub(1));
+        if self.forest.programs.iter().any(|p| p.hung) {
+            // In a small window the column would cut the words that say so.
+            v.fit_cells(0, &ctx.text, ctx.theme.fonts.size_px, ctx.theme.text, HUNG_NAME_MAX);
+        }
         self.title_apps(ctx);
     }
 

@@ -1211,9 +1211,19 @@ fn select_columns_move_up_and_down_set_the_order_ok_applies() {
 
 #[test]
 fn a_program_whose_window_stopped_answering_reads_not_responding() {
-    let (mut ctx, mut t) = loaded(ctx());
+    let (mut ctx, mut t) = loaded(ctx().with_size(pages::MIN));
+    let widths = |t: &mut TaskMgr, ctx: &Ctx| {
+        pages::follow_form(t, ctx);
+        let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
+        let (p, col) = (ctx.theme.paint(), &t.apps.view.columns[0]);
+        let whole = listview::fit_width(&t.apps.view.rows, 0, col, true, &ctx.text, &p, px, u);
+        (col.width, whole)
+    };
+    let (before, _) = widths(&mut t, &ctx);
     hang(&mut t, 41, true, &mut ctx);
     assert_eq!(app_names(&t), ["Ark (Not Responding)", "mystery", "Notepad"]);
+    let (width, whole) = widths(&mut t, &ctx);
+    assert!(before < whole && whole <= width, "the words show whole: {before} {whole} {width}");
     hang(&mut t, 41, false, &mut ctx);
     assert_eq!(app_names(&t), ["Ark", "mystery", "Notepad"], "an answer clears it");
 }
