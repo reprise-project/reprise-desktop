@@ -148,11 +148,11 @@ fn wait(
 /// One package install is one reload.
 const ICONS_SETTLE: Duration = Duration::from_millis(500);
 
-/// Warms `theme` on a thread, then hands it to `changed` once a directory it reads changes or, for
-/// a theme read without home's roots, once their read ends with the whole one.
+/// Warms `theme` on a thread. Once a directory it reads changes, or home's roots answer for a theme
+/// read without them, `changed` gets it with the theme read afresh and warm, which needs no disk.
 pub fn watch_icons(
     theme: Arc<IconTheme>,
-    changed: impl FnOnce(Weak<IconTheme>) + Send + 'static,
+    changed: impl FnOnce(Weak<IconTheme>, IconTheme) + Send + 'static,
 ) -> Option<Stop> {
     let (stop, stopped) = self::stop().inspect_err(|e| log::warn!("icon theme watch: {e}")).ok()?;
     reprisebus::thread::start("icon-watch", move || {
@@ -166,8 +166,13 @@ pub fn watch_icons(
         let watched = Arc::downgrade(&theme);
         drop(theme);
         let woke = armed.and_then(|armed| wait(armed, ICONS_SETTLE, &stopped, read));
-        if let Ok(Woke::Changed) = woke {
-            changed(watched);
+        if let Ok(Woke::Changed) = woke
+            && let Some(theme) = watched.upgrade()
+        {
+            let fresh = theme.reload();
+            drop(theme);
+            fresh.warm();
+            changed(watched, fresh);
         }
     });
     Some(stop)
@@ -288,6 +293,26 @@ mod tests {
         dir.file("a.png", "");
         let woke = wait(armed, Duration::ZERO, &stopped, None::<(_, fn() -> bool)>);
         assert_eq!(woke.unwrap(), Woke::Changed);
+    }
+
+    #[test]
+    fn a_changed_icon_theme_comes_read_afresh_and_needs_no_disk() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let root = std::env::temp_dir().join("watched-icons");
+        let index = "[Icon Theme]\nName=Test\nDirectories=16x16/apps\n\n[16x16/apps]\nSize=16\n";
+        root.file("test/index.theme", index);
+        let apps = root.folder("test/16x16/apps");
+        let theme = Arc::new(IconTheme::load("test", std::slice::from_ref(&root)));
+        let (tx, rx) = mpsc::channel();
+        let stop = watch_icons(theme.clone(), move |_, fresh| _ = tx.send(fresh));
+        armed(&apps);
+        let tool = apps.file("tool.png", "");
+        let fresh = rx.recv_timeout(CEILING).expect("the theme read afresh");
+        let stopped = reprisebus::testsession::StoppedMount::over(&root);
+        assert_eq!(fresh.lookup("tool", 16, 1), Some(tool));
+        drop((stopped, stop));
     }
 
     #[test]
