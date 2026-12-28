@@ -201,7 +201,7 @@ pub fn alone_with_mounts() -> bool {
     // Without `--fork`, unshare becomes the test, so killing the child kills the test.
     const UNSHARE: [&str; 4] = ["unshare", "--user", "--map-root-user", "--mount"];
     if std::env::var_os(ALONE).is_some() {
-        let mounted = StoppedMount::try_over(&std::env::temp_dir(), c"stopped");
+        let mounted = StoppedMount::try_over(&dir().folder("probe"), c"stopped");
         return mounted.map_err(|e| no_mounts(&format!("no FUSE mount here: {e}"))).is_ok();
     }
     let probe = Command::new(UNSHARE[0]).args(&UNSHARE[1..]).arg("true").status();
@@ -279,7 +279,7 @@ pub trait TestDir: AsRef<Path> {
 impl<T: AsRef<Path> + ?Sized> TestDir for T {}
 
 /// A FUSE mount over a folder that never answers, like a stopped network mount: a call under it
-/// blocks until the drop unmounts it, which fails the call with `ENOTCONN`.
+/// blocks until the drop, which fails the call with `ENOTCONN`. Later calls reach the folder.
 pub struct StoppedMount {
     dir: CString,
     device: Option<File>,
@@ -365,9 +365,16 @@ fn serve(mut device: File, len: &AtomicU64) {
 
 impl Drop for StoppedMount {
     fn drop(&mut self) {
+        use std::{os::unix::ffi::OsStrExt, ptr::null};
+        // Off the folder first: the forced unmount fails every call at the mount before it is gone.
+        let aside = CString::new(dir().folder("unmounting").as_os_str().as_bytes()).unwrap();
+        let (from, to) = (self.dir.as_ptr(), aside.as_ptr());
+        // SAFETY: both paths are NUL-terminated and outlive the calls; MS_MOVE reads no more.
+        let moved = unsafe { libc::mount(from, to, null(), libc::MS_MOVE, null()) };
+        assert_eq!(moved, 0, "{}", std::io::Error::last_os_error());
         // MNT_FORCE, as a child waiting on its exec may hold a copy of the device.
-        // SAFETY: `dir` is a NUL-terminated path that outlives the call.
-        unsafe { libc::umount2(self.dir.as_ptr(), libc::MNT_FORCE | libc::MNT_DETACH) };
+        // SAFETY: as above.
+        unsafe { libc::umount2(to, libc::MNT_FORCE | libc::MNT_DETACH) };
     }
 }
 
