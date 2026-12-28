@@ -705,10 +705,10 @@ fn focus_exclusive(state: &mut State, wl: &WlSurface) {
         wl.client().is_some_and(|c| state.turns.just_used(&c.id(), now))
             || state.started_by_user(state.surface_pid(wl))
     };
-    if state.front_prompt().is_none() || used() {
+    if state.front_prompt().is_none() && !state.keys_nowhere || used() {
         return focus_layer(state, wl);
     }
-    log::info!("a layer surface that opened by itself leaves the keyboard with the prompt");
+    log::info!("a layer surface that opened by itself gets no keyboard");
 }
 
 /// Whether `surface` is a layer surface that asked for no keyboard.

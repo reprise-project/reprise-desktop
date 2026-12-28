@@ -363,7 +363,7 @@ Any unsandboxed program can focus any window through `ActivateWindow` on `org.re
 **The keyring.** `gcr-prompter` gets the keyboard only for `reprise-netagent`: while its window or one of `reprise-network` has the focus, for 5 s after it asked for the prompt, and only with the prompter's first window. Any other prompter window opens behind.
 
 - The prompt names no caller, so Reprise cannot tell whose it is. Any program that may ask the keyring to unlock can win that window: unsandboxed code of yours, or a sandboxed app with access to the Secret Service or the Secret portal. What you type still goes only to the keyring. A sandboxed app's own window never counts as the prompter's.
-- When the agent withdraws its request, Reprise closes that first window, which may be another program's unlock prompt. That program sees it cancelled. If the window had the keyboard, your keys then go nowhere until you click a window or a new one opens. A prompt that shows only after the request was withdrawn stays until you close it.
+- When the agent withdraws its request, Reprise closes that first window, which may be another program's unlock prompt. That program sees it cancelled. If the window had the keyboard, your keys then go nowhere until you click or use a shortcut, not even into a window that opens. A prompt that shows only after the request was withdrawn stays until you close it.
 
 **Listed programs.** A modal dialog of a program in `[focus] prompts` gets the keyboard within 10 s of your last input in a program's window, but not from Reprise's own taskbar, menus or boxes. The default list is `ksecretd` (KDE wallet) and `kiod6` (KDE file transfers), and Settings > Privacy > Password Prompts... edits it. Its other windows open behind.
 
@@ -381,7 +381,7 @@ One prompt at a time has the keyboard, so a password typed for one never lands i
 - You can pick a waiting prompt at any time with a click, a touch, the taskbar or Alt+Tab. A token cannot.
 - A prompt that waited ignores input for its first half second.
 - Waiting grants nothing. A prompt that is withdrawn or runs out of time closes as with `Esc`. For the background prompt that means the program goes on this once.
-- The location prompt waits unopened and is refused when it runs out of time. After a withdrawn keyring prompt, a prompt that waited stays in view until you pick it.
+- The location prompt waits unopened and is refused when it runs out of time. After a withdrawn keyring prompt, or a password box that went with its program, a prompt that waited stays in view until you pick it.
 
 Other windows do not take the keyboard from a prompt either, whatever token, start or `ActivateWindow` call brings them up, not even those of the prompt's own program. They open under it, flash their task button and get the keyboard after the last waiting prompt, unless you turned. Two windows do take it: a box that the prompt owns, and the open window of a program whose notification you clicked while the prompt was up. A taskbar program or a panel gets past a prompt only within 3 s of your press or key into it, or a panel that you just started.
 
