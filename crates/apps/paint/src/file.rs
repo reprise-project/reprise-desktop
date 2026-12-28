@@ -4,7 +4,7 @@ use crate::bitmap::Bitmap;
 use crate::doc::{Doc, Untold};
 use crate::files::Encoder;
 use repriseapp::decode::{self, Budget, Decoders, Unread};
-use repriseapp::stamp::{Seen, Stamp};
+use repriseapp::stamp::Stamp;
 use reprisefs::exif;
 use reprisefs::icc::Embedded;
 use reprisefs::orient;
@@ -12,7 +12,6 @@ use reprisefs::phototext::PhotoText;
 use reprisefs::stillfile::{self, Coded, Pixels, Still};
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
-use std::fs::Metadata;
 use std::io;
 use std::path::Path;
 
@@ -145,18 +144,12 @@ pub fn encode_with(
     })
 }
 
-/// Writes an encoded picture over `there` at `path` so a failed save leaves the old file whole
-/// ([`reprisefs::ops::write_document`]). The written file's stamp.
-pub fn write(path: &Path, there: Option<&Metadata>, bytes: &[u8]) -> io::Result<Option<Stamp>> {
-    let written = reprisefs::ops::write_document(path, there, bytes)?;
-    Ok(written.map(|m| Stamp::from(Seen::of(&m)).holding(bytes)))
-}
-
 #[cfg(test)]
 pub fn save(img: &Bitmap, path: &Path, how: &Still) -> Result<(), String> {
     let why = |e| reprisefs::ops::save_why(path, &e);
     let there = reprisefs::ops::stat_there(path).map_err(why)?;
-    write(path, there.as_ref(), &encode(img, how, None)?.bytes).map(drop).map_err(why)
+    let bytes = encode(img, how, None)?.bytes;
+    reprisefs::ops::write_document(path, there.as_ref(), &bytes).map(drop).map_err(why)
 }
 
 #[cfg(test)]

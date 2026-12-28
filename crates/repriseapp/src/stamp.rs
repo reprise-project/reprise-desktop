@@ -2,7 +2,10 @@
 //! saved: the file's [`Stamp`] then, held against the file as it is now
 //! ([`reprisefs::ops::stat_there`]).
 
-use std::path::Path;
+use reprisebus::mutex::lock;
+use std::fs::Metadata;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// What a save checks its file against ([`Stamp::holds`]).
 #[derive(Clone, Copy, Debug)]
@@ -66,8 +69,42 @@ impl From<Seen> for Stamp {
     }
 }
 
+/// The last file that the saves of a window wrote, which a later save takes as unchanged too: the
+/// window may have stopped waiting for the write, or a drive went once the new file had its name.
+#[derive(Clone, Default)]
+pub struct Wrote(Arc<Mutex<Option<(PathBuf, Stamp)>>>);
+
+impl Wrote {
+    /// [`reprisefs::ops::write_document`]. The stamp of the file written.
+    pub fn write(
+        &self,
+        path: &Path,
+        there: Option<&Metadata>,
+        bytes: &[u8],
+    ) -> std::io::Result<Option<Stamp>> {
+        let written = reprisefs::ops::write_document(path, there, bytes);
+        let seen = written.as_ref().map_or(there, Option::as_ref);
+        let stamp = seen.map(|m| Stamp::from(Seen::of(m)).holding(bytes));
+        if let Some(stamp) = stamp {
+            *lock(&self.0) = Some((path.to_path_buf(), stamp));
+        }
+        written.map(|_| stamp)
+    }
+
+    /// [`Stamp::holds`] of that file.
+    pub fn holds(&self, path: &Path, now: Seen) -> bool {
+        let wrote = lock(&self.0).clone();
+        wrote.is_some_and(|(at, stamp)| at == path && stamp.holds(path, now))
+    }
+
+    /// Once the window read the file anew: what a save wrote before is a change like any other.
+    pub fn forget(&self) {
+        *lock(&self.0) = None;
+    }
+}
+
 impl Seen {
-    pub fn of(m: &std::fs::Metadata) -> Seen {
+    pub fn of(m: &Metadata) -> Seen {
         use std::os::unix::fs::MetadataExt;
         Seen {
             mtime: m.mtime(),
@@ -79,7 +116,7 @@ impl Seen {
     }
 
     /// The file at `path`, which [`reprisefs::ops::stat_there`] tells as `there`. Asks the drive.
-    pub fn there(path: &Path, there: &std::fs::Metadata) -> Seen {
+    pub fn there(path: &Path, there: &Metadata) -> Seen {
         Seen { listed: reprisefs::ops::listed_other(path, there), ..Seen::of(there) }
     }
 }
@@ -129,6 +166,24 @@ mod tests {
         let hidden = Seen { listed: Some(7), ..now(&path) };
         assert!(!before.holding(b"his!").holds(&path, hidden));
         assert!(Stamp::from(hidden).holds(&path, hidden), "the one asked about");
+    }
+
+    #[test]
+    fn a_write_that_failed_with_its_drive_is_told_by_the_bytes_it_may_have_left() {
+        use reprisebus::testsession::TestDir as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.file("a.txt", b"old");
+        let there = reprisefs::ops::stat_there(&path).unwrap();
+        std::fs::remove_dir_all(dir.path()).unwrap();
+        let wrote = Wrote::default();
+        wrote.write(&path, there.as_ref(), b"new").unwrap_err();
+        std::fs::create_dir(dir.path()).unwrap();
+        for (left, ours) in [(b"new", true), (b"her", false), (b"new", true)] {
+            rewrite(&path, left, 1);
+            assert_eq!(wrote.holds(&path, now(&path)), ours);
+        }
+        wrote.forget();
+        assert!(!wrote.holds(&path, now(&path)));
     }
 
     #[test]

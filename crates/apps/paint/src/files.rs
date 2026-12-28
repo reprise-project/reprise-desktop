@@ -753,6 +753,7 @@ impl Paint {
         self.show(read.doc);
         self.path = Some(path);
         self.stamp = read.stamp;
+        self.wrote.forget();
         self.beside = read.beside;
         match read.zip {
             Some(ZipOrigin::Updatable(entry)) => self.zip_entry = Some((entry, false)),
