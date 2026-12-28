@@ -46,15 +46,15 @@ Video encodes H.264 on VA-API, NVENC or x264, with full-colour sharp text, multi
 
 ## Try it
 
-Install the [requirements](docs/install.md#requirements), then build and run from a TTY (not nested):
+Arch and Ubuntu 26.04 have a ready package, built every night: the [Nightly release](https://github.com/reprise-project/reprise-desktop/releases/tag/nightly). [Install](docs/install.md#install-a-package) has the commands to copy, and says how to start Reprise, update it and remove it again.
+
+On another distribution, or to work on Reprise, build it from source. Install the [requirements](docs/install.md#requirements), then build and run from a TTY (not nested):
 
     cargo build --release --workspace
     scripts/link-apps target/release
     PATH="$PWD/target/release:$PATH" ./target/release/reprise --startup reprise-terminal
 
-The tray programs (sound, network, power and the rest) start from autostart entries, so they run only once Reprise is installed.
-
-Use `packaging/arch/PKGBUILD` on Arch, or download the Nightly Arch package or Ubuntu 26.04 .deb. Elsewhere, [install by hand](docs/install.md#install-by-hand) and pick "Reprise" in your login manager.
+The tray programs (sound, network, power and the rest) start from autostart entries, so they run only once Reprise is [installed](docs/install.md#install-by-hand).
 
 Edit `~/.config/reprise/config.toml` (reloads on save) or use Reprise Settings. See [docs/configuration.md](docs/configuration.md).
 

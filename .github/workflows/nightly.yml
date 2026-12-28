@@ -242,13 +242,16 @@ jobs:
           fi
           notes="Arch Linux, built from ${arch_sha:-an earlier commit}:
 
+              sudo pacman -Syu
               curl -LO $url/$asset
               sudo pacman -U ./$asset
 
           Ubuntu 26.04, built from ${deb_sha:-an earlier commit}:
 
-              curl -LO $url/$deb_asset
-              sudo apt install ./$deb_asset"
+              wget -N $url/$deb_asset
+              sudo apt install ./$deb_asset
+
+          [Install](https://github.com/reprise-project/reprise-desktop/blob/main/docs/install.md#install-a-package) says how to check, start, update and remove it."
           git tag -f nightly "$GITHUB_SHA"
           git push -f origin refs/tags/nightly
           if gh release view nightly >/dev/null 2>&1; then
