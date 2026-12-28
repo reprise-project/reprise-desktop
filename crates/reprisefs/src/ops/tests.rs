@@ -142,6 +142,24 @@ fn a_folder_lists_a_name_in_another_case_only_where_none_is_equal() {
 }
 
 #[test]
+fn a_save_replaces_the_file_that_one_open_here_hides_unless_another_came_since() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.file("a.txt", "old");
+    on_share(t.path(), Share::Numbered);
+    let _viewer = fs::File::open(&file).unwrap();
+    let put = |text| fs::rename(t.file("theirs", text), &file).unwrap();
+    put("new");
+    let there = stat_there(&file).unwrap().unwrap();
+    let save = |listed| super::write_document(&file, Some(&there), listed, b"ours");
+    let seen = listed_other(&file, &there);
+    put("newer");
+    assert_eq!(save(seen).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "newer");
+    save(listed_other(&file, &there)).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "ours");
+}
+
+#[test]
 fn an_smb_share_lists_the_file_that_another_computer_put_behind_one_open_here() {
     for (share, open_here, saved, locked, told) in [
         (Some(Share::Numbered), true, true, false, true),
@@ -3778,7 +3796,7 @@ fn a_save_on_a_full_drive_that_hides_it_keeps_the_old_text() {
     {
         let (tmp, doc) = old_doc(0o644);
         let there = fs::symlink_metadata(&doc).unwrap();
-        let save = || super::write_document(&doc, Some(&there), b"new");
+        let save = || super::write_document(&doc, Some(&there), None, b"new");
         let saved = crate::testfs::hiding(hidden, 40 << 10, save);
         assert_eq!(saved.unwrap_err().kind(), want, "{hidden:?}");
         assert_eq!(texts(tmp.path()), BTreeMap::from([("doc.txt".into(), "old".into())]));
@@ -3846,7 +3864,7 @@ fn a_save_lets_go_of_the_old_file_before_its_last_look_on_nfs_alone() {
             assert_eq!(!crate::flock::tests::opened(&at).1.is_empty(), open, "{fs:x}: a document");
         });
         FS_TYPE.set(Some(fs));
-        let saved = super::write_document(&doc, Some(&there), b"new");
+        let saved = super::write_document(&doc, Some(&there), None, b"new");
         let kept = super::at::keep_open(&doc).is_some();
         FS_TYPE.set(None);
         looked.join().unwrap();

@@ -149,7 +149,7 @@ pub fn save(img: &Bitmap, path: &Path, how: &Still) -> Result<(), String> {
     let why = |e| reprisefs::ops::save_why(path, &e);
     let there = reprisefs::ops::stat_there(path).map_err(why)?;
     let bytes = encode(img, how, None)?.bytes;
-    reprisefs::ops::write_document(path, there.as_ref(), &bytes).map(drop).map_err(why)
+    reprisefs::ops::write_document(path, there.as_ref(), None, &bytes).map(drop).map_err(why)
 }
 
 #[cfg(test)]

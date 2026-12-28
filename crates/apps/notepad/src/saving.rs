@@ -148,7 +148,7 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     if let Some(then) = tests::BEFORE_WRITE.take() {
         then(p);
     }
-    let stamp = match wrote.write(p, there.as_ref(), &bytes) {
+    let stamp = match wrote.write(p, there.as_ref(), now.and_then(|now| now.listed), &bytes) {
         Ok(stamp) => stamp,
         Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
             let there = reprisefs::ops::stat_there(p);
