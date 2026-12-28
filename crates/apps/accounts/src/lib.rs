@@ -2331,8 +2331,10 @@ mod tests {
             let (tx, rx) = channel();
             if let Some(name) = reply {
                 let name = format!("org.freedesktop.DBus.Error.{name}");
-                let failed = Err(reprisebus::error::reply(&name, "no answer"));
-                tx.send((Ok(()), failed)).unwrap();
+                let e = reprisebus::error::reply(&name, "no answer");
+                let asks = welcome::unread(&e) == tr!("accounts-picture-no-service");
+                assert_eq!(asks, says == tr!("accounts-unreadable"), "Welcome: {reply:?}");
+                tx.send((Ok(()), Err(e))).unwrap();
             }
             drop(tx);
             app.job = Some((rx, After::Read));

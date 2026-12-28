@@ -139,6 +139,8 @@ accounts-add-title = Add Account
 accounts-browse-title = Browse
 accounts-not-a-picture = '{ $name }' is not a picture Reprise can read.
 accounts-own-unreadable = Your account could not be read.
+# In place of accounts-own-unreadable while the service is not installed.
+accounts-picture-no-service = Pictures need AccountsService. Install the accountsservice package, then try again.
 accounts-own-standard-title = Change Account Type
 accounts-own-standard-text = Make your own account a standard user? You can then no longer change system settings or manage other accounts, and only another administrator can make you an administrator again.
 accounts-own-standard = &Make Standard
