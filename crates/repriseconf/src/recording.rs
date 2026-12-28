@@ -97,6 +97,10 @@ pub struct Recording {
 /// though it looks idle, as it does in a sync on a FUSE folder.
 pub const CLOSING: &str = "closing the file";
 
+/// The line `reprise-record` writes to stderr when its file has no sound: none was asked for, or
+/// none came.
+pub const SILENT: &str = "the file has no sound";
+
 /// Begins the line on `reprise-record`'s stderr that the person is shown: why it failed or ended
 /// early, or what a saved recording lacks. Its threads may log after that line.
 pub const REASON: &str = "for the person: ";
