@@ -180,19 +180,35 @@ pub fn common_mode(screens: &[Screen]) -> Option<Vec<usize>> {
     screens.iter().map(pick).collect()
 }
 
-fn overlap(screens: &[Screen], wants: &[Want]) -> bool {
-    let rect = |i: usize| {
-        let w = &wants[i];
-        let (sw, sh) = w.mode.map_or((0, 0), |m| screens[i].logical(m, w.scale));
-        (w.position.0, w.position.1, sw, sh)
+/// Whether the displays, placed as `wants` says, lie side by side without covering one another. The
+/// pointer crosses only where two share an edge, so it could not reach one behind a gap.
+fn adjoin(screens: &[Screen], wants: &[Want]) -> bool {
+    let rects: Vec<_> = (screens.iter().zip(wants))
+        .map(|(s, w)| (w.position, w.mode.map_or((0, 0), |m| s.logical(m, w.scale))))
+        .collect();
+    // How far two reach into each other across and down; negative over a gap.
+    let shared = |i: usize, j: usize| {
+        let ((a, asize), (b, bsize)) = (rects[i], rects[j]);
+        let along = |a: i32, alen: i32, b: i32, blen: i32| (a + alen).min(b + blen) - a.max(b);
+        (along(a.0, asize.0, b.0, bsize.0), along(a.1, asize.1, b.1, bsize.1))
     };
-    (0..wants.len()).any(|i| {
-        let (ax, ay, aw, ah) = rect(i);
-        (i + 1..wants.len()).any(|j| {
-            let (bx, by, bw, bh) = rect(j);
-            ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah
-        })
-    })
+    let mut reached = vec![0];
+    let mut next = 0;
+    while let Some(&i) = reached.get(next) {
+        for j in 0..rects.len() {
+            let (x, y) = shared(i, j);
+            if j != i && x > 0 && y > 0 {
+                return false;
+            }
+            // A fractional scale rounds a size by a pixel.
+            let edge = (-1..=0).contains(&x) && y > 0 || (-1..=0).contains(&y) && x > 0;
+            if edge && !reached.contains(&j) {
+                reached.push(j);
+            }
+        }
+        next += 1;
+    }
+    reached.len() == rects.len()
 }
 
 /// What each of `screens` runs for `p`, in their order; None when `p` is not available for them.
@@ -239,11 +255,11 @@ pub fn plan(screens: &[Screen], primary: Option<&str>, p: Projection) -> Option<
         }
         Projection::Extend => {
             let mut wants: Vec<Want> = screens.iter().map(|o| own(o, copying)).collect();
-            // A place saved under another primary, or that overlaps, is stale: all line up anew.
+            // Places saved under another primary, or for other sizes, are stale: all line up anew.
             let going_home = |o: &&Screen| !o.enabled || copying;
             let at_home = (screens.iter().filter(going_home)).all(|o| o.home.position.is_some())
                 && (screens.iter().position(|o| o.home.primary)).is_none_or(|i| i == src)
-                && !overlap(screens, &wants);
+                && adjoin(screens, &wants);
             if at_home {
                 return Some(wants);
             }
@@ -490,6 +506,21 @@ mod tests {
         let back = plan(&s, Some("eDP-1"), Projection::Extend).unwrap();
         run(&mut s, &back);
         assert_eq!(picked(&s), before);
+    }
+
+    #[test]
+    fn extend_with_a_smaller_mode_leaves_no_gap_before_the_other_display() {
+        for shown in [Projection::Duplicate, Projection::Only(0)] {
+            let mut s = pair();
+            set_homes(&mut s, &saved(&pair(), 0), &[]);
+            let now = plan(&s, Some("eDP-1"), shown).unwrap();
+            run(&mut s, &now);
+            s[0].current = Some(1);
+            s[0].home.mode =
+                Some(OutputMode { width: 1920, height: 1080, refresh_mhz: Some(60_000) });
+            let back = plan(&s, Some("eDP-1"), Projection::Extend).unwrap();
+            assert_eq!((back[0].mode, back[1].position), (Some(1), (1536, 0)), "{shown:?}");
+        }
     }
 
     #[test]
