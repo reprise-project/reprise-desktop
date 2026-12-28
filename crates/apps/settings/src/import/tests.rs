@@ -186,7 +186,7 @@ fn gnomes_two_keys_for_one_action_are_one_row_without_the_one_that_has_reprises_
         rows("maximize=['<Super>m']\ntoggle-maximized=['<Super>m', '<Alt>F10']"),
         ["Maximize: Super+M, Alt+F10"]
     );
-    assert_eq!(rows("switch-applications=@as []\nswitch-windows=@as []"), ["Switch windows: None"]);
+    assert!(rows("switch-applications=@as []\nswitch-windows=@as []").is_empty());
 }
 
 #[test]
@@ -231,7 +231,6 @@ name='Removed'
             ("Shortcut", (why, "Calculator: Ctrl+Alt+C", true)),
             ("Shortcut", (why, "Close the window: Super+W, Alt+F4", true)),
             ("Shortcut", (why, "Maximize: Super+Page Down, Ctrl++, Alt+Above_Tab", true)),
-            ("Shortcut", (why, "Minimize: None", true)),
             ("Shortcut", (why, "Move to workspace right: Super+Shift+Right", true)),
             ("Shortcut", (why, "xterm: Super+Shift+Enter", true)),
         ]
