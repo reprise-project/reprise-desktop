@@ -396,6 +396,19 @@ pub fn bounds(m: &Homography, size: (i32, i32)) -> Rect {
     Rect::new(x0 as i32, y0 as i32, (x1 - x0) as i32, (y1 - y0) as i32)
 }
 
+/// Screen pixels that `r` of the picture covers whole; empty for a card seen from the side.
+pub fn inside(m: &Homography, r: Rect) -> Rect {
+    let at = |u: i32, v: i32| m.map(f64::from(u), f64::from(v));
+    let corners =
+        (at(r.x, r.y), at(r.right(), r.y), at(r.x, r.bottom()), at(r.right(), r.bottom()));
+    let (Some(tl), Some(tr), Some(bl), Some(br)) = corners else {
+        return Rect::new(0, 0, 0, 0);
+    };
+    let (x0, y0) = (tl.0.max(bl.0).ceil() as i32, tl.1.max(tr.1).ceil() as i32);
+    let (x1, y1) = (tr.0.min(br.0).floor() as i32, bl.1.min(br.1).floor() as i32);
+    Rect::new(x0, y0, (x1 - x0).max(0), (y1 - y0).max(0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,6 +426,31 @@ mod tests {
 
     fn corner(c: &Card) -> (f64, f64) {
         c.to_screen.map(0.0, f64::from(c.size.1)).unwrap()
+    }
+
+    #[test]
+    fn the_box_inside_a_part_of_a_card_lies_on_that_part_from_the_desktop_to_the_stack() {
+        let (size, part) = ((860, 580), Rect::new(8, 60, 844, 512));
+        let flat = Some(Rect::new(80, 40, 860, 580));
+        for out in [0.0, 0.3, 1.0] {
+            let card = fly(HD, &[size], &[flat], 0, 0.0, out)[0];
+            let b = inside(&card.to_screen, part);
+            assert!(
+                b.width * b.height * 2 > card.bounds.width * card.bounds.height,
+                "{out}: {b:?}"
+            );
+            let back = card.to_screen.inverse().unwrap();
+            for (x, y) in [(b.x, b.y), (b.right(), b.y), (b.x, b.bottom()), (b.right(), b.bottom())]
+            {
+                let (u, v) = back.map(x.into(), y.into()).unwrap();
+                let on =
+                    |t: f64, from: i32, to: i32| t > from as f64 - 1e-6 && t < to as f64 + 1e-6;
+                assert!(
+                    on(u, part.x, part.right()) && on(v, part.y, part.bottom()),
+                    "{out}: {u} {v}"
+                );
+            }
+        }
     }
 
     #[test]

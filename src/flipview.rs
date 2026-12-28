@@ -177,7 +177,7 @@ impl CustomNode<GlesRenderer> for CardsNode {
             let m = view.after(&d.to_screen).after(&texels);
             out.extend(
                 (d.card)
-                    .element(&fx, texture, picture.drawn, m, d.alpha * alpha, true)
+                    .element(&fx, texture, picture.drawn, picture.opaque, m, d.alpha * alpha, true)
                     .map(CustomElement::new),
             );
         }
@@ -626,7 +626,10 @@ impl State {
                 let Some(target) = self.tree_target(area, scale, true) else {
                     return;
                 };
+                let size = target.texture().size();
                 slot.borrow_mut().set(Some(target.texture().clone()));
+                // The desktop's colour lies under all of it.
+                slot.borrow_mut().opaque = Rect::new(0, 0, size.w, size.h);
                 if let Some(pic) = self.flip_pic(leaving, k) {
                     pic.desk = Some(target);
                 }

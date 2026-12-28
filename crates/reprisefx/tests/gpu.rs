@@ -1256,6 +1256,9 @@ fn molten_splits_colours_where_it_bends_and_saturates_the_rest() {
     );
 }
 
+/// A card that names no opaque part.
+const CLEAR: reprisekit::raster::Rect = reprisekit::raster::Rect::new(0, 0, 0, 0);
+
 fn quadrants(r: &mut Rig) -> GlesTexture {
     picture(&mut r.renderer, 64, 48, |x, y| match (x < 32, y < 24) {
         (true, true) => [255, 0, 0],
@@ -1273,7 +1276,7 @@ fn an_unturned_card_shows_its_picture_scaled_into_place() {
     // Twice the size, top-left at (20, 10): 128x96.
     let m = Homography([[2.0, 0.0, 20.0], [0.0, 2.0, 10.0], [0.0, 0.0, 1.0]]);
     let card = FlipCard::new();
-    let el = card.element(&fx, &tex, 0, m, 1.0, false).unwrap();
+    let el = card.element(&fx, &tex, 0, CLEAR, m, 1.0, false).unwrap();
     let (p, _) = r.render_elements(&[El::Card(el)]);
     for (x, y, want) in [
         (21, 11, [255, 0, 0]),
@@ -1296,7 +1299,7 @@ fn a_card_damages_the_frame_only_when_its_map_alpha_or_picture_changes() {
     let m = Homography([[2.0, 0.0, 20.0], [0.0, 2.0, 10.0], [0.0, 0.0, 1.0]]);
     let card = FlipCard::new();
     let mut frame = |drawn: u64, m: Homography, alpha: f32| {
-        let el = card.element(&fx, &tex, drawn, m, alpha, false).unwrap();
+        let el = card.element(&fx, &tex, drawn, CLEAR, m, alpha, false).unwrap();
         r.render_elements(&[El::Card(el)]).1
     };
     assert!(frame(0, m, 1.0), "the first frame draws the card");
@@ -1318,7 +1321,7 @@ fn a_turned_card_lands_where_its_map_puts_each_quadrant() {
     let cards = flip::layout(area, &[(64, 48)], 0.0);
     let m = cards[0].to_screen;
     let card = FlipCard::new();
-    let el = card.element(&fx, &tex, 0, m, 1.0, false).unwrap();
+    let el = card.element(&fx, &tex, 0, CLEAR, m, 1.0, false).unwrap();
     let (p, _) = r.render_elements(&[El::Card(el)]);
     for (u, v, want) in [
         (16.0, 12.0, [255, 0, 0]),
@@ -1338,13 +1341,51 @@ fn a_turned_card_lands_where_its_map_puts_each_quadrant() {
 }
 
 #[test]
+fn a_card_over_another_hides_it_under_its_opaque_part_and_shows_the_same_pixels() {
+    let mut r = rig(320, 240);
+    let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
+    // Fine lines, translucent in a frame 16 texels wide.
+    let (size, part) = ((640, 480), reprisekit::raster::Rect::new(16, 16, 608, 448));
+    let bytes: Vec<u8> = (0..size.0 * size.1)
+        .flat_map(|i| {
+            let (x, y) = (i % size.0, i / size.0);
+            let a = if part.contains(x, y) { 255 } else { 60 };
+            [if (x / 3 + y / 5) % 2 == 0 { a } else { 0 }, a / 2, a / 3, a]
+        })
+        .collect();
+    let tex = (r.renderer)
+        .import_memory(&bytes, Fourcc::Abgr8888, size.into(), false)
+        .expect("the picture uploads");
+    reprisefx::mipmaps(&mut r.renderer, &tex).expect("the mipmaps build");
+    let area = reprisekit::raster::Rect::new(0, 0, 320, 240);
+    let cards = flip::layout(area, &[(280, 210); 2], 0.0);
+    let texels = Homography::affine(280.0 / 640.0, 210.0 / 480.0, 0.0, 0.0);
+    let mut drawn = |opaque, alpha| {
+        let els: Vec<El> = (cards.iter().rev())
+            .map(|c| {
+                let m = c.to_screen.after(&texels);
+                El::Card(FlipCard::new().element(&fx, &tex, 0, opaque, m, alpha, true).unwrap())
+            })
+            .collect();
+        r.frames = 0;
+        let hides = els[0].opaque_regions(1.0.into()).len();
+        (hides, r.render_elements(&els).0.px)
+    };
+    let (hides, with) = drawn(part, 1.0);
+    let (none, without) = drawn(CLEAR, 1.0);
+    assert_eq!((hides, none), (1, 0));
+    assert!(with == without, "the same picture");
+    assert_eq!(drawn(part, 0.9).0, 0, "a fading card shows what lies under it");
+}
+
+#[test]
 fn a_half_faded_card_is_half_as_bright() {
     let mut r = rig(100, 80);
     let fx = FlipFx::new(&mut r.renderer).expect("the card shader compiles");
     let tex = quadrants(&mut r);
     let m = Homography([[1.0, 0.0, 10.0], [0.0, 1.0, 10.0], [0.0, 0.0, 1.0]]);
     let card = FlipCard::new();
-    let el = card.element(&fx, &tex, 0, m, 0.5, false).unwrap();
+    let el = card.element(&fx, &tex, 0, CLEAR, m, 0.5, false).unwrap();
     let (p, _) = r.render_elements(&[El::Card(el)]);
     let [red, ..] = p.at(20, 20);
     assert!((126..=129).contains(&red), "half red over black: {red}");
@@ -1368,7 +1409,7 @@ fn a_card_fades_its_pictures_glass_toward_clear_and_keeps_the_rest() {
         .expect("the picture uploads");
     let m = Homography([[1.0, 0.0, 4.0], [0.0, 1.0, 2.0], [0.0, 0.0, 1.0]]);
     let card = FlipCard::new();
-    let el = card.element(&fx, &tex, 0, m, 1.0, false).unwrap();
+    let el = card.element(&fx, &tex, 0, CLEAR, m, 1.0, false).unwrap();
     let (p, _) = r.render_elements(&[El::Card(el)]);
     // 102 at alpha 0.4 keeps 0.25 + 0.75 * 0.4 of itself: 56.
     let [glass, ..] = p.at(12, 10);
@@ -1386,7 +1427,7 @@ fn a_card_draws_a_dark_one_pixel_outline_all_round_at_any_size() {
     for (s, x0, y0) in [(1.0, 4, 2), (0.5, 12, 6)] {
         let m = Homography([[s, 0.0, f64::from(x0)], [0.0, s, f64::from(y0)], [0.0, 0.0, 1.0]]);
         let card = FlipCard::new();
-        let el = card.element(&fx, &tex, 0, m, 1.0, false).unwrap();
+        let el = card.element(&fx, &tex, 0, CLEAR, m, 1.0, false).unwrap();
         let (p, _) = r.render_elements(&[El::Card(el)]);
         let (x1, y1) = (x0 + (64.0 * s) as i32 - 1, y0 + (32.0 * s) as i32 - 1);
         let mid = (y0 + y1) / 2;
@@ -1414,7 +1455,7 @@ fn a_fine_checker_drawn_at_a_quarter_size_is_an_even_grey() {
     // A quarter size, 32x32, off the pixel grid.
     let m = Homography([[0.25, 0.0, 8.3], [0.0, 0.25, 6.3], [0.0, 0.0, 1.0]]);
     let card = FlipCard::new();
-    let el = card.element(&fx, &tex, 0, m, 1.0, true).unwrap();
+    let el = card.element(&fx, &tex, 0, CLEAR, m, 1.0, true).unwrap();
     let (p, _) = r.render_elements(&[El::Card(el)]);
     for y in 9..37 {
         for x in 11..39 {
