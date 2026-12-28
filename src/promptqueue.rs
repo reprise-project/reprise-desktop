@@ -1381,6 +1381,7 @@ mod tests {
         .into_iter()
         .flat_map(|row| [(CONSENT_APP_ID, row.clone()), (POLKIT, row)])
         .map(|(id, (what, client, then, asker, takes))| {
+            let takes = takes && (id, what) != (POLKIT, "the front entry");
             (id, format!("{id}: {what}"), client, then, asker, takes)
         }) {
             let mut h = desk();

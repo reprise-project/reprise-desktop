@@ -11,7 +11,7 @@ use crate::keyroute::KeyPress;
 use crate::keys::{MOD_ALT, MOD_CTRL, MOD_LOGO};
 use crate::window::Window;
 
-const ADMIN_PROMPT: &str = "reprise.polkit";
+pub const ADMIN_PROMPT: &str = "reprise.polkit";
 const NETWORK_PROMPT: &str = "reprise.netagent";
 
 /// Of the keyring, GnuPG, ssh-agent and the KDE wallet, by program file name

@@ -5,7 +5,8 @@
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Asker {
     pub pid: Option<u32>,
-    /// The app id xdg-desktop-portal has for it, never empty.
+    /// The app id xdg-desktop-portal has for it, or from reprise-polkit the Flatpak app's; never
+    /// empty.
     pub app_id: Option<String>,
     /// Its passphrase box waits for this prompt's answer.
     pub unlocks: bool,

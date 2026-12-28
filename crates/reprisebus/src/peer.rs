@@ -98,6 +98,13 @@ pub fn scoped_flatpak_app(pidfd: BorrowedFd<'_>, pid: i32, proc: &Path) -> Optio
     seen_live(pidfd, pid, proc)?.scoped_flatpak_app()
 }
 
+/// The Flatpak app process `pid` belongs to: [`scoped_flatpak_app`]'s, or the one whose calls it
+/// passes on as its `xdg-dbus-proxy`. The process is the one that holds `pid` now.
+pub fn calling_flatpak_app(pid: u32, proc: &Path) -> Option<String> {
+    let pidfd = crate::pidfd::open(pid).ok()?;
+    seen_live(pidfd.as_fd(), i32::try_from(pid).ok()?, proc)?.flatpak_app()
+}
+
 /// The Flatpak app id or snap `<snap>_<app>`, a classic snap's too, of the process `pidfd` names,
 /// by its cgroup and AppArmor label alone: a name to show, never a grant. The root is left out, as
 /// it may lie on a mount that never answers.
@@ -213,10 +220,15 @@ impl Seen {
         }
     }
 
-    /// The app of the user manager's `app-flatpak-<id>-<n>.scope` it runs in, in a pid namespace,
-    /// in no snap, with a readable `/.flatpak-info` naming the same app.
+    /// [`Seen::flatpak_app`] of a process in a pid namespace, which the app's bus proxy is not.
     fn scoped_flatpak_app(&self) -> Option<String> {
-        if self.snap().is_some() || self.pid_namespaced != Some(true) {
+        self.flatpak_app().filter(|_| self.pid_namespaced == Some(true))
+    }
+
+    /// The app of the user manager's `app-flatpak-<id>-<n>.scope` it runs in, in no snap, with a
+    /// readable `/.flatpak-info` naming the same app.
+    fn flatpak_app(&self) -> Option<String> {
+        if self.snap().is_some() {
             return None;
         }
         let app = self.cgroup.as_deref()?.lines().find_map(user_flatpak_scope_app)?;
@@ -1086,15 +1098,16 @@ pub(crate) mod tests {
             ),
             ("a cgroup v1 line", shows, format!("1:name=systemd:/{unit}\n"), None, true, false),
         ] {
-            let app = Seen {
+            let seen = Seen {
                 flatpak_info: info.map(|i| i.map(String::from)),
                 cgroup: Some(cgroup),
                 label: label.map(Into::into),
                 pid_namespaced: Some(namespaced),
                 ..Seen::default()
-            }
-            .scoped_flatpak_app();
-            assert_eq!(app.as_deref(), granted.then_some("org.example.Pass"), "{name}");
+            };
+            let app = |granted: bool| granted.then(|| "org.example.Pass".to_string());
+            assert_eq!(seen.scoped_flatpak_app(), app(granted), "{name}");
+            assert_eq!(seen.flatpak_app(), app(granted || !namespaced), "{name}, a caller");
         }
         assert_eq!(Seen::default().scoped_flatpak_app(), None, "nothing readable");
     }

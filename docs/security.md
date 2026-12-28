@@ -399,6 +399,8 @@ The keyring's prompt waits under a network box you type into and gets the keyboa
 
 Within 10 s of your last key or press, a prompt gets the keyboard only if it is for the program you use: the one in front, one you just started or picked in the tray, or the one that heard that input. Otherwise it opens in front without the keyboard and flashes its task button, or under a full-screen window until that ends. The same holds for one that waited. A click, the taskbar or Alt+Tab gives it the keyboard, or the window in front closing. A program that Reprise cannot tell counts as another one, but a drive that gvfs mounts counts as yours for 3 s after a click or tap, unless a key follows. After Enter its password box waits for a click, as an Enter ends any line you type.
 
+The administrator's password box for a Flatpak goes by its app ID when the app asked a system service itself. `reprise-polkit` takes the ID only when a service that runs as root asked polkit, and when the systemd scope and the `/.flatpak-info` of the process that polkit names agree. The app can change neither. Otherwise the box goes by the process alone, as for any other program. A window outside a sandbox does not count by stating the same app ID.
+
 The location prompt of another program opens on top without the keyboard in these 10 s, and a click or Alt+Tab gives it.
 
 ### Tokens and starts
