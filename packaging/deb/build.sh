@@ -27,7 +27,7 @@ mkdir -p "$root/DEBIAN"
 (package)
 # Arch's pacman hook links conf.default into /etc/fonts/conf.d; a Debian package
 # ships that link itself.
-rm -r "$root/usr/share/fontconfig/conf.default"
+rm -r "$root/usr/share/fontconfig/conf.default" "$root/usr/share/libalpm"
 install -d "$root/etc/fonts/conf.d"
 for rule in "$root"/usr/share/fontconfig/conf.avail/*; do ln -s "${rule#"$root"}" "$root/etc/fonts/conf.d/"; done
 

@@ -1,3 +1,8 @@
+# Units that an earlier removal kept for the open sessions go before those of the package.
+post_install() {
+  rm -rf /run/systemd/user/*reprise*
+}
+
 # A hand-over replays the front's accept in the session's reprise-rdp: both run one build.
 post_upgrade() {
   [ -d /run/systemd/system ] || return 0
@@ -5,18 +10,14 @@ post_upgrade() {
   systemctl try-restart reprise-login-rdp.service
 }
 
-# reprise-login stays enabled, as a change between reprise and reprise-git runs this too.
+# Also runs for a change between reprise and reprise-git. What only a removal does is in
+# before-removal.
 pre_remove() {
   [ -d /run/systemd/system ] || return 0
   systemctl disable --now reprise-login-rdp.socket reprise-login-rdp.service
 }
 
 post_remove() {
-  local link=/etc/systemd/system/display-manager.service
   echo "Unless you install Reprise again, delete its login settings, Remote Desktop password hashes and key:"
   echo "  sudo rm -rf /etc/reprise /var/lib/reprise-login /var/lib/reprise-login-rdp /var/lib/reprise-greeter /etc/systemd/system.control/reprise-login-rdp.socket.d"
-  if [ -L "$link" ] && [ ! -e "$link" ]; then
-    echo "and turn on another login screen, for example SDDM:"
-    echo "  sudo systemctl enable sddm --force"
-  fi
 }

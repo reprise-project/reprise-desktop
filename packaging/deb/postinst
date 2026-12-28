@@ -1,6 +1,8 @@
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
+  # Units that an earlier removal kept for the open sessions go before those of the package.
+  rm -rf /run/systemd/user/*reprise*
   systemd-sysusers reprise-login.conf
   systemd-tmpfiles --create reprise-login.conf
   if [ -d /run/systemd/system ]; then

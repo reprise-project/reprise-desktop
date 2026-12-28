@@ -1,0 +1,13 @@
+# pacman runs pre_remove() also when reprise-git takes the place of reprise. A hook is told both.
+[Trigger]
+Operation = Install
+Operation = Remove
+Type = Package
+Target = reprise
+Target = reprise-git
+
+[Action]
+Description = Checking the login screen and the open sessions...
+When = PreTransaction
+Exec = /bin/sh /usr/lib/reprise/before-removal
+NeedsTargets

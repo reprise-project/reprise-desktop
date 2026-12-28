@@ -143,6 +143,8 @@ package() {
   local out="$srcdir/target/$_profile" usr="$pkgdir/usr" etc="$pkgdir/etc"
   install -Dm755 -t "$usr/bin" "$out"/reprise{,-apps,-portal,-rdp,-record,-login,-login-rdp,-encode,-decode}
   install -Dm755 -t "$usr/lib/reprise" "$out"/reprise-{login-settings,taskmgr-helper,printers-helper,accounts-helper}
+  install -Dm644 -t "$usr/lib/reprise" packaging/before-removal
+  install -Dm644 -t "$usr/share/libalpm/hooks" packaging/arch/reprise-removal.hook
   # One binary holds every program; each name links to it.
   scripts/link-apps "$usr/bin"
   install -Dm644 -t "$usr/lib/systemd/system" data/systemd/system/*
