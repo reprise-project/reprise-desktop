@@ -148,8 +148,7 @@ impl State {
             return self.greeter_reader_switched(Switched::Off);
         }
         if !executable(program) {
-            log::info!("screen reader: no {}", program.display());
-            return;
+            return self.show_osd(&Report::ScreenReader(Switched::Missing));
         }
         match self.start_greeter_reader(program) {
             Ok(child) => {
@@ -268,7 +267,8 @@ mod tests {
 
         h.state.toggle_greeter_reader(&dir.join("missing"));
         assert!(h.state.greeter.reader.is_none());
-        assert!(!h.state.osd.is_up(), "and nothing to say");
+        assert!(h.state.osd.is_up(), "says what to install");
+        h.state.hide_osd();
 
         h.state.toggle_greeter_reader(&reader);
         let pid = h.state.greeter.reader.as_ref().expect("started").id() as libc::pid_t;
