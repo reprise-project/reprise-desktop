@@ -43,6 +43,8 @@ Open Start with `Super`, `Ctrl+Esc` or its button. Settings > Start Menu picks t
 
 Files need `plocate` or `fd`; hidden ones are left out. Settings > Search adds text inside files (`[launcher] contents`, needs `localsearch`) and the search providers of GNOME programs.
 
+![Start's search with the answer to 5 km in mi](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/search.webp)
+
 ## Windows
 
 `Super`+drag moves a window from anywhere in it, and `Esc` cancels a drag. A double click on the title bar maximizes, or does what `[windows] title_double_click` says. Settings > Window Behavior has the rest of this section.
@@ -62,18 +64,22 @@ Files need `plocate` or `fd`; hidden ones are left out. Settings > Search adds t
 
 Drag a window to a side for half the screen, to the top to maximize, or into a corner for a quarter. Rest on a maximize button, press `Super+Z` or drag toward the top edge for more layouts (`[window_snapping] layouts` for your own). Hold `Shift` while dragging to see the zones of the layout you picked.
 
+![The six layouts that Super+Z shows](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/layouts.webp)
+
 Snap assist then offers your other windows for the free zones. Drag the edge between two snapped windows to resize both.
 
 - `Super`+arrows snap across zones and monitors. `Super+Up` maximizes; `Super+Down` restores, then minimizes.
 - `Super+Shift`+arrows move a window to the next monitor.
 
-![Snap assist offering Explorer for the free half after Notepad snapped left](screenshots/snap-assist.png)
+![Snap assist offering three windows for the free half beside Explorer](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/snap-assist.webp)
 
 ## Switching
 
 `Alt+Tab` shows icons with a preview, or live pictures of all windows in four sizes. `` Alt+` `` stays within the focused program. Under Glass, `Super+Tab` opens the 3D switcher ([interfaces.md](interfaces.md#glass-only)).
 
 `Super+W`, a hot corner (`[overview] hot_corner`) or a three-finger swipe up opens the window overview, with the desktops across its top. Click a desktop to see it, or drag a window onto one.
+
+![The window overview with four desktops across its top](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/overview.webp)
 
 **Virtual desktops** are four by default, up to 16 (`[workspaces]`).
 
@@ -101,6 +107,8 @@ The desktop shows Documents, Computer, Home, Recycle Bin and the files of `~/Des
 - `Super+.` opens the emoji picker (needs a colour emoji font).
 - `Super+Shift+C` picks a colour on screen: a click or `Enter` copies `#rrggbb`.
 
+![The clipboard history with texts and a picture](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/clipboard.webp)
+
 Screenshots go to the clipboard and to `Pictures/Screenshots`. Click the balloon to open one, or use its Edit (Paint) and Show in Folder.
 
 | Keys | Picture |
@@ -119,6 +127,8 @@ To pick by keyboard, `Tab` or the arrows go through the windows, `Shift`+arrows 
 Balloons near the tray have action buttons, replies and pictures. The bell (`Super+Shift+N`) opens the history of the session. More than three balloons in 10 s become one.
 
 Mute a program's balloons or sounds in the history's menu or on Settings > Notifications. Do Not Disturb holds balloons back when you turn it on, during `quiet_hours`, and while a window is full screen or the screen is shared. Critical ones always show.
+
+![The notification history](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/notifications.webp)
 
 ## Lock, power and session
 
@@ -208,6 +218,8 @@ Settings > Accessibility also has larger text (125% to 200%), BounceKeys and a v
 A red dot in the tray shows screen sharing, recording and remote control. Click it to see which programs, each with Stop. Other icons show the microphone, camera and location in use ([security.md](security.md#out-of-scope-and-known-gaps)).
 
 Prompts for these name the program, and `Enter` alone never allows. Settings > Privacy takes back what you allowed, and sets the red border, location and clipboard access.
+
+![A prompt of a program that asks for the keyboard and the mouse](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/permission.webp)
 
 ## Sharing and remote access
 

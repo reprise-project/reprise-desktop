@@ -6,6 +6,8 @@ Reprise comes with its own programs, which match your [interface](interfaces.md)
 
 Explorer is the file manager. Opening a folder that a window already shows brings that window forward; `File > New Window` (`Ctrl+N`) always opens another. `reprise-explorer PLACE` opens a folder from a command line.
 
+![Explorer with Large Thumbnails and the preview pane](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/explorer.webp)
+
 ### Browse
 
 - **Views.** Large Thumbnails, Thumbnails, Tiles, Icons, List and Details. Each folder keeps its own view, sort order and columns.
@@ -154,6 +156,8 @@ Under Glass, press `Alt` or `F10` for the menu bar here and in Image Viewer, or 
 
 A left click paints in the primary colour, a right click in the secondary. `Colors > Edit Colors...` mixes others.
 
+![Paint with an open text box](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/paint.webp)
+
 - **Tools.** Select, eraser, fill, colour picker, magnifier, pencil, brush, airbrush, text, line, curve and shapes. `Enter` finishes a polygon or a curve. By keyboard, `Tab` goes between tools, options and colours, the arrows move, `Space` picks, and `Shift+Space` or `Ctrl+Enter` sets the secondary colour.
 - **View.** `Ctrl`+wheel zooms from 10% to 800%, `Ctrl+1` fits the picture into the window, and `View > Show Grid` shows the pixels from 400% on.
 - **Edit.** `Edit > Copy To...` saves the selection as a file, `Edit > Paste From...` puts a file onto the picture, a drag out of a web page puts its picture there, and `Ctrl+Z` undoes up to 50 steps. `Image` has flip, rotate, resize, skew, crop, Invert Colors, Grayscale, Sepia, Brightness/Contrast, Blur, Sharpen and Hue Shift, for the selection or the whole picture.
@@ -201,6 +205,8 @@ Pick a font and a Unicode block, or search by name or code point (`U+20AC`). A d
 ## Reprise Settings
 
 Press `Super+I` to open Reprise Settings. Names that end in `...` open a program of their own. `Login Manager` shows only when `reprise-login` is installed.
+
+![The Appearance page with the Teal scheme picked](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/settings.webp)
 
 - **Personalize.** Appearance, Background, Screen Saver and Lock, Fonts and Icons, Effects.
 - **Taskbar and Windows.** Taskbar, Start Menu, Search, Window Switcher, Virtual Desktops, Window Behavior, Window Rules.
@@ -262,6 +268,8 @@ Printers shows printers and their queues. The Add Printer Wizard adds USB and ne
 ## Task Manager
 
 Open it with `Ctrl+Shift+Escape` or from the taskbar menu. `task_manager` names another program for both.
+
+![Task Manager's Performance tab](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/task-manager.webp)
 
 - **Applications** lists running programs, then the `Background` ones, `Reprise processes` and your other processes. Each row opens to its processes.
   - `End Task` closes a program and `End Process` ends a process. `End Now` comes when a program does not respond for 5 s.

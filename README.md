@@ -7,13 +7,15 @@
 
 A Linux desktop for people who miss grey buttons and would like the computer to stop making suggestions.
 
-[![Reprise Classic, Blue and Glass, and the 3D window switcher](docs/screenshots/mosaic.png)](docs/interfaces.md)
+https://github.com/user-attachments/assets/6f922da8-0d56-4336-bf03-13dbfcfdbfab
 
 Reprise is a Wayland desktop with three interfaces, in the style of Windows 95, XP and 7. Switch between them without logging out.
 
 - Reprise Classic: grey bevels, navy title bars and 32 colour schemes, including dark ones.
 - Reprise Blue: glossy caption buttons, a rounded Start button, a gradient taskbar, ten schemes, each with a dark twin.
 - Reprise Glass: Aero-style blurred translucent frames, a Start orb, window shadows, a 3D switcher and dark glass.
+
+[![The same four windows in Reprise Classic, Blue and Glass](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/mosaic.webp)](docs/interfaces.md)
 
 It also includes a searchable launcher, snap layouts, clipboard history, screen sharing, a remote desktop server and fractional scaling. I miss the desktop, not the afternoon spent getting a sound card to work.
 
@@ -29,6 +31,8 @@ Buttons had edges. Dialogs had OK, Cancel and Apply. Right-click opened a menu. 
 - **Desktop tools.** Launcher with maths, clipboard history, emoji picker, Do Not Disturb, night light, magnifier, colour filters and screen reader support.
 - **Modern Linux.** PipeWire, NetworkManager, BlueZ, UPower, systemd-logind and desktop portals. Runs GTK, Qt, Flatpak and X11 apps.
 - **About boxes.** Reports memory in kilobytes with thousands separators. You paid for all that RAM. You should get a long number.
+
+![About Reprise with 11,963,140 KB of memory](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/about.webp)
 
 Nothing installs, syncs or recommends itself without asking. There is no news feed in the Start menu.
 
