@@ -213,7 +213,15 @@ impl AccountsApp {
     fn show_remote(&mut self) {
         if let Some(p) = &mut self.props {
             let facts = self.remote.facts(p.user.you);
-            p.show_remote(facts.as_ref().and_then(remotepassword::section));
+            let mut section = facts.as_ref().and_then(remotepassword::section);
+            if let (Some(s), Some(found)) = (&mut section, &self.remote.found)
+                && p.user.you
+                && matches!(found.access, remotepassword::Access::NotInGroup(_))
+                && props::may_log_on(&p.user, &found.log_on)
+            {
+                s.note = Some(props::log_on_unticked());
+            }
+            p.show_remote(section);
             if let Some(found) = &self.remote.found {
                 p.show_log_on(&found.log_on);
             }
