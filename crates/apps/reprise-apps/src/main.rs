@@ -52,7 +52,6 @@ fn main() {
     repriseapp::about::set_build(option_env!("REPRISE_BUILD"));
     repriseapp::decode::draw_svg_icons_in_helper();
     repriseapp::start_icons();
-    repriseapp::filedlg::connect_shares(reprise_explorer::gio_mount::start);
     let args: Vec<OsString> = std::env::args_os().collect();
     if let Some(line) = multicall::split(&args).and_then(|(p, rest)| version(p, rest)) {
         println!("{line}");

@@ -17,7 +17,7 @@ Explorer is the file manager. Opening a folder that a window already shows bring
 - **Tabs.** `Ctrl+T` opens one, `Ctrl+W` closes it, `Ctrl+Tab` goes to the next. A middle click opens a folder in a background tab.
 - **Preview.** `Space` previews a picture, text or font. The arrow keys step on, and `Enter` opens the file.
 - **Hidden items.** `Ctrl+H` shows or hides names with a leading dot and those that `.hidden` lists, on the desktop too.
-- **Places.** `Pin to Places` in a folder's menu adds it, for GTK programs and file dialogs too. In Explorer and the Open and Save boxes of Reprise's programs, a click on a pinned folder of a network share connects the share first.
+- **Places.** `Pin to Places` in a folder's menu adds it, for GTK programs and file dialogs too. In Explorer and the Open and Save boxes, also those of sandboxed programs, a click on a pinned folder of a network share connects the share first.
 
 `Tools > Folder Options` sets single or double click, new windows, hidden items, file extensions, tips, the thumbnail cache and Default Programs.
 

@@ -40,6 +40,9 @@ reprisebus = { path = "../reprisebus" }
 serde = { workspace = true, features = ["derive"] }
 repriseaudio = { path = "../repriseaudio" }
 tempfile.workspace = true
+async-channel.workspace = true
+# Shares are mounted through GIO, which hands back the error code gvfs failed with.
+gio = "0.22"
 
 [dev-dependencies]
 env_logger.workspace = true

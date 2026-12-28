@@ -50,7 +50,7 @@ use reprisekit::theme::{Metrics, TextUnits, Theme};
 use reprisexdg::worker::StopOnDrop;
 
 mod connect;
-pub use connect::connect_shares;
+pub use connect::connect_shares_for_tests;
 
 fn dialog_places(dirs: &UserDirs, pins: &[Pin], shares: &[Share]) -> Vec<DialogPlace> {
     let recent = repriseconf::current().recent_files;
@@ -68,7 +68,7 @@ fn tiles(places: &[DialogPlace], icon: impl Fn(usize) -> Option<Canvas>) -> Vec<
         .iter()
         .enumerate()
         .map(|(i, p)| Place {
-            enabled: p.dir.is_some() || connect::connects_to(p).is_some(),
+            enabled: p.dir.is_some() || p.unconnected().is_some(),
             label: p.label.clone(),
             icon: icon(i),
             pinned: p.pin.is_some(),
