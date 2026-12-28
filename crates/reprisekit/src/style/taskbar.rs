@@ -569,7 +569,9 @@ fn blit_icon(
     ink: Color,
 ) {
     if let Some(ic) = image {
-        return draw_bar_icon(canvas, at.0, at.1, ic, ink);
+        let glass = theme.look.style().is_some_and(|s| s.glass.is_some());
+        let grounded = (!glass).then(|| icon::on_mid_tones(ic, canvas, at, ink, theme.scale));
+        return draw_bar_icon(canvas, at.0, at.1, grounded.as_deref().unwrap_or(ic), ink);
     }
     if canvas.reaches(Rect::new(at.0, at.1, px, px)) {
         let ic = fallback.get_or_insert_with(|| icon::chrome_fallback(theme, px));

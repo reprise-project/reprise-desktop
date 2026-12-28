@@ -284,9 +284,13 @@ impl Deref for Grounded<'_> {
 /// symbolic icon too dark to read is drawn in `ink`, and one whose outline vanishes gets a halo one
 /// design px wide. The outcome is kept per thread.
 pub fn on_ground(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Grounded<'_> {
-    if ground.luminance() > DARK_GROUND {
-        return Grounded::Kept(icon);
+    match ground.luminance() > DARK_GROUND {
+        true => Grounded::Kept(icon),
+        false => on_dark(icon, ground, ink, s),
     }
+}
+
+fn on_dark(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Grounded<'_> {
     let key = (icon.pixels.as_ptr() as usize, ground, ink, s);
     let drawn = GROUNDED
         .with_borrow_mut(|kept| kept.get_or_insert(key, icon, || recoloured(icon, ground, ink, s)));
@@ -307,6 +311,21 @@ pub fn on_canvas<'a>(
 ) -> Grounded<'a> {
     match ground_under(icon, canvas, at) {
         Some(ground) => on_ground(icon, ground, ink, s * icon.scale()),
+        None => Grounded::Kept(icon),
+    }
+}
+
+/// [`on_canvas`] for Blue's captions and bar buttons, whose mid-tones carry light labels: a ground
+/// counts as dark when `ink` is the lighter one.
+pub fn on_mid_tones<'a>(
+    icon: &'a Canvas,
+    canvas: &Canvas,
+    at: (i32, i32),
+    ink: Color,
+    s: i32,
+) -> Grounded<'a> {
+    match ground_under(icon, canvas, at).filter(|g| g.luminance() < ink.luminance()) {
+        Some(ground) => on_dark(icon, ground, ink, s * icon.scale()),
         None => Grounded::Kept(icon),
     }
 }
@@ -541,6 +560,13 @@ pub(crate) mod testing {
         c
     }
 
+    /// The Reprise mark in the blue of its icon file.
+    pub(crate) fn blue_mark() -> Canvas {
+        let mut c = Canvas::new(16, 16);
+        crate::art::logo::draw(&mut c, 0, 0, 16, Color::rgb(0x14, 0x50, 0xFF));
+        c
+    }
+
     /// A disc with a slightly lighter rim, every pixel too dark to read on a dark ground.
     pub(crate) fn dark_knob() -> Canvas {
         let mut c = Canvas::new(16, 16);
@@ -699,6 +725,16 @@ mod tests {
                 assert!(matches!(got, Grounded::Kept(_)), "{ground:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_mid_tone_counts_as_dark_under_a_lighter_ink_only() {
+        let mut face = Canvas::new(16, 16);
+        face.fill_rect(Rect::new(0, 0, 16, 16), Color::rgb(0x36, 0x74, 0xF8));
+        let mark = super::testing::blue_mark();
+        let drawn = |ink| on_mid_tones(&mark, &face, (0, 0), ink, 1);
+        assert!(matches!(drawn(LIGHT_INK), Grounded::Drawn(_)));
+        assert!(matches!(drawn(Color::rgb(0, 0, 0)), Grounded::Kept(_)));
     }
 
     #[test]
