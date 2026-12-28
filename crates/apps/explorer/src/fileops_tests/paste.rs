@@ -236,26 +236,6 @@ fn a_cut_pasted_as_a_shortcut_stays_where_it_is() {
 }
 
 #[test]
-fn a_put_selects_no_landing_another_client_overtook() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    dir.file("a.txt", "1");
-    dir.file("theirs.txt", "theirs");
-    let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.run(Command::Paste, &mut ctx);
-    let clip = FileClip { cut: false, paths: vec![dir.path().join("a.txt")] };
-    ex.pasted(clip, &mut ctx);
-    let put = ex.put.as_mut().expect("the paste runs on a job");
-    put.note_landed(dir.path().join("theirs.txt"), true);
-    ex.finish_puts(&mut ctx);
-
-    assert_eq!(
-        ex.selected_paths(),
-        [dir.path().join("Copy of a.txt")],
-        "the copy is selected, the overtaken landing's name is not"
-    );
-}
-
-#[test]
 fn cut_marks_its_entries_and_copy_does_not() {
     let dir = tempfile::tempdir().expect("a temp dir");
     dir.file("a.txt", "1");
@@ -1322,7 +1302,6 @@ fn a_put_whose_copies_have_todays_date_says_so_once_something_landed() {
         id: None,
         copied: None,
         replaced: false,
-        overtaken: false,
         unlisted: false,
         left: Default::default(),
         over: Default::default(),

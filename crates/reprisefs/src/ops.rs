@@ -67,7 +67,8 @@ pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;
 #[cfg(test)]
 pub(crate) use put::{
-    AFTER_BINNING, AFTER_SWAP, FLUSHES, FS_TYPE, GROWS, IN_FLUSH, NO_EXCHANGE, NO_LINK, SYNCED,
+    AFTER_BINNING, AFTER_SWAP, FAIL_PUT_BACK, FLUSHES, FS_TYPE, GROWS, IN_FLUSH, NO_EXCHANGE,
+    NO_LINK, SYNCED,
 };
 pub use put::{
     CopyNote, Over, PutError, copy_newer, into_own_tree, put_in, put_in_with, put_program_in,

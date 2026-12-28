@@ -275,7 +275,7 @@ impl Walk<'_> {
         self.copied += 1;
         Ok(match swap {
             Swap::Numbered(name) | Swap::Displaced(name) => Some(CopyNote::Beside(name)),
-            Swap::Replaced | Swap::Overtaken => None,
+            Swap::Replaced => None,
         })
     }
 }
