@@ -85,8 +85,8 @@
     <event name="tool_frame">
       <description summary="where the frame of a tool window is">
         The frame of toplevel, a mapped tool window of this client (it has a
-        parent and is tagged tool-window with xdg-toplevel-tag), in logical
-        pixels relative to the top-left corner of its owner's window
+        parent and is tagged tool-window or ribbon-tool-window with
+        xdg-toplevel-tag), in logical pixels relative to the top-left corner of its owner's window
         geometry, so the owner can keep what it shows clear of it. Its owner
         is the first mapped window up its parent chain. Sent once it maps
         and whenever the rectangle changes after that: the tool window moved

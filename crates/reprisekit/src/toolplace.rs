@@ -1,7 +1,7 @@
 //! Where a tool window (xdg-toplevel-tag `tool-window`) opens: beside its owner's frame where it
-//! fits in the work area, else in the top right corner of the owner's client below its menu bar, so
-//! it never covers the caption buttons. The compositor places by these, and an owner reads from
-//! them where its tool window may cover it.
+//! fits in the work area, else in the top right corner of the owner's client below its menu bar (or
+//! ribbon, for `ribbon-tool-window`), so it never covers the caption buttons. The compositor places
+//! by these, and an owner reads from them where its tool window may cover it.
 
 use crate::frame::{Chrome, FrameGeometry};
 use crate::metrics::ControlMetrics;

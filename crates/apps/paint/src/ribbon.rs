@@ -8,8 +8,9 @@ use crate::view::{self, Options, options_of};
 use reprisekit::art::cmdglyph::{self, CmdGlyph};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::ribbon::{self, Action, Command, Group, Icon, Kind, Ribbon, Size, Tab};
-use reprisekit::style::Part;
 use reprisekit::text::split_mnemonic;
+
+pub(crate) use reprisekit::controls::ribbon::shown;
 
 /// Command ids: a menu row's is `ROW + title * 100 + row`, a tool's `TOOL` + its place in
 /// [`TOOLS`]; the rest are the ribbon's own.
@@ -65,10 +66,6 @@ const THEMED: [(&str, &[&str], i32); 11] = [
 
 fn row_id(t: usize, r: usize) -> u32 {
     ROW + (t * 100 + r) as u32
-}
-
-pub(crate) fn shown(theme: &Theme) -> bool {
-    (theme.look.style()).is_some_and(|st| st.has_parts(&[Part::RibbonBar]))
 }
 
 /// The ribbon is rebuilt when these change.

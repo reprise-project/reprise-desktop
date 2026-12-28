@@ -151,6 +151,7 @@ use crate::taskbar::WindowListRow;
 use crate::theme::Metrics;
 use reprisebus::tray::WindowAct;
 use reprisekit::classic::frame::Edges;
+use reprisekit::controls::ribbon;
 use reprisekit::taskbar::Edge;
 use smithay::desktop::{PopupKind, PopupManager};
 use smithay::output::{Mode, Output};
@@ -534,6 +535,15 @@ fn a_tool_window_of_a_maximized_owner_opens_in_its_client_area_below_the_caption
         assert_eq!((tool.right(), tool.y), (right, top), "{look}");
         let caption = h.state.win(paint.id).unwrap().geom.caption;
         assert!(tool.y >= frame(&h, paint.id).y + caption.bottom(), "{look}: clear of the caption");
+        let theme = &h.state.config.theme;
+        let o = h.state.win(paint.id).unwrap();
+        let top = match look {
+            "glass" => o.y + o.geom.client.y + ribbon::height(&theme.controls()),
+            _ => top,
+        };
+        let t = h.map_dialog(&mut c, "test.app", Some(paint), super::RIBBON_TOOL_TAG, (300, 80));
+        let tool = frame(&h, t.id);
+        assert_eq!((tool.right(), tool.y), (right, top), "{look}: clear of the ribbon");
     }
 }
 

@@ -53,7 +53,6 @@ use reprisekit::controls::sizehandles;
 use reprisekit::look::Paint as Look;
 use reprisekit::pointer::{DoubleClick, Interaction, RowCarry};
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -569,7 +568,7 @@ impl Extended for Paint {
     /// A prompt's gives the job's box input beside a file dialog that stays up under it.
     fn caption(&self, win: WinId) -> Caption {
         match win {
-            FONTS => Caption::Tool,
+            FONTS => Caption::RibbonTool,
             w if self.is_working(w) => Caption::Prompt,
             _ => Caption::Window,
         }

@@ -102,6 +102,11 @@ pub fn panel_h(cm: &ControlMetrics) -> i32 {
     cm.text.len(PANEL_H)
 }
 
+/// Of a ribbon that is not minimized.
+pub fn height(cm: &ControlMetrics) -> i32 {
+    cm.text.len(QUICK_H) + cm.text.len(TAB_H) + panel_h(cm)
+}
+
 /// A small command's (button, arrow) widths in a column.
 fn small_width(c: &Command, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     let label = text.measure(&c.label, false, px);
@@ -345,7 +350,7 @@ pub fn layout(rb: &Ribbon, r: Rect, text: &TextRenderer, px: u32, cm: &ControlMe
         (Some(p), Some(gs)) => gs.iter().map(|g| g.moved(p.x, p.y)).collect(),
         _ => Vec::new(),
     };
-    let bottom = panel.map_or(tab_row.bottom(), |p| p.bottom());
+    let bottom = panel.map_or(tab_row.bottom(), |_| r.y + height(cm));
     Layout {
         bounds: Rect::new(r.x, r.y, r.width, bottom - r.y),
         quick_row,
