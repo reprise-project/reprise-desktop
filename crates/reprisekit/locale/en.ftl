@@ -86,13 +86,14 @@ error-deleting = Error Deleting File or Folder
 new-compressed-folder = New Compressed (zipped) Folder
 # After Add to Start Menu on an AppImage; $folder is the Start menu's folder the entry is in.
 start-menu-added = '{ $name }' was added to the Start menu, in { $folder }.
-# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate, rights (who can open a file), shortcut (Create Shortcut or Send To > Desktop), sort (Sort into Folders) or restore.
+# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, compress, new, rotate, rights (who can open a file), shortcut (Create Shortcut or Send To > Desktop), sort (Sort into Folders) or restore.
 undo-kind = { $kind ->
     [move] &Undo Move
     [rename] &Undo Rename
     [delete] &Undo Delete
     [copy] &Undo Copy
     [extract] &Undo Extract
+    [compress] &Undo Compress
     [new] &Undo New
     [rotate] &Undo Rotate
     [rights] &Undo Permissions
@@ -107,6 +108,7 @@ redo-kind = { $kind ->
     [delete] Red&o Delete
     [copy] Red&o Copy
     [extract] Red&o Extract
+    [compress] Red&o Compress
     [new] Red&o New
     [rotate] Red&o Rotate
     [rights] Red&o Permissions

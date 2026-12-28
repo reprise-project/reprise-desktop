@@ -279,15 +279,24 @@ pub enum ArchiveEvent {
 /// What an archive or a write into a zip that landed leaves for Undo ([`ArchiveEvent::Landed`]).
 #[derive(Debug)]
 pub enum ForUndo {
-    /// A zip made, a copy, a save into a zip, or a folder made that could not be read back.
+    /// A copy, a save into a zip, or an item made that could not be read back.
     Nothing,
-    /// The entry that takes back the folder it made or what it put into a zip.
+    /// The entry that takes back the folder or zip it made, or what it put into a zip.
     Entry(Box<Undoable>),
     /// No entry, though it rewrote the zip: the host explains that to the Deletes there
     /// ([`crate::undo::SharedUndo::explain`]).
     Rewrote(std::path::PathBuf, crate::undo::Rewrote),
     /// It merged or replaced what was there, or changed a zip's password: Undo must not pass it.
     Barrier,
+}
+
+impl ForUndo {
+    /// The entry of the folder or zip that the job made at `path`.
+    pub(crate) fn made(path: &Path, label: crate::undo::Label) -> ForUndo {
+        crate::undo::landed(path).map_or(ForUndo::Nothing, |l| {
+            ForUndo::Entry(Box::new(Undoable::Landed(path.to_path_buf(), Some(l), label)))
+        })
+    }
 }
 
 /// The folders a job lands things in, each opened before its first write there for the flush at the
@@ -579,13 +588,7 @@ fn run(
                 }
                 Some(ArchiveEvent::Landed {
                     undo: match made {
-                        true => crate::undo::landed(&into).map_or(ForUndo::Nothing, |l| {
-                            ForUndo::Entry(Box::new(Undoable::Landed(
-                                into.clone(),
-                                Some(l),
-                                crate::undo::Label::Extract,
-                            )))
-                        }),
+                        true => ForUndo::made(&into, crate::undo::Label::Extract),
                         false => ForUndo::Barrier,
                     },
                     index,

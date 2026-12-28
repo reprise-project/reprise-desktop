@@ -124,8 +124,8 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
             into.map(|into| ArchiveEvent::Landed {
                 index: 0,
                 put: Vec::new(),
+                undo: extract::ForUndo::made(&into, crate::undo::Label::Compress),
                 into,
-                undo: extract::ForUndo::Nothing,
             })
         }
         Err(Failure::Cancelled) => {
