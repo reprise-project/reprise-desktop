@@ -14,9 +14,8 @@ fn a_task_runs_only_under_its_own_switch() {
         &["mia", "on"],
         &["--delete", "mia", "on"],
         &["--add", "mia", "on"],
-        &["--remote-log-on", "mia", "standard", "keep", "Mia"],
-        &["--remote-log-on", "mia", "keep"],
-        &["--expire", "mia", "on"],
+        &["--change", "mia", "standard", "keep", "Mia"],
+        &["--change", "mia", "keep"],
         &["--delete=mia", "keep"],
         &["--Delete", "mia", "keep"],
         &["-", "--delete", "mia", "keep"],
@@ -385,16 +384,15 @@ fn each_task_has_a_polkit_action_of_its_own_that_only_its_switch_picks() {
         picked,
         [
             own("org.reprise.accounts.delete", delete::SWITCH),
-            own("org.reprise.accounts.remote-log-on", remote::SWITCH),
+            own("org.reprise.accounts.change", change::SWITCH),
             own("org.reprise.accounts.add", add::SWITCH),
             own("org.reprise.accounts.switch", switch::SWITCH),
-            own("org.reprise.accounts.expire", expire::SWITCH),
         ]
     );
     let message = |a: &str| between(a, "<message>", "</message>").expect("a message");
-    let (delete, log_on) = (message(actions[0]), message(actions[1]));
+    let (delete, change) = (message(actions[0]), message(actions[1]));
     assert!(delete.contains("files") && !delete.contains("log on"));
-    assert!(log_on.contains("log on") && !log_on.contains("files"));
+    assert!(change.contains("log on") && !change.contains("files"));
     for a in actions {
         assert!(message(a).contains("$(command_line)"), "names what it is for: {a}");
         assert_eq!(a.matches(">auth_admin<").count(), 3, "asks each time: {a}");

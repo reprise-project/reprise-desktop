@@ -1,11 +1,10 @@
 //! Who may log on from another computer: the members of [`REMOTE_GROUP`].
 
-use std::ffi::{CStr, OsStr, OsString};
+use std::ffi::{CStr, OsStr};
 use std::io;
 
-use crate::{IDS, c_name, login_arg, plain_login, why};
-
-pub const SWITCH: &str = "--remote-log-on";
+use crate::switch::System;
+use crate::{IDS, c_name, plain_login, why};
 
 /// The only group the helper changes.
 pub const REMOTE_GROUP: &str = "reprise-remote";
@@ -35,24 +34,6 @@ impl Group {
 /// Looks an account up by its login.
 pub type Find<'a> = dyn Fn(&str) -> io::Result<Option<Account>> + 'a;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LogOn {
-    pub login: String,
-    pub on: bool,
-}
-
-pub struct System<'a> {
-    pub account: &'a dyn Fn(&str) -> io::Result<Option<Account>>,
-    pub group: &'a dyn Fn(&str) -> io::Result<Option<Group>>,
-    pub gpasswd: &'a dyn Fn(&[&str]) -> Result<(), String>,
-}
-
-impl System<'static> {
-    pub fn real() -> System<'static> {
-        System { account: &account, group: &group, gpasswd: &gpasswd }
-    }
-}
-
 /// Whether the helper changes the account `login` with uid `uid`: a person's, so never root.
 pub fn takes(uid: u32, login: &str) -> bool {
     IDS.contains(&uid) && plain_login(login)
@@ -69,54 +50,30 @@ pub(crate) fn person(account: &Find, login: &str) -> Result<Account, String> {
     }
 }
 
-impl LogOn {
-    pub fn args(&self) -> [OsString; 3] {
-        let on = if self.on { "on" } else { "off" };
-        [SWITCH.into(), self.login.as_str().into(), on.into()]
+/// Reads the group again after the change: `gpasswd` cannot take out a member that another source
+/// than `/etc/group` lists.
+pub(crate) fn set(who: &Account, on: bool, sys: &System) -> Result<(), String> {
+    let login = who.name.as_str();
+    let read = || {
+        (sys.group)(REMOTE_GROUP)
+            .map_err(|e| format!("group {REMOTE_GROUP}: {}", why(&e)))?
+            .ok_or_else(|| format!("there is no group {REMOTE_GROUP}"))
+    };
+    let group = read()?;
+    if group.holds(who) == on {
+        return Ok(());
     }
-
-    pub(crate) fn parse(args: &[OsString]) -> Result<LogOn, String> {
-        let [login, on] = args else {
-            return Err(crate::usage());
-        };
-        let on = match on.to_str() {
-            Some("on") => true,
-            Some("off") => false,
-            _ => return Err(format!("{on:?} is not on or off")),
-        };
-        Ok(LogOn { login: login_arg(login)?, on })
+    if group.gid == who.gid {
+        return Err(format!("{REMOTE_GROUP} is the primary group of {login}"));
     }
-
-    /// Reads the group again after the change: `gpasswd` cannot take out a member that another
-    /// source than `/etc/group` lists.
-    pub fn run(&self, sys: &System) -> Result<(), String> {
-        let login = self.login.as_str();
-        let who = person(sys.account, login)?;
-        let read = || {
-            (sys.group)(REMOTE_GROUP)
-                .map_err(|e| format!("group {REMOTE_GROUP}: {}", why(&e)))?
-                .ok_or_else(|| format!("there is no group {REMOTE_GROUP}"))
-        };
-        let group = read()?;
-        if group.holds(&who) == self.on {
-            return Ok(());
-        }
-        if group.gid == who.gid {
-            return Err(format!("{REMOTE_GROUP} is the primary group of {login}"));
-        }
-        (sys.gpasswd)(&[if self.on { "-a" } else { "-d" }, login, REMOTE_GROUP])?;
-        if read()?.holds(&who) == self.on {
-            return Ok(());
-        }
-        Err(match self.on {
-            true => format!("{login} is still not in {REMOTE_GROUP}"),
-            false => format!("{login} is still in {REMOTE_GROUP}"),
-        })
+    (sys.run)(GPASSWD, &[if on { "-a" } else { "-d" }, login, REMOTE_GROUP], None)?;
+    if read()?.holds(who) == on {
+        return Ok(());
     }
-}
-
-fn gpasswd(args: &[&str]) -> Result<(), String> {
-    crate::run(GPASSWD, args, None)
+    Err(match on {
+        true => format!("{login} is still not in {REMOTE_GROUP}"),
+        false => format!("{login} is still in {REMOTE_GROUP}"),
+    })
 }
 
 /// `call` is a `get*_r` look-up. `copy` runs while the buffer the entry points into is live.
@@ -199,88 +156,50 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
-    use crate::Task;
 
-    fn os(args: &[&str]) -> Vec<OsString> {
-        args.iter().map(Into::into).collect()
-    }
-
-    fn change(login: &str, on: bool) -> LogOn {
-        LogOn { login: login.into(), on }
-    }
-
-    /// `members`: who the group lists. `works`: gpasswd changes that list.
+    /// Lets mia, whose primary group is `gid`, log on or not. `members`: who the group lists, if
+    /// there is one. `works`: gpasswd changes that list.
     fn run(
-        c: &LogOn,
-        (uid, gid): (u32, u32),
-        members: &[&str],
+        on: bool,
+        gid: u32,
+        members: Option<&[&str]>,
         works: bool,
     ) -> (Result<(), String>, Vec<Vec<String>>) {
         let list: RefCell<Vec<String>> =
-            RefCell::new(members.iter().map(|m| m.to_string()).collect());
+            RefCell::new(members.into_iter().flatten().map(|m| m.to_string()).collect());
         let calls = RefCell::new(Vec::new());
-        let done = c.run(&System {
-            account: &|name| {
-                Ok((name.eq_ignore_ascii_case("mia")).then(|| Account {
-                    name: "mia".into(),
-                    uid,
-                    gid,
-                }))
-            },
-            group: &|name| {
-                assert_eq!(name, "reprise-remote");
-                Ok(Some(Group { gid: 970, members: list.borrow().clone() }))
-            },
-            gpasswd: &|args| {
-                calls.borrow_mut().push(args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
-                if works {
-                    let mut list = list.borrow_mut();
-                    list.retain(|m| m != args[1]);
-                    if args[0] == "-a" {
-                        list.push(args[1].into());
+        let done = set(
+            &Account { name: "mia".into(), uid: 1001, gid },
+            on,
+            &System {
+                group: &|name| {
+                    assert_eq!(name, "reprise-remote");
+                    Ok(members.map(|_| Group { gid: 970, members: list.borrow().clone() }))
+                },
+                run: &|program, args, stdin| {
+                    assert_eq!((program, stdin), ("/usr/bin/gpasswd", None));
+                    calls.borrow_mut().push(args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+                    if works {
+                        let mut list = list.borrow_mut();
+                        list.retain(|m| m != args[1]);
+                        if args[0] == "-a" {
+                            list.push(args[1].into());
+                        }
                     }
-                }
-                Ok(())
+                    Ok(())
+                },
+                ..System::real()
             },
-        });
+        );
         (done, calls.into_inner())
     }
 
     #[test]
-    fn a_change_reads_back_from_its_command_line() {
-        for on in [true, false] {
-            let c = change("mia", on);
-            assert_eq!(Task::parse(&c.args()), Ok(Task::RemoteLogOn(c)));
-        }
-    }
-
-    #[test]
-    fn anything_but_one_plain_login_and_on_or_off_is_refused() {
-        for args in [
-            &[SWITCH][..],
-            &[SWITCH, "mia"],
-            &[SWITCH, "mia", "on", "wheel"],
-            &[SWITCH, "mia", "wheel"],
-            &[SWITCH, "mia", "ON"],
-            &[SWITCH, "mia", ""],
-            &[SWITCH, "", "on"],
-            &[SWITCH, "-M", "on"],
-            &[SWITCH, "--root=/tmp", "on"],
-            &[SWITCH, "mia,leo", "on"],
-            &[SWITCH, "mia leo", "on"],
-            &[SWITCH, "mia\n", "on"],
-            &[SWITCH, "mi:a", "on"],
-        ] {
-            assert!(Task::parse(&os(args)).is_err(), "{args:?}");
-        }
-    }
-
-    #[test]
     fn a_change_goes_to_gpasswd_for_the_one_group() {
-        let (done, calls) = run(&change("mia", true), (1001, 1001), &["leo"], true);
+        let (done, calls) = run(true, 1001, Some(&["leo"]), true);
         assert_eq!(done, Ok(()));
         assert_eq!(calls, [["-a", "mia", "reprise-remote"]]);
-        let (done, calls) = run(&change("mia", false), (1001, 1001), &["leo", "mia"], true);
+        let (done, calls) = run(false, 1001, Some(&["leo", "mia"]), true);
         assert_eq!(done, Ok(()));
         assert_eq!(calls, [["-d", "mia", "reprise-remote"]]);
     }
@@ -288,29 +207,15 @@ mod tests {
     #[test]
     fn what_holds_already_changes_nothing() {
         for (on, members) in [(true, &["mia"][..]), (false, &["leo"][..])] {
-            let (done, calls) = run(&change("mia", on), (1001, 1001), members, true);
+            let (done, calls) = run(on, 1001, Some(members), true);
             assert_eq!((done, calls.len()), (Ok(()), 0), "on: {on}");
-        }
-    }
-
-    #[test]
-    fn only_a_persons_account_under_its_own_spelling_is_changed() {
-        for uid in [0, 999, 60000, 65534] {
-            for on in [true, false] {
-                let (done, calls) = run(&change("mia", on), (uid, 1001), &["mia"], true);
-                assert!(done.is_err() && calls.is_empty(), "uid {uid}, on: {on}");
-            }
-        }
-        for login in ["MIA", "nobody-here"] {
-            let (done, calls) = run(&change(login, true), (1001, 1001), &[], true);
-            assert!(done.is_err() && calls.is_empty(), "{login}");
         }
     }
 
     #[test]
     fn a_change_that_did_not_take_is_told() {
         for (on, members) in [(true, &[][..]), (false, &["mia"][..])] {
-            let (done, calls) = run(&change("mia", on), (1001, 1001), members, false);
+            let (done, calls) = run(on, 1001, Some(members), false);
             assert!(done.is_err(), "on: {on}");
             assert_eq!(calls.len(), 1);
         }
@@ -318,21 +223,17 @@ mod tests {
 
     #[test]
     fn an_account_with_the_group_as_its_primary_one_cannot_be_taken_out() {
-        let (done, calls) = run(&change("mia", false), (1001, 970), &[], true);
+        let (done, calls) = run(false, 970, Some(&[]), true);
         assert!(done.is_err() && calls.is_empty());
-        let (done, calls) = run(&change("mia", true), (1001, 970), &[], true);
+        let (done, calls) = run(true, 970, Some(&[]), true);
         assert!(done.is_ok() && calls.is_empty());
     }
 
     #[test]
     fn a_missing_group_is_never_made() {
-        let c = change("mia", true);
-        let done = c.run(&System {
-            account: &|_| Ok(Some(Account { name: "mia".into(), uid: 1001, gid: 1001 })),
-            group: &|_| Ok(None),
-            gpasswd: &|_| panic!("nothing to change"),
-        });
+        let (done, calls) = run(true, 1001, None, true);
         assert_eq!(done, Err("there is no group reprise-remote".into()));
+        assert!(calls.is_empty());
     }
 
     #[test]

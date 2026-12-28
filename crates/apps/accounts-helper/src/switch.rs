@@ -230,7 +230,7 @@ fn shadow_of(login: &str, sys: &System) -> Result<Option<Shadow>, String> {
     (sys.shadow)(login).map_err(|e| format!("shadow of {login}: {}", why(&e)))
 }
 
-fn entry(login: &str, sys: &System) -> Result<Shadow, String> {
+pub(crate) fn entry(login: &str, sys: &System) -> Result<Shadow, String> {
     shadow_of(login, sys)?.ok_or_else(|| format!("{login} has no entry in shadow"))
 }
 

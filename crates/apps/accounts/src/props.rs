@@ -503,15 +503,14 @@ impl Props {
         {
             ops.push(Op::Password { path: path.clone(), password });
         }
-        // After any new password: setting one marks it changed today.
+        // After any new password: setting one marks it changed today. The helper has this order.
         if at_login && !self.user.you {
-            ops.push(Op::Expire { path: self.user.path.clone() });
+            ops.push(Op::Expire { path: path.clone() });
         }
-        // Last, as it asks for a password of its own: a dismissed prompt leaves the rest made.
         if let Some(on) = self.pending_remote()
             && self.user.remote != Some(on)
         {
-            ops.push(Op::RemoteLogOn { login: self.user.login.clone(), on });
+            ops.push(Op::RemoteLogOn { path: path.clone(), on });
         }
         if !self.user.off && self.pending_off() {
             ops.push(Op::SwitchOff { path, login });
@@ -829,7 +828,7 @@ mod tests {
             assert!(!p.dirty());
             click_remote(&mut p);
             assert!(p.dirty());
-            let call = Op::RemoteLogOn { login: "jo".into(), on: !remote };
+            let call = Op::RemoteLogOn { path: "/u/1000".into(), on: !remote };
             assert_eq!(p.ops(no_file), Ok(vec![call]));
             p.applied(User { remote: Some(!remote), ..user(false, false) });
             assert_eq!(remote_box(&p).0, !remote);
@@ -927,7 +926,7 @@ mod tests {
         p.unapplied();
         let left = vec![
             Op::Expire { path: "/u/1000".into() },
-            Op::RemoteLogOn { login: "jo".into(), on: true },
+            Op::RemoteLogOn { path: "/u/1000".into(), on: true },
         ];
         assert_eq!(p.event(propsheet::Event::Apply, no_file), Outcome::Apply(left));
         p.applied(User { remote: Some(true), ..user(false, false) });

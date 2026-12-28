@@ -92,6 +92,19 @@ polkit-remote-log-on =
         [yes] Let { $account } log on to this computer from another one?
        *[no] Stop letting { $account } log on to this computer from another one?
     }
+# Several of these changes at once, or a new password alone. $password is "new" for a new password,
+# "once" for one that has to be changed at the next log on, "old" when the one it has must be.
+# $remote is as $on above, or "keep" when nothing changes about it.
+polkit-change =
+    Change the account of { $account }?{ $password ->
+        [new] {" "}It gets a new password.
+        [once] {" "}It gets a new password, which has to be changed at the next log on.
+       *[old] {" "}Its password has to be changed at the next log on.
+    }{ $remote ->
+        [yes] {" "}It can log on to this computer from another one.
+        [no] {" "}It can no longer log on to this computer from another one.
+       *[keep] {""}
+    }
 # A new account. $account is its user name; $name the full name of whose it is, when $named is
 # yes; $kind is admin or standard.
 polkit-add =

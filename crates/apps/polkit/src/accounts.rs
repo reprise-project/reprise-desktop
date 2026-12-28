@@ -5,9 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use reprise_accounts_helper::add::Add;
+use reprise_accounts_helper::change::Change;
 use reprise_accounts_helper::delete::{Delete, Files, Refused};
-use reprise_accounts_helper::expire::Expire;
-use reprise_accounts_helper::remote::LogOn;
 use reprise_accounts_helper::switch::{Switch, Turn};
 use reprise_accounts_helper::{PATH, Task};
 
@@ -16,14 +15,13 @@ use reprisekit::person::{self, Named, printable};
 use crate::taskmgr::{MESSAGE_MAX, helper_args, root_cmdline};
 
 const DELETE_ACTION: &str = "org.reprise.accounts.delete";
-const LOG_ON_ACTION: &str = "org.reprise.accounts.remote-log-on";
+const CHANGE_ACTION: &str = "org.reprise.accounts.change";
 const ADD_ACTION: &str = "org.reprise.accounts.add";
 const SWITCH_ACTION: &str = "org.reprise.accounts.switch";
-const EXPIRE_ACTION: &str = "org.reprise.accounts.expire";
 /// The most characters of a full name and of a home the box shows.
 const NAME_MAX: usize = 60;
 const HOME_MAX: usize = 100;
-const ACTIONS: [&str; 5] = [DELETE_ACTION, LOG_ON_ACTION, ADD_ACTION, SWITCH_ACTION, EXPIRE_ACTION];
+const ACTIONS: [&str; 4] = [DELETE_ACTION, CHANGE_ACTION, ADD_ACTION, SWITCH_ACTION];
 
 /// Replaces polkit's `message`, whose command line the caller wrote, for an `action_id` in
 /// [`ACTIONS`]; None for any other. `caller` is the pid polkitd names.
@@ -53,9 +51,25 @@ fn message_in(
         .and_then(|cmdline| helper_args(&cmdline, PATH))
         .and_then(|args| Task::parse(&args).ok());
     Some(match (action_id, task) {
-        (LOG_ON_ACTION, Some(Task::RemoteLogOn(LogOn { login, on }))) => {
-            let on = if on { "yes" } else { "no" };
-            crate::tr!("polkit-remote-log-on", account = named(&login), on = on)
+        (CHANGE_ACTION, Some(Task::Change(Change { login, password, expire, remote }))) => {
+            let account = named(&login);
+            let remote = remote.map(|on| if on { "yes" } else { "no" });
+            match (password, expire, remote) {
+                (false, true, None) => crate::tr!("polkit-expire", account = account),
+                (false, false, Some(on)) => {
+                    crate::tr!("polkit-remote-log-on", account = account, on = on)
+                }
+                _ => crate::tr!(
+                    "polkit-change",
+                    account = account,
+                    password = match (password, expire) {
+                        (true, false) => "new",
+                        (true, true) => "once",
+                        (false, _) => "old",
+                    },
+                    remote = remote.unwrap_or("keep")
+                ),
+            }
         }
         (SWITCH_ACTION, Some(Task::Switch(Switch { login, to }))) => {
             let on = match to {
@@ -64,9 +78,6 @@ fn message_in(
                 Turn::NewPassword => "new-password",
             };
             crate::tr!("polkit-switch", account = named(&login), on = on)
-        }
-        (EXPIRE_ACTION, Some(Task::Expire(Expire { login }))) => {
-            crate::tr!("polkit-expire", account = named(&login))
         }
         (DELETE_ACTION, Some(Task::Delete(delete))) => {
             let (files, home) = match (&delete.files, home(&delete)) {
@@ -139,13 +150,13 @@ mod tests {
     fn each_action_names_what_it_does_to_which_account() {
         for (action, args, text) in [
             (
-                LOG_ON_ACTION,
-                &["--remote-log-on", "mia", "on"][..],
+                CHANGE_ACTION,
+                &["--change", "mia", "keep", "keep", "remote-on"][..],
                 "Let Mia Long (mia) log on to this computer from another one?",
             ),
             (
-                LOG_ON_ACTION,
-                &["--remote-log-on", "mia", "off"],
+                CHANGE_ACTION,
+                &["--change", "mia", "keep", "keep", "remote-off"],
                 "Stop letting Mia Long (mia) log on to this computer from another one?",
             ),
             (
@@ -160,9 +171,26 @@ mod tests {
                 "Switch the account of Mia Long (mia) on again, with a new password?",
             ),
             (
-                EXPIRE_ACTION,
-                &["--expire", "mia"],
+                CHANGE_ACTION,
+                &["--change", "mia", "keep", "expire", "keep"],
                 "Ask Mia Long (mia) for a new password at the next log on?",
+            ),
+            (
+                CHANGE_ACTION,
+                &["--change", "mia", "new-password", "expire", "remote-on"],
+                "Change the account of Mia Long (mia)? It gets a new password, which has to be \
+                 changed at the next log on. It can log on to this computer from another one.",
+            ),
+            (
+                CHANGE_ACTION,
+                &["--change", "leo", "new-password", "keep", "keep"],
+                "Change the account of leo? It gets a new password.",
+            ),
+            (
+                CHANGE_ACTION,
+                &["--change", "leo", "keep", "expire", "remote-off"],
+                "Change the account of leo? Its password has to be changed at the next log on. It \
+                 can no longer log on to this computer from another one.",
             ),
             (
                 DELETE_ACTION,
@@ -224,23 +252,24 @@ mod tests {
 
     #[test]
     fn a_request_the_helper_would_refuse_or_of_the_other_task_shows_polkits_message() {
-        let on = [PATH, "--remote-log-on", "mia", "on"];
+        let on = [PATH, "--change", "mia", "keep", "keep", "remote-on"];
         let delete = [PATH, "--delete", "mia", "keep"];
         for (action, args, euid) in [
-            (LOG_ON_ACTION, &delete[..], 0),
+            (CHANGE_ACTION, &delete[..], 0),
             (DELETE_ACTION, &on[..], 0),
             (DELETE_ACTION, &[PATH, "--delete", "mia", "give"], 0),
             (DELETE_ACTION, &[PATH, "--delete", "web", "remove"], 0),
-            (LOG_ON_ACTION, &on[..], 1000),
-            (LOG_ON_ACTION, &["--keep-cwd", PATH, on[1], "mia", "on"], 0),
-            (LOG_ON_ACTION, &["/tmp/helper", on[1], "mia", "on"], 0),
-            (LOG_ON_ACTION, &[PATH, on[1], "mia\nleo", "on"], 0),
-            (LOG_ON_ACTION, &[PATH, on[1], "mia", "on", "wheel"], 0),
+            (CHANGE_ACTION, &on[..], 1000),
+            (CHANGE_ACTION, &[&["--keep-cwd"], &on[..]].concat(), 0),
+            (CHANGE_ACTION, &[&["/tmp/helper"], &on[1..]].concat(), 0),
+            (CHANGE_ACTION, &[&on[..], &["wheel"]].concat(), 0),
+            (CHANGE_ACTION, &[PATH, "--change", "mia\nleo", "keep", "keep", "remote-on"], 0),
+            (CHANGE_ACTION, &[PATH, "--change", "mia", "keep", "keep", "keep"], 0),
         ] {
             let shown = shown_for(action, args, euid);
             assert_eq!(shown, "Polkit's?own.", "{action} {args:?} as {euid}");
         }
-        let gone = message(LOG_ON_ACTION, "Polkit's\nown.", None);
+        let gone = message(CHANGE_ACTION, "Polkit's\nown.", None);
         assert_eq!(gone.as_deref(), Some("Polkit's?own."));
         assert_eq!(message("org.reprise.taskmgr.inspect", "m", None), None);
     }

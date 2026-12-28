@@ -15,16 +15,16 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/reprise/reprise-accounts-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">--delete</annotate>
   </action>
-  <action id="org.reprise.accounts.remote-log-on">
-    <description>Set who can log on to this computer from another one</description>
-    <message>Authentication is required to run `$(command_line)', which sets whether an account can log on to this computer from another one</message>
+  <action id="org.reprise.accounts.change">
+    <description>Set passwords of user accounts, and who can log on to this computer from another one</description>
+    <message>Authentication is required to run `$(command_line)', which changes what it names of a user account: its password, whether it asks for a new one at its next log on, and whether it can log on to this computer from another one</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
       <allow_active>auth_admin</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/reprise/reprise-accounts-helper</annotate>
-    <annotate key="org.freedesktop.policykit.exec.argv1">--remote-log-on</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">--change</annotate>
   </action>
   <action id="org.reprise.accounts.add">
     <description>Make a user account</description>
@@ -47,16 +47,5 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/reprise/reprise-accounts-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">--switch</annotate>
-  </action>
-  <action id="org.reprise.accounts.expire">
-    <description>Ask user accounts for a new password</description>
-    <message>Authentication is required to run `$(command_line)', which has an account ask for a new password at its next log on</message>
-    <defaults>
-      <allow_any>auth_admin</allow_any>
-      <allow_inactive>auth_admin</allow_inactive>
-      <allow_active>auth_admin</allow_active>
-    </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/reprise/reprise-accounts-helper</annotate>
-    <annotate key="org.freedesktop.policykit.exec.argv1">--expire</annotate>
   </action>
 </policyconfig>
