@@ -457,6 +457,7 @@ impl App for Notepad {
         );
         let was = (win == MAIN && named).then(|| self.main_shown(ctx));
         let fields = (self.fields_form(win)).and_then(|f| fields_before(f, &ev, ctx));
+        let resized = ev == Event::Resized;
         // A save marks the text it wrote saved, an open replaces it and a walk shows its page when
         // they land: no window changes it meanwhile but the box of the job.
         let held = self.walk_holds(&ev) || self.opening() || self.saving();
@@ -538,7 +539,9 @@ impl App for Notepad {
             .flatten()
             .fold(reply, Reply::and)
             .and(self.open_accepted());
-        if win == MAIN {
+        // The next frame does this for a new size: a drag passes many widths, and each wraps a
+        // large text again.
+        if win == MAIN && !resized {
             self.hold_caret(ctx);
         }
         // Selection and text change in many places, so the rows are greyed after every event.
