@@ -358,6 +358,9 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
     reprisefs::apps::write_launcher(&real.join("Folder.desktop"), &folder).unwrap();
     let away = text("xdg-open file://x/usr");
     reprisefs::apps::write_launcher(&real.join("Away.desktop"), &away).expect("write");
+    let on_share = real.join("gvfs/smb-share:server=nas,share=office/plan.txt");
+    let on_share = text(&format!("xdg-open {}", on_share.display()));
+    reprisefs::apps::write_launcher(&real.join("Share.desktop"), &on_share).expect("write");
     let mut ctx = test_ctx();
     let mut open = |name: &str| {
         let mut ex = crate::tests::test_explorer(Place::Folder(real.clone()), &mut ctx);
@@ -369,6 +372,8 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
     };
     let explorer = reprisefs::apps::open_folder_argv(&real.join("x"));
     assert_eq!(open("Folder.desktop"), (vec![explorer], false));
+    let explorer = reprisefs::apps::open_folder_argv("smb://nas/office/plan.txt".as_ref());
+    assert_eq!(open("Share.desktop"), (vec![explorer], false), "a share not connected");
     assert_eq!(open("Away.desktop"), (Vec::new(), true), "a box says why");
 }
 

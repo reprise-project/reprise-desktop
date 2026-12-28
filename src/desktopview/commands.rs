@@ -261,7 +261,8 @@ impl State {
         self.open_document_at(path.to_path_buf().into(), with, how, recent)
     }
 
-    /// [`State::open_document`] on what a document shortcut names, a folder in Explorer.
+    /// [`State::open_document`] on what a document shortcut names, a folder in Explorer, which also
+    /// connects to a share that is not connected and opens the file there.
     pub(crate) fn open_document_at(
         &mut self,
         doc: apps::Document,
@@ -276,6 +277,11 @@ impl State {
             if with.is_none() && reprisefs::appimage::gone_from_its_entry(&doc.file) {
                 return Box::new(move |state: &mut State| {
                     state.open_dialog(Dialog::ask_remove_from_start(doc.file))
+                });
+            }
+            if let Some(uri) = reprisefs::netshare::not_connected(&doc.file) {
+                return Box::new(move |state: &mut State| {
+                    state.spawn_argv_activated(&apps::open_folder_argv(uri.as_ref()))
                 });
             }
             if apps::file_gone(&doc.file) {

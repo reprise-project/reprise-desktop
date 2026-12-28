@@ -498,6 +498,13 @@ pub fn address_of(path: &Path) -> Option<String> {
     (Address::parse(&uri).is_some_and(|a| a.host == host)).then_some(uri)
 }
 
+/// The address of `path` while its share is not connected, as after a log on; None for any other
+/// path. Stats the share's folder, so off the event loop.
+pub fn not_connected(path: &Path) -> Option<String> {
+    let mount = gvfs_mount(path)?;
+    address_of(path).filter(|_| crate::apps::file_gone(mount))
+}
+
 /// The names of the shares and phones seen mounted, by folder. One stays after its mount went, for
 /// a message about what was on it.
 static NAMES: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());

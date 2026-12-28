@@ -72,7 +72,8 @@ pub(crate) fn command_gone(
     flatpaks: &[PathBuf],
 ) -> Option<Gone> {
     if let Some(doc) = document_file(argv, dir).ok()? {
-        return file_gone(&doc.file).then_some(Gone::File(doc.file));
+        let gone = file_gone(&doc.file) && crate::netshare::not_connected(&doc.file).is_none();
+        return gone.then_some(Gone::File(doc.file));
     }
     let words: Vec<_> = argv.iter().map(|a| a.to_string_lossy()).collect();
     let mut words = words.iter().map(AsRef::as_ref);
@@ -212,6 +213,11 @@ mod tests {
         assert_eq!(gone(&shortcut), Some(Gone::File(file.clone())));
         std::fs::write(&file, "x").unwrap();
         assert_eq!(gone(&shortcut), None);
+        let share = t.path().join("gvfs/smb-share:server=nas,share=office");
+        let shortcut = format!("xdg-open {}/plan.txt", share.display());
+        assert_eq!(gone(&shortcut), None, "opening it connects");
+        std::fs::create_dir_all(&share).unwrap();
+        assert_eq!(gone(&shortcut), Some(Gone::File(share.join("plan.txt"))));
 
         let flatpak = t.path().join("flatpak");
         std::fs::write(&flatpak, "x").unwrap();
