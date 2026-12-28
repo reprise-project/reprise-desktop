@@ -114,3 +114,27 @@ fn values_the_file_states_over_and_over_take_no_more_memory_than_is_carried() {
     assert!(exif(&file[..], VALUES_MAX * 2).unwrap().is_ok());
     assert!(skips(&file[..]));
 }
+
+#[test]
+fn a_tiff_s_pages_are_counted_once_each_without_its_smaller_copies() {
+    /// `magick xc:red xc:green xc:blue` of ImageMagick 7.1.2-39: IFDs at 14, 288 and 562.
+    const THREE: &[u8] = include_bytes!("magick-3-pages.tif");
+    let with = |at: usize, value: u32| {
+        let mut file = THREE.to_vec();
+        file[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        file
+    };
+    let (second_kind, third_next) = (288 + 10, 562 + 2 + 16 * 12);
+    for (file, want, what) in [
+        (THREE.to_vec(), 3, "as written"),
+        (with(second_kind, 1), 2, "the second a smaller copy of the first"),
+        (with(second_kind, 4), 2, "the second a mask"),
+        (with(third_next, 14), 3, "a chain that starts over"),
+        (with(third_next, u32::MAX), 3, "a chain that leaves the file"),
+        (photo(true, 300_000, vec![]), 1, "one page"),
+        (b"\x89PNG\r\n\x1a\n".to_vec(), 0, "no TIFF"),
+    ] {
+        assert_eq!(pages(&file, &|| false), want, "{what}");
+    }
+    assert_eq!(pages(THREE, &|| true), 0, "stopped");
+}

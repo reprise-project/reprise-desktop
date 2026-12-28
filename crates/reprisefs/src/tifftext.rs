@@ -19,6 +19,9 @@ const INTEROPERABILITY_IFD: u16 = 0xa005;
 const VALUE_MAX: usize = 64 << 10;
 /// The most bytes of all values of an IFD carried.
 const VALUES_MAX: usize = 1 << 20;
+const NEW_SUBFILE_TYPE: u16 = 0xfe;
+/// The most IFDs [`pages`] reads, as each can state 786 KB of entries that all of them share.
+const PAGES_MAX: usize = 9999;
 
 /// The value is in the file's byte order.
 struct Entry {
@@ -85,6 +88,26 @@ pub(crate) fn value(
     let (big, ifd0) = start(file)?;
     let table = table(file, big, ifd0)?;
     Some(read_value(file, big, entry(&table, big, tag)?, most).ok_or(()))
+}
+
+/// IFD0 and each IFD after it but a smaller copy and a mask of another; 0 for no TIFF.
+pub fn pages(file: &[u8], stop: &dyn Fn() -> bool) -> usize {
+    let Some((big, mut at)) = start(file) else {
+        return 0;
+    };
+    let (mut seen, mut pages) = (HashSet::new(), 0);
+    while at != 0
+        && !stop()
+        && seen.len() < PAGES_MAX
+        && seen.insert(at)
+        && let Some(table) = table(file, big, at)
+    {
+        let kind = entry(&table, big, NEW_SUBFILE_TYPE).and_then(|e| u32_in(e, 8, big));
+        pages += usize::from(pages == 0 || kind.is_none_or(|k| k & 0b101 == 0));
+        let next = u64::from(at) + 2 + table.len() as u64;
+        at = bytes_at(file, next, 4).and_then(|b| u32_in(&b, 0, big)).unwrap_or(0);
+    }
+    pages
 }
 
 fn entry(table: &[u8], big: bool, tag: u16) -> Option<&[u8; 12]> {
