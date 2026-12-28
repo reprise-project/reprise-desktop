@@ -428,6 +428,9 @@ fn main() {
     if let Some(path) = spawn::take_user_bin() {
         log::info!("PATH with the user's bin folder: {path:?}");
     }
+    if let Some(dirs) = spawn::take_flatpak_exports() {
+        log::info!("XDG_DATA_DIRS with Flatpak's folders: {dirs:?}");
+    }
     startread::read_shader_index_ahead();
     crash::install(cli.after_crash);
     if let Err(e) = fdlimit::raise() {

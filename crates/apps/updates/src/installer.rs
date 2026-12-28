@@ -1735,6 +1735,8 @@ struct Installer {
     added: Vec<String>,
     /// The note tells what a Flatpak gets access to.
     tells_access: bool,
+    /// The note asks for a second Install.
+    asks_again: bool,
     runs: Option<Box<AppEntry>>,
     /// Asks to uninstall what the sheet installed.
     uninstall: Vec<String>,
@@ -1790,6 +1792,7 @@ impl Installer {
             hosts: Vec::new(),
             added: Vec::new(),
             tells_access: false,
+            asks_again: false,
             runs: None,
             uninstall: Vec::new(),
             icon: None,
@@ -1973,6 +1976,11 @@ impl Installer {
                     // Named whole before this run added them.
                     self.hosts.clear();
                     self.tells_access = true;
+                }
+                match &ended {
+                    Err(Failure::Source(_) | Failure::Access(_)) => self.asks_again = true,
+                    Ok(()) if self.asks_again => self.sheet.note.clear(),
+                    _ => {}
                 }
                 let stage = match ended {
                     Ok(()) => Stage::Done,
@@ -2773,6 +2781,8 @@ mod tests {
             let whole = installsheet::shows_whole(&app.sheet, app.form.as_ref().unwrap(), word);
             assert!(whole, "{word}");
         }
+        app.worker_msg(Msg::Ended(Ok(())));
+        assert_eq!(app.sheet.note, "", "installed: nothing to click again");
     }
 
     #[test]
