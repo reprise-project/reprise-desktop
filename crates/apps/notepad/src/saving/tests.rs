@@ -192,7 +192,7 @@ fn save_as_over_another_file_then_yes_then_cancel_leaves_it_untouched() {
     let gate = np.save_gate.take();
     np.saveas_dialog();
     np.saveas_driven(Driven::Picked(theirs.clone()));
-    assert!(matches!(np.asks.up(), Some((_, Ask::Overwrite(_)))));
+    assert!(matches!(np.asks.up(), Some((_, Ask::Overwrite(..)))));
     np.save_gate = gate;
     np.answer_box(Some(0));
     assert!(box_text(&np).is_some(), "Yes starts the write");
@@ -204,6 +204,27 @@ fn save_as_over_another_file_then_yes_then_cancel_leaves_it_untouched() {
     assert_eq!(std::fs::read_to_string(&theirs).expect("read"), "theirs");
     assert_eq!(np.path, Some(path));
     assert!(np.saveas.is_some());
+}
+
+#[test]
+fn save_as_over_the_own_name_asks_about_each_file_that_another_program_puts_there() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("a.txt");
+    std::fs::write(&path, "old").expect("write");
+    let mut np = Notepad::new(Some(path.clone()));
+    np.event(MAIN, letter("x"), &mut test_ctx());
+    np.saveas_dialog();
+    std::fs::write(&path, "theirs").expect("write");
+    np.saveas_driven(Driven::Picked(path.clone()));
+    for (put, holds) in [(Some("newer"), "newer"), (None, "xold")] {
+        assert!(matches!(np.asks.up(), Some((_, Ask::Overwrite(..)))));
+        if let Some(text) = put {
+            std::fs::write(&path, text).expect("write");
+        }
+        np.answer_box(Some(0));
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), holds);
+    }
+    assert!(np.saveas.is_none() && !np.dirty());
 }
 
 #[test]
@@ -233,7 +254,7 @@ fn save_as_past_the_wait_adopts_the_name_once_it_lands() {
     let (mut np, go, woke) = held_save(&path);
     let copy = tmp.path().join("b.txt");
     np.saveas_dialog();
-    np.saveas_write(copy.clone());
+    np.saveas_write(copy.clone(), None);
     assert!(np.saveas.is_some());
     assert_eq!(np.asks.win().and_then(|w| np.parent(w)), Some(crate::SAVEAS));
     go.send(()).expect("release");

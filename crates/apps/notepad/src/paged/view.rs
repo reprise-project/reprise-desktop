@@ -470,7 +470,7 @@ impl Notepad {
             (Then::Copy(path), Outcome::Copied(opened)) => {
                 self.copied(path, *opened);
             }
-            (Then::Copy(path), Outcome::Taken) => self.ask_overwrite(path),
+            (Then::Copy(path), Outcome::Taken) => self.ask_overwrite(path, None),
             (Then::Copy(_), Outcome::NotCopied(why)) => self.fail(&why),
             (Then::Copy(path), Outcome::Failed(e)) if e.kind() == io::ErrorKind::UnexpectedEof => {
                 log::warn!("copy to {}: {e}", path.display());
