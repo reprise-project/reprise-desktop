@@ -74,8 +74,11 @@ impl Step {
 
 #[derive(Clone, Debug)]
 pub struct History {
-    undo: Vec<Step>,
-    redo: Vec<Step>,
+    /// Each with the [`History::at`] of the picture it leads to.
+    undo: Vec<(u64, Step)>,
+    redo: Vec<(u64, Step)>,
+    at: u64,
+    recorded: u64,
     /// Bytes of pixels the steps may hold together.
     budget: usize,
 }
@@ -84,7 +87,7 @@ impl Default for History {
     fn default() -> History {
         // Fits beside the largest picture that Paint opens and what an effect may work in.
         let budget = mem_total().map_or(WORK_CAP, |m| (m / 8).min(WORK_CAP));
-        History { undo: Vec::new(), redo: Vec::new(), budget: budget as usize }
+        History { undo: Vec::new(), redo: Vec::new(), at: 0, recorded: 0, budget: budget as usize }
     }
 }
 
@@ -105,12 +108,19 @@ impl History {
             Step::Patch { at: (r.x, r.y), px: before.copy(r, 0) }
         };
         self.redo.clear();
-        self.undo.push(step);
-        let mut total: usize = self.undo.iter().map(Step::bytes).sum();
+        self.undo.push((self.at, step));
+        self.recorded += 1;
+        self.at = self.recorded;
+        let mut total: usize = self.undo.iter().map(|(_, step)| step.bytes()).sum();
         while self.undo.len() > 1 && (self.undo.len() > DEPTH || total > self.budget) {
-            total -= self.undo.remove(0).bytes();
+            total -= self.undo.remove(0).1.bytes();
         }
         true
+    }
+
+    /// Names the picture as it is now, which undo and redo find again.
+    pub fn at(&self) -> u64 {
+        self.at
     }
 
     pub fn can_undo(&self) -> bool {
@@ -132,27 +142,27 @@ impl History {
     }
 
     pub fn undo(&mut self, img: &mut Bitmap) -> bool {
-        let Some(mut step) = self.undo.pop() else {
+        let Some((to, mut step)) = self.undo.pop() else {
             return false;
         };
         step.swap(img);
-        self.redo.push(step);
+        self.redo.push((std::mem::replace(&mut self.at, to), step));
         true
     }
 
     pub fn redo(&mut self, img: &mut Bitmap) -> bool {
-        let Some(mut step) = self.redo.pop() else {
+        let Some((to, mut step)) = self.redo.pop() else {
             return false;
         };
         step.swap(img);
-        self.undo.push(step);
+        self.undo.push((std::mem::replace(&mut self.at, to), step));
         true
     }
 }
 
 #[cfg(test)]
 fn patch_rect(h: &History) -> Option<Rect> {
-    match h.undo.last()? {
+    match &h.undo.last()?.1 {
         Step::Patch { at, px } => Some(Rect::new(at.0, at.1, px.w, px.h)),
         Step::Whole(_) | Step::Reversible(_) => None,
     }
