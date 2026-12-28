@@ -194,8 +194,8 @@ pub fn windows_first(best_window: Option<Tier>, best_app: Option<Tier>) -> bool 
     }
 }
 
-/// Settings lead when their first row is found by its name, or is an [`Act`], the Recycle Bin or
-/// [`UNINSTALL`], and `query` starts no word of a program's name; always when it only uninstalls.
+/// Settings lead when `query` names their first row (a page's or a program's keywords do not) and
+/// starts no word of a program's name; always when it only uninstalls.
 pub fn settings_first(
     query: &str,
     apps: &[AppEntry],
@@ -205,7 +205,7 @@ pub fn settings_first(
     let named = match settings.first() {
         Some(&Setting::App(i)) if apps[i].id == UNINSTALL && is_uninstall(query) => return true,
         Some(&Setting::App(i)) if apps[i].id == UNINSTALL => true,
-        Some(Setting::Act(_) | Setting::Bin) => true,
+        Some(Setting::Act(_) | Setting::Bin | Setting::Help) => true,
         Some(Setting::Page(p)) => p.find(query) == Some(Hit::Label),
         Some(&Setting::App(i)) => repriseconf::pages::program(apps[i].id.as_str())
             .is_some_and(|p| p.find(query, &apps[i].name) == Some(Hit::Label)),
@@ -257,6 +257,7 @@ pub enum Setting {
     App(usize),
     Act(Act),
     Bin,
+    Help,
 }
 
 /// Start's Shut down options, found only by a whole label or phrase.
@@ -330,6 +331,7 @@ impl Setting {
             Setting::App(i) => apps[i].name.clone(),
             Setting::Act(a) => a.label(),
             Setting::Bin => tr!("desk-recycle-bin"),
+            Setting::Help => tr!("start-help-support"),
         }
     }
 
@@ -339,6 +341,7 @@ impl Setting {
             Setting::App(i) => apps[i].icon.clone(),
             Setting::Act(a) => Some(a.icon().to_string()),
             Setting::Bin => Some("user-trash".to_string()),
+            Setting::Help => Some("help-browser".to_string()),
         }
     }
 
@@ -353,7 +356,7 @@ impl Setting {
             Setting::App(i) => {
                 repriseconf::pages::program(apps[i].id.as_str())?.keyword_for(query, &apps[i].name)
             }
-            Setting::Act(_) | Setting::Bin => None,
+            Setting::Act(_) | Setting::Bin | Setting::Help => None,
         };
         found.map(String::from)
     }
@@ -363,7 +366,7 @@ impl Setting {
 const UNINSTALL_MIN_CHARS: usize = 4;
 /// The entry that opens the list of what can be uninstalled.
 const UNINSTALL: &str = "reprise-uninstall.desktop";
-const BIN_MIN_CHARS: usize = 3;
+const ROW_MIN_CHARS: usize = 3;
 const UPDATES: &str = "reprise-updates.desktop";
 
 /// What people type for [`UNINSTALL`], folded.
@@ -407,10 +410,16 @@ fn plain_words(query: &str) -> String {
     fold(&query.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-fn asks_bin(query: &str) -> bool {
-    let words = tr!("start-search-words-recycle-bin");
-    query.trim().chars().count() >= BIN_MIN_CHARS
-        && [tr!("desk-recycle-bin"), words].iter().any(|w| word_starts(query, w))
+/// The Recycle Bin and Help and Support, which are no programs.
+fn asked_rows(query: &str) -> impl Iterator<Item = Setting> {
+    let rows = [
+        (Setting::Bin, vec![tr!("desk-recycle-bin"), tr!("start-search-words-recycle-bin")]),
+        (Setting::Help, vec![tr!("start-help-support")]),
+    ];
+    let long = query.trim().chars().count() >= ROW_MIN_CHARS;
+    (rows.into_iter())
+        .filter(move |(_, words)| long && words.iter().any(|w| word_starts(query, w)))
+        .map(|(row, _)| row)
 }
 
 pub fn found_settings(
@@ -422,7 +431,7 @@ pub fn found_settings(
 ) -> Vec<Setting> {
     (offered.iter().copied().filter(|a| a.asked(query)))
         .map(Setting::Act)
-        .chain(asks_bin(query).then_some(Setting::Bin))
+        .chain(asked_rows(query))
         .chain(rank_settings(query, apps, programs, max))
         .take(max)
         .collect()
@@ -931,6 +940,7 @@ impl State {
             }
             Setting::Act(a) => self.run_act(a),
             Setting::Bin => self.spawn_argv_activated(&["reprise-explorer", "Recycle Bin"]),
+            Setting::Help => self.spawn_command_activated(crate::config::HELP),
         }
     }
 
@@ -1430,13 +1440,19 @@ mod tests {
     }
 
     #[test]
-    fn the_recycle_bin_is_found_by_its_name_and_what_others_call_it() {
+    fn the_recycle_bin_and_help_are_found_by_name_and_what_others_call_them() {
         let first = |q: &str| found_settings(q, &[], &[], 8, &Act::ALL).first().copied();
-        for q in ["recycle", "Recycle Bin", "trash", "bin"] {
-            assert_eq!(first(q), Some(Setting::Bin), "{q}");
-        }
-        for q in ["tr", "binary", "rec yes"] {
-            assert_ne!(first(q), Some(Setting::Bin), "{q}");
+        for (row, found, not) in [
+            (Setting::Bin, &["recycle", "Recycle Bin", "trash", "bin"][..], ["tr", "binary"]),
+            (Setting::Help, &["help", "Help and Support", "support"], ["he", "helper"]),
+        ] {
+            for q in found {
+                assert_eq!(first(q), Some(row), "{q}");
+                assert!(settings_first(q, &[], &[], &[row]), "{q}");
+            }
+            for q in not {
+                assert_ne!(first(q), Some(row), "{q}");
+            }
         }
     }
 
