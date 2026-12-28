@@ -216,6 +216,20 @@ pub fn listed_other(path: &Path, there: &std::fs::Metadata) -> Option<u64> {
     listed.filter(|&listed| listed != there.ino())
 }
 
+/// The bytes of the file that [`stat_there`] told as `there`; None when [`listed_other`] tells
+/// another, whether or not it reads: an SMB share may refuse to open the old one with EINVAL.
+pub fn read_there(
+    path: &Path,
+    there: Option<&std::fs::Metadata>,
+    max: u64,
+) -> io::Result<Option<Vec<u8>>> {
+    let read = open_regular_stat(path).0.and_then(|file| read_opened(&file, max));
+    match there.is_some_and(|there| listed_other(path, there).is_some()) {
+        true => Ok(None),
+        false => read.map(Some),
+    }
+}
+
 /// [`sync_stat`] of `path` and of its folder, as NFS looks a name up again once it knows that the
 /// folder changed.
 fn sync_name(path: &Path, flags: libc::c_int) -> io::Result<()> {

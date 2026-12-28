@@ -195,21 +195,17 @@ fn rgba(c: &Canvas) -> RgbaImage {
     RgbaImage::from_raw(c.width, c.height, px).expect("4 bytes a pixel")
 }
 
-fn read(path: &Path) -> std::io::Result<Vec<u8>> {
-    let (file, _) = reprisefs::ops::open_regular_stat(path);
-    repriseapp::decode::read_capped_from(file?, Budget::viewer().file)
-}
-
 /// What a write may replace at `path`, looked at before the picture is read and coded.
 fn there(path: &Path) -> Result<Option<Metadata>, String> {
     reprisefs::ops::stat_there(path).map_err(|e| reprisefs::ops::save_why(path, &e))
 }
 
-/// Whether the picture's file is another by now than the one shown, which held `from.fingerprint`:
-/// `there` is its `stat` and `bytes` what it reads as.
-fn other(from: &Shown, there: Option<&Metadata>, bytes: &[u8]) -> bool {
-    fingerprint(bytes) != from.fingerprint
-        || there.is_some_and(|there| reprisefs::ops::listed_other(&from.path, there).is_some())
+/// The picture's file, which `there` is the `stat` of; None when it is another by now than the one
+/// shown.
+fn unchanged(from: &Shown, there: Option<&Metadata>) -> Result<Option<Vec<u8>>, String> {
+    let file = reprisefs::ops::read_there(&from.path, there, Budget::viewer().file)
+        .map_err(|e| reprisekit::ioerr::why_ended(&e))?;
+    Ok(file.filter(|bytes| fingerprint(bytes) == from.fingerprint))
 }
 
 /// False when something else than `there` has the name by now, which stays.
@@ -230,8 +226,11 @@ fn save_copy(
 ) -> Result<Saved, String> {
     let there = if replace { there(to)? } else { None };
     let over = reprisefs::ops::same_file(to, &from.path);
-    let file = match read(&from.path) {
-        Ok(bytes) => Some(bytes),
+    let over_changed = || Err(tr!("over-changed", name = reprisefs::bincap::label(&from.path)));
+    let own = there.as_ref().filter(|_| over);
+    let file = match reprisefs::ops::read_there(&from.path, own, Budget::viewer().file) {
+        Ok(None) => return over_changed(),
+        Ok(bytes) => bytes,
         Err(e) if over && e.kind() != ErrorKind::NotFound => {
             log::warn!("imageviewer: {} to save over it: {e}", from.path.display());
             return Err(tr!("over-unreadable", name = reprisefs::bincap::label(&from.path)));
@@ -239,8 +238,7 @@ fn save_copy(
         Err(_) => None,
     };
     let changed = (file.as_ref()).is_some_and(|bytes| fingerprint(bytes) != from.fingerprint);
-    let over_changed = || Err(tr!("over-changed", name = reprisefs::bincap::label(&from.path)));
-    if over && file.as_ref().is_some_and(|bytes| other(from, there.as_ref(), bytes)) {
+    if over && changed {
         return over_changed();
     }
     // Only the screen still holds a picture turned, cropped or resized there.
@@ -302,10 +300,9 @@ fn save_copy(
 /// Writes nothing when the file changed after it opened.
 fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
     let there = there(&from.path)?;
-    let file = read(&from.path).map_err(|e| reprisekit::ioerr::why_ended(&e))?;
-    if other(from, there.as_ref(), &file) {
+    let Some(file) = unchanged(from, there.as_ref())? else {
         return Ok(Saved::Changed);
-    }
+    };
     let bytes = orient::turned_jpeg(&file, by)
         .map_err(|stuck| tr!("turned-on-screen", why = Why::Exif(stuck).key()))?;
     if !write(&from.path, there.as_ref(), &bytes)? {
@@ -322,10 +319,9 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
 /// ([`pngturn::turned_png`]). Writes nothing when the file changed after it opened.
 fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
     let there = there(&from.path)?;
-    let file = read(&from.path).map_err(|e| reprisekit::ioerr::why_ended(&e))?;
-    if other(from, there.as_ref(), &file) {
+    let Some(file) = unchanged(from, there.as_ref())? else {
         return Ok(Saved::Changed);
-    }
+    };
     let bytes = pngturn::turned_png(&file, from.by, encode).map_err(|stuck| match stuck {
         Stuck::Unreadable => tr!("turn-unreadable"),
         Stuck::Coding(e) => e,
