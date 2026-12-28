@@ -633,10 +633,13 @@ fn a_part_with_nothing_to_remove_greys_and_ok_waits_for_a_check() {
     c.sync();
     assert_eq!(c.form.enabled(form::OK), Some(false));
     assert!(c.picked().is_empty());
-    let u = reprisekit::theme::TextUnits::new(26, 13);
+    let ctx = test_ctx(reprisekit::theme::Theme::default()).with_text_size(200);
+    let (u, forms) = (ctx.form_units(), ctx.forms());
+    c.form.drawn_with(&forms.paint());
     let held_row = u.len(68 + 2 + 2 * 17 + 8);
     assert!(c.greyed(Part::Packages));
-    assert!(c.point(u.len(40), held_row, u), "the third row at 200%");
+    let at_200 = c.point(u.len(40), held_row, &ctx.text, forms.fonts.size_px);
+    assert!(at_200, "the third row at 200%");
     assert!(
         format!("{:?}", c.form.item("about").unwrap().control)
             .contains("ready to install when you restart"),
@@ -731,7 +734,8 @@ fn packages_an_update_needs_grey_and_say_why() {
     c.found(Part::Packages, found);
     assert!(c.greyed(Part::Packages));
     let row = c.parts.iter().position(|(p, _)| *p == Part::Packages).unwrap() as i32;
-    assert!(c.point(40, 68 + 2 + row * 17 + 8, TextUnits::default()));
+    let ctx = test_ctx(reprisekit::theme::Theme::default());
+    assert!(c.point(40, 68 + 2 + row * 17 + 8, &ctx.text, ctx.base_px()));
     let about = format!("{:?}", c.form.item("about").unwrap().control);
     assert!(about.contains("ready to install when you restart"), "{about}");
 }
@@ -911,6 +915,18 @@ fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
         "Are you sure you want to permanently remove these files?\n\n\
          Unused Flatpak runtimes: 2.00 KB\n- org.example.Platform/x86_64/1 (system installation)"
     );
+}
+
+#[test]
+fn clean_up_fits_its_text_and_a_small_screen_in_every_look() {
+    let t = tempfile::tempdir().unwrap();
+    let places =
+        Places { flatpak: Some("/bin/false".into()), ..root_places(t.path(), "/bin/false".into()) };
+    let over = reprisekit::interfaces::form_overflows(|_, theme, _| {
+        let banded = reprisekit::look::widgets::dialog_banded(&theme.paint());
+        vec![("Clean Up".into(), Cleanup::new(places.clone(), First::Usual, banded).form)]
+    });
+    assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
 /// The drawn windows' disk line, whatever disk the tests run on.

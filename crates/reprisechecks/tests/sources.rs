@@ -1,5 +1,6 @@
 //! Rules on the text of every tracked `.rs` file.
 
+use std::collections::BTreeSet;
 use std::process::Command;
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
@@ -442,6 +443,20 @@ fn what_has_a_home_is_written_nowhere_else() {
         hits.extend(unused.iter().map(|r| format!("{}: nothing to except: {}", r.0, r.1)));
     }
     assert!(hits.is_empty(), "\n{}", hits.join("\n"));
+}
+
+#[test]
+fn what_builds_a_box_measures_one_in_every_look() {
+    let sources = sources();
+    let crates = |call: &str, part: Part| -> BTreeSet<&str> {
+        (sources.iter())
+            .filter(|(path, text)| lines(path, text, &part).iter().any(|(_, l)| l.contains(call)))
+            .filter_map(|(path, _)| Some(path.split_once("/src/")?.0))
+            .collect()
+    };
+    let measured = crates("form_overflows(", Part::Code);
+    let left: Vec<_> = crates("Form::new(", Part::Product).difference(&measured).copied().collect();
+    assert!(left.is_empty(), "no test calls interfaces::form_overflows in {left:?}");
 }
 
 /// The projects whose code a file's `header` names as its source.

@@ -767,6 +767,15 @@ fn a_press_in_the_list_picks_a_row_and_a_title_release_sorts() {
 }
 
 #[test]
+fn the_pages_of_a_process_fit_their_text_in_every_look() {
+    let over = reprisekit::interfaces::form_overflows(|_, _, _| {
+        let names = ["General", "Performance"].map(String::from);
+        names.into_iter().zip(notepad().sheet.pages).collect()
+    });
+    assert!(over.is_empty(), "{}", over.join("\n"));
+}
+
+#[test]
 fn every_list_title_fits_its_header_with_the_sort_arrow() {
     let over = reprisekit::interfaces::overflows(|_, theme, text| {
         let p = theme.paint();
