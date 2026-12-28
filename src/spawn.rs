@@ -1,13 +1,16 @@
 //! Launch child processes with the compositor's display sockets exported.
 
+use crate::compositor::State;
 use crate::takeback::GivesWay;
 use reprisebus::mutex::lock;
 use reprisebus::units::{GRAPHICAL_SESSION, LOG_ON_TARGET, SESSION_TARGET};
 use reprisefs::apps::AppId;
 use reprisexdg::worker::Worker;
 use std::collections::{BTreeSet, HashSet};
+use std::convert::Infallible;
 use std::os::unix::process::CommandExt;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{LazyLock, Mutex};
 
 /// Still to be reaped, by pid and log name. No `SIGCHLD`/`SIG_IGN` disposition instead: it survives
@@ -475,16 +478,18 @@ pub fn begin_commands(
     [stop, start].map(|c| c.into_iter().map(String::from).collect()).to_vec()
 }
 
-/// Publishes, then runs [`begin_commands`], each after the last, on a thread of its own, so the
-/// target's units start with the variables. `then` runs once the start is queued.
+/// Publishes, then runs [`begin_commands`], so the target's units start with the variables. `then`
+/// runs once the start is queued, and what is returned hangs up after it.
 pub fn begin_session(
-    env: &SessionEnv,
+    state: &mut State,
     after_crash: bool,
     then: impl FnOnce() + Send + 'static,
-) -> std::thread::JoinHandle<()> {
-    let env = env.clone();
+) -> Receiver<Infallible> {
+    let env = state.env.clone();
     *lock(&LIVE) = Some(env.clone());
-    std::thread::spawn(move || {
+    let (runs, begun) = channel();
+    state.spawn_job(move || {
+        let _runs = runs;
         let beside = || {
             let beside = other_desktop_runs(env.session_id.as_deref(), None);
             if beside {
@@ -504,7 +509,9 @@ pub fn begin_session(
             reprisebus::units::keep_graphical_session(publish_live);
         }
         then();
-    })
+        Box::new(|_| {})
+    });
+    begun
 }
 
 /// For [`publish_live`]; None once the session ends.
@@ -2222,7 +2229,7 @@ fn interrupt_finger(pid: libc::pid_t) {
     }
 }
 
-impl crate::compositor::State {
+impl State {
     /// Every reap on the session's loop comes here, so no helper's end is missed; the greeter's
     /// loop starts none and reaps directly.
     pub fn children_ended(&mut self) {
@@ -3713,6 +3720,25 @@ mod tests {
         for set in ["WAYLAND_DISPLAY=wayland-1", "XDG_CURRENT_DESKTOP=Reprise"] {
             assert!(cmds[2].iter().any(|a| a == set), "{set}: {:?}", cmds[2]);
         }
+    }
+
+    #[test]
+    fn a_session_that_gets_no_thread_begins_once_there_is_one() {
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.env.defers_user_units = true;
+        h.state.fsjobs.refuse_threads = true;
+        let (then, ran) = channel();
+        let begun = begin_session(&mut h.state, false, move || _ = then.send(()));
+        assert_eq!(h.state.fsjobs.waiting(crate::fsjobs::Queue::Actions), 1);
+        h.state.fsjobs.refuse_threads = false;
+        h.until("the session begins", |_| ran.try_recv().is_ok());
+        h.until("its end is told", |_| {
+            begun.try_recv() == Err(std::sync::mpsc::TryRecvError::Disconnected)
+        });
     }
 
     #[test]
