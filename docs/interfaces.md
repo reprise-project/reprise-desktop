@@ -14,9 +14,9 @@ Pick an interface in Settings > Appearance, or set `[appearance] interface` to `
 
 Grey bevelled frames, a gradient title bar, a 28 px grey taskbar and a cascading Start menu.
 
-![Reprise Classic with Computer, Notepad, Reprise Settings and About Reprise open](screenshots/classic.png)
+![Reprise Classic with the Start menu, Explorer, Image Viewer and Date and Time open](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/classic.webp)
 
-![Reprise Classic in the Tokyo Night scheme](screenshots/classic-dark.png)
+![Reprise Classic in the Tokyo Night scheme, with Explorer, Document Viewer and Terminal](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/classic-dark.webp)
 
 Choose a palette with `[appearance] color_scheme`:
 
@@ -31,11 +31,13 @@ Choose a palette with `[appearance] color_scheme`:
 
 Glossy frames with a 26 px caption and bold white titles, and a 30 px gradient taskbar with a rounded "start" button.
 
-![Reprise Blue in the Blue scheme](screenshots/blue.png)
+![Reprise Blue with the Start menu, Explorer, Image Viewer and Calculator open](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/blue.webp)
 
 The two-column Start menu has pinned and frequent programs and All Programs on the left, folders and system items on the right, and Log Off and Turn Off Computer at the bottom. Type a letter to jump to a row. The first pinned program is the default web browser until you unpin it, in Glass too.
 
 Blue has ten schemes: Blue (default), Olive Green, Silver, Slate, Sapphire, Obsidian, Ember, Cobalt, Carbon and Steel.
+
+![Reprise Blue in dark mode, with sticky notes and the calendar](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/blue-dark.webp)
 
 Titles use Trebuchet MS and the Start button Franklin Gothic Medium, where they are installed ([assets.md](assets.md#fonts)).
 
@@ -43,7 +45,7 @@ Titles use Trebuchet MS and the Start button Franklin Gothic Medium, where they 
 
 Translucent frames over a live blur, rounded corners, reflection streaks and soft shadows. The 40 px taskbar has a Start orb, icon-only task buttons that glow in their icon's colour, a two-line clock and a Show desktop strip.
 
-![Reprise Glass in Sky, with the Start menu open](screenshots/glass.png)
+![Reprise Glass in Sky, with the Start menu open](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/glass.webp)
 
 ### Colour and material
 
@@ -56,7 +58,7 @@ Glass takes its colour from `[glass]` in place of a colour scheme. Most of it is
 - **Style: Glass: Onyx** (`[glass] style = "onyx"`) has a near-black 30 px taskbar with one labelled button per window, the Quick Launch toolbar, no Show desktop strip and [a Start menu of its own](#the-start-menu).
 - `opaque_when_maximized` (on under Onyx) makes a maximized window's frame opaque, and the taskbar of a screen that shows a maximized or full-screen window.
 
-![Reprise Glass in dark mode, Ruby and Molten, with the calendar open](screenshots/glass-dark.png)
+![Reprise Glass in dark mode, Violet and Frosted, with the calendar open](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/glass-dark.webp)
 
 Titles use Segoe UI, else Selawik, Noto Sans or DejaVu Sans. Explorer's folder windows have no title on the caption, as the address names the folder. Alt+Space or a right click on the caption opens the window menu.
 
@@ -72,7 +74,7 @@ Onyx's Start menu ends its right column in a power button (`startmenu_power`), a
 
 `Super+Tab` opens the 3D switcher on the active window's screen. Tab or the mouse wheel rolls it, letting go of Super or a click switches, and Esc cancels. With `[switcher] flip = false`, `Super+Tab` works like `Alt+Tab`.
 
-![The 3D switcher](screenshots/flip.png)
+![The 3D switcher with five windows and the desktop](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/flip.webp)
 
 `[taskbar] small_icons` shrinks the taskbar to 30 px. `[workspaces] pager = "light"` or `"tile"` marks the active desktop.
 

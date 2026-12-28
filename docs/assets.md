@@ -9,7 +9,7 @@ These files share Reprise's GPL-3.0-or-later license:
 - Controls and window frames, drawn in code (`crates/reprisekit/src/shape/`, Blue's schemes in `crates/reprisekit/src/blue/scheme/`), and the generated GTK and Qt themes.
 - Small icon PNGs in `crates/reprisekit/src/art/icons/`.
 - Reprise logo, app icons (`data/icons/hicolor/`), masks (`crates/reprisekit/src/art/logo/`) and lockups (`docs/logo/`), built by `scripts/logo/build.py`. Lockups embed Adwaita Sans outlines under the SIL Open Font License.
-- Screenshots in `docs/screenshots/`.
+- Screenshots in the README and the docs, attached to the [`screenshots` release](https://github.com/reprise-project/reprise-desktop/releases/tag/screenshots).
 - Wayland protocol specs in `protocols/`.
 
 ## Fonts
