@@ -329,13 +329,19 @@ impl Layouts {
             .filter(|l| l.monitors.iter().any(|(_, m)| m.enabled))
     }
 
-    /// `layout` in place of the one for its set, the file now under `outputs_seen`. When the file
-    /// was saved under another fingerprint than `expected`, its other layouts are dropped. A
-    /// layout that is not side by side keeps the replaced one's `extended`.
-    pub fn put(&mut self, mut layout: Layout, expected: &str, outputs_seen: &str) {
-        if self.outputs_seen != expected {
+    /// The file is under `outputs_seen` now. Its layouts stay when they were saved under that or
+    /// `expected`: a session that got its settings late expects those of no `[[outputs]]`.
+    pub fn saved_under(&mut self, expected: &str, outputs_seen: &str) {
+        if self.outputs_seen != expected && self.outputs_seen != outputs_seen {
             self.list.clear();
         }
+        self.outputs_seen = outputs_seen.to_string();
+    }
+
+    /// `layout` in place of the one for its set, after [`Layouts::saved_under`]. One that is not
+    /// side by side keeps the replaced one's `extended`.
+    pub fn put(&mut self, mut layout: Layout, expected: &str, outputs_seen: &str) {
+        self.saved_under(expected, outputs_seen);
         let old = (self.list.iter()).position(|l| l.ids() == layout.ids());
         let old = old.map(|i| self.list.remove(i));
         layout.extended = match layout.side_by_side() {
@@ -345,7 +351,6 @@ impl Layouts {
             }
         };
         self.list.push(layout);
-        self.outputs_seen = outputs_seen.to_string();
     }
 }
 
@@ -601,6 +606,8 @@ mod tests {
             "",
             "old",
         );
+        l.put(Layout::new(vec![("a".into(), on(0, true))]), "none", "old");
+        assert!(l.find(&ids(&["a", "b"]), "old").is_some(), "saved under the entries that count");
         l.put(Layout::new(vec![("a".into(), on(0, true))]), "new", "new");
         assert_eq!(l.list.len(), 1);
         assert_eq!(l.find(&ids(&["a", "b"]), "new"), None);
