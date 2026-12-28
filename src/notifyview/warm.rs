@@ -71,7 +71,7 @@ fn send(state: &mut State, i: usize, job: WarmJob) {
     let b = &mut state.notify.stack[i];
     b.warm_gen += 1;
     let (serial, generation, target) = (b.serial, b.warm_gen, b.target);
-    let sent = state.spawn_job(move || {
+    let sent = state.try_job(move || {
         let text = TextRenderer::load(job.fonts());
         let built = build_warm(job, text.for_target(target));
         Box::new(move |state: &mut State| {

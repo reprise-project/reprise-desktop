@@ -1191,7 +1191,7 @@ impl State {
     ) {
         self.dialogs.checking.insert(from, typed.clone());
         let line = typed.clone();
-        let started = self.spawn_job(move || {
+        let started = self.try_job(move || {
             let found = read();
             Box::new(move |state: &mut State| {
                 if state.dialogs.checking.get(&from) == Some(&typed) {
@@ -1355,7 +1355,7 @@ impl State {
             reprisebus::instance::Handoff { token: launch.token.clone(), by_key: launch.by_key };
         let terminal = self.config.terminal.clone();
         let inline = (argv.clone(), app.clone(), dir.clone(), launch.clone(), off.clone());
-        let started = self.spawn_job(move || {
+        let started = self.try_job(move || {
             use reprisebus::application::Outcome;
             let files = off == OffBus::Exec;
             let handed = hand_to_running(&entry, &argv, &terminal, &handoff, files);

@@ -237,7 +237,7 @@ fn check(
         start(state, goal, cmd, into, updates, critical, origin, password);
         return;
     }
-    let spawned = state.spawn_job(move || {
+    let spawned = state.try_job(move || {
         let conn = reprisebus::system().inspect_err(|e| log::warn!("bus: {e}"));
         let answer = zbus::block_on(allowed(conn.as_ref().ok(), verb, into, installs));
         Box::new(move |state: &mut State| match answer {
@@ -438,7 +438,7 @@ fn start(
 /// so what gives that up gives this up.
 fn unless_held(state: &mut State, act: Act, verb: Verb, go: OnLoop) {
     let id = state.powering.begin();
-    let spawned = state.spawn_job(move || {
+    let spawned = state.try_job(move || {
         let read = zbus::block_on(holds_on(verb, false));
         Box::new(move |state: &mut State| go_unless(state, id, act, held_first(read), go))
     });
@@ -1055,7 +1055,7 @@ fn come_back(state: &mut State) {
         return;
     }
     // A program started while its last process is still going would hand over to that one.
-    let waits = state.spawn_job(move || {
+    let waits = state.try_job(move || {
         let until = Instant::now() + GOING;
         while Instant::now() < until && !going.iter().all(crate::hang::exited) {
             std::thread::sleep(GOING_POLL);
@@ -1184,7 +1184,7 @@ const LOG_OFF_SOUND: Duration = Duration::from_secs(3);
 
 /// Mark the wait heard once the sound playing now ends.
 fn hear_out(state: &mut State) {
-    let spawned = state.spawn_job(|| {
+    let spawned = state.try_job(|| {
         repriseaudio::sounds::wait_quiet(LOG_OFF_SOUND);
         Box::new(|state: &mut State| arrive(state, |w| w.heard = true))
     });
@@ -1235,7 +1235,7 @@ fn stop(state: &mut State) {
 /// `ending`, a prompt still on its way goes too; otherwise a retry's prompt must show.
 fn withdraw_prompts(state: &mut State, ending: bool) {
     let bus = Arc::clone(&state.offline.bus);
-    let spawned = state.spawn_job(move || {
+    let spawned = state.try_job(move || {
         bus.withdraw(ending);
         Box::new(|_: &mut State| {})
     });
@@ -1493,7 +1493,7 @@ fn refuse_late(state: &mut State, id: u64, act: Act, updates: Updates, first: fn
         return refused(state, false);
     }
     let bus = Arc::clone(&state.offline.bus);
-    let spawned = state.spawn_job(move || {
+    let spawned = state.try_job(move || {
         let stays = bus.status().is_some_and(|s| s.triggered);
         Box::new(move |state: &mut State| refused(state, stays))
     });
@@ -1516,7 +1516,7 @@ fn attempt(state: &mut State, act: Act, cmd: String, into: Option<BootTarget>, h
         late(state, id, act, how.updates, own_sleep)
     });
     let bus = Arc::clone(&state.offline.bus);
-    let spawned = state.spawn_job(move || {
+    let spawned = state.try_job(move || {
         let failed = unpanicked(|| {
             let power = || match logind_verb(&cmd) {
                 Some(verb) => zbus::block_on(call(verb, how, interactive)),

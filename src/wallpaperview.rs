@@ -1796,7 +1796,7 @@ impl State {
         };
         wp.warming += 1;
         let serial = wp.serial;
-        let spawned = self.spawn_job(move || {
+        self.spawn_job(move || {
             // A compose that panics still answers, so `warming` drops and the pixels can go.
             let made = crate::crash::guarded(|| still.compose(src.canvas())).ok();
             Box::new(move |state: &mut State| {
@@ -1812,9 +1812,6 @@ impl State {
                 state.release_wallpaper();
             })
         });
-        if !spawned && let Some(wp) = self.wallpaper.as_mut() {
-            wp.warming -= 1;
-        }
     }
 
     /// `w` x `h` in device pixels. None when desktop `desk` shows the desktop colour alone on

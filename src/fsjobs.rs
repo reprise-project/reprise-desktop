@@ -212,11 +212,6 @@ impl FsJobs {
         self.tx.clone()
     }
 
-    /// Past [`MAX_THREADS`], for work no mount can hold. False when the work is lost.
-    fn spawn_now(&self, tx: Sender<OnLoop>, work: Work) -> bool {
-        thread(tx, work, None).is_ok()
-    }
-
     /// False when the system gave no thread; the work waits on.
     fn start_waiting(&mut self, now: Instant) -> bool {
         let Some(tx) = self.tx.clone() else {
@@ -557,8 +552,28 @@ impl State {
     }
 
     /// For work no mount can hold up (painting art, bus calls, the one path a launch starts): it
-    /// never waits behind stuck file jobs.
-    pub fn spawn_job<W>(&mut self, work: W) -> bool
+    /// never waits behind stuck file jobs. Work the system gives no thread for waits for one.
+    pub fn spawn_job<W>(&mut self, work: W)
+    where
+        W: FnOnce() -> OnLoop + Send + 'static,
+    {
+        if let Err(work) = self.start_job(work) {
+            self.fsjobs.pools[Queue::Actions as usize].waiting.push_back((work, None));
+            self.retry_jobs();
+        }
+    }
+
+    /// [`Self::spawn_job`] for a caller that has another way. False when the system gives no thread
+    /// and the work is dropped.
+    #[must_use]
+    pub fn try_job<W>(&mut self, work: W) -> bool
+    where
+        W: FnOnce() -> OnLoop + Send + 'static,
+    {
+        self.start_job(work).is_ok()
+    }
+
+    fn start_job<W>(&mut self, work: W) -> Result<(), Work>
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
@@ -570,13 +585,13 @@ impl State {
                 Ok(done) => run_one(done, self),
                 Err(_) => log::error!("fsjobs: a job panicked"),
             }
-            return true;
+            return Ok(());
         };
         #[cfg(test)]
         if self.fsjobs.refuse_threads {
-            return false;
+            return Err(Box::new(work));
         }
-        self.fsjobs.spawn_now(tx, Box::new(work))
+        thread(tx, Box::new(work), None)
     }
 }
 
@@ -601,7 +616,7 @@ mod tests {
     fn a_job_run_on_the_loop_for_want_of_the_channel_may_panic() {
         let mut h = crate::harness::Harness::new();
         assert!(h.state.fsjobs.tx.is_none());
-        assert!(h.state.spawn_job(|| panic!("a bug")));
+        h.state.spawn_job(|| panic!("a bug"));
         let ran = Arc::new(AtomicBool::new(false));
         let set = Arc::clone(&ran);
         h.state
@@ -641,6 +656,13 @@ mod tests {
         setup(&mut h.state);
         // One thread is left, so the jobs run one after the other.
         (h.state.fsjobs.pools[FILES].running).store(MAX_THREADS - 1, Ordering::Release);
+        let painted = Arc::new(AtomicBool::new(false));
+        let paint = Arc::clone(&painted);
+        h.state.fsjobs.refuse_threads = true;
+        h.state.spawn_job(move || {
+            paint.store(true, Ordering::Release);
+            Box::new(|_| {})
+        });
         let ran = Arc::new(Mutex::new(Vec::new()));
         for (job, refused) in [("add", true), ("clear", true), ("add again", false)] {
             h.state.fsjobs.refuse_threads = refused;
@@ -651,6 +673,7 @@ mod tests {
             });
         }
         h.until("all three", |_| lock(&ran).len() == 3);
+        h.until("the job of no queue", |_| painted.load(Ordering::Acquire));
         assert_eq!(*lock(&ran), ["add", "clear", "add again"]);
     }
 
@@ -804,7 +827,7 @@ mod tests {
             done.store(true, Ordering::Release);
             Box::new(|_| {})
         });
-        assert!(jobs.spawn_now(tx.clone(), paint));
+        assert!(thread(tx.clone(), paint, None).is_ok());
         until("work that opens no file to run", || painted.load(Ordering::Acquire));
 
         let ran = Arc::new(AtomicBool::new(false));

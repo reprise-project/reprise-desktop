@@ -339,7 +339,7 @@ impl State {
                 Box::new(move |state: &mut State| state.theme_icons_decoded(&theme, art))
             }
         };
-        if !self.spawn_job(job) {
+        if !self.try_job(job) {
             let art = load_theme_icons(&theme, names, scale, load);
             self.theme_icons_decoded(&theme, art);
         }
