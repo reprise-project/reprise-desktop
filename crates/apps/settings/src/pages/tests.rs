@@ -193,6 +193,17 @@ fn every_page_fits_its_text_under_every_interface() {
         let mut login = sheet.pages[Page::LoginManager.index()].clone();
         super::login::show_other_manager(&mut login, Some("plasmalogin"));
         forms.push(("Login Manager, another display manager".into(), login));
+        // A full name leaves its combo no width to give the label beside it.
+        let mut login = login_manager(Area::MIN);
+        let anna = super::login::AutoUser::new("anna".into(), "Anna Maria Lindqvist");
+        super::login::show_login(
+            &mut login,
+            &Default::default(),
+            &[anna],
+            None,
+            Default::default(),
+        );
+        forms.push(("Login Manager, an account to log on".into(), login));
         let still = with(&Settings {
             interface: i.name().into(),
             reduce_motion: true,
