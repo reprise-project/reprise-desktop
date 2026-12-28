@@ -349,16 +349,17 @@ impl PutJob {
                     (*wake)();
                 }
             };
-            let Some(sizes) = items
+            let Some((sizes, says)) = items
                 .iter()
                 .enumerate()
                 .map(|(index, it)| {
                     m.set_at(index);
                     let t = item_totals(it, &dir, &m);
                     m.add_totals(t.unwrap_or_default());
-                    t
+                    // A slow server would answer a second pass as slowly.
+                    Some((t?, progress::metered(&m, || ops::links::says(it))))
                 })
-                .collect::<Option<Vec<Totals>>>()
+                .collect::<Option<(Vec<Totals>, Vec<Option<PathBuf>>)>>()
             else {
                 finish();
                 return;
@@ -370,7 +371,7 @@ impl PutJob {
             let mut folders: std::collections::HashMap<Option<&str>, Folder> = Default::default();
             let mut done = Totals::default();
             let mut wrote = false;
-            let turns = progress::metered(&m, || ops::links::turns(&items));
+            let turns = ops::links::turns(&items, &says);
             let mut landed_as: std::collections::HashMap<usize, (OsString, _)> = Default::default();
             let needs_bins = |it: &PutItem| {
                 bins.is_some() && it.replace.is_some() || crate::trash::names_bin_entry(&it.src)

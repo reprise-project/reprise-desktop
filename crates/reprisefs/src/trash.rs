@@ -365,8 +365,9 @@ impl Bins {
     }
 
     /// [`Bins::unread`] for the question of a delete that goes by the settings, until one told it.
-    pub(crate) fn untold(&self, fates: &[Fate]) -> Option<String> {
-        (self.unread.clone()).filter(|_| fates.contains(&Fate::Recycle) && !bincap::unread_told())
+    pub(crate) fn untold(&self, items: &[(Fate, Option<crate::ops::Marked>)]) -> Option<String> {
+        let recycles = || items.iter().any(|(fate, _)| *fate == Fate::Recycle);
+        (self.unread.clone()).filter(|_| recycles() && !bincap::unread_told())
     }
 
     /// `path`'s size against the cap of the trash it would go to; `None`

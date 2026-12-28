@@ -1773,17 +1773,17 @@ impl Host {
     }
 
     /// Delete on `paths` (for good with `shift`), the first of them listed as `name`: asked
-    /// first as Explorer's Delete asks ([`dialogops::delete_mode`]). One Delete at a time.
+    /// first as Explorer's Delete asks ([`dialogops::deletable`]). One Delete at a time.
     fn delete(&mut self, paths: Vec<PathBuf>, name: String, shift: bool) {
         if self.deleting.is_some() || !self.ask.is_empty() || paths.is_empty() {
             return;
         }
         self.spawn_delete(move || {
-            if let Err(refused) = dialogops::deletable(&paths) {
-                return Deleting::Done(Err(refused));
-            }
+            let mut mode = match dialogops::deletable(&paths, shift) {
+                Ok(mode) => mode,
+                Err(refused) => return Deleting::Done(Err(refused)),
+            };
             let others = reprisefs::owners::others(&paths);
-            let mut mode = dialogops::delete_mode(&paths, shift);
             mode.ask |= others.ask();
             let is_dir = matches!(paths.as_slice(), [one] if one.is_dir() && !one.is_symlink());
             Deleting::Mode { paths, name, mode, others, is_dir }

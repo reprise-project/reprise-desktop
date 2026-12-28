@@ -62,13 +62,20 @@ pub fn rename(
     }
 }
 
-/// Err for the first of `paths` that no Delete takes, so nothing is asked about it: a mounted
-/// drive's root or a btrfs subvolume.
-pub fn deletable(paths: &[PathBuf]) -> Result<(), (PathBuf, io::Error)> {
-    for path in paths.iter().take_while(|_| crate::progress::go_on()) {
-        crate::ops::refuse_mount_point(path).map_err(|e| (path.clone(), e))?;
-    }
-    Ok(())
+/// [`delete_mode`], or Err for the first of `paths` that no Delete takes, so nothing is asked about
+/// it: a mounted drive's root or a btrfs subvolume.
+pub fn deletable(
+    paths: &[PathBuf],
+    shift: bool,
+) -> Result<bincap::DeleteMode, (PathBuf, io::Error)> {
+    let bins = trash::Bins::system();
+    let looked = (paths.iter().take_while(|_| crate::progress::go_on()))
+        .map(|p| {
+            crate::ops::refuse_mount_point(p).map_err(|e| (p.clone(), e))?;
+            Ok(look_at(bins.as_ref(), p))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(mode_of(bins.as_ref(), &looked, shift))
 }
 
 /// Stats each item and its mount, so a host runs it off its loop.
@@ -77,15 +84,21 @@ pub fn delete_mode(paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
 }
 
 fn mode_in(bins: Option<&trash::Bins>, paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
-    let steps = |_: &&PathBuf| crate::progress::go_on();
-    let fates: Vec<bincap::Fate> = (paths.iter().take_while(steps))
-        .map(|p| bins.map_or(bincap::Fate::NoBin, |b| b.fate(p)))
-        .collect();
-    let seen = paths.iter().take_while(steps).map(|p| crate::ops::Marked::at(p));
-    let items: Vec<_> = fates.iter().copied().zip(seen).collect();
+    let looked: Vec<_> = paths.iter().map(|p| look_at(bins, p)).collect();
+    mode_of(bins, &looked, shift)
+}
+
+type Looked = (bincap::Fate, Option<crate::ops::Marked>);
+
+fn look_at(bins: Option<&trash::Bins>, path: &Path) -> Looked {
+    let fate = bins.map_or(bincap::Fate::NoBin, |b| b.fate(path));
+    (fate, crate::ops::Marked::at(path))
+}
+
+fn mode_of(bins: Option<&trash::Bins>, items: &[Looked], shift: bool) -> bincap::DeleteMode {
     let confirm = bins.map_or(bincap::Policy::default().confirm, |b| b.policy.confirm);
-    let mut mode = bincap::delete_mode(confirm, &items, shift);
-    mode.unread = bins.and_then(|b| b.untold(&fates));
+    let mut mode = bincap::delete_mode(confirm, items, shift);
+    mode.unread = bins.and_then(|b| b.untold(items));
     mode
 }
 
@@ -314,9 +327,9 @@ mod tests {
         let bins = trash::Bins::new(home.join(".trash"), vec![home.clone()]);
         let item = vec![home.join("a.txt")];
         let steps = crate::progress::Steps::default();
-        steps.over(|| deletable(&item)).unwrap();
-        let shift = steps.over(|| mode_in(Some(&bins), &item, true));
-        assert_eq!(steps.taken(), 3, "each look at the item is a step");
+        steps.over(|| deletable(&item, true)).unwrap();
+        assert_eq!(steps.taken(), 1, "one look at each item, which is a step");
+        let shift = mode_in(Some(&bins), &item, true);
         assert!(shift.erases_all() && shift.ask, "{shift:?}");
         let plain = mode_in(Some(&bins), &item, false);
         assert!(!plain.erases(), "{plain:?}");

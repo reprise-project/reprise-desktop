@@ -258,18 +258,22 @@ impl Turn {
     }
 }
 
+/// Whether `it` is put as what it is, a link as a link.
+fn plain(it: &PutItem) -> bool {
+    it.op != DropOp::Shortcut && !it.is_app
+}
+
+/// The text of the relative link that `it` puts; None when it puts anything else.
+pub(crate) fn says(it: &PutItem) -> Option<PathBuf> {
+    #[cfg(test)]
+    crate::testfs::slow::crawl(&it.src);
+    let says = plain(it).then(|| std::fs::read_link(&it.src).ok())?;
+    says.filter(|s| s.is_relative())
+}
+
 /// The order `items` are put in: theirs, but a relative link to another of them after that one, so
-/// that it says the name that item landed under.
-pub(crate) fn turns(items: &[PutItem]) -> Vec<Turn> {
-    let plain = |it: &PutItem| it.op != DropOp::Shortcut && !it.is_app;
-    let says: Vec<Option<PathBuf>> = (items.iter())
-        .map(|it| {
-            #[cfg(test)]
-            crate::testfs::slow::crawl(&it.src);
-            (crate::progress::go_on() && plain(it)).then(|| std::fs::read_link(&it.src).ok())?
-        })
-        .map(|says| says.filter(|s| s.is_relative()))
-        .collect();
+/// that it says the name that item landed under. `says` holds what [`says`] gives for each.
+pub(crate) fn turns(items: &[PutItem], says: &[Option<PathBuf>]) -> Vec<Turn> {
     let mut with: Vec<Option<(usize, PathBuf)>> = vec![None; items.len()];
     if says.iter().any(Option::is_some) {
         let mut folders: HashMap<&Path, PathBuf> = HashMap::new();
@@ -754,11 +758,12 @@ mod tests {
         symlink("one", a.join("two")).unwrap();
         symlink("self", a.join("self")).unwrap();
         let srcs = ["one", "file.txt", "two", "self"].map(|n| a.join(n));
-        let turns = turns(&items(&srcs, DropOp::Move));
-        let order: Vec<_> = turns.iter().map(|t| t.index).collect();
-        assert_eq!(order, [2, 0, 1, 3]);
+        let order = |items: &[PutItem]| -> Vec<_> {
+            let says: Vec<_> = items.iter().map(says).collect();
+            turns(items, &says).iter().map(|t| t.index).collect()
+        };
+        assert_eq!(order(&items(&srcs, DropOp::Move)), [2, 0, 1, 3]);
         let plain = items(&[a.join("file.txt"), a.join("sub")], DropOp::Copy);
-        let order: Vec<_> = super::turns(&plain).iter().map(|t| t.index).collect();
-        assert_eq!(order, [0, 1]);
+        assert_eq!(order(&plain), [0, 1]);
     }
 }
