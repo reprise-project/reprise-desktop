@@ -393,10 +393,8 @@ pub enum Event {
     /// Files of type moved to this filter; the host lists the folder again.
     /// A pattern typed into File name stops filtering (see `Wildcard`).
     FilterChanged(usize),
-    /// File name held a pattern (`*` or `?` in its last part): `name` is the
-    /// text typed, `dir` its folder part as typed (`/etc/`, `sub/`), empty
-    /// for the open folder. The host calls `FileDlg::apply_wildcard` once
-    /// `dir` is a folder; otherwise it handles this like `Accept(vec![name])`.
+    /// Open: File name's last part held `*` or `?`. `dir` is its folder part as typed; once that
+    /// is a folder the host calls `FileDlg::apply_wildcard`, else it accepts `name`.
     Wildcard {
         dir: String,
         name: String,
@@ -1797,14 +1795,13 @@ impl FileDlg {
         })
     }
 
-    /// Save: a File name with an extension that a Files of type row names moves the pick there,
-    /// unless the picked row keeps the name already, or is a host's without globs: whether it
-    /// keeps the name is not known here. A pattern (`*.png`) moves nothing.
+    /// Save: Files of type moves to the row that names `name`'s extension, unless the picked row
+    /// keeps the name or is a host's without globs, which may keep it.
     pub(super) fn type_follows_name(&mut self, name: &str) {
         let name = name.trim();
         let no_globs =
             (self.type_patterns.get(self.filetype.selected)).is_some_and(|p| p.is_empty());
-        if no_globs || self.name_quoted() || self.is_pattern(name) {
+        if no_globs || self.name_quoted() {
             return;
         }
         let kept = (self.picked_pattern()).is_some_and(|p| pattern_keeps(&p, name));

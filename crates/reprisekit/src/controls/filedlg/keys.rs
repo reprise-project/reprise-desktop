@@ -229,20 +229,15 @@ impl FileDlg {
         Event::None
     }
 
-    /// Whether the last part of `name` holds `*` or `?` and no listed entry has that name. Folder
-    /// mode takes no pattern.
-    pub(super) fn is_pattern(&self, name: &str) -> bool {
-        let pattern = name.rsplit('/').next().unwrap_or(name);
-        self.fields.mode != DlgMode::Folder
+    /// Open: a last part of `name` that holds `*` or `?` filters, unless a listed entry has that
+    /// name. A name to save or a folder's is taken as typed.
+    fn take_wildcard(&self, name: &str) -> Option<Event> {
+        let (dir, pattern) = name.split_at(name.rfind('/').map_or(0, |i| i + 1));
+        let filters = self.fields.mode == DlgMode::Open
             && pattern.contains(['*', '?'])
             && !self.reads_as_one()
-            && !self.shell.entries.iter().any(|e| e.name == name)
-    }
-
-    fn take_wildcard(&self, name: &str) -> Option<Event> {
-        let dir = name.rfind('/').map_or("", |i| &name[..=i]);
-        self.is_pattern(name)
-            .then(|| Event::Wildcard { dir: dir.to_string(), name: name.to_string() })
+            && !self.shell.entries.iter().any(|e| e.name == name);
+        filters.then(|| Event::Wildcard { dir: dir.to_string(), name: name.to_string() })
     }
 
     /// `ch` is the keystroke's literal character, for the shell view's type-ahead; `r` is the rect
