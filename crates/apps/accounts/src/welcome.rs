@@ -26,11 +26,18 @@ pub fn not_a_picture(path: &Path) -> String {
     tr!("accounts-not-a-picture", name = name.to_string_lossy().as_ref())
 }
 
+pub(crate) fn unread(e: &zbus::Error) -> String {
+    match reprisebus::error::not_installed(e) {
+        true => tr!("accounts-picture-no-service"),
+        false => tr!("accounts-own-unreadable"),
+    }
+}
+
 /// Err holds why it failed, None for a password prompt dismissed.
 pub fn set(src: &Source) -> Result<(), Option<String>> {
     let you = acct::own().map_err(|e| {
         log::warn!("reading your account: {e}");
-        Some(tr!("accounts-own-unreadable"))
+        Some(unread(&e))
     })?;
     let file = picture::save(src).map_err(Some)?;
     let op = Op::Picture { path: you.path, file, you: true };
