@@ -1014,7 +1014,7 @@ fn start_shows_a_user_without_a_picture_the_locks_stock_one_in_blue_and_the_silh
             (h.state.start_panel.as_ref()).and_then(|p| p.model.user_picture.clone())
         };
         assert!(shown(&h).as_ref() == Some(&want), "{interface}");
-        h.state.refill_start_icons(1, false);
+        h.state.refill_start_icons(1);
         assert!(shown(&h) == Some(want), "{interface}: a refill of the icons keeps it");
     }
 }
@@ -2282,7 +2282,7 @@ fn the_lit_result_stays_lit_while_later_answers_move_it() {
     let hot = |h: &crate::harness::Harness| h.state.start_panel.as_ref().unwrap().model.hot();
     let v = h.state.start_panel.as_mut().expect("Start is open");
     v.model.pointer(pointed);
-    h.state.refill_start_icons(1, true);
+    h.state.refill_start_icons(1);
     assert_eq!(hot(&h), pointed, "icon files change no row under the pointer");
     answer(&mut h, 1, vec![file("c.txt"), file("a.txt"), file("b.txt")]);
     assert_eq!(hot(&h), None, "other rows wait for a motion");

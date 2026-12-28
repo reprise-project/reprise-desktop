@@ -28,6 +28,8 @@ type Theme = Arc<LazyLock<Arc<IconTheme>, Box<dyn FnOnce() -> Arc<IconTheme> + S
 pub struct IconCache {
     theme: Theme,
     pub(super) cache: HashMap<(String, i32, i32), Option<Arc<Canvas>>>,
+    /// The icons of the theme before, each until this theme's lands.
+    last: HashMap<(String, i32, i32), Arc<Canvas>>,
     /// The canvas scale icons come back at; see [`IconCache::set_scale`].
     scale: i32,
     /// `has`'s answers: folder scans ask per candidate name per file.
@@ -94,6 +96,7 @@ impl IconCache {
         IconCache {
             theme: Arc::new(LazyLock::new(read)),
             cache: HashMap::new(),
+            last: HashMap::new(),
             scale: 1,
             known: RefCell::new(HashMap::new()),
             counts: [0; 3],
@@ -122,9 +125,13 @@ impl IconCache {
     pub fn set_theme(&mut self, theme: IconTheme) {
         self.theme = Arc::new(LazyLock::new(Box::new(|| Arc::new(theme))));
         self.known.get_mut().clear();
+        self.last.retain(|(name, px, _), _| self.pending.contains_key(&(name.clone(), *px)));
         self.pending.clear();
         self.guessed.get_mut().clear();
-        self.cache.retain(|k, _| k.0.starts_with('/'));
+        let (files, old): (HashMap<_, _>, HashMap<_, _>) =
+            std::mem::take(&mut self.cache).into_iter().partition(|(k, _)| k.0.starts_with('/'));
+        self.cache = files;
+        self.last.extend(old.into_iter().filter_map(|(k, icon)| Some((k, icon?))));
         self.counts = [0; 3];
         for (k, v) in &self.cache {
             self.counts[Kind::of(&k.0, v) as usize] += 1;
@@ -184,6 +191,7 @@ impl IconCache {
     }
 
     fn insert_unchecked(&mut self, key: (String, i32, i32), canvas: Option<Arc<Canvas>>) {
+        self.last.remove(&key);
         let kind = Kind::of(&key.0, &canvas);
         self.counts[kind as usize] += 1;
         if let Some(old) = self.cache.insert(key.clone(), canvas) {
@@ -230,6 +238,15 @@ impl IconCache {
     /// `Some(None)`.
     pub fn held(&self, name: &str, px: i32) -> Option<Option<Arc<Canvas>>> {
         self.cache.get(&(cache_key(name, &[]), px, self.scale)).cloned()
+    }
+
+    /// While theme icon `name` is not ready: what it drew before [`IconCache::set_theme`], else
+    /// blank.
+    pub fn stand_in(&self, name: &str, px: i32) -> Arc<Canvas> {
+        let s = self.scale;
+        let side = (px * s).max(1) as u32;
+        let blank = || Arc::new(Canvas::new(side, side).at_scale(s));
+        self.last.get(&(cache_key(name, &[]), px, s)).cloned().unwrap_or_else(blank)
     }
 
     /// For a job loading icons with [`load_icon`] for [`IconCache::put_icons`].
@@ -289,9 +306,8 @@ impl IconCache {
         std::mem::take(&mut self.refused)
     }
 
-    /// [`IconCache::get_shared`] for a host whose loop must neither wait on a mount nor draw an
-    /// SVG: None while `name` is not ready. What it lacks goes on [`IconCache::take_wanted`]; a
-    /// theme icon that is cheap to decode loads here.
+    /// None while `name` is not ready, which goes on [`IconCache::take_wanted`]. Touches no icon
+    /// file, not even with a stat: that waits for a busy disk or a silent mount.
     pub fn get_unread(&mut self, name: &str, px: i32) -> Option<Option<Arc<Canvas>>> {
         let got = if name.starts_with('/') {
             self.file_unread(name, px)
@@ -375,7 +391,7 @@ impl IconCache {
         self.has_with(name, false)
     }
 
-    /// [`IconCache::has`] for a loop that draws no SVG: a costly file counts without being decoded.
+    /// [`IconCache::has`] for a loop: a file counts by its name, without being decoded.
     pub fn has_unread(&self, name: &str) -> bool {
         self.has_with(name, true)
     }
@@ -398,8 +414,8 @@ impl IconCache {
             let load = |p: PathBuf| take(&p, PROBE_PX, defer);
             (self.theme).find_colour_first(n, PROBE_PX, 1, &[], load, gives_way(n, true))
         });
-        let costly = matches!(found, Some(Found::Costly));
-        let found = costly || matches!(found, Some(Found::Art(_) | Found::Wordless(_)));
+        let unread = matches!(found, Some(Found::Unread));
+        let found = unread || matches!(found, Some(Found::Art(_) | Found::Wordless(_)));
         let mut known = self.known.borrow_mut();
         // Peer-driven names: bounded like the cache's misses.
         if known.len() >= HIT_CAP {
@@ -407,7 +423,7 @@ impl IconCache {
             self.guessed.borrow_mut().clear();
         }
         known.insert(name.to_string(), found);
-        if costly {
+        if unread {
             self.guessed.borrow_mut().insert(name.to_string());
         }
         found
@@ -424,7 +440,7 @@ impl IconCache {
         self.lookup(name, px, extra, false, true).flatten()
     }
 
-    /// With `defer`, None for a theme icon whose file is [`costly`], which goes on `wanted`.
+    /// With `defer`, None for a theme icon that has a file, which goes on `wanted`.
     fn lookup(
         &mut self,
         name: &str,
@@ -451,7 +467,7 @@ impl IconCache {
         }
         let found = load_with_extra(&self.theme, name, px, self.scale, extra, defer, colour_first);
         let canvas = match found {
-            Some(Found::Costly) => {
+            Some(Found::Unread) => {
                 self.want(name, px);
                 self.pending.insert(wanted, held_count());
                 return None;
@@ -464,34 +480,16 @@ impl IconCache {
     }
 }
 
-/// What a theme lookup takes from a file: its image, or word that it is too costly to decode here.
-/// `Held` ends the lookup without one: the SVG decoder could not draw the file yet, and another
-/// file would stand in for good.
+/// What a theme lookup takes from a file.
 enum Found {
     Art(Canvas),
     /// Drawn without the text that its SVG holds.
     Wordless(Canvas),
-    Costly,
+    /// Left alone by a deferring loop.
+    Unread,
+    /// Ends the lookup: the SVG decoder could not draw the file yet, and another file would stand
+    /// in for good.
     Held,
-}
-
-/// Bytes past which a PNG is [`costly`]: a few hundred px a side.
-const COSTLY_PNG_BYTES: u64 = 64 << 10;
-
-/// Whether decoding `path` would hold a loop for a frame or more.
-fn costly(path: &Path) -> bool {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    if ext.eq_ignore_ascii_case("svg") {
-        return true;
-    }
-    ext.eq_ignore_ascii_case("png")
-        && std::fs::metadata(path).is_ok_and(|m| m.len() > COSTLY_PNG_BYTES)
-}
-
-/// Whether a deferring loop leaves `path` alone: home may be on a mount that does not answer, where
-/// even a stat waits.
-fn left_alone(path: &Path, defer: bool) -> bool {
-    defer && reprisexdg::under_home(path)
 }
 
 /// Whether a load of `name` at `px` may read a file under home. Reads none.
@@ -512,8 +510,8 @@ pub fn reads_home(theme: &IconTheme, name: &str, px: i32, scale: i32) -> bool {
 
 /// A failed decode gives way to the next file, unless the SVG decoder could not draw meanwhile.
 fn take(path: &Path, dpx: i32, defer: bool) -> Option<Found> {
-    if left_alone(path, defer) || defer && costly(path) {
-        return Some(Found::Costly);
+    if defer {
+        return Some(Found::Unread);
     }
     let held = held_count();
     match decode_lettered(path, dpx as u32) {
@@ -531,7 +529,7 @@ fn gives_way(name: &str, colour_first: bool) -> impl Fn(&Found) -> bool {
     move |f| match f {
         Found::Wordless(_) => true,
         Found::Art(art) => !keep && crate::icon::is_symbolic(art),
-        Found::Costly | Found::Held => false,
+        Found::Unread | Found::Held => false,
     }
 }
 
@@ -552,7 +550,7 @@ pub fn load_icon(theme: &IconTheme, name: &str, px: i32, scale: i32) -> Option<C
         .flatten()
         .and_then(|found| match found {
             Found::Art(art) | Found::Wordless(art) => Some(art),
-            Found::Costly | Found::Held => None,
+            Found::Unread | Found::Held => None,
         })
 }
 
@@ -568,9 +566,6 @@ pub fn bare_name(name: &str) -> &str {
         .or_else(|| name.strip_suffix(".xpm"))
         .unwrap_or(name)
 }
-
-/// The largest device px a deferring loop draws a [`Sharp`] icon at.
-const DRAWN_ON_LOOP: i32 = 64;
 
 /// Device px `has` decodes at: a list's small icons, which a theme usually has as bitmaps.
 const PROBE_PX: i32 = 16;
@@ -603,15 +598,11 @@ fn load_with_extra(
                     };
                     theme.find_named(n, dpx, 1, extra, true, &mut collect, &|_| false);
                 }
-                let mut distinct = |p: PathBuf| {
-                    if std::iter::once(&p).chain(&bases).any(|p| left_alone(p, defer)) {
-                        return Some(Found::Costly);
-                    }
-                    match bases.iter().any(|b| own::same_file(b, &p)) {
+                let mut distinct =
+                    |p: PathBuf| match !defer && bases.iter().any(|b| own::same_file(b, &p)) {
                         true => None,
                         false => take(&p, dpx, defer),
-                    }
-                };
+                    };
                 let gives_way = gives_way(bare, colour_first);
                 let theirs = theme.find_named(bare, dpx, 1, extra, true, &mut distinct, &gives_way);
                 if theirs.is_none() {
@@ -627,11 +618,10 @@ fn load_with_extra(
             }
             (_, Some(sharp)) => {
                 // `Some(None)`: the best file is too small, so the search stops.
-                let mut theirs =
-                    |p: PathBuf| match !left_alone(&p, defer) && own::too_small(&p, dpx) {
-                        true => Some(None),
-                        false => take(&p, dpx, defer).map(Some),
-                    };
+                let mut theirs = |p: PathBuf| match !defer && own::too_small(&p, dpx) {
+                    true => Some(None),
+                    false => take(&p, dpx, defer).map(Some),
+                };
                 let found = (sharp.names.iter()).find_map(|n| {
                     let gives_way = gives_way(n, colour_first);
                     let gives_way = |f: &Option<Found>| f.as_ref().is_some_and(&gives_way);
@@ -639,16 +629,14 @@ fn load_with_extra(
                 });
                 found.map(|f| match f {
                     Some(f) => f,
-                    None if defer && dpx > DRAWN_ON_LOOP => Found::Costly,
                     None => Found::Art((sharp.draw)(dpx)),
                 })
             }
             (Some(own), None) => {
-                let mut not_generic =
-                    |p: PathBuf| match !left_alone(&p, defer) && own.is_generic(&p) {
-                        true => None,
-                        false => take(&p, dpx, defer),
-                    };
+                let mut not_generic = |p: PathBuf| match !defer && own.is_generic(&p) {
+                    true => None,
+                    false => take(&p, dpx, defer),
+                };
                 let mut names = std::iter::once(bare).chain(own.aliases.iter().copied());
                 let theirs = names.find_map(|n| {
                     theme.find_named(

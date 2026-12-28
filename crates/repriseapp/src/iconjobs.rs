@@ -1,5 +1,5 @@
-//! What [`IconCache::get_unread`] lacked, decoded on threads so the loop draws no SVG. Each batch
-//! wakes the loop: `Event::Wake` and the file dialogs take what landed.
+//! What [`IconCache::get_unread`] lacked, decoded on threads so the loop waits for no disk. Each
+//! batch wakes the loop: `Event::Wake` and the file dialogs take what landed.
 
 use crate::Host;
 use crate::pool::{Pool, Task};
@@ -30,7 +30,7 @@ type Art = Vec<(String, i32, Option<Canvas>)>;
 pub struct IconWaits(Vec<(String, i32)>);
 
 impl IconWaits {
-    /// Err with a blank stand-in, `name` noted, while the icon decodes.
+    /// Err with [`IconCache::stand_in`], `name` noted, while the icon decodes.
     pub fn get(
         &mut self,
         icons: &mut IconCache,
@@ -43,8 +43,7 @@ impl IconWaits {
                 if !self.0.iter().any(|(n, p)| n == name && *p == px) {
                     self.0.push((name.to_string(), px));
                 }
-                let s = icons.scale();
-                Err(Canvas::new((px * s) as u32, (px * s) as u32).at_scale(s))
+                Err(std::sync::Arc::unwrap_or_clone(icons.stand_in(name, px)))
             }
         }
     }

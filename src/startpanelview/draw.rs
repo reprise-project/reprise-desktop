@@ -233,7 +233,7 @@ impl State {
             self.read_user_pictures(vec![super::PICTURE * scale]);
         }
         if refit || rescaled {
-            self.refill_start_icons(scale, true);
+            self.refill_start_icons(scale);
         }
         let Some(v) = self.start_panel.as_ref() else {
             return;

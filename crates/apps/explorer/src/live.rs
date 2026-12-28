@@ -1646,6 +1646,10 @@ pub(crate) mod tests {
         for s in [1, 2] {
             ctx.icons.set_scale(s);
             ex.follow_scale(s, &mut ctx);
+            land_until(&mut ex, &mut ctx, |ex| {
+                let icon = ex.sv.entries[index_of(ex, "sub")].thumb_icon.as_ref();
+                icon.is_some_and(|c| c.scale() == s && c.pixels.contains(&INK))
+            });
             let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
             let cell = sl.cells[index_of(&ex, "sub")];
             let mut c = Canvas::with_scale(792, 573, s);
@@ -1856,7 +1860,7 @@ pub(crate) mod tests {
         apps.file("reprise-test-app.png", png);
         ctx.icons.reload();
         ex.follow_scale(1, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, installed);
+        land_until(&mut ex, &mut ctx, installed);
     }
 
     #[test]
@@ -2270,14 +2274,10 @@ pub(crate) mod tests {
             let icon = ex.tree.node(&path)?.icon.clone()?;
             Some((icon.scale(), icon.device_size().0, icon.get(8, 8)))
         };
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| worn(ex).is_some());
-        assert_eq!(worn(&ex), Some((1, 16, MUSIC)));
+        land_until(&mut ex, &mut ctx, |ex| worn(ex) == Some((1, 16, MUSIC)));
         ctx.icons.set_scale(2);
         ex.follow_scale(2, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-            worn(ex).is_some_and(|(scale, ..)| scale == 2)
-        });
-        assert_eq!(worn(&ex), Some((2, 32, MUSIC)));
+        land_until(&mut ex, &mut ctx, |ex| worn(ex) == Some((2, 32, MUSIC)));
     }
 
     #[test]
