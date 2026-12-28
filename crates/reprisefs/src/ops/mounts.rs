@@ -1,5 +1,6 @@
 use super::left::{LeftOut, Why};
 use crate::netshare::shown_path;
+use crate::places::{drive_away, drive_mount, drive_root, not_connected};
 use reprisebus::mutex::lock;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -176,7 +177,7 @@ pub(crate) fn mounted(path: &Path) -> Option<String> {
 
 /// Whether the drive of `dir`, which had the mount `was` ([`mounted`]), is out or was since.
 pub(crate) fn out_since(dir: &Path, was: Option<&str>) -> bool {
-    mounted(dir).as_deref() != was || was.is_some() && crate::places::drive_away(dir).is_some()
+    mounted(dir).as_deref() != was || was.is_some() && drive_away(dir).is_some()
 }
 
 thread_local! {
@@ -204,6 +205,15 @@ pub(crate) fn unplugged(dir: &Path) -> Option<String> {
         let (at, _) =
             (used.iter()).find(|(at, first)| on(at, first) && out_since(at, Some(first)))?;
         Some(crate::trash::drive_name(at))
+    })
+}
+
+/// [`drive_away`], also where a drive that this thread's job used ([`uses`]) left only the folder
+/// udisks mounted it on: put back in, it is mounted beside that.
+pub(crate) fn drive_gone(dir: &Path) -> Option<io::Error> {
+    drive_away(dir).or_else(|| {
+        let bare = drive_mount(dir) && drive_root(dir).is_none();
+        bare.then(|| unplugged(dir)).flatten().map(not_connected)
     })
 }
 
