@@ -1048,6 +1048,8 @@ fn rewrite_watched(
     }
     match password {
         None if archive::zip_encrypted(zip) => return Err(tr!("archive-locked")),
+        // bsdtar would keep each file's name and drop its bytes.
+        None if !archive::zip_whole(&file).map_err(io)? => return Err(tr!("archive-cut-off")),
         None => {}
         Some(p) => {
             if let Some(why) = refusal(p.rekey(), archive::zip_locks(zip).as_ref(), before.nlink())

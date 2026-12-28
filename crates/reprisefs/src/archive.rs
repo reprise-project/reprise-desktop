@@ -334,12 +334,13 @@ pub(crate) fn sum_as_listed(zip: &Path, entries: &mut [Entry]) {
     }
 }
 
-/// Gives each of `entries` its checksum in a zip's central directory `dir`.
+/// Gives each of `entries` its checksum and size in a zip's central directory `dir`. bsdtar lists
+/// size 0 for a file of a zip whose end record it does not find, as before 16 KiB of padding.
 fn set_sums(entries: &mut [Entry], dir: &[u8]) {
     let sums = (zip_records(dir).flatten())
-        .filter_map(|r| Some((clean(&listed_name(&r))?, r.crc as u32)))
+        .filter_map(|r| Some((clean(&listed_name(&r))?, (r.crc as u32, zip64_size(&r)?))))
         .collect();
-    set_each(entries, sums, |e, crc| e.crc = Some(crc));
+    set_each(entries, sums, |e, (crc, size)| (e.crc, e.size) = (Some(crc), size));
 }
 
 /// Gives each of `entries` named in `times` that time.
