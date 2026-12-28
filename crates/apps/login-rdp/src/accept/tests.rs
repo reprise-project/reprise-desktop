@@ -617,7 +617,7 @@ async fn left_before_tls(ctx: Ctx, protocol: SecurityProtocol, cookie: Option<&s
 #[tokio::test]
 async fn a_client_that_leaves_when_offered_tls_after_offering_nla_is_refused_as_requiring_nla() {
     let nla = SecurityProtocol::SSL | SecurityProtocol::HYBRID;
-    let refused = left_before_tls(ctx_with_anna(), nla, Some("bert")).await;
+    let refused = left_before_tls(ctx_with_anna(), nla, Some("DOM\\bert")).await;
     assert_eq!(refused, Refused::NlaRequired(Some("bert".into())));
     assert_eq!(
         refused.to_string(),
