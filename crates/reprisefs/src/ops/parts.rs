@@ -1073,11 +1073,13 @@ mod tests {
         let files = ["src", "dest", "Trash/files"].into_iter().flat_map(|d| list(t.join(d)));
         let mut out: Vec<_> = files
             .filter(|path| path.is_file())
-            .map(|path| {
+            .filter_map(|path| {
                 let from = crate::trash::trashed(&path).map(|t| t.original);
                 let at = from.as_ref().unwrap_or(&path).strip_prefix(t).unwrap();
                 let bin = if from.is_ok() { "bin " } else { "" };
-                format!("{bin}{}: {}", at.display(), fs::read_to_string(&path).unwrap())
+                // One that lives moves its files between the list and this read.
+                let text = fs::read_to_string(&path).ok()?;
+                Some(format!("{bin}{}: {text}", at.display()))
             })
             .collect();
         let notes = list(records().unwrap()).filter_map(|note| fs::read_link(note).ok());
