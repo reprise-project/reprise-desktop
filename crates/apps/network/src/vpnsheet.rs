@@ -731,7 +731,8 @@ impl OvpnSheet {
             held: cfg.held.clone(),
         };
         s.sync_enabled();
-        s.sheet.pages[TAB_GENERAL].focus_id("name");
+        let first = if cfg.lacks_user() { "user" } else { "name" };
+        s.sheet.pages[TAB_GENERAL].focus_id(first);
         s
     }
 

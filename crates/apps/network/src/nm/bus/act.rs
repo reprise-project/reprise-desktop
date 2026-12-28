@@ -623,14 +623,15 @@ async fn listed(conn: &Connection) -> Result<HashSet<String>, Failure> {
     Ok(paths.iter().map(|p| p.as_str().to_string()).collect())
 }
 
-/// The profile isn't among the paths `before` the import; deleted when it can't be limited.
+/// The profile isn't among the paths `before` the import; deleted when it can't be limited. Some to
+/// open its Properties: it logs on with a user name, which the file had none of.
 pub(super) async fn claim_import(
     conn: &Connection,
     before: &HashSet<String>,
     uuid: Option<&str>,
     kind: &str,
     owner: &str,
-) -> Result<(), Failure> {
+) -> Result<Option<VpnEdit>, Failure> {
     let Some(uuid) = uuid else {
         log::warn!("nmcli names no imported profile; it stays system-wide");
         return Err(tr!("nm-import-shared").into());
@@ -647,8 +648,9 @@ pub(super) async fn claim_import(
         log::warn!("{uuid} is no VPN the import added; it stays system-wide");
         return Err(tr!("nm-import-shared").into());
     };
+    let edit = Some(plugin_vpn(&current)).filter(VpnEdit::lacks_user);
     let Err(e) = own(conn, &path, current, owner).await else {
-        return Ok(());
+        return Ok(edit);
     };
     log::warn!("the imported {path} isn't limited to {owner} ({e:?}); deleting it");
     if let Err(e) = delete(conn, &path).await {
@@ -1016,7 +1018,8 @@ pub(super) async fn command(
                 }
             }
             let (kind, uuid) = imported?;
-            claim_import(conn, &before, uuid.as_deref(), kind, &owner).await
+            let edit = claim_import(conn, &before, uuid.as_deref(), kind, &owner).await?;
+            return Ok(edit.map(NmMsg::Vpn));
         }
         Cmd::Rescan(device) | Cmd::Scan(device) => {
             let empty: HashMap<&str, Variant<'_>> = HashMap::new();

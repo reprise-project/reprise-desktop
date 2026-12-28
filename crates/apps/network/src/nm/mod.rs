@@ -1142,6 +1142,14 @@ pub enum VpnEdit {
     },
 }
 
+impl VpnEdit {
+    /// An OpenVPN profile that logs on with a user name and has none.
+    pub fn lacks_user(&self) -> bool {
+        matches!(self, VpnEdit::Plugin { name, kind, data, .. }
+            if kind == "openvpn" && crate::ovpn::from_data(name, data).lacks_user())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum NmMsg {
     Snapshot(Snapshot),

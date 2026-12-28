@@ -154,6 +154,10 @@ pub fn secrets(cfg: &Config) -> Vec<(String, Psk)> {
 }
 
 impl Config {
+    pub fn lacks_user(&self) -> bool {
+        self.auth.user() && self.user.trim().is_empty()
+    }
+
     fn flags(&self, flags_key: &str) -> Option<u32> {
         (self.rest.iter())
             .find(|(k, _)| k == flags_key)
