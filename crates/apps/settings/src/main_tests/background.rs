@@ -115,6 +115,39 @@ fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
 }
 
 #[test]
+fn browse_opens_on_the_own_wallpapers_folder_or_pictures_not_where_the_last_dialog_closed() {
+    if !reprisebus::testsession::alone(|_| ()) {
+        return;
+    }
+    repriseapp::filedlg::remember_as("reprise-settings");
+    let dir = tmp("browse-start");
+    let export = dir.file("Other/settings.toml", "");
+    let dunes = dir.file("Walls/dunes.jpg", b"x");
+    let coast = dir.file("Walls/coast.jpg", b"x");
+    let home = PathBuf::from(std::env::var_os("HOME").expect("a home"));
+    let bay = home.file("Pictures/bay.jpg", b"x");
+    let mut ctx = test_ctx();
+    let mut pick = |a: &mut SettingsApp, name: &str| {
+        a.add.as_mut().expect("the file dialog").type_file_name(name);
+        let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+        a.event(ADD_WIN, enter, &mut ctx);
+        wake_until(a, "the dialog never closed", |a| a.add.is_none());
+    };
+    let bg = Page::Background.index();
+    for (shown, name, picked) in
+        [(dunes.as_path(), "coast.jpg", coast), (Path::new("reprise:tarn/blue"), "bay.jpg", bay)]
+    {
+        let config = dir.file("config.toml", format!("[wallpaper]\nimage = {shown:?}\n"));
+        let mut a = opened(config);
+        a.open_add(Pick::Autostart);
+        pick(&mut a, &export.to_string_lossy());
+        a.sheet_event(propsheet::Event::Page(bg, form::Event::Pressed(backgroundpage::BROWSE)));
+        pick(&mut a, name);
+        assert_eq!(a.want.wallpaper, picked.to_string_lossy());
+    }
+}
+
+#[test]
 fn a_slideshow_folder_survives_a_switch_to_picture_and_its_first_picture_reaches_the_monitor() {
     let dir = tmp("slide-folder");
     let (walls, trips) = (dir.join("Walls"), dir.join("Trips"));

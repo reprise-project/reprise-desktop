@@ -1,7 +1,7 @@
 //! The file dialog behind the pages' and dialogs' Browse..., Password Prompts' Add... and the
 //! Backup page's Export... and Import....
 
-use crate::{SettingsApp, wallpapers};
+use crate::{SettingsApp, backgroundpage, wallpapers};
 use repriseapp::filedlg::{Driven, path_text, type_keep};
 use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg};
 use std::path::PathBuf;
@@ -60,8 +60,13 @@ impl SettingsApp {
                 },
             ),
             Pick::Wallpaper | Pick::LoginBackground => (
-                wallpapers::start_dir(),
-                true,
+                (pick == Pick::Wallpaper)
+                    .then(|| backgroundpage::slideshow_start("", &self.bg().wallpaper))
+                    .flatten()
+                    .map(PathBuf::from)
+                    .filter(|dir| !wallpapers::is_supplied(dir))
+                    .unwrap_or_else(wallpapers::start_dir),
+                false,
                 Fields {
                     title: tr!("filepick-browse"),
                     accept_label: reprisekit::kit_tr!("open"),
