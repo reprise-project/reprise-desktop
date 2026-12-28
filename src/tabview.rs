@@ -355,7 +355,6 @@ impl State {
         crate::idle::inhibition_changed(self);
     }
 
-    /// or on another desktop.
     fn show_tab(&mut self, m: WindowId) {
         let here = self.on_current_desktop(m);
         let Some(win) = self.win_mut(m) else {
@@ -737,8 +736,8 @@ impl State {
         }
     }
 
-    /// the group's frame unless maximized. A fullscreen window stays put
-    /// and its unfullscreen lands there instead.
+    /// Moves `w` a cascade step down and right of its group's frame, unless maximized. A fullscreen
+    /// window stays put and its unfullscreen lands there instead.
     fn step_off_group(&mut self, w: WindowId) {
         let Some(win) = self.win(w).filter(|x| !x.maximized) else {
             return;
@@ -814,7 +813,7 @@ impl State {
         }
     }
 
-    /// release now.
+    /// Whether `w` joins the tabs under it on a release now.
     pub fn tab_drop_armed(&self, w: WindowId) -> bool {
         self.tabs.drop.is_some_and(|d| d.armed && d.dragged == w)
     }
@@ -943,7 +942,6 @@ impl State {
         }
     }
 
-    /// let the dragged window go see-through.
     fn arm_tab_drop(&mut self) {
         let Some(d) = self.tabs.drop.as_mut() else {
             return;
@@ -956,7 +954,7 @@ impl State {
         self.redraw_caption(d.target);
     }
 
-    /// window is solid again.
+    /// Ends the drop without joining.
     pub fn end_tab_drop(&mut self) {
         if let Some(t) = self.tabs.timer.take() {
             self.handle.remove(t);
@@ -972,7 +970,7 @@ impl State {
         }
     }
 
-    /// under it when the drop is armed. Returns whether it joined.
+    /// Joins `w` to the tabs under it when the drop is armed. Returns whether it joined.
     pub fn finish_tab_drop(&mut self, w: WindowId) -> bool {
         let d = self.tabs.drop.filter(|d| d.armed && d.dragged == w);
         self.end_tab_drop();

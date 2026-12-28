@@ -507,7 +507,7 @@ mod tests {
             let (w, h) = size;
             for y in bar_top..h {
                 assert_eq!(c.get(0, y), BAR_LEFT.argb(), "{pct}%: bar row {y} at x0");
-                assert_eq!(c.get(u.len(ORANGE_X), y), ORANGE.argb(), "{pct}%: plateau");
+                assert_eq!(c.get(u.len(ORANGE_X), y), ORANGE.argb(), "{pct}%: at ORANGE_X");
                 assert_eq!(c.get(w - 1, y), BAR_RIGHT.argb(), "{pct}%: bar row {y} at the edge");
             }
             assert_eq!(c.get(0, bar_top - 1), BASE.argb(), "{pct}%: field over the bar");
