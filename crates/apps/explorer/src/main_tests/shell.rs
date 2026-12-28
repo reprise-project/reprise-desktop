@@ -1309,7 +1309,7 @@ fn a_scrolled_folder_tree_draws_its_pane_as_a_whole_frame_does() {
         let (bx, by) = (bar.x + bar.width / 2, bar.y + bar.width + 4);
         let (button, mods) = (BTN_LEFT, Default::default());
         let drag = |by_px| PointerInput::Motion { x: bx, y: by + by_px };
-        let turns = [turn(3), turn(-1), across(2), across(-2), turn(90), turn(-90)];
+        let turns = [turn(3), turn(-1), across(2), across(-2), turn(90), turn(-900)];
         // A press, and the first frame after a grab, draw whole.
         let steps = (turns.map(|ev| (ev, true)).into_iter()).chain([
             (PointerInput::Press { x: bx, y: by, button, time: 0, mods }, false),
