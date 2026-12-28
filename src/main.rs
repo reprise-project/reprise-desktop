@@ -524,7 +524,7 @@ fn run(
     }
     // After the seat is ours (headless: after `headless::refused_here`): a start that fails
     // leaves a running session's theme files and bus names alone.
-    toolkits::refresh(&mut state);
+    toolkits::write_at_start(&mut state);
     tray::setup(&mut state);
     keymonitor::setup(&mut state);
     startread::read_late(&mut state);
@@ -634,6 +634,7 @@ fn shutdown(state: State, event_loop: EventLoop<'static, State>) {
     let leftovers = spawn::end_session_env(&env, end_processes);
     state::flush();
     configwrite::flush_within(std::time::Duration::from_secs(3));
+    toolkits::finish();
     if let Some(leftovers) = leftovers {
         leftovers.finish();
     }

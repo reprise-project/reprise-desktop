@@ -205,8 +205,7 @@ pub struct State {
     pub signal: LoopSignal,
     pub clock: Clock<Monotonic>,
     pub env: SessionEnv,
-    /// The GTK theme and Qt palette written for `[toolkits] ... = "reprise"` this session.
-    pub toolkits: crate::toolkits::Generated,
+    pub toolkits: crate::toolkits::Told,
 
     pub compositor_state: CompositorState,
     pub shm_state: ShmState,

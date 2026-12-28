@@ -5,10 +5,14 @@
 //! [`GTK_SLOTS`] directory GTK is not reading and the portal then names that one. A Qt tool's conf
 //! is written only when absent or carrying `toolkit::QT_CONF_MARKER`; a user's own is left alone.
 
+use crate::compositor::State;
 use crate::config::{Config, TOOLKIT_AUTO, TOOLKIT_REPRISE};
 use reprisekit::theme::ColorScheme;
 use reprisekit::toolkit;
+use reprisexdg::worker::Worker;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::Duration;
 
 mod gtk4;
 
@@ -18,11 +22,22 @@ pub const GTK_SLOTS: [&str; 2] = ["Reprise", "Reprise-alt"];
 /// In the order `QT_QPA_PLATFORMTHEME` prefers them.
 const QT_TOOLS: [&str; 2] = ["qt6ct", "qt5ct"];
 
-/// What has been written this session, and told to programs.
+/// One at a time, so the newest look's files are written last.
+static WRITER: LazyLock<Worker> = LazyLock::new(|| Worker::new("toolkit files"));
+
+/// What programs were last told.
 #[derive(Debug, Default)]
-pub struct Generated {
-    /// [`State::toolkit_rgba_order`](crate::compositor::State::toolkit_rgba_order) as last told.
+pub struct Told {
+    /// [`State::toolkit_rgba_order`].
     pub told_order: Option<&'static str>,
+    pub files: Generated,
+    /// Counts the calls of [`follow`].
+    asked: u64,
+}
+
+/// What has been written this session.
+#[derive(Clone, Debug, Default)]
+pub struct Generated {
     gtk: Option<usize>,
     gtk_css: String,
     qt: Option<&'static str>,
@@ -70,18 +85,69 @@ pub fn qt_tools_installed() -> Vec<&'static str> {
     QT_TOOLS.into_iter().filter(|t| reprisexdg::program::find(t).is_some()).collect()
 }
 
-/// Write what `state`'s `[toolkits]` keys ask for, and hand the launcher the Qt tool that took the
-/// palette. Runs at start, before the Settings portal first answers, and on every retheme.
-/// Returns whether the session's `QT_QPA_PLATFORMTHEME` or `QT_FONT_DPI` changed.
-pub fn refresh(state: &mut crate::compositor::State) -> bool {
+/// On the loop: the files stand before the Settings portal first answers.
+pub fn write_at_start(state: &mut State) {
+    let files = writing(state)();
+    take(state, files);
+}
+
+/// Writes the files for the look in force off the loop, then tells programs the look. Files that a
+/// later call replaces are not told, so its own go into the slot that GTK still does not read.
+pub fn follow(state: &mut State) {
+    state.toolkits.asked += 1;
+    let asked = state.toolkits.asked;
+    let write = writing(state);
+    let Some(tx) = state.fsjobs.sender() else {
+        let files = write();
+        return tell(state, files);
+    };
+    WRITER.send(move || {
+        let files = write();
+        let _ = tx.send(Box::new(move |state: &mut State| {
+            if state.toolkits.asked == asked {
+                tell(state, files);
+            }
+        }));
+    });
+}
+
+/// At the session's end: an exit in the middle of a write would leave half a file.
+pub fn finish() {
+    if WRITER.run(Duration::from_secs(3), || ()).is_none() {
+        log::warn!("the disk does not answer; the files of the last look may be incomplete");
+    }
+}
+
+fn writing(state: &State) -> impl FnOnce() -> Generated + Send + use<> {
+    let (mut files, cfg) = (state.toolkits.files.clone(), state.config.clone());
     let icons = state.icons.theme();
-    let dirs = Dirs::from_env();
-    update(&mut state.toolkits, &state.config, icons.toolkit_theme(), &dirs);
+    move || {
+        update(&mut files, &cfg, icons.toolkit_theme(), &Dirs::from_env());
+        files
+    }
+}
+
+/// Returns whether the session's `QT_QPA_PLATFORMTHEME` or `QT_FONT_DPI` changed.
+fn take(state: &mut State, files: Generated) -> bool {
+    state.toolkits.files = files;
     state.env.set_qt(
         &state.config.toolkits.qt_platform_theme,
-        state.toolkits.qt(),
+        state.toolkits.files.qt(),
         state.config.accessibility.text_size,
     )
+}
+
+/// Hands the look to programs: the session environment, the GTK portal, XSETTINGS and the tray.
+fn tell(state: &mut State, files: Generated) {
+    let look = repriseconf::look::text(&state.config_file, state.config.dark);
+    let look = state.env.set_look(look, state.config.cursor.effective());
+    let qt = take(state, files);
+    if look || qt {
+        crate::spawn::export_session_env(&state.env);
+    }
+    let appearance = crate::tray::settings::Appearance::live(state);
+    crate::spawn::theme_portal_gtk(&state.env, appearance.gtk_theme());
+    crate::tray::send_look(state, appearance);
 }
 
 /// Write the generated theme and palette for `cfg`'s look, as its `[toolkits]` keys ask; the Qt
@@ -186,7 +252,7 @@ fn write_qt(
 }
 
 /// Write `bytes` to `path`, making its directory, unless it holds them already. Not synced or
-/// renamed: a torn picture heals on the next retheme, and syncing forty would hold up the loop.
+/// renamed: a torn picture heals on the next retheme, and syncing forty would hold up the start.
 fn write_bytes_if_changed(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if std::fs::read(path).is_ok_and(|b| b == bytes) {
         return Ok(());
@@ -294,6 +360,62 @@ mod tests {
                 .contains("min-width: 26px;"),
             "the check boxes double at 200%"
         );
+    }
+
+    #[test]
+    fn of_two_quick_looks_programs_hear_the_newest_and_only_with_its_files_written() {
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        let look = |scheme: &str| {
+            let toml = format!(
+                "[appearance]\ncolor_scheme = \"{scheme}\"\n[toolkits]\ngtk_theme = \"reprise\"\n"
+            );
+            Config::parse(&toml).unwrap()
+        };
+        let css =
+            |c: &Config| toolkit::gtk3_css(&c.theme.colors, c.interface, c.accessibility.text_size);
+        let themes = reprisexdg::data_home().unwrap().join("themes");
+        let on_disk =
+            |slot: &str| std::fs::read_to_string(themes.join(slot).join("gtk-3.0/gtk.css")).ok();
+        let (first, second, third) = (look("Brick"), look("Tokyo Night"), look("Rose"));
+        let mut h = crate::harness::Harness::with_config(first.clone());
+        crate::fsjobs::setup(&mut h.state);
+        write_at_start(&mut h.state);
+        let (_events, heard) = crate::tray::headless(&mut h.state);
+        let told = || {
+            std::iter::from_fn(|| heard.try_recv().ok())
+                .filter_map(|c| match c {
+                    crate::tray::TrayCommand::Appearance(a) => a.gtk_generated,
+                    _ => None,
+                })
+                .last()
+        };
+
+        crate::configwatch::reload(&mut h.state, second.clone());
+        finish();
+        assert_eq!(on_disk("Reprise-alt"), Some(css(&second)), "the session's end waits for it");
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        WRITER.send(move || held.recv());
+        let exported = || {
+            crate::spawn::user_manager_calls()
+                .into_iter()
+                .filter(|c| c[0] == "dbus-update-activation-environment")
+                .map(|c| c.iter().any(|v| v.starts_with("REPRISE_LOOK=") && v.contains("Rose")))
+                .collect::<Vec<_>>()
+        };
+        exported();
+        h.state.config_file = "appearance = { color_scheme = \"Rose\" }".parse().unwrap();
+        crate::configwatch::reload(&mut h.state, third.clone());
+        h.dispatch();
+        assert_eq!(told(), None, "the files of the newest look are not written yet");
+        assert_eq!(exported(), [false; 0]);
+        go.send(()).unwrap();
+        h.until("the newest look", |s| s.toolkits.files.gtk_theme() == Some("Reprise-alt"));
+        assert_eq!(told(), Some("Reprise-alt"));
+        assert_eq!(exported(), [true]);
+        assert_eq!(on_disk("Reprise-alt"), Some(css(&third)));
+        assert_eq!(on_disk("Reprise"), Some(css(&first)), "GTK read it until now");
     }
 
     #[test]

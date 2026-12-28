@@ -33,12 +33,8 @@ pub fn apply(state: &mut State, theme: impl Into<Arc<IconTheme>>) {
     state.invalidate_dialogs();
     crate::tray::invalidate_icons(state);
     crate::tray::send(state, crate::tray::TrayCommand::IconTheme(state.icons.theme()));
-    // An install can change which theme GTK and the Qt conf are told to draw with.
-    if crate::toolkits::refresh(state) {
-        crate::spawn::export_session_env(&state.env);
-    }
-    let appearance = crate::tray::settings::Appearance::live(state);
-    crate::tray::send_look(state, appearance);
+    // An install can bring a Qt tool, or change which theme GTK and Qt are told to draw with.
+    crate::toolkits::follow(state);
     relook(state);
 }
 
@@ -105,6 +101,30 @@ mod tests {
         super::apply(&mut h.state, other);
         h.dispatch();
         drop(stopped);
+    }
+
+    #[test]
+    fn a_qt_tool_installed_under_the_same_icon_theme_gets_its_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = reprisebus::testsession::dir().join("qt-bin");
+        if !reprisebus::testsession::alone(|c| _ = c.env("PATH", bin)) {
+            return;
+        }
+        let qt = "[toolkits]\nqt_platform_theme = \"reprise\"\n";
+        let mut h = Harness::with_toml(qt);
+        crate::fsjobs::setup(&mut h.state);
+        crate::toolkits::write_at_start(&mut h.state);
+        assert_eq!(h.state.env.qt_generated, None);
+        let bin = std::path::PathBuf::from(std::env::var_os("PATH").expect("a PATH"));
+        std::fs::create_dir_all(&bin).expect("mkdir");
+        std::fs::write(bin.join("qt6ct"), "").expect("write");
+        let runs = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(bin.join("qt6ct"), runs).expect("chmod");
+        let current = h.state.icons.theme();
+        super::changed(&mut h.state, &std::sync::Arc::downgrade(&current), current.reload().into());
+        h.until("Qt programs are told the tool", |s| s.env.qt_generated == Some("qt6ct"));
+        let conf = reprisexdg::config_home().expect("a config home").join("qt6ct/qt6ct.conf");
+        assert!(conf.exists());
     }
 
     #[test]

@@ -96,7 +96,7 @@ impl Appearance {
         Appearance {
             font_name: font_name(fonts, factor, family_opens_in_sandbox),
             x11_font_name: font_name(fonts, 1.0, family_opens_in_sandbox),
-            gtk_generated: state.toolkits.gtk_theme(),
+            gtk_generated: state.toolkits.files.gtk_theme(),
             look: state.env.look.clone(),
             toolkit_icon_theme: state.icons.theme().toolkit_theme().to_string(),
             rgba_order: state.toolkit_rgba_order(),
