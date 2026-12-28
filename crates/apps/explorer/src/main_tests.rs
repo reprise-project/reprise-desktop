@@ -398,10 +398,10 @@ pub(crate) fn alt(c: char) -> Event {
 fn find_search(
     q: &reprisefs::search::Query,
     cancel: &std::sync::atomic::AtomicBool,
-) -> Option<reprisefs::search::Found> {
+) -> Result<reprisefs::search::Found, reprisefs::search::Unsearchable> {
     let mut find = std::process::Command::new("find");
     find.arg(&q.root).arg("-print0");
-    Some(reprisefs::search::collect(find, q, cancel).into())
+    Ok(reprisefs::search::collect(find, q, cancel).into())
 }
 
 /// The narrowed folder, its names sorted.

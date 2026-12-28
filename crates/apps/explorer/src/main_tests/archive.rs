@@ -1313,7 +1313,7 @@ fn a_narrowing_miss_over_a_locked_zip_searches_again_from_the_root() {
     // The no-match note replaces the password note, so its button never asks for the password.
     let (dir, zip) = locked();
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))].into());
+    ex.search_run = |q, _| Ok(vec![q.root.join(format!("{}.txt", q.text))].into());
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);

@@ -1,5 +1,6 @@
 use super::*;
 use reprisebus::testsession::TestDir as _;
+use reprisefs::search::Unsearchable;
 use std::sync::RwLock;
 
 #[test]
@@ -189,7 +190,7 @@ fn a_search_result_another_program_removed_leaves_nothing_selected() {
     sub.file("inner b.txt", "x");
     ex.search_run = |q, _| {
         let found = ["inner b.txt", "inner.txt"].map(|n| q.root.join("sub").join(n));
-        Some(found.into_iter().filter(|p| p.exists()).collect::<Vec<_>>().into())
+        Ok(found.into_iter().filter(|p| p.exists()).collect::<Vec<_>>().into())
     };
     narrow_to(&mut ex, "inner", &mut ctx);
     press(&mut ex, keysym::RETURN, &mut ctx);
@@ -1293,7 +1294,7 @@ fn folder_with_searches_held(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer, Arc
     dir.file("report.txt", "x");
     dir.file("sub/inner.txt", "x");
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
-    ex.search_run = |q, _| Some(vec![q.root.join("sub/inner.txt")].into());
+    ex.search_run = |q, _| Ok(vec![q.root.join("sub/inner.txt")].into());
     let gate = Arc::new(RwLock::new(()));
     ex.held = Some(gate.clone());
     (dir, ex, gate)
@@ -1311,7 +1312,7 @@ fn a_search_result_that_is_renamed_stays_selected_once_a_slow_search_lands() {
             let found = std::fs::read_dir(q.root.join("sub")).expect("the folder");
             let found = found.map(|e| e.expect("an entry").path());
             let inner = found.filter(|p| p.to_string_lossy().contains("inner"));
-            Some(inner.collect::<Vec<_>>().into())
+            Ok(inner.collect::<Vec<_>>().into())
         };
         narrow_to(&mut ex, "inner", &mut ctx);
         press(&mut ex, keysym::RETURN, &mut ctx);
@@ -1378,9 +1379,8 @@ fn a_deleted_result_leaves_before_the_search_that_looks_again_answers() {
     let mut ctx = test_ctx();
     let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
     dir.file("sub/inner-2.txt", "x");
-    ex.search_run = |q, _| {
-        Some(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).to_vec().into())
-    };
+    ex.search_run =
+        |q, _| Ok(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).to_vec().into());
     narrow_to(&mut ex, "inner", &mut ctx);
     press(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
@@ -1400,9 +1400,8 @@ fn renamed_results_show_their_names_before_the_search_that_looks_again_answers()
     let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
     let sub = dir.path().join("sub");
     sub.file("inner-2.txt", "x");
-    ex.search_run = |q, _| {
-        Some(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).to_vec().into())
-    };
+    ex.search_run =
+        |q, _| Ok(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).to_vec().into());
     narrow_to(&mut ex, "inner", &mut ctx);
     press(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
@@ -1504,7 +1503,7 @@ fn enter_right_after_typing_searches_the_subfolders() {
     let dir = tempfile::tempdir().expect("a temp dir");
     dir.file("week 1/lecture-01.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.search_run = |q, _| Some(vec![q.root.join("week 1/lecture-01.txt")].into());
+    ex.search_run = |q, _| Ok(vec![q.root.join("week 1/lecture-01.txt")].into());
     ex.search_focus();
     for c in "lecture-0".chars() {
         ex.event(MAIN, Event::Key(typed(c, false)), &mut ctx);
@@ -1519,22 +1518,30 @@ fn enter_right_after_typing_searches_the_subfolders() {
 }
 
 #[test]
-fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
+fn a_search_that_finds_nothing_says_it_looks_at_names_only_or_why_it_cannot_look() {
     let dir = tempfile::tempdir().expect("a temp dir");
     dir.file("shopping.txt", "milk");
-    let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.search_run = |_, _| Some(Vec::new().into());
-    ex.search_focus();
-    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("milk".into()));
-    press(&mut ex, keysym::RETURN, &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
-    assert!(ex.items.is_empty());
-    let note = ex.sv.note.as_ref().expect("the view's note");
-    assert_eq!(
-        note.text,
-        "No items match your search. Search looks at names, kinds, sizes and dates, never inside files."
-    );
-    assert!(note.labels.is_empty(), "the note has no buttons");
+    let runs: [(crate::search::Runner, String); 2] = [
+        (
+            |_, _| Ok(Vec::new().into()),
+            "No items match your search. Search looks at names, kinds, sizes and dates, never \
+             inside files."
+                .into(),
+        ),
+        (|_, _| Err(Unsearchable::NoIndex), Unsearchable::NoIndex.says()),
+    ];
+    for (run, says) in runs {
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        ex.search_run = run;
+        ex.search_focus();
+        ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("milk".into()));
+        press(&mut ex, keysym::RETURN, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+        assert!(ex.items.is_empty());
+        let note = ex.sv.note.as_ref().expect("the view's note");
+        assert_eq!(note.text, says);
+        assert!(note.labels.is_empty(), "the note has no buttons");
+    }
 }
 
 #[test]
@@ -1542,7 +1549,7 @@ fn enter_keeps_the_caret_in_the_search_field_to_refine_the_query() {
     let dir = tempfile::tempdir().expect("a temp dir");
     dir.file("shopping.txt", "x");
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.search_run = |q, _| Some(vec![q.root.join("shopping.txt")].into());
+    ex.search_run = |q, _| Ok(vec![q.root.join("shopping.txt")].into());
     ex.search_focus();
     for c in "shop".chars() {
         ex.key(typed(c, false), &mut ctx);
@@ -1567,7 +1574,7 @@ fn missed(ctx: &mut Ctx) -> (tempfile::TempDir, Place, Explorer) {
     dir.file("report.txt", "x");
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(here.clone(), ctx);
-    ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))].into());
+    ex.search_run = |q, _| Ok(vec![q.root.join(format!("{}.txt", q.text))].into());
     narrow_to(&mut ex, "zzz", ctx);
     (dir, here, ex)
 }

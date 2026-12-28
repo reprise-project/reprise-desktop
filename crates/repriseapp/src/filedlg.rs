@@ -14,8 +14,8 @@ use reprisefs::names::Extensions;
 use reprisefs::netshare::{Address, Share, Snapshot};
 use reprisefs::pins::{Pin, Pins};
 use reprisefs::places::{ComputerDrives, DialogPlace, Drive, LinkKind, UserDirs};
-use reprisefs::search::Query;
 use reprisefs::search::terms::{Calendar, Terms};
+use reprisefs::search::{Query, Unsearchable};
 use reprisekit::controls::filedlg::DlgMode;
 use reprisekit::controls::form;
 use reprisekit::raster::{Rect, Scrolled};
@@ -444,7 +444,9 @@ fn found_listing(
 }
 
 /// The tool behind the dialog's search: [`reprisefs::search::try_run`] unless a test gives another.
-type Runner = Arc<dyn Fn(&Query, &AtomicBool) -> Option<reprisefs::search::Found> + Send + Sync>;
+type Runner = Arc<
+    dyn Fn(&Query, &AtomicBool) -> Result<reprisefs::search::Found, Unsearchable> + Send + Sync,
+>;
 
 /// A search Enter asked for, read on a listing thread; dropping it stops the tool.
 struct Searching {
@@ -459,7 +461,7 @@ struct Found {
     /// The search stopped at its limit or its time.
     cut: bool,
     read: Read,
-    no_tool: bool,
+    refused: Option<Unsearchable>,
 }
 
 /// Starts thumbnails for the file dialog in window `win` ([`crate::Extended::drop_file_dialog`]):
@@ -2386,7 +2388,7 @@ impl Host {
                 Some(run) => run(&query, &stop),
                 None => reprisefs::search::try_run(&query, &stop),
             };
-            let no_tool = found.is_none();
+            let refused = found.as_ref().err().copied();
             let found = found.unwrap_or_default();
             let cut = found.cut || found.paths.len() >= query.limit;
             let live = (found.paths.iter())
@@ -2397,7 +2399,7 @@ impl Host {
             let seen = Default::default();
             let (path, unread, device) = (query.root, None, None);
             let read = Read { path, seen, rows, unread, icons, sizes, device };
-            Found { serial, cut, read, no_tool }
+            Found { serial, cut, read, refused }
         });
         self.searching = Some(Searching { serial, _cancel: cancel, job });
     }
@@ -2425,8 +2427,8 @@ impl Host {
         if !dlg.set_found(found.serial, entries) {
             return false;
         }
-        if found.no_tool {
-            dlg.say(reprisefs::search::no_tool());
+        if let Some(why) = found.refused {
+            dlg.say(why.says());
         }
         if found.cut {
             dlg.found_in_part();

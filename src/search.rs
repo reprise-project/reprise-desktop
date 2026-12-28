@@ -575,15 +575,15 @@ impl Source {
             && !pattern
     }
 
-    /// Best first; None when no tool searches names under `home`. Blocks: runs on a file job.
+    /// Best first. Blocks: runs on a file job.
     fn find(
         &self,
         query: &str,
         home: &Path,
         max: usize,
         cancel: &AtomicBool,
-    ) -> Option<Vec<PathBuf>> {
-        Some(match self {
+    ) -> Result<Vec<PathBuf>, reprisefs::search::Unsearchable> {
+        Ok(match self {
             Source::Names => {
                 let q = reprisefs::search::Query::launcher(query, home);
                 let paths = reprisefs::search::try_run(&q, cancel)?.paths;
@@ -1114,8 +1114,8 @@ impl State {
                     .map(|p| (p.clone(), crate::desktop::file_facts(p)))
                     .collect();
                 let found = match best {
-                    Some(best) => paths(best),
-                    None => vec![Found::Note(reprisefs::search::no_tool())],
+                    Ok(best) => paths(best),
+                    Err(why) => vec![Found::Note(why.says())],
                 };
                 Box::new(move |state: &mut State| {
                     state.files_found(o, generation, section, found, facts)
@@ -1871,11 +1871,12 @@ mod tests {
     }
 
     #[test]
-    fn the_no_tool_note_reads_as_a_row_that_picks_nothing() {
+    fn the_note_of_a_refused_search_reads_as_a_row_that_picks_nothing() {
         let mut f = FileSearch::new(false, Vec::new());
-        f.set(0, vec![Found::Note(reprisefs::search::no_tool())]);
+        let says = reprisefs::search::Unsearchable::NoIndex.says();
+        f.set(0, vec![Found::Note(says.clone())]);
         let rows: Vec<String> = f.sections().flat_map(|(_, r)| r.iter().map(Found::name)).collect();
-        assert_eq!(rows, ["File search needs plocate or fd."]);
+        assert_eq!(rows, [says]);
         assert!(f.picked(0, 0).is_none());
         assert!(f.path(0, 0).is_none());
         assert!(!f.open_now(0, 0), "a pick on it leaves the panel up");

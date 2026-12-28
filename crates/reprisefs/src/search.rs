@@ -306,6 +306,29 @@ fn covered(root: &Path, pruned: &[PathBuf]) -> bool {
     !pruned.iter().any(|p| root.starts_with(p))
 }
 
+/// Why a search found nothing where no tool could have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsearchable {
+    /// Neither plocate nor fd is installed.
+    NoTool,
+    /// Without fd, and `updatedb` has not run yet.
+    NoIndex,
+    /// Without fd, and the index has nothing below the folder.
+    LeftOut,
+}
+
+impl Unsearchable {
+    /// Short enough for a row of the Start menu.
+    pub fn says(self) -> String {
+        let fd = crate::sysinfo::family().pick("fd", "fd-find");
+        match self {
+            Unsearchable::NoTool => tr!("search-no-tool", fd = fd),
+            Unsearchable::NoIndex => tr!("search-no-index"),
+            Unsearchable::LeftOut => tr!("search-left-out", fd = fd),
+        }
+    }
+}
+
 /// The tools to try for `root`, in order.
 pub fn detect(root: &Path) -> Vec<Engine> {
     let plocate = which("plocate").filter(|_| Path::new(PLOCATE_DB).exists()).filter(|_| {
@@ -580,20 +603,47 @@ pub fn run(q: &Query, cancel: &AtomicBool) -> Vec<PathBuf> {
     try_run(q, cancel).unwrap_or_default().paths
 }
 
-/// [`run`], or None when [`detect`] finds no tool that searches `q.root`.
-pub fn try_run(q: &Query, cancel: &AtomicBool) -> Option<Found> {
+/// [`run`], or why no tool searches `q.root`.
+pub fn try_run(q: &Query, cancel: &AtomicBool) -> Result<Found, Unsearchable> {
     if q.text.trim().is_empty() && !q.filter.narrows() {
-        return Some(Found::default());
+        return Ok(Found::default());
     }
     let engines = detect(&q.root);
-    if engines.is_empty() {
-        return None;
+    let found = run_engines(&engines, q, cancel, Arc::new(|_: &Path| true), &mounts());
+    if found.cut || !found.paths.is_empty() || engines.iter().any(|e| matches!(e, Engine::Fd(_))) {
+        return Ok(found);
     }
-    Some(run_engines(&engines, q, cancel, Arc::new(|_: &Path| true), &mounts()))
+    // plocate takes seconds over a folder with many files and milliseconds over one it lacks.
+    let filter = Filter { hidden: true, ..Filter::default() };
+    let any = Query { filter, limit: 1, ..Query::launcher("", &q.root) };
+    unsearchable(which("plocate"), Path::new(PLOCATE_DB), &any, cancel).map_or(Ok(found), Err)
 }
 
-pub fn no_tool() -> String {
-    tr!("search-no-tool")
+/// Why plocate alone found nothing in the folder of `any`, which takes each name. None where it
+/// could have, also when `any` ran out of time, or where nothing is there.
+fn unsearchable(
+    plocate: Option<PathBuf>,
+    db: &Path,
+    any: &Query,
+    cancel: &AtomicBool,
+) -> Option<Unsearchable> {
+    let Some(plocate) = plocate else {
+        return Some(Unsearchable::NoTool);
+    };
+    // Arch's plocate comes with an empty database.
+    if std::fs::metadata(db).map_or(0, |m| m.len()) == 0 {
+        return Some(Unsearchable::NoIndex);
+    }
+    let mut ask = Command::new(plocate);
+    ask.args(["--null", "--"]).arg(any.root.join(""));
+    let known = collect_with(ask, any, cancel, |_| true);
+    let shown = |e: std::io::Result<std::fs::DirEntry>| {
+        e.is_ok_and(|e| !e.file_name().as_encoded_bytes().starts_with(b"."))
+    };
+    let left_out = !known.cut
+        && known.paths.is_empty()
+        && std::fs::read_dir(&any.root).is_ok_and(|mut dir| dir.any(shown));
+    left_out.then_some(Unsearchable::LeftOut)
 }
 
 /// Each engine runs on what is left of the budget and the limit. plocate fills at most half of the
@@ -1335,7 +1385,7 @@ u@h:/ /home/u nfs rw 0 0
         assert!(keep(&gaard, Path::new("/home/u/Letter to Mrs. Ödegaard number 12.txt")));
         assert!(!keep(&gaard, Path::new("/home/u/Letter to Mrs. Ödegaard number 3.txt")));
         let blank = Query { text: "   ".into(), ..q("/home/u", None) };
-        assert_eq!(try_run(&blank, &AtomicBool::new(false)), Some(Found::default()));
+        assert_eq!(try_run(&blank, &AtomicBool::new(false)), Ok(Found::default()));
     }
 
     #[test]
@@ -1471,6 +1521,34 @@ u@h:/ /home/u nfs rw 0 0
             assert!(keep(&inside, chromium), "a search from {root}");
             let fd = fd_argv(Path::new("fd"), &inside, b"");
             assert!(!fd.iter().any(|a| a == "--exclude"), "a search from {root}");
+        }
+    }
+
+    #[test]
+    fn a_folder_that_plocate_cannot_search_gets_the_reason() {
+        let t = tempfile::tempdir().unwrap();
+        let [full, empty] = ["full", "empty"].map(|n| t.path().join(n));
+        t.file("full/note.txt", "x");
+        t.file("empty/.hidden", "");
+        let backup = format!("/backup{}/note.txt", full.display());
+        let index =
+            |name: &str, paths: &str| testbus::script(t.path(), name, &format!("printf '{paths}'"));
+        let knows = index("knows", &format!("{}/note.txt\\0", full.display()));
+        let lacks = index("lacks", &format!("{backup}\\0"));
+        t.file("db", "x");
+        t.file("new", "");
+        for (plocate, db, root, why) in [
+            (None, "db", &full, Some(Unsearchable::NoTool)),
+            (Some(&knows), "none", &full, Some(Unsearchable::NoIndex)),
+            (Some(&knows), "new", &full, Some(Unsearchable::NoIndex)),
+            (Some(&lacks), "db", &full, Some(Unsearchable::LeftOut)),
+            (Some(&lacks), "db", &empty, None),
+            (Some(&knows), "db", &full, None),
+        ] {
+            let cancel = AtomicBool::new(false);
+            let any = Query { text: String::new(), ..q(&root.to_string_lossy(), None) };
+            let got = unsearchable(plocate.cloned(), &t.path().join(db), &any, &cancel);
+            assert_eq!(got, why, "{plocate:?} {db} {}", root.display());
         }
     }
 

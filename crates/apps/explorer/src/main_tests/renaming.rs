@@ -42,7 +42,7 @@ fn an_item_out_of_view_is_scrolled_in_under_its_rename_box_and_once_renamed() {
         if late {
             ex.search_run = |q, _| {
                 let found = std::fs::read_dir(&q.root).expect("the folder");
-                Some(found.map(|e| e.expect("an entry").path()).collect::<Vec<_>>().into())
+                Ok(found.map(|e| e.expect("an entry").path()).collect::<Vec<_>>().into())
             };
             narrow_to(&mut ex, "txt", &mut ctx);
             press(&mut ex, keysym::RETURN, &mut ctx);
