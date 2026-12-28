@@ -1,7 +1,7 @@
 //! Names the file system of a drive cannot hold.
 
 use super::copy::of_entry;
-use crate::props::{FIXED_MODES, FUSE, fuseblk};
+use crate::props::{FUSE, fuseblk};
 use reprisekit::tr;
 use std::ffi::OsStr;
 use std::io;
@@ -52,19 +52,20 @@ pub fn picky(dir: &Path) -> Option<Picky> {
         return Some(Picky::Strict);
     }
     let lenient = SERVED.contains(&t)
-        || FIXED_MODES.iter().any(|&f| f as u64 == t)
-        || fuse_block(dir)
+        || super::put::no_journal(t)
+        || fuse_block(dir, t)
         || crate::netshare::address_of(dir).is_some_and(|uri| uri.starts_with("smb:"));
     lenient.then_some(Picky::Lenient)
 }
 
-/// Whether a FUSE program mounts the drive of `dir` from a device, as ntfs-3g does.
-pub(super) fn fuse_block(dir: &Path) -> bool {
+/// Whether a FUSE program mounts the drive of `dir`, of the `statfs` type `fs`, from a device, as
+/// ntfs-3g does.
+pub(super) fn fuse_block(dir: &Path, fs: u64) -> bool {
     #[cfg(test)]
     if super::at::NAMELESS.get() == Some(libc::ENOENT) {
         return true;
     }
-    super::put::fs_type(dir) == Some(FUSE as u64) && fuseblk(dir).is_some()
+    fs == FUSE as u64 && fuseblk(dir).is_some()
 }
 
 /// What a drive refuses in a name.

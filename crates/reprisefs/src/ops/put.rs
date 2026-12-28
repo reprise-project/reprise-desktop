@@ -5,7 +5,7 @@ pub use newer::{CopyNote, copy_newer};
 use super::copy::{Declined, Ident, Top, copy_read, in_tree, of_entry, open_entry, same_entry};
 use super::left::{LeftOut, Stayed, Why};
 use super::links::{self, Elsewhere, Link};
-use super::parts::Part;
+use super::parts::{Outgoing, Part};
 use super::{
     DropOp, MAX_DEPTH, Mount, can_write, copy_dir_until, copy_new, inside, kept_original,
     refuse_holding_mount, refuse_mount_point, resolved, unique_path, unplugged,
@@ -278,11 +278,11 @@ impl Replace<'_> {
     }
 
     /// Has `new` take the file's name ([`swap_in`]) and the file go where its question said
-    /// ([`Replace::away`]). With `moved`, `new` is a source that takes no second name.
+    /// ([`Replace::away`]). Without a `part`, `new` is a source that takes no second name.
     fn swapped(
         &self,
         new: &Path,
-        moved: bool,
+        part: Option<&Part>,
         stop: &AtomicBool,
         over: &mut Over,
     ) -> Result<(Swap, LeftOut), PutError> {
@@ -302,7 +302,7 @@ impl Replace<'_> {
             },
         };
         let (steps, kept) = (over.steps.len(), over.kept.len());
-        let done = swap_in(new, self, bin.as_ref(), moved, stop, over);
+        let done = swap_in((new, part), self, bin.as_ref(), stop, over);
         if let Ok((Swap::Displaced(name), _)) = &done {
             self.kept_as(name.clone(), over);
         }
@@ -646,6 +646,9 @@ thread_local! {
     pub(crate) static NO_EXCHANGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: a file system without hard links (FAT, gvfs).
     pub(crate) static NO_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: a file system that makes a symbolic link where a hard one leads to another folder
+    /// (mergerfs).
+    pub(super) static SOFT_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: how the plain rename in [`swap_in`] answers ([`plain_rename`]).
     pub(super) static PLAIN_RENAME: std::cell::Cell<PlainRename> = const { std::cell::Cell::new(PlainRename::Answers) };
     /// Tests: every look at a path in [`id_at`] and [`went_through`] fails, as on a mount that stopped
@@ -731,13 +734,12 @@ fn keep_aside(new: &Path, dir: &Path, name: &OsStr) -> Option<OsString> {
     }
 }
 
-/// Puts `new`, a part beside the file `there` or a `moved` source, over that file while it is still
+/// Puts `new`, a `part` beside the file `there` or a moved source, over that file while it is still
 /// the one asked about, else beside it. Past the first rename neither of the two is removed here.
 fn swap_in(
-    new: &Path,
+    (new, part): (&Path, Option<&Part>),
     there: &Replace,
     bin: Option<&(PathBuf, PathBuf)>,
-    moved: bool,
     stop: &AtomicBool,
     over: &mut Over,
 ) -> Result<(Swap, LeftOut), PutError> {
@@ -746,13 +748,16 @@ fn swap_in(
     let name = dest.file_name().unwrap_or_default();
     go_on(stop)?;
     let own = id_at(new);
+    let from = bin.map_or(there.shown, |(_, from)| from);
+    let note = |at: &Part, ino| Outgoing::note(at, ino, from, bin.is_some());
+    let _noted = part.and_then(|part| note(part, expect.1));
     #[cfg(test)]
     let swapped = match NO_EXCHANGE.with(|f| f.get()) {
         true => Err(io::Error::from_raw_os_error(libc::EINVAL)),
-        false => swap(new, there, moved),
+        false => swap(new, there, part.is_none()),
     };
     #[cfg(not(test))]
-    let swapped = swap(new, there, moved);
+    let swapped = swap(new, there, part.is_none());
     #[cfg(test)]
     crate::testfs::dead::at("exchange", dest);
     match swapped {
@@ -810,7 +815,8 @@ fn swap_in(
                 true => Some(std::time::UNIX_EPOCH),
                 false => born,
             };
-            let mut aside = if moved { None } else { link_aside(dest, dir) };
+            let mut aside = part.and_then(|_| link_aside(dest, dir));
+            let _noted = aside.as_ref().and_then(|at| note(at, at.id()?.1));
             let on_fat = || fs_type(dir).is_some_and(|t| super::unfit::FATS.contains(&t));
             // A file that lands from this look until the rename is lost, the one window left.
             let Some(id) = there.stays(aside.as_deref()) else {
@@ -934,6 +940,10 @@ pub(super) fn link_part(file: &Path, dir: &Path) -> io::Result<Part> {
     if NO_LINK.with(|f| f.get()) {
         return Err(io::Error::from_raw_os_error(libc::EPERM));
     }
+    #[cfg(test)]
+    if SOFT_LINK.get() && file.parent() != Some(dir) {
+        return make_part(dir, |p| std::os::unix::fs::symlink(file, p));
+    }
     make_part(dir, |p| std::fs::hard_link(file, p))
 }
 
@@ -1051,7 +1061,12 @@ fn inodes_follow_files(dir: &Path) -> bool {
 /// Whether `dir` is on a drive without a journal, FAT, exFAT or NTFS: a flush of any file there can
 /// take an old name off the disk before the new one can be reached.
 pub(crate) fn unjournalled(dir: &Path) -> bool {
-    fs_type(dir).is_some_and(|t| crate::props::FIXED_MODES.iter().any(|&f| f as u64 == t))
+    fs_type(dir).is_some_and(no_journal)
+}
+
+/// [`unjournalled`] by the `statfs` type of the drive.
+pub(super) fn no_journal(fs: u64) -> bool {
+    crate::props::FIXED_MODES.iter().any(|&f| f as u64 == fs)
 }
 
 /// The `statfs` type of the file system holding `dir`.
@@ -2206,7 +2221,7 @@ pub(super) fn replace_file(
             Ok(part) => linked = Some(part),
             Err(e) if crosses(&e) => {}
             Err(e) if e.raw_os_error() == Some(libc::EACCES) => return Err(e.into()),
-            Err(_) => match there.swapped(src, true, stop, over) {
+            Err(_) => match there.swapped(src, None, stop, over) {
                 Err(PutError::Io(e)) if crosses(&e) => {}
                 done => {
                     let (swap, left) = done?;
@@ -2257,7 +2272,7 @@ pub(super) fn replace_file(
         part.give_up();
         return Err(e.into());
     }
-    let swap = match there.swapped(&part, false, stop, over) {
+    let swap = match there.swapped(&part, Some(&part), stop, over) {
         Ok((swap, _)) => swap,
         Err(e) => {
             // A swap back can bring another writer's file to `part`: only our own copy goes.

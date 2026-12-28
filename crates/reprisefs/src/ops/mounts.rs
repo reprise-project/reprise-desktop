@@ -167,7 +167,8 @@ pub fn file_system_of(path: &Path) -> Option<(u64, PathBuf)> {
 /// The mount that leads to `path` on a drive without a journal, as a text that no other mount ever
 /// has: the numbers begin again with each start of the system. None on every other drive.
 pub(crate) fn mounted(path: &Path) -> Option<String> {
-    if !super::put::unjournalled(path) && !super::unfit::fuse_block(path) {
+    let fs = super::put::fs_type(path)?;
+    if !super::put::no_journal(fs) && !super::unfit::fuse_block(path, fs) {
         return None;
     }
     let id = super::fileio::unique_mount_id(path)?;

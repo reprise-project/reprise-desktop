@@ -6116,6 +6116,7 @@ fn a_name_always_holds_the_old_file_or_the_new_one() {
                 assert_eq!(b.tree(), before, "{way} {op:?} {name}: both are back");
                 assert_eq!(b.binned(), [""; 0], "{way} {op:?} {name}");
 
+                let _bin = crate::trash::TempBin::at(b.t.path());
                 assert!(put(ends).is_err(), "{way} {op:?} {name}");
                 assert_eq!(b.read(&format!("dest/{file}")), "new", "{way} {op:?}");
                 assert_eq!(b.read(&format!("src/{file}")), "new", "{way} {op:?}");
@@ -6131,8 +6132,7 @@ fn a_name_always_holds_the_old_file_or_the_new_one() {
                     &|_| None,
                 )
                 .unwrap();
-                let old = b.tree().iter().filter(|(_, text)| text == "old").count();
-                assert_eq!(old, 1, "{way} {op:?} {name}: the old file is whole");
+                assert_eq!(b.binned(), [format!("dest/{file}")], "{way} {op:?} {name}");
                 continue;
             }
             put(looks).unwrap().unwrap();
