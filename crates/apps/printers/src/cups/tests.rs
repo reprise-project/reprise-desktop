@@ -449,8 +449,8 @@ fn driverless_printers_of_one_model_show_by_their_network_names() {
         ..Default::default()
     };
     let mut network = seen("Front Desk", "_ipp._tcp", "a.local");
-    network.extend(seen("Attic", "_ipp._tcp", "b.local"));
-    let shown = merge(&[found("Front%20Desk"), found("Attic")], &network);
+    network.extend(seen("At\u{200b}tic", "_ipp._tcp", "b.local"));
+    let shown = merge(&[found("Front%20Desk"), found("At%E2%80%8Btic")], &network);
     let labels: Vec<String> = shown.iter().map(Device::label).collect();
     assert_eq!(
         labels,

@@ -60,10 +60,10 @@ impl Device {
 
     /// The one it has on the network, where avahi-daemon saw it. The driverless backend names its
     /// finds "MODEL (driverless)".
-    pub fn name(&self) -> &str {
+    pub fn name(&self) -> String {
         let found = if self.info.is_empty() { &self.make_model } else { &self.info };
         let found = found.trim_end_matches(" (driverless)");
-        self.origin.as_ref().map_or(found, |o| &o.name)
+        reprisefs::names::said_name(self.origin.as_ref().map_or(found, |o| &o.name))
     }
 
     pub fn label(&self) -> String {
@@ -155,7 +155,7 @@ fn tidy(found: Vec<Device>) -> Vec<Device> {
         found.into_iter().filter(|d| d.uri.contains(':') && d.uri.contains('/')).collect();
     // A printer both announced over DNS-SD and found another way shows
     // once, as its driverless address when it has one.
-    out.sort_by_cached_key(|d| (!d.driverless(), reprisekit::names::natural_key(d.name())));
+    out.sort_by_cached_key(|d| (!d.driverless(), reprisekit::names::natural_key(&d.name())));
     let mut kept: Vec<Known> = Vec::new();
     for d in out.iter().map(Known::of) {
         if !kept.iter().any(|k| k.same(&d)) {
@@ -171,10 +171,10 @@ fn tidy(found: Vec<Device>) -> Vec<Device> {
 fn number_twins(devices: &mut [Device]) {
     let mut names: HashMap<String, usize> = HashMap::new();
     for d in devices.iter().filter(|d| d.direct()) {
-        *names.entry(d.name().to_string()).or_default() += 1;
+        *names.entry(d.name()).or_default() += 1;
     }
     for d in devices.iter_mut().filter(|d| d.direct()) {
-        if names[d.name()] > 1 {
+        if names[&d.name()] > 1 {
             d.serial = serial(&d.uri);
         }
     }
