@@ -1386,7 +1386,6 @@ pub(crate) mod tests {
                 id: id(&sub.join("late.jpg")),
                 copied: None,
                 replaced: false,
-                overtaken: false,
                 unlisted: Default::default(),
                 left: Default::default(),
                 over: Default::default(),
