@@ -485,7 +485,11 @@ mod tests {
             (wifi(false, true), "Wireless off", "network-wireless"),
             (Report::ScreenReader(Switched::On), "Screen reader on", reader),
             (Report::ScreenReader(Switched::Off), "Screen reader off", reader),
-            (Report::ScreenReader(Switched::Missing), "No screen reader installed", reader),
+            (
+                Report::ScreenReader(Switched::Missing),
+                "Install Orca to use the screen reader",
+                reader,
+            ),
             (Report::ScreenReader(Switched::Failed), "The screen reader did not start", reader),
             (Report::Touchpad { on: true }, "Touchpad on", "input-touchpad"),
             (Report::Touchpad { on: false }, "Touchpad off", "input-touchpad"),

@@ -641,7 +641,7 @@ media-brightness = Brightness
 
 screen-reader-on = Screen reader on
 screen-reader-off = Screen reader off
-screen-reader-missing = No screen reader installed
+screen-reader-missing = Install Orca to use the screen reader
 screen-reader-failed = The screen reader did not start
 screen-reader-stuck = The screen reader did not stop
 
