@@ -237,7 +237,7 @@ pub(crate) fn read(parts: &Parts, req: &Request) -> Loaded {
     let opens = req.entry.as_ref().map_or(path, |h| &h.archive);
     let large = req.entry.is_none() && req.key.1 > THUMBNAIL.file;
     let cap = match req.route {
-        Route::Text | Route::Other => TEXT_BYTES as u64,
+        Route::Text | Route::Svg | Route::Other => TEXT_BYTES as u64,
         Route::Picture if large => 0,
         Route::Picture => THUMBNAIL.file,
         Route::Font => FONT_BYTES,
@@ -263,7 +263,7 @@ pub(crate) fn read(parts: &Parts, req: &Request) -> Loaded {
         Route::Picture if large => large_png(parts, req).map(Loaded::Picture),
         Route::Picture if whole => picture(parts, &bytes, req).map(Loaded::Picture),
         Route::Font if whole => (parts.sample)(&bytes, req.max, req.scale).map(Loaded::Picture),
-        Route::Picture | Route::Font => None,
+        Route::Picture | Route::Font | Route::Svg => None,
     };
     found
         .or_else(|| {
@@ -271,6 +271,7 @@ pub(crate) fn read(parts: &Parts, req: &Request) -> Loaded {
             let (cache, meta) = (cache.filter(|_| parts.cache)?, meta.as_ref()?);
             preview::cached(path, meta, &cache, req.max, req.scale).map(Loaded::Picture)
         })
+        .or_else(|| text(&bytes, req.route).filter(|_| req.route == Route::Svg).map(Loaded::Text))
         .unwrap_or(Loaded::Nothing)
 }
 

@@ -1,5 +1,6 @@
 use super::*;
 use crate::tests::png;
+use reprisebus::testsession::TestDir as _;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -117,6 +118,23 @@ fn a_picture_decodes_fitted_text_reads_its_head_and_the_rest_is_nothing() {
         ("pipe", Route::Text),
     ] {
         assert!(matches!(read_at(name, route), Loaded::Nothing), "{name:?}");
+    }
+}
+
+#[test]
+fn an_svg_shows_its_thumbnail_and_without_one_its_source() {
+    crate::tests::test_env();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.file("a.svg", "<svg/>");
+    let read = || read(&Parts::unhurried(), &request(&path, Route::Svg));
+    assert_eq!(text_of(&read()), Some("<svg/>"));
+    let mut cache = repriseapp::thumbs::open_cache(1 << 20).expect("the session's");
+    let pixels = [255; 4 * 8 * 4];
+    let thumb = reprisefs::thumbnails::Rgba { width: 8, height: 4, pixels: &pixels };
+    cache.put(&path, &std::fs::metadata(&path).expect("stat"), 128, thumb, None);
+    match read() {
+        Loaded::Picture(c) => assert_eq!((c.width, c.height), (8, 4)),
+        _ => panic!("the thumbnail"),
     }
 }
 

@@ -37,6 +37,8 @@ const CARD_LINE: i32 = 16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
     Picture,
+    /// Its cached thumbnail, else its source.
+    Svg,
     Text,
     Font,
     Other,
@@ -64,7 +66,7 @@ pub fn route(mime: Option<&str>) -> Route {
     let font_app =
         ["application/x-font-ttf", "application/x-font-otf", "application/vnd.ms-opentype"];
     if m == "image/svg+xml" {
-        Route::Text
+        Route::Svg
     } else if m.starts_with("font/") || font_app.contains(&m) {
         Route::Font
     } else if m.starts_with("image/") {
