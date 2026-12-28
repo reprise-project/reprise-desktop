@@ -892,6 +892,29 @@ fn a_search_for_uninstall_shows_the_list_of_programs_once_and_enter_opens_it() {
 }
 
 #[test]
+fn a_search_finds_the_rows_of_the_right_column_and_a_program_among_them_once() {
+    let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    config.launcher_files = false;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let printers = crate::harness::app("reprise-printers.desktop", "Printers", "reprise-printers");
+    h.state.app_index = vec![printers];
+    h.state.toggle_start(h.state.bars[0].tree);
+    h.state.start_panel_paste("printers");
+    let v = h.state.start_panel.as_ref().expect("Start opened");
+    let rows = v.model.results.iter().flat_map(|g| &g.rows);
+    assert_eq!(rows.filter(|r| r.name == "Printers").count(), 1);
+    h.state.close_start_panel();
+    h.state.toggle_start(h.state.bars[0].tree);
+    h.state.start_panel_paste("run");
+    h.tap_key(KEY_ENTER);
+    let [view] = &h.state.dialogs.views[..] else {
+        panic!("one box");
+    };
+    assert_eq!(view.dialog.title, crate::dialog::Dialog::run(&[]).title);
+}
+
+#[test]
 fn the_blue_menu_hangs_all_programs_off_its_row_and_drops_it_on_another_row() {
     let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"blue\"\n");
     h.output("TEST-1", 1024, 768);
@@ -2211,7 +2234,7 @@ fn a_settings_page_found_by_its_name_goes_above_programs_found_only_by_a_keyword
         h.state.toggle_start(h.state.bars[0].tree);
         h.state.start_panel_paste(query);
         let v = h.state.start_panel.as_ref().expect("Start opened");
-        let first = (v.result_kinds.first().copied(), v.result_settings.first().copied());
+        let first = (v.result_kinds.first().copied(), v.result_settings.first().cloned());
         h.state.close_start_panel();
         first
     };
@@ -2224,7 +2247,8 @@ fn a_settings_page_found_by_its_name_goes_above_programs_found_only_by_a_keyword
     let mut calibrator = app("Display Calibrator", "Utility");
     calibrator.id = "calibrator.desktop".parse().unwrap();
     h.state.app_index.push(calibrator);
-    assert_eq!(first(&mut h, "display").0, Some(ResultKind::Programs));
+    assert_eq!(first(&mut h, "displ").0, Some(ResultKind::Programs));
+    assert_eq!(first(&mut h, "display").0, Some(ResultKind::Settings), "the page's whole name");
 }
 
 #[test]

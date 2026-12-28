@@ -37,6 +37,7 @@ Open Start with `Super`, `Ctrl+Esc` or its button. Settings > Start Menu picks t
 **Search** with `Super+Space`, or by typing in Start:
 
 - Programs by name, by everyday words (`movie`, `email`, `game`) or by maker, settings pages, open windows and files.
+- The places in Start's right column, such as `documents`, `computer` or `run`. A name typed whole comes first.
 - Sums (`2+3*4`) and units (`5 km in mi`): `Enter` copies the result.
 - `restart`, `shut down`, `log off`, `lock`, `switch user`, `sleep` or `hibernate`, typed whole. The first three ask first.
 - `uninstall` for the list of installed programs. Start has it among the settings programs, as `Uninstall a Program`.
