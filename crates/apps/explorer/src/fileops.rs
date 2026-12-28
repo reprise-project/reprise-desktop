@@ -1108,7 +1108,7 @@ impl Explorer {
             Some(PasteTo::Folder(dir)) => (dir, false),
             Some(PasteTo::Zip(dir)) => {
                 return match self.zip_into(&dir) {
-                    Some((zip, inner)) => self.put_in_zip(&clip.paths, (&zip, &inner), ctx),
+                    Some((zip, inner)) => self.put_in_zip(&clip.paths, (&zip, &inner), None, ctx),
                     None => Reply::none(),
                 };
             }
@@ -1175,7 +1175,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         if let Some((zip, inner)) = self.zip_into(dir) {
-            return self.put_in_zip(paths, (&zip, &inner), ctx);
+            return self.put_in_zip(paths, (&zip, &inner), None, ctx);
         }
         if paths.is_empty() {
             return Reply::none();

@@ -7,8 +7,8 @@ use crate::acting::Action;
 use crate::extracting::Batch;
 use crate::fileops::{New, PendingPut, file_label};
 use crate::place::Place;
-use repriseapp::{Ctx, Reply};
-use reprisefs::archive::{self, Entry, Kind};
+use repriseapp::{Ctx, Reply, Uri};
+use reprisefs::archive::{self, Entry, Kind, Scratch};
 use reprisefs::listing::Item;
 use reprisefs::ops::{DropOp, LeftOut, PutError};
 use reprisefs::replace::{Asker, Clash, Found, KeepBoth, Seen};
@@ -78,16 +78,13 @@ impl Explorer {
             .then(|| (dir.to_path_buf(), PathBuf::new()))
     }
 
-    /// Puts copies of `paths` into the folder `inner` of the zip `zip`: its listing and the names
-    /// that folder holds are read off the loop, then the replace prompt asks about each, and the
-    /// rest go in on a job. Of items sharing a name only the first goes in, and the box at the
-    /// job's end names the others. The zip and its own entries are left out; a folder holding the
-    /// zip, a file onto a folder the zip holds, or a folder onto a file, refuses the drop with the
-    /// box a copy gives.
+    /// Puts copies of `paths` into the folder `inner` of the zip `zip`; the box at the end names
+    /// those left out. `stage` holds what was made only for this put.
     pub(crate) fn put_in_zip(
         &mut self,
         paths: &[PathBuf],
         (zip, inner): (&Path, &Path),
+        stage: Option<Scratch>,
         ctx: &mut Ctx,
     ) -> Reply {
         if let Some(p) = paths.iter().find(|p| p.as_path() != zip && zip.starts_with(p)) {
@@ -139,8 +136,8 @@ impl Explorer {
                 return ex.message_box(&title, text, ctx);
             }
             let gone = reprisefs::replace::every_file(&checked.clashes);
-            let mut pending =
-                PendingPut::into_zip(&paths, &zip, checked.folders, checked.into, taken);
+            let into = IntoZip { stage, ..checked.into };
+            let mut pending = PendingPut::into_zip(&paths, &zip, checked.folders, into, taken);
             pending.since = since;
             ex.ask_replace(
                 crate::fileops::Pending::Put(pending),
@@ -148,6 +145,27 @@ impl Explorer {
                 Asker::new(checked.clashes).losing(gone).keeping(KeepBoth::Never),
                 ctx,
             )
+        })
+    }
+
+    /// The web links and pictures `links` go into the folder `inner` of the zip `zip` as files do.
+    pub(crate) fn put_links_in_zip(
+        &mut self,
+        links: Vec<Uri>,
+        (zip, inner): (PathBuf, PathBuf),
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let store = self.archives.store(&zip);
+        let title = reprisefs::dropdata::made_by(&links).failure_title();
+        let write = move |_: &reprisefs::deadline::Gate| {
+            let stage = Scratch::new(&store).map_err(|e| reprisekit::ioerr::why_ended(&e))?;
+            let (files, written) = crate::drag::write_links(&links, stage.path());
+            let files: Vec<PathBuf> = files.into_iter().map(|(path, _)| path).collect();
+            written.map(|()| (files, stage))
+        };
+        self.act(ctx, Action::reads(title.clone()), write, move |ex, written, ctx| match written {
+            Ok((files, stage)) => ex.put_in_zip(&files, (&zip, &inner), Some(stage), ctx),
+            Err(why) => ex.message_box(&title, why, ctx),
         })
     }
 
@@ -211,7 +229,7 @@ impl Explorer {
             let names = by_dir.entry((dir.into(), keeps)).or_default();
             names.push(name.into());
         }
-        let Some(IntoZip { entries, inner }) = pending.zip else {
+        let Some(IntoZip { entries, inner, stage }) = pending.zip else {
             return Reply::none();
         };
         let adds = (by_dir.into_iter())
@@ -226,7 +244,7 @@ impl Explorer {
             })
             .collect();
         self.queue_archive_job(
-            Batch::AddToZip { zip: pending.dir, adds, shown: entries, taken: pending.taken },
+            Batch::AddToZip { zip: pending.dir, adds, shown: entries, taken: pending.taken, stage },
             pending.since,
             ctx,
         );
@@ -240,6 +258,8 @@ impl Explorer {
 pub(crate) struct IntoZip {
     pub entries: Arc<Vec<Entry>>,
     pub inner: PathBuf,
+    /// Where the items lie, when they were made for this put.
+    pub stage: Option<Scratch>,
 }
 
 /// The clash each of `paths`, of distinct names, meets in the folder `inner` of the zip listed as
@@ -278,7 +298,7 @@ pub(crate) fn zip_clashes(
             })
         })
         .collect();
-    let into = IntoZip { entries: entries.clone(), inner };
+    let into = IntoZip { entries: entries.clone(), inner, stage: None };
     Ok(ZipChecked { into, clashes, folders, refused })
 }
 
