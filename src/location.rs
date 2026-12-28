@@ -134,7 +134,7 @@ pub fn tip(state: &State) -> String {
     let mut names: Vec<String> = state.location.apps.iter().map(name).collect();
     names.sort();
     names.dedup();
-    let who = crate::privacy::Who::of(&names);
+    let who = reprisefs::names::Who::of(&names);
     tr!("location-using", count = who.count, one = who.one, rest = who.rest, last = who.last)
 }
 

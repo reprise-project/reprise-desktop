@@ -1174,6 +1174,7 @@ fn a_wrong_passphrase_of_a_disk_image_keeps_its_box_and_cancel_tells_the_job() {
         message: "Failed to activate device: Incorrect passphrase".into(),
         came_off: Vec::new(),
         stuck: None,
+        programs: Vec::new(),
     };
     ex.unlocked("/d/a.img", ("a.img", Mounting::Image), Err(refused), &mut ctx);
     assert!(

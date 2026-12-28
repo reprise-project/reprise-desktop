@@ -34,6 +34,14 @@ pub fn running<T>(slice: &Path, known: impl Fn(&str, &str) -> Option<T>) -> Vec<
         .collect()
 }
 
+/// The processes in scope `unit` under `slice`; None when they cannot be read, as once the scope
+/// is gone.
+pub fn pids(slice: &Path, unit: &str) -> Option<Vec<i32>> {
+    let procs = std::fs::read_to_string(slice.join(unit).join("cgroup.procs")).ok()?;
+    let pids = procs.lines().filter_map(|l| l.trim().parse().ok());
+    Some(pids.collect())
+}
+
 /// From a `/proc/<pid>/cgroup` text of a process under a user manager
 /// (`0::/user.slice/.../user@1000.service/...`).
 pub fn app_slice(cgroup: &str, root: &Path) -> Option<PathBuf> {
@@ -65,6 +73,7 @@ pub fn user_slice(cgroup: &str, uid: u32, root: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testsession::TestDir as _;
 
     #[test]
     fn a_scope_unit_names_its_app() {
@@ -151,5 +160,20 @@ mod tests {
             "nothing is in org.kde.ark's scope"
         );
         assert!(running(&slice.path().join("none"), |_, _| Some(())).is_empty());
+    }
+
+    #[test]
+    fn a_scopes_processes_are_those_it_holds_when_read_and_none_once_it_is_gone() {
+        let slice = tempfile::tempdir().unwrap();
+        let unit = "app-reprise-org.kde.ark-1ax2x3.scope";
+        let dir = slice.folder(unit);
+        dir.file("cgroup.procs", "4242\n");
+        assert_eq!(pids(slice.path(), unit), Some(vec![4242]));
+        dir.file("cgroup.procs", "4242\n4250\n");
+        assert_eq!(pids(slice.path(), unit), Some(vec![4242, 4250]));
+        dir.file("cgroup.procs", "");
+        assert_eq!(pids(slice.path(), unit), Some(Vec::new()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(pids(slice.path(), unit), None);
     }
 }

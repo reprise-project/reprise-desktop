@@ -201,6 +201,25 @@ pub fn said_name(text: &str) -> String {
     reprisekit::elide::shorten(shown_line(text, usize::MAX), 60)
 }
 
+/// The ends of a list of app names for a message that picks its wording by `count`: `one` is
+/// the only name, `rest` the names before `last`, comma separated.
+pub struct Who {
+    pub count: usize,
+    pub one: String,
+    pub rest: String,
+    pub last: String,
+}
+
+impl Who {
+    pub fn of(apps: &[String]) -> Who {
+        let (rest, last) = match apps {
+            [rest @ .., last] => (rest.join(", "), last.clone()),
+            [] => Default::default(),
+        };
+        Who { count: apps.len(), one: apps.first().cloned().unwrap_or_default(), rest, last }
+    }
+}
+
 pub use reprisekit::text::invisible;
 
 /// The vendor and name that `d` gives itself, else "Thunderbolt device".

@@ -1002,6 +1002,7 @@ mod tests {
                     message: String::new(),
                     came_off: Vec::new(),
                     stuck: None,
+                    programs: Vec::new(),
                 })
             };
             let removed = remove_telling(remove, |t| {
