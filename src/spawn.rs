@@ -741,6 +741,32 @@ pub fn take_user_bin() -> Option<std::ffi::OsString> {
     Some(path)
 }
 
+/// As Flatpak's own profile script does from the log on after its install; None when nothing
+/// changed. Call it in `main` before any other thread exists.
+pub fn take_flatpak_exports() -> Option<std::ffi::OsString> {
+    let user = reprisexdg::data_home().map(|d| d.join("flatpak"));
+    let dirs = with_flatpak_exports(reprisexdg::data_dirs(), user)?;
+    // SAFETY: the only other thread is `startread`'s, which looks at no environment.
+    unsafe { std::env::set_var("XDG_DATA_DIRS", &dirs) };
+    Some(dirs)
+}
+
+/// `user` is the user's own Flatpak installation. None when `dirs` has both folders.
+fn with_flatpak_exports(
+    dirs: Vec<std::path::PathBuf>,
+    user: Option<std::path::PathBuf>,
+) -> Option<std::ffi::OsString> {
+    let mut exports: Vec<std::path::PathBuf> = (user.into_iter())
+        .chain([std::path::PathBuf::from("/var/lib/flatpak")])
+        .map(|installation| installation.join("exports/share"))
+        .collect();
+    exports.retain(|e| !dirs.contains(e));
+    if exports.is_empty() {
+        return None;
+    }
+    std::env::join_paths(exports.into_iter().chain(dirs)).ok()
+}
+
 /// systemd's default, for an unset or empty `PATH`.
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/bin";
 
@@ -2687,6 +2713,21 @@ mod tests {
             None,
             "a relative HOME adds nothing"
         );
+    }
+
+    #[test]
+    fn flatpaks_two_export_folders_go_first_on_the_data_dirs_once() {
+        let dirs = |s: &str| std::env::split_paths(s).collect::<Vec<_>>();
+        let (user, system) =
+            ("/home/u/.local/share/flatpak/exports/share", "/var/lib/flatpak/exports/share");
+        for (had, gets) in [
+            ("/usr/share".to_string(), Some(format!("{user}:{system}:/usr/share"))),
+            (format!("{system}/:/usr/share"), Some(format!("{user}:{system}/:/usr/share"))),
+            (format!("/opt/x:{user}:{system}"), None),
+        ] {
+            let got = with_flatpak_exports(dirs(&had), Some("/home/u/.local/share/flatpak".into()));
+            assert_eq!(got, gets.map(Into::into), "{had}");
+        }
     }
 
     #[test]
