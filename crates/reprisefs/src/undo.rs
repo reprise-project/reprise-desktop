@@ -127,6 +127,7 @@ reprisexdg::names! {
         Delete = "delete",
         Copy = "copy",
         Extract = "extract",
+        Compress = "compress",
         New = "new",
         Restore = "restore",
         Rotate = "rotate",
@@ -248,18 +249,23 @@ impl Undoable {
         }
     }
 
-    /// The copies, shortcuts and extracted folders Undo Copy or Undo Extract sends to the Recycle
-    /// Bin; none for an entry Undo names otherwise, such as a Restore that put a file back.
+    /// The copies, shortcuts, extracted folders and new zips that Undo sends to the Recycle Bin;
+    /// none for an entry Undo names otherwise, such as a Restore that put a file back.
     pub fn landed_copies(&self) -> Vec<&Path> {
         fn copies<'a>(u: &'a Undoable, out: &mut Vec<&'a Path>) {
             match u {
-                Undoable::Landed(p, _, Label::Copy | Label::Extract) => out.push(p),
+                Undoable::Landed(p, _, Label::Copy | Label::Extract | Label::Compress) => {
+                    out.push(p)
+                }
                 Undoable::Batch(_, items) => items.iter().for_each(|i| copies(i, out)),
                 _ => {}
             }
         }
         let mut out = Vec::new();
-        if matches!(self.label(), Some(Label::Copy | Label::Extract | Label::Shortcut)) {
+        if matches!(
+            self.label(),
+            Some(Label::Copy | Label::Extract | Label::Compress | Label::Shortcut)
+        ) {
             copies(self, &mut out);
         }
         out
@@ -545,6 +551,7 @@ impl Undoable {
             Undoable::Landed(path, landed, label) => {
                 let since = match (since, label) {
                     (Since::Copied, Label::Extract) => Since::Extracted,
+                    (Since::Copied, Label::Compress) => Since::Compressed,
                     (Since::Copied, Label::Restore) => Since::BinRestored,
                     _ => since,
                 };
@@ -736,12 +743,13 @@ impl Undoable {
     }
 
     /// The step a Redo's reversal recorded, as the entry it redid (`label`) records it: an item
-    /// put back from the bin is an extraction, a restored item or a new file again.
+    /// put back from the bin is an extraction, a zip made, a restored item or a new file again.
     fn redone_as(self, label: Option<Label>) -> Undoable {
         match (self, label) {
-            (Undoable::Landed(p, l, _), Some(label @ (Label::Extract | Label::Restore))) => {
-                Undoable::Landed(p, l, label)
-            }
+            (
+                Undoable::Landed(p, l, _),
+                Some(label @ (Label::Extract | Label::Compress | Label::Restore)),
+            ) => Undoable::Landed(p, l, label),
             (Undoable::Landed(p, ..), Some(Label::New)) => {
                 let id = item_id(&p);
                 Undoable::New(p, id)
@@ -1778,6 +1786,7 @@ fn unchanged(path: &Path, l: &Landed, since: Since) -> io::Result<()> {
 pub enum Since {
     Copied,
     Extracted,
+    Compressed,
     /// Undo put it back from the bin; Redo takes it away again.
     Restored,
     /// A Restore from the Recycle Bin put it over the file that held its name.
@@ -1807,6 +1816,7 @@ impl std::fmt::Display for Changed {
         let since = match self.since {
             Since::Copied => "copied",
             Since::Extracted => "extracted",
+            Since::Compressed => "compressed",
             Since::Restored => "restored",
             Since::BinRestored => "bin-restored",
             Since::Turned => "turned",
@@ -4262,12 +4272,13 @@ mod tests {
     fn redo_of_a_delete_trashes_it_again_and_redo_of_a_copy_or_new_file_puts_it_back() {
         let t = tempfile::tempdir().unwrap();
         let bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
-        let (deleted, copied, made) = (
+        let (deleted, copied, made, zipped) = (
             t.path().join("d.txt"),
             t.path().join("c.txt"),
             t.path().join("New Text Document.txt"),
+            t.path().join("d.zip"),
         );
-        for p in [&deleted, &copied, &made] {
+        for p in [&deleted, &copied, &made, &zipped] {
             fs::write(p, "x").unwrap();
         }
         let trashed = bins.trash(&deleted, None).unwrap();
@@ -4276,6 +4287,7 @@ mod tests {
             (Undoable::trashed(trashed), Label::Delete),
             (Undoable::Landed(copied.clone(), landed(&copied), Label::Copy), Label::Copy),
             (Undoable::New(made.clone(), item_id(&made)), Label::New),
+            (Undoable::Landed(zipped.clone(), landed(&zipped), Label::Compress), Label::Compress),
         ] {
             u.push(entry);
             u.undo_in(Some(&bins), false).unwrap().unwrap();
@@ -4283,8 +4295,8 @@ mod tests {
             u.redo_in(Some(&bins)).unwrap().unwrap();
             assert_eq!(u.label(), Some(label), "the redone entry is a {label:?} again");
         }
-        assert!(!deleted.exists() && copied.exists() && made.exists());
-        for gone in [&made, &copied] {
+        assert!(!deleted.exists() && copied.exists() && made.exists() && zipped.exists());
+        for gone in [&zipped, &made, &copied] {
             u.undo_in(Some(&bins), false).unwrap().unwrap();
             assert!(!gone.exists());
         }

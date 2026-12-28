@@ -155,6 +155,7 @@ fn the_undo_and_redo_rows_name_each_kind_of_action() {
         "Delete",
         "Copy",
         "Extract",
+        "Compress",
         "New",
         "Restore",
         "Rotate",

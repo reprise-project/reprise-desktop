@@ -599,7 +599,8 @@ fn extract_to_lands_a_zip_in_a_folder_named_after_it_and_selects_it() {
 }
 
 #[test]
-fn compress_to_names_the_zip_on_the_menu_and_selects_it() {
+fn compress_to_names_the_zip_on_the_menu_selects_it_and_is_a_step_for_undo() {
+    let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
     let tmp = tempfile::tempdir().expect("a temp dir");
     let d = tmp.path().join("Work");
     d.file("v1.2/sub/a.txt", "a");
@@ -624,7 +625,16 @@ fn compress_to_names_the_zip_on_the_menu_and_selects_it() {
     let listed =
         std::process::Command::new("bsdtar").arg("-tf").arg(&zip).output().expect("bsdtar runs");
     assert_eq!(String::from_utf8_lossy(&listed.stdout), "v1.2/\nv1.2/sub/\nv1.2/sub/a.txt\n");
-    assert_eq!(ex.selected_paths(), [zip]);
+    assert_eq!(ex.selected_paths(), std::array::from_ref(&zip));
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Compress));
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let Some(Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("Undo Compress asks what Delete of the zip asks")
+    };
+    assert_eq!(c.text, "Are you sure you want to send 'v1.2.zip' to the Recycle Bin?");
+    assert!(zip.exists(), "nothing goes before the answer");
     assert_eq!(
         Explorer::compress_label(&test_explorer(Place::Computer, &mut ctx)),
         None,
