@@ -14,7 +14,7 @@ pub const FORMATS: &str = "region_formats";
 pub const SYSTEM: &str = "region_system";
 const SYSTEM_TEXT: &str = "region_system_text";
 const SYSTEM_NOTE: &str = "region_system_note";
-const NOTE: &str = "region_note";
+pub(crate) const NOTE: &str = "region_note";
 
 /// Label id, value id, label.
 const SAMPLE_ROWS: [(&str, &str, Label); 6] = [
@@ -52,9 +52,10 @@ const COMBO_W: i32 = 250;
 const SAMPLE_Y: i32 = 138;
 const SAMPLE_DY: i32 = 18;
 const NOTE_Y: i32 = SAMPLE_Y + SAMPLE_ROWS.len() as i32 * SAMPLE_DY + 40;
+const NOTE_ROWS: i32 = 2;
 /// At the page's width at 100%; the form grows the note when larger text wraps it to more.
 const ADD_LOCALE_ROWS: i32 = 2;
-const SYSTEM_Y: i32 = NOTE_Y + (1 + ADD_LOCALE_ROWS) * LINE_H + 10;
+const SYSTEM_Y: i32 = NOTE_Y + (NOTE_ROWS + ADD_LOCALE_ROWS) * LINE_H + 10;
 const DROP_ROWS: usize = 12;
 
 /// The page before the locales are read: the combos greyed until [`show_choice`].
@@ -92,10 +93,11 @@ pub fn page(a: Area) -> Form {
         items.push(Item::label_at(id, VALUE_X, y, value_w, ""));
     }
     items.extend([
-        Item::lines_at(NOTE, X, NOTE_Y, a.w, &[&next_logon()]),
+        Item::lines(NOTE, Rect::new(X, NOTE_Y, a.w, NOTE_ROWS * LINE_H), &[&next_logon()])
+            .shrinks(),
         Item::lines(
             "region_add_locale_note",
-            Rect::new(X, NOTE_Y + LINE_H, a.w, ADD_LOCALE_ROWS * LINE_H),
+            Rect::new(X, NOTE_Y + NOTE_ROWS * LINE_H, a.w, ADD_LOCALE_ROWS * LINE_H),
             &[&tr!("regionpage-add-a-locale")],
         ),
         group(a, "region_system_group", SYSTEM_Y, 112, &tr!("regionpage-login-screen-new-users")),
@@ -259,12 +261,16 @@ pub fn show_system(
     page.set_text(SYSTEM_NOTE, &note);
 }
 
-pub fn show_note(page: &mut Form, written: bool) {
-    let note = match written {
+/// `translated` is whether Reprise has text in the picked language.
+pub fn show_note(page: &mut Form, written: bool, translated: bool) {
+    let mut note = vec![match written {
         true => applied_next_logon(),
         false => next_logon(),
-    };
-    page.set_lines(NOTE, &[note]);
+    }];
+    if !translated {
+        note.push(tr!("regionpage-no-text"));
+    }
+    page.set_lines(NOTE, &note);
 }
 
 /// With the longest texts, for the fit checks.
@@ -296,7 +302,7 @@ pub fn filled(a: Area) -> Form {
         may_set: true,
     };
     show_system(&mut p, &system, &locales, Some(&want), false);
-    show_note(&mut p, true);
+    show_note(&mut p, true, false);
     p.set_text(SYSTEM_NOTE, &no_localed());
     p
 }

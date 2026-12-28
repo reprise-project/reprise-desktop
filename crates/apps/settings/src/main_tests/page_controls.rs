@@ -630,6 +630,7 @@ fn region_ready(a: &mut SettingsApp, user: reprisefs::region::Choice, system_lan
             locale: vec![("LANG".into(), system_lang.into())],
             may_set: true,
         },
+        texts: Default::default(),
     });
     assert!(a.region_done());
 }
@@ -643,6 +644,7 @@ fn localed_unread_is_read_again_when_the_page_opens_again() {
         locales: Vec::new(),
         user: reprisefs::region::Choice { language: "en_US.UTF-8".into(), formats: None },
         system: System::Unread,
+        texts: Default::default(),
     });
     a.ensure_region();
     assert!(a.region_done());
@@ -661,15 +663,18 @@ fn localed_unread_is_read_again_when_the_page_opens_again() {
 
 #[test]
 fn ok_after_a_language_change_hides_the_sheet_until_accountsservice_has_it() {
-    use crate::regionpage::LANGUAGE;
+    use crate::regionpage::{LANGUAGE, NOTE};
     for started_again in [false, true] {
         let mut a = app("region-ok");
         a.region_conf = tmp("region-ok-conf").join("locale.conf");
         let english = reprisefs::region::Choice { language: "en_US.UTF-8".into(), formats: None };
         region_ready(&mut a, english, "en_US.UTF-8");
         let p = Page::RegionLanguage.index();
+        assert_eq!(a.sheet.pages[p].lines(NOTE).unwrap().len(), 1);
         a.sheet.pages[p].set_combo(LANGUAGE, 0);
         a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(LANGUAGE)));
+        let note = a.sheet.pages[p].lines(NOTE).unwrap();
+        assert_eq!(note[1], "Reprise has no text in this language and stays in English.");
         a.sheet_event(propsheet::Event::Ok);
         let mut ctx = test_ctx();
         assert!(!a.event(MAIN, Event::Blink, &mut ctx).quit, "OK waits for AccountsService");
