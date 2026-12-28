@@ -915,30 +915,61 @@ impl State {
         {
             return false;
         }
-        let holder = self.holder_in(front, w);
-        // Reprise itself asks for the password of a restart, say.
-        let reprise = i32::try_from(std::process::id()).ok();
-        let used = |pid: i32| {
-            self.process_takes_focus(Some(pid), holder)
-                || match self.turns.last_to() {
-                    Some(None) => Some(pid) == reprise,
-                    _ => self.turns.last_pid() == Some(pid),
-                }
-                || mapfocus::mounts_for_others(pid) && self.turns.just_pressed(now)
+        let Some(holder) = self.holder_in(front, w) else {
+            return false;
         };
         let asker = x.asked_by.as_ref();
         let pid = asker.and_then(|a| a.pid).and_then(|p| i32::try_from(p).ok());
         let app = asker.and_then(|a| a.app_id.as_deref());
+        // Reprise itself asks for the password of a restart, say.
+        let reprise =
+            self.turns.last_to() == Some(None) && pid == i32::try_from(std::process::id()).ok();
+        if reprise || pid.is_some_and(mapfocus::mounts_for_others) && self.turns.just_pressed(now) {
+            return false;
+        }
+        let last = self.turns.last_pid();
+        if x.app_id() == crate::keymonitor::ADMIN_PROMPT {
+            let in_use = |pid| {
+                let (lineage, session) = mapfocus::lineage(pid);
+                let started = mapfocus::peek_launch(&lineage, session, self.turns.count())
+                    .is_some_and(|l| !l.closed && self.launch_counts(&l));
+                let picked = (self.layers_shell.picked)
+                    .is_some_and(|(p, n)| lineage.contains(&p) && n == self.turns.count());
+                // Started from the terminal in front, it is another program once it draws windows.
+                let itself = app.is_none()
+                    && (self.drawing_ancestor(&lineage)).is_none_or(|d| holder.pid == Some(d));
+                let new = mapfocus::Arrival { lineage: &lineage, session, ..Default::default() };
+                let in_front = mapfocus::takes_focus(&new, Some(holder))
+                    || holder.pid.is_some_and(|f| mapfocus::serves_multiplexer(&lineage, f));
+                // The mount after an unlock, whose passphrase box closed.
+                let goes_on = mapfocus::asks_passphrases(pid)
+                    && last.is_some_and(|l| l == own || l == pid)
+                    && self.password_typed_at(pid).is_some();
+                started || picked || itself && in_front || goes_on
+            };
+            return !(pid.is_some_and(in_use)
+                || app.is_some_and(|app| self.shows_app(front, app, false)));
+        }
+        let used = |pid| self.process_takes_focus(Some(pid), Some(holder)) || last == Some(pid);
         // The pid of a Flatpak's request is its bus proxy's, which hears no input. The question
         // about the background has none, as no program asks it.
         let heard = |app| {
             let last = self.turns.last_to().flatten().filter(|_| pid.is_some());
             last.is_some_and(|c| self.program_of(c).runs_as(None, Some(app)))
         };
-        // reprise-polkit names only a Flatpak, and any host window can state its app id.
-        let by_entry = x.app_id() != crate::keymonitor::ADMIN_PROMPT;
         !([Some(own), pid].into_iter().flatten().any(used)
-            || app.is_some_and(|app| self.shows_app(front, app, by_entry) || heard(app)))
+            || app.is_some_and(|app| self.shows_app(front, app, true) || heard(app)))
+    }
+
+    /// The first process of `lineage` with an X11 window or a Wayland connection, which stays when
+    /// its windows close.
+    fn drawing_ancestor(&self, lineage: &[i32]) -> Option<i32> {
+        let mut clients = Vec::new();
+        self.dh.backend_handle().with_all_clients(|c| clients.push(c));
+        let x11 = self.windows.iter().filter_map(Window::x11_live_pid);
+        let drawing: Vec<i32> =
+            clients.iter().filter_map(|c| self.pid_of_client(c)).chain(x11).collect();
+        lineage.iter().copied().find(|p| drawing.contains(p))
     }
 
     /// Whether the location prompt for `app` gets no keyboard: the user types into another program.

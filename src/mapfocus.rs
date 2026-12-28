@@ -32,6 +32,8 @@ pub struct Launch {
     /// The activation token the start was handed. An X11 window that presents it as its startup
     /// id is the start's, whatever its process descends from.
     pub token: Option<String>,
+    /// Its window closed or hid with the keyboard ([`give_back`]).
+    pub closed: bool,
 }
 
 /// Every launch still within `LAUNCH_GRACE` that has not mapped a window.
@@ -51,8 +53,8 @@ pub fn grant_on(pid: i32, turns: u64, output: Option<String>, token: Option<Stri
     }
     let mut v = lock(&LAUNCHES);
     let now = Instant::now();
-    v.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE);
-    v.push(Launch { pid, at: now, turns, output, token });
+    v.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE && !(l.closed && l.pid == pid));
+    v.push(Launch { pid, at: now, turns, output, token, closed: false });
 }
 
 impl Launch {
@@ -1177,14 +1179,15 @@ mod tests {
     #[test]
     fn a_launch_is_taken_by_its_first_window_only() {
         let t0 = Instant::now();
-        let mut v = vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None }];
+        let mut v =
+            vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None, closed: false }];
         assert_eq!(
             take_launch(&mut v, &[43, 42], None, None, 0, t0),
-            Some(Launch { pid: 42, at: t0, turns: 0, output: None, token: None }),
+            Some(Launch { pid: 42, at: t0, turns: 0, output: None, token: None, closed: false }),
             "the child matches"
         );
         assert_eq!(take_launch(&mut v, &[44, 42], None, None, 0, t0), None, "taken already");
-        v.push(Launch { pid: 42, at: t0, turns: 0, output: None, token: None });
+        v.push(Launch { pid: 42, at: t0, turns: 0, output: None, token: None, closed: false });
         assert!(take_launch(&mut v, &[43, 1], Some(42), None, 0, t0).is_some(), "by its session");
     }
 
@@ -1196,6 +1199,7 @@ mod tests {
             turns: 0,
             output: None,
             token: Some("id".into()),
+            closed: false,
         };
         assert!(launch(Duration::ZERO).token_live("id"));
         assert!(!launch(Duration::ZERO).token_live("other"));
@@ -1225,6 +1229,7 @@ mod tests {
             turns: 0,
             output: None,
             token: Some("id".into()),
+            closed: false,
         };
         let left = |lineage: &[i32], session| launch.clone().left_by(lineage, session).pid;
         assert_eq!(left(&[70, 7], Some(7)), 70, "by the id alone");
@@ -1236,7 +1241,8 @@ mod tests {
     #[test]
     fn a_launch_expires_after_the_grace() {
         let t0 = Instant::now();
-        let mut v = vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None }];
+        let mut v =
+            vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None, closed: false }];
         let late = t0 + LAUNCH_GRACE;
         assert_eq!(take_launch(&mut v, &[42], None, None, 0, late), None);
         assert!(v.is_empty());
@@ -1245,7 +1251,7 @@ mod tests {
     #[test]
     fn a_launch_is_taken_only_while_the_turns_are_unchanged() {
         let t0 = Instant::now();
-        let launch = Launch { pid: 42, at: t0, turns: 3, output: None, token: None };
+        let launch = Launch { pid: 42, at: t0, turns: 3, output: None, token: None, closed: false };
         let mut v = vec![launch.clone()];
         assert_eq!(take_launch(&mut v, &[42], None, None, 3, t0), Some(launch.clone()));
         for lineage in [&[42][..], &[43, 42]] {
