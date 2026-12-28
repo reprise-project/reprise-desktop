@@ -6,6 +6,7 @@
 use crate::compositor::State;
 use crate::dirwatch::{DirWatch, JobWatch, Want, coming};
 use inotify::WatchMask;
+use reprisefs::props::Defaults;
 use smithay::reexports::calloop::RegistrationToken;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -96,8 +97,15 @@ fn wants(dirs: &[PathBuf]) -> Vec<Want> {
 
 pub fn setup(state: &mut State) {
     state.spawn_fs_job(|| {
-        let tools = Tools::find();
-        Box::new(move |state: &mut State| state.apps_watch.tools = tools)
+        let (tools, lists) = (Tools::find(), Defaults::try_read());
+        Box::new(move |state: &mut State| {
+            state.apps_watch.tools = tools;
+            if let Some(lists) = lists {
+                state.launches.find_browser(&lists, &state.app_index);
+            }
+            // The scan at start calls no `indexed`.
+            state.decode_start_icons();
+        })
     });
     rescan_when_links_answer(state);
     let watch = DirWatch::on_loop(&state.handle, |state| {
@@ -240,12 +248,15 @@ fn rescan(state: &mut State) {
         let uninstall = crate::startmenu::uninstall_offers(&files);
         let providers =
             reprisefs::searchproviders::scan(&reprisefs::searchproviders::default_dirs());
-        let tools = Tools::find();
+        let (tools, lists) = (Tools::find(), Defaults::try_read());
         Box::new(move |state: &mut State| {
             log::info!("app index rescanned ({} entries)", apps.len());
             state.app_files = files;
             state.app_uninstall = uninstall;
             state.search_providers = providers;
+            if let Some(lists) = lists {
+                state.launches.find_browser(&lists, &apps);
+            }
             indexed(state, apps);
             let w = &mut state.apps_watch;
             w.tools = tools;
@@ -267,6 +278,7 @@ pub(crate) fn indexed(state: &mut State, apps: Vec<reprisefs::apps::AppEntry>) {
     state.session.owe();
     state.launcher_index_changed();
     state.start_panel_index_changed();
+    state.decode_start_icons();
     state.redraw_taskbars();
     state.apps_watch.unindexed = false;
     crate::session::wait_ended(state);

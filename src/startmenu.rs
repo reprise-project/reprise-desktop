@@ -21,6 +21,18 @@ impl State {
         }
     }
 
+    /// Has the icons that Start opens with decoded, so that its first opening shows no blank rows.
+    pub(crate) fn decode_start_icons(&mut self) {
+        let outputs: Vec<_> = self.bars.iter().map(|b| b.output.clone()).collect();
+        for output in outputs {
+            let scale = self.draw_scale_at(Some(&output));
+            match self.config.startmenu_style {
+                Interface::Classic => self.want_start_menu_icons(scale),
+                Interface::Blue | Interface::Glass => self.want_start_panel_icons(scale),
+            }
+        }
+    }
+
     /// The keyboard way in: the Super tap and the `start_menu` action.
     pub fn toggle_start_from_keys(&mut self) {
         // Opening: an auto-hidden bar heads out first, so the menu or the Start panel docks on it.
