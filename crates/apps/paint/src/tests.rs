@@ -1194,9 +1194,8 @@ fn resize_keeps_the_proportions_and_takes_pixels() {
     p.doc.img = Bitmap::new(400, 300, WHITE);
     p.open_dialog(dialogs::Kind::Stretch);
     let field = |p: &Paint, id: &str| p.dialog.as_ref().unwrap().1.edit_text(id).to_string();
-    p.event(DIALOG, alt('h'), &mut ctx);
     retype(&mut p, &mut ctx, "50");
-    assert_eq!(field(&p, "resize-v"), "50", "Vertical follows in percent");
+    assert_eq!(field(&p, "resize-v"), "50", "Horizontal opens with the keyboard, Vertical follows");
 
     p.event(DIALOG, alt('i'), &mut ctx);
     assert_eq!(

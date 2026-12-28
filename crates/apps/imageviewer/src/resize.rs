@@ -30,7 +30,7 @@ pub(crate) fn form() -> Form {
         Item::push_button(OK, w - 2 * BUTTON_W - 14, y, &reprisekit::kit_tr!("ok")).default(),
     );
     items.push(Item::push_button(CANCEL, w - BUTTON_W - 8, y, &reprisekit::kit_tr!("cancel")));
-    Form::new(items)
+    Form::new(items).opening_on(resizeform::H)
 }
 
 /// Resize's fields and the picture they were opened on, which OK resizes.

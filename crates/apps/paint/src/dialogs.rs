@@ -145,7 +145,9 @@ pub fn stretch_form() -> Form {
         &tr!("stretch-degrees"),
     ));
     items.extend(buttons(Kind::Stretch.client(), false));
-    Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |_, _| Kind::Stretch.client()))
+    Form::new(items)
+        .fits(FormScroll::new(&[OK, CANCEL], |_, _| Kind::Stretch.client()))
+        .opening_on(resizeform::H)
 }
 
 pub fn flip_form() -> Form {
