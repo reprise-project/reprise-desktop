@@ -33,6 +33,8 @@ pub struct Item {
     pub on_window: bool,
     /// See [`Item::live`].
     pub live: bool,
+    /// See [`super::Form::tell_anew`].
+    pub told: u32,
     /// See [`Item::calc_key`].
     pub calc_key: Option<CalcKey>,
     /// Drawn as the look's round Back button, its label only its name. Alt+Left and Backspace
@@ -83,6 +85,7 @@ impl Item {
             grows: false,
             on_window: false,
             live: false,
+            told: 0,
             calc_key: None,
             nav_back: false,
             shield: false,

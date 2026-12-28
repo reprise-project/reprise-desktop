@@ -1,6 +1,6 @@
 //! The dialogs that create, change and remove your Remote Desktop password.
 
-use repriseapp::keys::show_caps_note;
+use repriseapp::keys::{Retyped, show_caps_note};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, Form, Item, OK};
 use reprisekit::controls::formscroll::FormScroll;
@@ -42,6 +42,7 @@ pub struct RdPasswordDialog {
     pub action: Action,
     /// Tells this dialog's replies from those of a dialog closed before it.
     pub generation: u64,
+    retyped: Retyped,
     waiting: bool,
 }
 
@@ -100,7 +101,8 @@ impl RdPasswordDialog {
         let fit = FormScroll::new(&KEPT, |form, _| (W, height(form)));
         let mut form = Form::new(items).fits(fit);
         form.focus_id(LOGIN);
-        RdPasswordDialog { form, action, generation, waiting: false }
+        let retyped = Retyped::new(NEW, CONFIRM);
+        RdPasswordDialog { form, action, generation, retyped, waiting: false }
     }
 
     pub fn title(&self) -> String {
@@ -123,8 +125,7 @@ impl RdPasswordDialog {
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
             form::Event::Changed(_) => {
-                let hint = self.hint();
-                self.form.set_text(WHY, &hint);
+                self.tell(ev);
                 self.follow();
                 Outcome::Redraw
             }
@@ -135,10 +136,10 @@ impl RdPasswordDialog {
                     self.follow();
                     Outcome::Send(req)
                 }
-                None => Outcome::None,
+                None => self.moved(ev),
             },
             form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
-            form::Event::Redraw => Outcome::Redraw,
+            form::Event::Redraw => self.moved(ev),
             _ => Outcome::None,
         }
     }
@@ -188,16 +189,22 @@ impl RdPasswordDialog {
         }
     }
 
-    /// Why the new password typed so far keeps OK greyed; empty while its fields are.
-    fn hint(&self) -> String {
-        let (new, confirm) = (self.form.edit_text(NEW), self.form.edit_text(CONFIRM));
-        if !new.is_empty() && new.chars().count() < MIN_REMOTE_PASSWORD {
-            refusal_text(AccountRefusal::TooShort)
-        } else if !confirm.is_empty() && new != confirm {
-            tr!("rdpassword-differ")
-        } else {
-            String::new()
+    /// After an event that changed no field. With the same password twice a refusal may stand there.
+    fn moved(&mut self, ev: form::Event) -> Outcome {
+        if self.form.edit_text(NEW) != self.form.edit_text(CONFIRM) {
+            self.tell(ev);
         }
+        Outcome::Redraw
+    }
+
+    /// Says why the new password typed so far keeps OK greyed.
+    fn tell(&mut self, ev: form::Event) {
+        let new = self.form.edit_text(NEW);
+        let why = match !new.is_empty() && new.chars().count() < MIN_REMOTE_PASSWORD {
+            true => refusal_text(AccountRefusal::TooShort),
+            false => String::new(),
+        };
+        self.retyped.follow(&mut self.form, ev, WHY, why, tr!("rdpassword-differ"));
     }
 
     fn request(&self) -> Option<AccountRequest> {
@@ -235,7 +242,7 @@ mod tests {
         type_into(&mut d, NEW, "swordfish12");
         type_into(&mut d, CONFIRM, "swordfish12");
         assert_eq!(d.form.enabled(OK), Some(false), "11 characters");
-        assert!(matches!(d.event(form::Event::Default), Outcome::None));
+        assert!(matches!(d.event(form::Event::Default), Outcome::Redraw));
         type_into(&mut d, NEW, "é");
         assert_eq!(d.form.enabled(OK), Some(false), "the two differ");
         type_into(&mut d, CONFIRM, "é");
@@ -251,7 +258,7 @@ mod tests {
             _ => panic!("OK sends the request"),
         }
         assert_eq!(d.form.enabled(OK), Some(false), "greyed while the request is out");
-        assert!(matches!(d.event(form::Event::Default), Outcome::None));
+        assert!(matches!(d.event(form::Event::Default), Outcome::Redraw));
         d.refused(AccountRefusal::TooCommon);
         assert_eq!(d.why(), "That password is too common. Use another.");
         assert_eq!(d.form.edit_text(NEW), "");
@@ -277,9 +284,14 @@ mod tests {
         assert_eq!(d.why(), SHORT);
         type_into(&mut d, CONFIRM, "swordfish12");
         assert_eq!(d.why(), SHORT, "short twice");
-        type_into(&mut d, NEW, "3");
+        type_into(&mut d, NEW, "34");
         assert_eq!(d.why(), DIFFER);
         type_into(&mut d, CONFIRM, "3");
+        assert_eq!(d.why(), "", "it may still become the same");
+        let ev = d.form.key(form::Key::Tab { back: true });
+        d.event(ev);
+        assert_eq!(d.why(), DIFFER, "left too short");
+        type_into(&mut d, CONFIRM, "4");
         assert_eq!(d.why(), "");
         assert_eq!(d.form.enabled(OK), Some(true));
         d.refused(AccountRefusal::WrongPassword);

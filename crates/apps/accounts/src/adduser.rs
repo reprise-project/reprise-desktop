@@ -1,6 +1,6 @@
 //! The box behind Add...: Create stays greyed until the fields hold together.
 
-use repriseapp::keys::show_caps_note;
+use repriseapp::keys::{Retyped, show_caps_note};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, CANCEL, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
@@ -55,6 +55,7 @@ pub struct AddUser {
     pub fit: FormScroll,
     taken: Vec<String>,
     login_edited: bool,
+    retyped: Retyped,
     busy: bool,
 }
 
@@ -156,10 +157,11 @@ impl AddUser {
             fit: FormScroll::new(&[CREATE, CANCEL], lay),
             taken,
             login_edited: false,
+            retyped: Retyped::new(PASSWORD, CONFIRM),
             busy: false,
         };
         d.form.focus_id(FULL);
-        d.sync();
+        d.sync(form::Event::None);
         d
     }
 
@@ -171,6 +173,7 @@ impl AddUser {
         self.form.checked(AT_LOGIN) == Some(true)
     }
 
+    /// What keeps Create greyed, but for two passwords that differ.
     pub fn problem(&self) -> Option<String> {
         if self.text(FULL).contains([':', ',']) {
             return Some(tr!("props-name-chars"));
@@ -178,20 +181,19 @@ impl AddUser {
         if let Some(p) = login_problem(self.text(LOGIN), &self.taken) {
             return Some(p);
         }
-        if self.text(PASSWORD).is_empty() {
-            Some(tr!("add-account-type-password"))
-        } else if self.text(PASSWORD) != self.text(CONFIRM) {
-            Some(tr!("add-account-passwords-differ"))
-        } else {
-            None
-        }
+        self.text(PASSWORD).is_empty().then(|| tr!("add-account-type-password"))
     }
 
-    fn sync(&mut self) {
-        let problem = self.problem();
+    fn ready(&self) -> bool {
+        self.problem().is_none() && self.text(PASSWORD) == self.text(CONFIRM) && !self.busy
+    }
+
+    fn sync(&mut self, ev: form::Event) {
         let typed = !self.text(FULL).is_empty() || !self.text(LOGIN).is_empty();
-        self.form.set_text(HINT, if typed { problem.as_deref().unwrap_or("") } else { "" });
-        self.form.set_enabled(CREATE, problem.is_none() && !self.busy);
+        let why = self.problem().filter(|_| typed).unwrap_or_default();
+        let differs = if typed { tr!("add-account-passwords-differ") } else { String::new() };
+        self.retyped.follow(&mut self.form, ev, HINT, why, differs);
+        self.form.set_enabled(CREATE, self.ready());
     }
 
     pub fn show_caps_lock(&mut self, on: bool) {
@@ -209,12 +211,12 @@ impl AddUser {
 
     pub fn set_busy(&mut self, busy: bool) {
         self.busy = busy;
-        self.sync();
+        self.sync(form::Event::None);
     }
 
     pub fn set_taken(&mut self, taken: Vec<String>) {
         self.taken = taken;
-        self.sync();
+        self.sync(form::Event::None);
     }
 
     fn fill_login(&mut self) {
@@ -231,21 +233,18 @@ impl AddUser {
         match ev {
             form::Event::Changed(FULL) => {
                 self.fill_login();
-                self.sync();
+                self.sync(ev);
                 Outcome::Redraw
             }
             form::Event::Changed(LOGIN) => {
                 self.login_edited = true;
-                self.sync();
-                Outcome::Redraw
-            }
-            form::Event::Changed(_) => {
-                self.sync();
+                self.sync(ev);
                 Outcome::Redraw
             }
             form::Event::Pressed(CREATE) | form::Event::Default => {
-                if self.problem().is_some() || self.busy {
-                    return Outcome::None;
+                if !self.ready() {
+                    self.sync(ev);
+                    return Outcome::Redraw;
                 }
                 Outcome::Create(Op::Create {
                     login: self.text(LOGIN).to_string(),
@@ -257,7 +256,10 @@ impl AddUser {
             }
             form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
             form::Event::None => Outcome::None,
-            _ => Outcome::Redraw,
+            form::Event::Changed(_) | form::Event::Redraw | form::Event::Pressed(_) => {
+                self.sync(ev);
+                Outcome::Redraw
+            }
         }
     }
 }
@@ -459,8 +461,10 @@ mod tests {
         assert_eq!(d.text(LOGIN), "sam");
         assert_eq!(d.problem().as_deref(), Some("Type a password for the account."));
         type_into(&mut d, PASSWORD, "pw12345!");
+        assert_eq!(d.form.label(HINT), Some(""), "it was not typed again yet");
+        assert_eq!(d.form.enabled(CREATE), Some(false));
         type_into(&mut d, CONFIRM, "pw12345?");
-        assert_eq!(d.problem().as_deref(), Some("The passwords do not match."));
+        assert_eq!(d.form.label(HINT), Some("The passwords do not match."));
         if let Some(edit) = d.form.edit_mut(CONFIRM) {
             edit.wipe();
         }
@@ -486,7 +490,7 @@ mod tests {
         type_into(&mut d, CONFIRM, "pw12345!");
         d.set_busy(true);
         assert_eq!(d.form.enabled(CREATE), Some(false));
-        assert_eq!(d.event(form::Event::Default), Outcome::None);
+        assert_eq!(d.event(form::Event::Default), Outcome::Redraw);
         d.set_busy(false);
         assert_eq!(d.form.enabled(CREATE), Some(true));
         d.set_taken(vec!["sam".into()]);
@@ -533,7 +537,7 @@ mod tests {
         tick(&mut d, ADMIN);
         assert_eq!(d.problem().as_deref(), Some("Type a password for the account."));
         assert_eq!(d.form.enabled(CREATE), Some(false));
-        assert_eq!(d.event(form::Event::Default), Outcome::None);
+        assert_eq!(d.event(form::Event::Default), Outcome::Redraw);
         type_into(&mut d, PASSWORD, "first-pw1");
         type_into(&mut d, CONFIRM, "first-pw1");
         assert_eq!(
