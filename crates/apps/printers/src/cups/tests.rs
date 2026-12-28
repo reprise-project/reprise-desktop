@@ -52,7 +52,9 @@ fn a_printing_printer_shows_its_state_message_after_the_word() {
         ]))
     };
     assert_eq!(printing(UNREACHABLE).status_word(), format!("Printing: {UNREACHABLE}"));
-    assert_eq!(printing("").status_word(), "Printing");
+    for bare in ["", "Printing."] {
+        assert_eq!(printing(bare).status_word(), "Printing", "{bare:?}");
+    }
     assert_eq!(
         printing("Waiting\n for   the\tprinter.").status_word(),
         "Printing: Waiting for the printer.",

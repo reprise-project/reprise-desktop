@@ -427,10 +427,12 @@ fn queue_of(uri: &str) -> Option<String> {
     (!name.is_empty() && !name.contains('/')).then_some(name)
 }
 
-/// Empty for the bare "Paused" cupsd writes when a printer is stopped without a reason.
+/// Empty for one that only names the state: the "Paused" cupsd writes when a printer is stopped
+/// without a reason, or the "Printing." of a driverless one.
 pub fn state_message(g: &ipp::Group) -> String {
     let message = g.string("printer-state-message");
-    match message.eq_ignore_ascii_case("paused") {
+    let word = message.trim_end_matches('.').to_ascii_lowercase();
+    match matches!(&*word, "paused" | "printing") {
         true => String::new(),
         false => message,
     }
