@@ -307,25 +307,29 @@ fn units(cgroup: &str) -> impl Iterator<Item = &str> {
     cgroup.lines().map(|l| l.rsplit('/').next().unwrap_or(""))
 }
 
-/// The app of a cgroup v2 line that puts the process right in a Flatpak scope of a user manager's
-/// app.slice: `0::/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/app-flatpak-…`.
+/// The app of a cgroup v2 line that puts the process right in a Flatpak scope in a user manager's
+/// app.slice, or since systemd 263 in that app's own `app-<app id>.slice` there.
 fn user_flatpak_scope_app(line: &str) -> Option<String> {
     let rest = line.strip_prefix("0::/user.slice/user-")?;
     let (uid, rest) = rest.split_once(".slice/user@")?;
-    let (manager, unit) = rest.split_once(".service/app.slice/")?;
+    let (manager, path) = rest.split_once(".service/app.slice/")?;
     let uid_ok = !uid.is_empty() && uid.bytes().all(|b| b.is_ascii_digit()) && uid == manager;
-    if !uid_ok || unit.contains('/') {
-        return None;
-    }
-    flatpak_scope_app(unit)
+    let (slice, unit) = path.rsplit_once('/').map_or((None, path), |(s, u)| (Some(s), u));
+    let app = flatpak_scope_app(unit)?;
+    let own = |slice: &str| {
+        let named = slice.strip_prefix("app-").and_then(|s| s.strip_suffix(".slice"));
+        named.is_some_and(|id| crate::services::unescape(id) == app)
+    };
+    (uid_ok && slice.is_none_or(own)).then_some(app)
 }
 
-/// The app id in the scope Flatpak runs an app in, `app-flatpak-<app id>-<pid>.scope`.
+/// The app id in the scope Flatpak runs an app in, `app-flatpak-<app id>-<pid>.scope`, which
+/// writes a `-` in the id as `\x2d`.
 pub(crate) fn flatpak_scope_app(unit: &str) -> Option<String> {
     let named = unit.strip_prefix("app-flatpak-")?.strip_suffix(".scope")?;
     let (app, pid) = named.rsplit_once('-')?;
     let pid = !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit());
-    (pid && !app.is_empty()).then(|| app.to_string())
+    (pid && !app.is_empty()).then(|| crate::services::unescape(app))
 }
 
 /// `<snap>_<app>` from a snap's AppArmor label, `snap.<snap>.<app> (enforce)`.
@@ -971,7 +975,7 @@ pub(crate) mod tests {
         let flatpak = |id: Option<&str>| Placement::Flatpak { app_id: id.map(Into::into) };
         let snapped = |id: Option<&str>| Placement::Snap { app_id: id.map(Into::into) };
         let host = Placement::Host { desktop_id: None };
-        let in_flatpak = format!("{USER}/app-flatpak-org.example.my-app-12345.scope\n");
+        let in_flatpak = format!("{USER}/app-flatpak-org.example.my\\x2dapp-12345.scope\n");
         let snap = format!("{USER}/snap.code.code-0f3a9c1e-2b4d-4e8a-9c2f-1d2e3f4a5b6c.scope\n");
         let foot = format!("{USER}/app-reprise-foot-3.scope\n");
         let enforce = Some("snap.code.code-insiders (enforce)\n");
@@ -1041,11 +1045,14 @@ pub(crate) mod tests {
         let shows = Some(Some(pass.as_str()));
         let unit = "app-flatpak-org.example.Pass-4242.scope";
         let scope = format!("{USER}/{unit}\n");
+        let in_slice = |app: &str| format!("{USER}/app-{app}.slice/{unit}\n");
         let enforce = Some("snap.code.code (enforce)\n");
         let complain = Some("snap.code.code (complain)\n");
         let another_users = "0::/user.slice/user-1000.slice/user@1001.service/app.slice";
         for (name, info, cgroup, label, namespaced, granted) in [
             ("a Flatpak in its scope", shows, scope.clone(), None, true, true),
+            ("in its app's slice", shows, in_slice("org.example.Pass"), None, true, true),
+            ("in another app's slice", shows, in_slice("org.example.Other"), None, true, false),
             ("a hidden root", None, scope.clone(), None, true, false),
             (
                 "a .flatpak-info outside a Flatpak scope",
