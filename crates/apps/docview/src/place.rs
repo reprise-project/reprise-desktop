@@ -69,7 +69,7 @@ impl Store {
     }
 
     pub(crate) fn bars(&self) -> Bars {
-        repriseconf::statefile::load::<Places>(&self.file).view
+        repriseconf::statefile::load::<Places>(&self.file).unwrap_or_default().view
     }
 
     pub(crate) fn keep_bars(&self, was: Bars, now: Bars) {
@@ -90,7 +90,7 @@ impl Store {
     }
 
     pub(crate) fn find(&self, key: &Key) -> Option<(usize, Zoom)> {
-        let places: Places = repriseconf::statefile::load(&self.file);
+        let places: Places = repriseconf::statefile::load(&self.file).unwrap_or_default();
         let p = (places.doc.into_iter()).find(|p| p.path == key.path && p.size == key.size)?;
         let zoom = match p.zoom {
             Zoom::Ratio(r) if !(r.is_finite() && r > 0.0) => Zoom::Width,
@@ -100,7 +100,7 @@ impl Store {
     }
 
     fn holds(&self, key: &Key) -> bool {
-        let places: Places = repriseconf::statefile::load(&self.file);
+        let places: Places = repriseconf::statefile::load(&self.file).unwrap_or_default();
         places.doc.iter().any(|p| p.path == key.path)
     }
 
@@ -150,7 +150,7 @@ pub(crate) mod tests {
     }
 
     fn kept(s: &Store) -> Vec<String> {
-        let places: Places = repriseconf::statefile::load(&s.file);
+        let places: Places = repriseconf::statefile::load(&s.file).unwrap();
         places.doc.into_iter().map(|p| p.path).collect()
     }
 

@@ -88,7 +88,7 @@ pub(crate) struct Slides {
 
 impl Slides {
     pub(crate) fn restore(&mut self, state: PathBuf) {
-        self.kept = repriseconf::statefile::load(&state);
+        self.kept = repriseconf::statefile::load(&state).unwrap_or_default();
         self.state = Some(state);
     }
 

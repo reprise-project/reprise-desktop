@@ -44,16 +44,17 @@ pub fn path(name: &str) -> PathBuf {
     reprisexdg::state_home().unwrap_or_default().join("reprise").join(format!("{name}.toml"))
 }
 
-/// The state in `path`: the default when the file can't be read, and, with a warning, when it
-/// doesn't parse.
-pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return T::default();
+/// The state in `path`: the default when there is no file or, with a warning, one that does not
+/// parse. After an error, logged here, [`save_changes`] from the default keeps what the file holds.
+pub fn load<T: DeserializeOwned + Default>(path: &Path) -> std::io::Result<T> {
+    let bytes = match std::fs::read(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
+        read => read.inspect_err(|e| log::warn!("{}: {e}", path.display()))?,
     };
-    toml::from_str(&text).unwrap_or_else(|e| {
+    Ok(toml::from_slice(&bytes).unwrap_or_else(|e| {
         log::warn!("{}: ignoring the state: {e}", path.display());
         T::default()
-    })
+    }))
 }
 
 /// `text`, which [`crate::edit_or_reset`] took from `path`. None when it does not read, once
@@ -204,12 +205,35 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("repriseconf-state-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("reprise").join("kept.toml");
-        assert_eq!(load::<Kept>(&path), Kept::default(), "no file yet");
+        assert_eq!(load::<Kept>(&path).unwrap(), Kept::default(), "no file yet");
         let kept = Kept { on: true, n: 3 };
         save(&path, &kept);
-        assert_eq!(load::<Kept>(&path), kept);
-        std::fs::write(&path, "n = \"three\"\n").unwrap();
-        assert_eq!(load::<Kept>(&path), Kept::default(), "a bad file is ignored");
+        assert_eq!(load::<Kept>(&path).unwrap(), kept);
+        for bad in [&b"n = \"three\"\n"[..], b"n = 3 # \xff\n"] {
+            std::fs::write(&path, bad).unwrap();
+            assert_eq!(load::<Kept>(&path).unwrap(), Kept::default(), "a bad file is ignored");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_that_was_not_read_keeps_what_it_holds_beside_a_later_change() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("repriseconf-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("kept.toml");
+        save(&path, &Kept { on: false, n: 3 });
+        let mode = |mode| {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        mode(0o000);
+        let read = load::<Kept>(&path);
+        assert_eq!(read.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+        let (base, now) = (Kept::default(), Kept { on: true, ..Kept::default() });
+        assert!(!save_changes(&path, &base, &now), "nothing goes over it");
+        mode(0o600);
+        assert!(save_changes(&path, &base, &now));
+        assert_eq!(load::<Kept>(&path).unwrap(), Kept { on: true, n: 3 });
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -245,17 +269,17 @@ mod tests {
             size: (640, 480),
             open: [("Tasks".into(), false)].into(),
         };
-        assert_eq!(load::<Shared>(&path), want);
+        assert_eq!(load::<Shared>(&path).unwrap(), want);
         std::fs::write(&path, "mode = [").unwrap();
         assert!(save_changes(&path, &base, &a));
-        assert_eq!(load::<Shared>(&path), a, "a broken file is replaced");
+        assert_eq!(load::<Shared>(&path).unwrap(), a, "a broken file is replaced");
         let kept = |copy: &str| std::fs::read_to_string(dir.join(copy)).unwrap();
         assert_eq!(kept("shared.toml.bad"), "mode = [");
         let wrong = "mode = \"tiles\"\nsize = \"big\"\n";
         std::fs::write(&path, wrong).unwrap();
-        assert_eq!(load::<Shared>(&path), Shared::default(), "a wrong type reads nothing");
+        assert_eq!(load::<Shared>(&path).unwrap(), Shared::default(), "a wrong type reads nothing");
         save_changes(&path, &base, &a);
-        assert_eq!(load::<Shared>(&path), a, "a file with a wrong type is replaced");
+        assert_eq!(load::<Shared>(&path).unwrap(), a, "a file with a wrong type is replaced");
         assert_eq!(kept("shared.toml.bad-2"), wrong);
         let _ = std::fs::remove_dir_all(&dir);
     }

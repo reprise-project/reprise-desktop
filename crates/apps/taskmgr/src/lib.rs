@@ -793,7 +793,7 @@ impl TaskMgr {
     }
 
     pub fn restore(&mut self, path: PathBuf) {
-        let s: State = repriseconf::statefile::load(&path);
+        let s: State = repriseconf::statefile::load(&path).unwrap_or_default();
         self.on_top = s.on_top;
         self.speed = s.speed;
         self.per_core = s.per_core;
