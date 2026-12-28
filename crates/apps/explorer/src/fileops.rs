@@ -680,8 +680,9 @@ impl Explorer {
     /// View as a slide show, in the Image Viewer: the pictures picked when there are several, else
     /// what the search found, else the folder. Without a sort (grouped) the viewer walks by name.
     pub(crate) fn slide_show(&self) -> Reply {
-        let is_picture =
-            |it: &&reprisefs::listing::Item| !it.is_dir && repriseapp::decode::is_image(&it.path);
+        let is_picture = |it: &&reprisefs::listing::Item| {
+            !it.is_dir && repriseapp::decode::is_viewable(&it.path)
+        };
         let mut pictures = self.items.iter().filter(is_picture);
         let picked = self.picked().map(|(_, it)| it).filter(is_picture);
         let picked: Vec<&Path> = picked.map(|it| it.path.as_path()).collect();

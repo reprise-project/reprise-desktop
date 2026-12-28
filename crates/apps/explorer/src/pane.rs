@@ -477,7 +477,8 @@ impl Explorer {
         let paints =
             |i| self.items.get(i).and_then(crate::fileops::editor_of) == Some(Editor::Paint);
         Some(Pictures {
-            any: (self.items.iter()).any(|it| !it.is_dir && repriseapp::decode::is_image(&it.path)),
+            any: (self.items.iter())
+                .any(|it| !it.is_dir && repriseapp::decode::is_viewable(&it.path)),
             background: one.is_some_and(|i| self.offers_background(i)),
             edit: one.is_some_and(|i| paints(i) && self.offers_edit(i)),
         })
@@ -949,7 +950,7 @@ mod tests {
     #[test]
     fn the_pictures_folders_pane_follows_the_picked_pictures() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        for name in ["a.png", "b.gif", "notes.txt"] {
+        for name in ["a.png", "b.gif", "c.heic", "notes.txt"] {
             std::fs::write(dir.path().join(name), "x").expect("write");
         }
         let (mut ctx, mut ex) = folder_window(dir.path());
@@ -982,11 +983,11 @@ mod tests {
         let argv = |ex: &Explorer| -> Vec<String> {
             (ex.slide_show().spawn[0].iter()).map(|a| a.to_string_lossy().into_owned()).collect()
         };
-        let first = dir.path().join("a.png");
         assert_eq!(argv(&ex)[..2], ["reprise-imageviewer", "--slideshow"]);
         let (a, b) = (at(&ex, "a.png"), at(&ex, "b.gif"));
-        let picked = [first.display().to_string(), dir.path().join("b.gif").display().to_string()];
-        assert_eq!(argv(&ex)[2..], [&*picked[0], "--found", &*picked[0], &*picked[1]]);
+        let picked = ["a.png", "b.gif", "c.heic"].map(|n| dir.path().join(n).display().to_string());
+        assert_eq!(argv(&ex)[2..4], [&*picked[0], "--found"]);
+        assert_eq!(argv(&ex)[4..], picked);
         ex.sv.selection.set_only(Some(b));
         assert_eq!(argv(&ex)[2], picked[0]);
         assert!(argv(&ex)[3].starts_with("--sort"), "one picked: the folder from its first");
