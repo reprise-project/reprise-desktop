@@ -226,6 +226,23 @@ fn panic_message(output: &str) -> Option<&str> {
     }
 }
 
+/// The box's title and text for the start of `name`.
+fn told_box(name: &str, output: &str) -> (String, String) {
+    // `xdg-open`'s last words, once it tried every browser it knows.
+    let address = output
+        .lines()
+        .find_map(|l| l.split_once("no method available for opening '")?.1.strip_suffix('\''));
+    let Some(address) = address else {
+        return (name.to_string(), text(name, output));
+    };
+    let shown = reprisefs::names::shown_line(address, LINE_MAX);
+    let text = match address.starts_with("http://") || address.starts_with("https://") {
+        true => tr!("start-no-browser"),
+        false => tr!("dlg-run-no-opener", address = shown.as_str()),
+    };
+    (shown, text)
+}
+
 fn text(name: &str, output: &str) -> String {
     let shown = |line: &str| reprisefs::names::shown_line(line, LINE_MAX);
     if let Some(library) = output.lines().find_map(missing_library) {
@@ -310,8 +327,8 @@ impl State {
             return;
         }
         self.spawn_job(move || {
-            let text = text(&w.told.name, &output_of(&w));
-            Box::new(move |state: &mut State| state.tell_start_failed(&w.told.name, text, w.turns))
+            let (title, text) = told_box(&w.told.name, &output_of(&w));
+            Box::new(move |state: &mut State| state.tell_start_failed(&title, text, w.turns))
         });
     }
 
@@ -347,8 +364,11 @@ impl State {
     /// entry, whose error is the shell's, and for an interpreter, whose entry is another program's.
     pub(crate) fn told_of_line(&self, cmd: &str, app: &AppId) -> Option<Told> {
         use reprisefs::apps::{entry_for_app_id, exec_argv, typed_path, wraps};
-        entry_for_app_id(&self.app_index, app, |_| true)?;
-        let program = crate::spawn::line_program(cmd).filter(|p| !wraps(p))?;
+        let program = crate::spawn::line_program(cmd)?;
+        // It ends with an error where no program opens the address.
+        if program != "xdg-open" {
+            entry_for_app_id(&self.app_index, app, |_| true).filter(|_| !wraps(&program))?;
+        }
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let path = exec_argv(cmd).first().and_then(|word| typed_path(word, home.as_deref()));
         let program = path.map_or_else(|| program.into(), PathBuf::into_os_string);
@@ -717,6 +737,24 @@ mod tests {
         start(172_000_043, "Soon", h.state.turns.count());
         h.state.starts_ended(&[exited(172_000_043, 1)]);
         assert!(h.state.dialog_has_keyboard());
+    }
+
+    #[test]
+    fn an_address_that_no_program_opens_is_told_whatever_line_or_button_opened_it() {
+        // xdg-utils 1.2.1
+        let said = |address: &str| {
+            let tried = "/usr/bin/xdg-open: line 1045: x-www-browser: command not found\n";
+            format!("{tried}xdg-open: no method available for opening '{address}'\n")
+        };
+        for (address, text) in [
+            ("https://example.com/", tr!("start-no-browser")),
+            ("steam://run/1", tr!("dlg-run-no-opener", address = "steam://run/1")),
+        ] {
+            assert_eq!(told_box("xdg-open", &said(address)), (address.to_string(), text));
+        }
+        let h = crate::harness::Harness::new();
+        let app = AppId::new("xdg-open").unwrap();
+        assert!(h.state.told_of_line("xdg-open https://example.com/", &app).is_some());
     }
 
     #[test]
