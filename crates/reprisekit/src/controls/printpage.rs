@@ -20,9 +20,9 @@ pub fn text_pages(
     height: i32,
 ) -> Vec<Vec<Row>> {
     let per_page = (height / m.line_h.max(1)).max(1) as usize;
-    let mut rows = Vec::new();
+    let (mut rows, mut ascii) = (Vec::new(), [None; 128]);
     for (i, line) in lines.iter().enumerate() {
-        let breaks = multiedit::breaks(text, m, line, width.max(1));
+        let breaks = multiedit::breaks(text, m, &mut ascii, line, width.max(1));
         let starts = std::iter::once(0).chain(breaks.iter().copied());
         let ends = breaks.iter().copied().chain(std::iter::once(line.len()));
         let n = breaks.len();
