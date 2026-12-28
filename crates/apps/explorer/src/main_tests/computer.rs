@@ -1681,6 +1681,7 @@ fn retry_mounts_the_stick_of_the_job_that_was_put_back_in_and_no_other() {
         ("copy", put, true, "uuid-stick", true),
         ("copy", put, false, "uuid-stick", true),
         ("extract", extract, true, "uuid-stick", true),
+        ("extract", extract, false, "uuid-stick", true),
     ] {
         let t = tempfile::tempdir().expect("a temp dir");
         t.file("a.txt", "a");

@@ -432,11 +432,10 @@ impl Explorer {
             Batch::DeleteInZip { zip, roots, .. } => Some((zip.clone(), roots.clone())),
             _ => None,
         };
-        let (sources, drives) = match &batch {
+        let (sources, paths) = match &batch {
             Batch::Extract(b) => {
-                let places = b.iter().flat_map(|a| [Some(&a.src), a.to.as_ref()]).flatten();
-                let drives = self.drives_of(&places.map(PathBuf::as_path).collect::<Vec<_>>());
-                (b.iter().map(|a| a.src.clone()).collect(), drives)
+                let paths = b.iter().flat_map(|a| [Some(&a.src), a.to.as_ref()]).flatten();
+                (b.iter().map(|a| a.src.clone()).collect(), paths.cloned().collect())
             }
             _ => Default::default(),
         };
@@ -512,7 +511,7 @@ impl Explorer {
             }
         };
         let mut progress = Progress::new(job.meter().clone(), kind, from, to);
-        progress.drives = drives;
+        progress.paths = paths;
         crate::fileops::wake_to_show(ctx);
         self.extracting = Some(Extracting {
             job,
@@ -535,6 +534,7 @@ impl Explorer {
             making,
             since,
         });
+        self.note_drives();
     }
 
     /// Takes the job's events: a failed archive, or an item a zip can't take in as it can't be read,
