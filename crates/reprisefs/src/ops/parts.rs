@@ -21,10 +21,12 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 const PREFIX: &str = ".reprise-";
 const SUFFIX: &str = ".part";
+/// Above the 10 ms to which FAT and exFAT keep the time a file was made.
+const SAME_TIME: Duration = Duration::from_millis(20);
 
 /// The folder of part records: `$XDG_STATE_HOME/reprise/parts`.
 fn records() -> Option<PathBuf> {
@@ -278,7 +280,7 @@ impl Part {
         }
         match super::cut::clear(dir.as_fd(), name, self.id()) {
             super::cut::Cleared::Gone => false,
-            super::cut::Cleared::Stays(_) => true,
+            super::cut::Cleared::Stays(_) => self.stays_by_path(),
             super::cut::Cleared::Theirs => {
                 let held = self.held.take();
                 let numbered = held.is_some();
@@ -286,6 +288,37 @@ impl Part {
                 self.id().is_some() && !numbered
             }
         }
+    }
+
+    /// [`Part::stays`] on a drive put back in, whose old mount `at` leads to. FAT numbers its files
+    /// anew then, so only the time the entry was made tells it from another with its name.
+    fn stays_by_path(&self) -> bool {
+        use crate::places::{drive_away, drive_root};
+        if drive_root(&self.shown).is_none() || drive_away(&self.shown).is_some() {
+            return true;
+        }
+        let found = super::erase::parent_and_name(&self.shown).and_then(|(dir, name)| {
+            let now = std::fs::symlink_metadata(super::at::path_in(dir.as_fd(), &name))?;
+            Ok((dir, name, now))
+        });
+        let (dir, name, now) = match found {
+            Ok(found) => found,
+            Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+        };
+        let Some((made, there)) = self.made_at().zip(now.created().ok()) else {
+            return true;
+        };
+        // Never a folder, which may hold files that somebody put into it since: it takes no unlink.
+        made.duration_since(there).unwrap_or_else(|e| e.duration()) < SAME_TIME
+            && super::unlink_at(dir.as_fd(), &name, 0).is_err()
+    }
+
+    /// When the entry held open was made, None without one or on a drive that does not say.
+    fn made_at(&self) -> Option<SystemTime> {
+        let held = std::fs::File::from(self.held.take()?);
+        let made = held.metadata().and_then(|m| m.created()).ok();
+        self.held.set(Some(held.into()));
+        made
     }
 
     /// No sweep removes the entry from here on.
@@ -538,6 +571,7 @@ pub(super) fn sweep(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::until;
     use reprisebus::testsession::TestDir as _;
     use std::fs;
 
@@ -861,6 +895,53 @@ mod tests {
             part.give_up();
             let named = if held { vec![] } else { vec![path] };
             assert_eq!(settle_left(&AtomicBool::new(false)), named);
+        }
+    }
+
+    #[test]
+    fn a_part_on_a_drive_put_back_in_goes_by_its_path_but_no_folder_and_no_file_of_its_name() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let run = |script: &str| {
+            let mut sh = std::process::Command::new("sh");
+            assert!(sh.args(["-ec", script]).status().unwrap().success(), "{script}");
+        };
+        run("mount -t tmpfs none /run; mkdir -p /run/media/u/STICK /run/stick");
+        let path = Path::new("/run/media/u/STICK").join(own());
+        let back_in = "mount --bind /run/stick /run/media/u/STICK";
+        let without_it = "mount -t tmpfs none /run/media/u/STICK";
+        let theirs = path.join("theirs");
+        for (folder, then, named, stays) in [
+            (false, back_in.into(), false, None),
+            (false, "true".into(), true, None),
+            (false, without_it.into(), false, None),
+            (false, format!("{without_it}; echo mine >{}", path.display()), false, Some(&path)),
+            (true, format!("{back_in}; echo mine >{}", theirs.display()), true, Some(&theirs)),
+        ] {
+            run(&format!("rm -rf /run/stick/.reprise*; {back_in}"));
+            let _ = fs::remove_dir_all(records().unwrap());
+            let part = Part::making(path.clone()).unwrap();
+            match folder {
+                true => fs::create_dir(&path).unwrap(),
+                false => fs::write(&path, "half").unwrap(),
+            }
+            let made = fs::File::open(&path).unwrap();
+            let m = made.metadata().unwrap();
+            part.made_as(made.as_fd(), (m.dev(), m.ino()));
+            // The old mount takes no removal, as one whose stick is out.
+            run("mount -o remount,bind,ro /run/media/u/STICK");
+            collect_left();
+            part.give_up();
+            let made = m.created().unwrap();
+            until("a later file is told apart", || made.elapsed().unwrap() > 2 * SAME_TIME);
+            run(&format!("umount -l /run/media/u/STICK; {then}"));
+            let left = settle_left(&AtomicBool::new(false));
+            let there = [&theirs, &path].into_iter().find(|p| p.exists());
+            assert_eq!((!left.is_empty(), there), (named, stays), "{then}");
+            if then != "true" {
+                run("umount /run/media/u/STICK");
+            }
         }
     }
 
