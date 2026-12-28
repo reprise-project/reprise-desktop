@@ -708,6 +708,9 @@ impl FileDlg {
 
     /// File name's completion and its edit, for a host that lists what it wants.
     pub fn completion(&mut self) -> (&mut PathComplete, &mut TextEdit) {
+        if self.fields.mode == DlgMode::Save {
+            self.complete.pattern = self.picked_pattern();
+        }
         (&mut self.complete, &mut self.filename)
     }
 
@@ -777,7 +780,10 @@ impl FileDlg {
             picked: None,
             quoted: None,
             filename: TextEdit::new("", false),
-            complete: PathComplete::new(Scope::Relative),
+            complete: PathComplete::new(match fields.mode {
+                DlgMode::Save => Scope::Save,
+                DlgMode::Open | DlgMode::Folder => Scope::Relative,
+            }),
             filetype,
             places: PlacesBar { places, ..PlacesBar::default() },
             wheel: PartCarry::default(),
@@ -1765,11 +1771,12 @@ impl FileDlg {
     }
 
     /// Save, after an event: Files of type moved, and File name follows it; or File name changed,
-    /// to `name`, and Files of type follows that.
-    pub(super) fn match_name_and_type(&mut self, before: usize, name: String) {
+    /// and Files of type follows that.
+    pub(super) fn match_name_and_type(&mut self, before: usize) {
         if self.fields.mode != DlgMode::Save {
             return;
         }
+        let name = self.filename.text().to_string();
         if self.filetype.selected != before {
             self.name_follows_type();
             self.name_seen = self.filename.text().to_string();
@@ -1782,7 +1789,7 @@ impl FileDlg {
     /// File name took a paste or a drop: in a Save dialog, Files of type follows the new name as it
     /// does a typed one.
     fn name_edited(&mut self) {
-        self.match_name_and_type(self.filetype.selected, self.filename.text().to_string());
+        self.match_name_and_type(self.filetype.selected);
     }
 
     /// The first Files of type row naming `name`'s extension: one of its `*.ext` globs keeps

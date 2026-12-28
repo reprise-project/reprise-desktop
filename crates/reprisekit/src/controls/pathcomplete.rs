@@ -3,6 +3,7 @@
 
 use crate::completion::Inline;
 use crate::controls::droplist::{self, DropList, Drops};
+use crate::controls::filedlg::pattern_keeps;
 use crate::controls::form::Key;
 use crate::textedit::{EditKey, TextEdit};
 
@@ -18,6 +19,9 @@ pub struct Entry {
 pub enum Scope {
     /// The whole text is a path, relative ones from the host's folder (a file name box).
     Relative,
+    /// Relative, for a file to save: names show in the list alone, as Enter would write over the
+    /// file that a tail names.
+    Save,
     /// Only a path from `/` or `~`: the whole text, else its last word (a path box).
     Rooted,
     /// Rooted, for a line a shell runs (Run): the last word, backslash-escaped. A line with no path
@@ -54,6 +58,8 @@ pub struct PathComplete {
     names: Vec<String>,
     /// The rows are `names`: taking one replaces the whole line.
     naming: bool,
+    /// The globs ([`pattern_keeps`]) of the files to offer; None offers all.
+    pub pattern: Option<String>,
 }
 
 impl PathComplete {
@@ -71,6 +77,7 @@ impl PathComplete {
             shut: false,
             names: Vec::new(),
             naming: false,
+            pattern: None,
         }
     }
 
@@ -297,6 +304,7 @@ impl PathComplete {
         let labels: Vec<String> = entries
             .iter()
             .filter(|e| e.name.starts_with(stem) && (show_hidden || !e.name.starts_with('.')))
+            .filter(|e| e.dir || self.pattern.as_ref().is_none_or(|p| pattern_keeps(p, &e.name)))
             // A backslash before a newline joins lines instead of escaping it.
             .filter(|e| self.scope != Scope::Shell || !e.name.contains('\n'))
             .map(|e| match e.dir {
@@ -305,7 +313,8 @@ impl PathComplete {
             })
             .collect();
         let common = common_prefix(&labels);
-        if typed && self.inline.completing() && !stem.is_empty() && common.len() > stem.len() {
+        let inline = typed && self.scope != Scope::Save && self.inline.completing();
+        if inline && !stem.is_empty() && common.len() > stem.len() {
             let rest = self.written(&common[stem.len()..]);
             self.inline.offer(edit, &query, &rest);
         } else {
@@ -339,8 +348,8 @@ impl PathComplete {
 pub fn split(text: &str, scope: Scope) -> Option<(usize, usize)> {
     let rooted = |s: &str| s.starts_with('/') || s.starts_with('~');
     let start = match scope {
-        Scope::Relative if text.trim_start().starts_with('"') => return None,
-        Scope::Relative => 0,
+        Scope::Relative | Scope::Save if text.trim_start().starts_with('"') => return None,
+        Scope::Relative | Scope::Save => 0,
         Scope::Rooted if rooted(text) => 0,
         Scope::Rooted => {
             let (i, c) = text.char_indices().rfind(|(_, c)| c.is_whitespace())?;
