@@ -204,27 +204,39 @@ fn clash_among(
     Some(Found { clash, seen: Seen::of(&dest)?, inside, folder: dir.canonicalize().ok() })
 }
 
-/// [`clash_at`] for each item of one batch into `dir`, as `(source, op,
-/// is_app)`. A later item with an earlier one's file name never asks, so it
-/// lands numbered rather than replacing the batch's own put. Each entry looked at is a step of a
-/// [`Look`](crate::progress::Look), and one given up ends there.
+/// [`clash_at`] for each item of one batch into `dir`, as `(source, op, is_app)` ([`BatchClashes`]).
 pub fn clashes<'a>(
     items: impl IntoIterator<Item = (&'a Path, DropOp, bool)>,
     dir: &Path,
 ) -> Vec<Option<Found>> {
-    let mut seen = std::collections::HashSet::new();
     let items: Vec<_> = items.into_iter().collect();
-    let names = crate::trash::Names::of_batch(dir, items.len());
-    items
-        .into_iter()
-        .map(|(src, op, is_app)| {
-            if !crate::progress::go_on() {
-                return None;
-            }
-            let first = src.file_name().is_none_or(|n| seen.insert(n.to_owned()));
-            clash_among(src, dir, op, is_app, &names).filter(|_| first)
-        })
-        .collect()
+    let mut batch = BatchClashes::into(dir, items.len());
+    items.into_iter().map(|(src, op, is_app)| batch.next(src, op, is_app)).collect()
+}
+
+/// The items of one put into a folder, looked at in turn.
+pub struct BatchClashes<'a> {
+    dir: &'a Path,
+    names: crate::trash::Names,
+    seen: std::collections::HashSet<std::ffi::OsString>,
+}
+
+impl<'a> BatchClashes<'a> {
+    /// A batch of `count` items into `dir`.
+    pub fn into(dir: &'a Path, count: usize) -> BatchClashes<'a> {
+        let names = crate::trash::Names::of_batch(dir, count);
+        BatchClashes { dir, names, seen: Default::default() }
+    }
+
+    /// [`clash_at`] for the next item, a step of a [`Look`](crate::progress::Look). One with an
+    /// earlier one's file name never asks: it lands numbered and leaves the batch's own put alone.
+    pub fn next(&mut self, src: &Path, op: DropOp, is_app: bool) -> Option<Found> {
+        if !crate::progress::go_on() {
+            return None;
+        }
+        let first = src.file_name().is_none_or(|n| self.seen.insert(n.to_owned()));
+        clash_among(src, self.dir, op, is_app, &self.names).filter(|_| first)
+    }
 }
 
 /// The clash of each Recycle Bin item restoring to its original path, as `(files/ entry, original)`

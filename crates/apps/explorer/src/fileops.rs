@@ -470,10 +470,9 @@ fn read_mode(
     paths: &[PathBuf],
     erase: bool,
 ) -> Result<(DeleteMode, reprisefs::owners::Others), String> {
-    reprisefs::dialogops::deletable(paths)
+    let mut mode = reprisefs::dialogops::deletable(paths, erase)
         .map_err(|(path, e)| reprisefs::dialogops::delete_failed_text(&path, &e))?;
     let others = reprisefs::owners::others(paths);
-    let mut mode = reprisefs::dialogops::delete_mode(paths, erase);
     mode.ask |= others.ask();
     Ok((mode, others))
 }
@@ -1199,9 +1198,10 @@ impl Explorer {
         let (paths, into) = (paths.to_vec(), dir.to_path_buf());
         let apps_dirs = apps::default_dirs();
         let read = move || {
-            // Looked for along the way: a slow server would answer a second pass as slowly.
+            // In one pass: a slow server would answer a second one as slowly.
             let mut into_itself = None;
-            let puts: Vec<_> = (paths.into_iter().enumerate())
+            let mut clashes = replace::BatchClashes::into(&into, paths.len());
+            let (puts, clashes): (Vec<_>, Vec<_>) = (paths.into_iter().enumerate())
                 .take_while(|_| progress::go_on())
                 .map(|(i, src)| {
                     // A link put as a link is never read through (its target may be a dead mount),
@@ -1225,11 +1225,10 @@ impl Explorer {
                     {
                         into_itself = Some(i);
                     }
-                    CheckedPut { runs, src, is_dir, is_app, id }
+                    let clash = clashes.next(&src, op, is_app);
+                    (CheckedPut { runs, src, is_dir, is_app, id }, clash)
                 })
-                .collect();
-            let clashes =
-                replace::clashes(puts.iter().map(|p| (p.src.as_path(), op, p.is_app)), &into);
+                .unzip();
             let sources = puts.iter().map(|p| (p.src.as_path(), op));
             let clashes = replace::Clashes::read(clashes, sources, |_| into.clone());
             Checked { op, into_itself, clashes, puts }
