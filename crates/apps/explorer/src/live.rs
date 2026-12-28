@@ -346,7 +346,7 @@ impl Explorer {
         let job = self.poll_jobs(ctx);
         let shared = self.unasked(|ex| ex.poll_shares(ctx));
         let connected = self.poll_connection(ctx);
-        let acted = self.take_acting(ctx);
+        let acted = self.of_job(|ex| ex.take_acting(ctx));
         self.land_sheet_defaults(ctx);
         let sent = self.take_send_reads(ctx);
         let opened = self.take_opened(ctx);

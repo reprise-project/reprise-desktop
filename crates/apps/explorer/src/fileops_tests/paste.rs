@@ -1454,6 +1454,7 @@ fn a_paste_or_delete_whose_files_answer_late_has_its_progress_window_up_from_the
         wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty() && ex.acting.is_empty());
         if win == REMOVE {
             assert!(!up(&ex) && matches!(ex.dialog(), Some(Dialog::Confirm(_))));
+            assert!(ex.by_itself(ex.dialog_win()), "a key typed for another box is no Yes");
             continue;
         }
         assert!(up(&ex), "the copy goes on in the same window");
