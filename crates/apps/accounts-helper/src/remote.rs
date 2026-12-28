@@ -90,7 +90,8 @@ pub(crate) fn look_up<E, T>(
             buf.resize(buf.len() * 2, 0);
             continue;
         }
-        if rc != 0 {
+        // An nsswitch.conf that names sss while sssd does not run: ENOENT for whom nobody knows.
+        if rc != 0 && rc != libc::ENOENT {
             return Err(io::Error::from_raw_os_error(rc));
         }
         return Ok((!result.is_null()).then(|| copy(&entry)));
@@ -244,5 +245,12 @@ mod tests {
         assert!(group.holds(&root));
         assert!(account("no-such-user-for-reprise").unwrap().is_none());
         assert!(super::group("no-such-group-for-reprise").unwrap().is_none());
+    }
+
+    #[test]
+    fn an_absent_directory_service_finds_nobody_and_a_failed_read_stays_an_error() {
+        let read = |rc| look_up((), |_, _, _| rc, |_| ()).map_err(|e| e.raw_os_error());
+        assert_eq!(read(libc::ENOENT), Ok(None));
+        assert_eq!(read(libc::EIO), Err(Some(libc::EIO)));
     }
 }
