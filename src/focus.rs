@@ -935,20 +935,22 @@ impl State {
             let last = self.turns.last_to().flatten().filter(|_| pid.is_some());
             last.is_some_and(|c| self.program_of(c).runs_as(None, Some(app)))
         };
+        // reprise-polkit names only a Flatpak, and any host window can state its app id.
+        let by_entry = x.app_id() != crate::keymonitor::ADMIN_PROMPT;
         !([Some(own), pid].into_iter().flatten().any(used)
-            || app.is_some_and(|app| self.shows_app(front, app) || heard(app)))
+            || app.is_some_and(|app| self.shows_app(front, app, by_entry) || heard(app)))
     }
 
     /// Whether the location prompt for `app` gets no keyboard: the user types into another program.
     pub(crate) fn locates_elsewhere(&self, app: &str) -> bool {
         let held = self.focused.is_some() || self.reprise_types() || self.desktop_holds();
         held && self.turns.input_within(mapfocus::JUST_TYPED, std::time::Instant::now())
-            && !self.shows_app(self.focused, app)
+            && !self.shows_app(self.focused, app, true)
     }
 
     /// Whether `front`, no dialog over it, is of the program xdg-desktop-portal calls `app`: its
-    /// sandbox's app, or outside one the desktop entry its app id names.
-    fn shows_app(&self, front: Option<WindowId>, app: &str) -> bool {
+    /// sandbox's app, or with `by_entry` outside one the desktop entry its app id names.
+    fn shows_app(&self, front: Option<WindowId>, app: &str, by_entry: bool) -> bool {
         if self.reprise_types() || self.desktop_holds() {
             return false;
         }
@@ -958,10 +960,11 @@ impl State {
         if let Ok(Some(own)) = crate::sandbox::window_app(front, &self.xwayland.proc) {
             return own == app;
         }
-        (self.desktop_id_of(app)).is_some_and(|id| {
-            self.desktop_id_of(&front.app_id()).as_ref() == Some(&id)
-                && crate::sandbox::may_claim(front, &id)
-        })
+        by_entry
+            && (self.desktop_id_of(app)).is_some_and(|id| {
+                self.desktop_id_of(&front.app_id()).as_ref() == Some(&id)
+                    && crate::sandbox::may_claim(front, &id)
+            })
     }
 
     /// How `w`, mapping, opens when its program asks that it not be given the keyboard

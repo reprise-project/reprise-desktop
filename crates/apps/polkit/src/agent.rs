@@ -90,6 +90,13 @@ pub struct Asked {
     pub unlock: bool,
 }
 
+/// The Flatpak app of the `subject` of `caller`'s check, when a service that runs as root checks
+/// its own client: any other program may name a process that did not ask (`pkcheck -p`).
+fn flatpak_app(proc: &Path, caller: Option<u32>, subject: Option<u32>) -> Option<String> {
+    crate::taskmgr::root_parent(proc, caller?)?;
+    reprisebus::peer::calling_flatpak_app(subject?, proc)
+}
+
 /// The `subject` of `caller`'s check, as polkitd names both, when that program asked for one of
 /// [`FOLLOWING`] itself. `root_parent` is None for a process that is not root's.
 fn asked_itself(
@@ -177,6 +184,8 @@ pub struct Request {
     pub asked: Option<Asked>,
     /// The process the box is for.
     pub asker: Option<u32>,
+    /// The Flatpak app the box is for.
+    pub app_id: Option<String>,
     pub done: async_channel::Sender<Outcome>,
 }
 
@@ -407,7 +416,7 @@ impl Agent {
         };
         // NSS can block on the network (LDAP, SSSD); off the executor, so
         // the connection keeps serving CancelAuthentication meanwhile.
-        let (users, names, me, shown, asker) = blocking::unblock(move || {
+        let (users, names, me, shown, asker, app_id) = blocking::unblock(move || {
             // What a launcher starts can become pkexec itself: the subject, its parent, is then the
             // launcher.
             let pkexec = caller.filter(|&c| {
@@ -417,7 +426,8 @@ impl Agent {
                 .or_else(|| crate::accounts::message(&action, &policy_message, caller));
             let users = users_of(&identities);
             let names: Vec<_> = users.iter().map(|u| crate::accounts::named(u)).collect();
-            (users, names, current_user(), shown, pkexec.or(pid))
+            let app_id = flatpak_app(Path::new("/proc"), caller, pid);
+            (users, names, current_user(), shown, pkexec.or(pid), app_id)
         })
         .await;
         log::info!("authentication for {action_id} as one of {users:?}");
@@ -439,6 +449,7 @@ impl Agent {
             selected,
             asked,
             asker,
+            app_id,
             done,
         };
         let begin = || self.poster.post(Msg::Begin(request));
@@ -799,6 +810,37 @@ mod tests {
             let got = asked_itself(action, Some(caller), Some(subject), owner, root_parent, runs);
             assert_eq!(got, itself.then_some(subject), "{what}");
         }
+    }
+
+    #[test]
+    fn a_box_is_for_the_flatpak_whose_call_a_root_service_checks() {
+        let me = std::process::id();
+        let proc = std::env::temp_dir().join(format!("reprise-polkit-flatpak-{me}"));
+        let slice = "0::/user.slice/user-1000.slice/user@1000.service/app.slice";
+        let scope = format!("{slice}/app-flatpak-org.example.App-42.scope\n");
+        let (service, pkcheck) = (900, 901);
+        for (pid, path, text) in [
+            // The app's bus proxy, which has no pid namespace of its own.
+            (me, "stat", "42 (xdg-dbus-proxy) S 1 42\n"),
+            (me, "status", "NSpid:\t42\n"),
+            (me, "cgroup", scope.as_str()),
+            (me, "root/.flatpak-info", "[Application]\nname=org.example.App\n"),
+            (service, "status", "PPid:\t1\nUid:\t0\t0\t0\t0\n"),
+            (pkcheck, "status", "PPid:\t1\nUid:\t1000\t1000\t1000\t1000\n"),
+        ] {
+            let path = proc.join(pid.to_string()).join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        for (what, caller, known) in [
+            ("a service", Some(service), true),
+            ("pkcheck naming it", Some(pkcheck), false),
+            ("nobody known", None, false),
+        ] {
+            let app = flatpak_app(&proc, caller, Some(me));
+            assert_eq!(app.as_deref(), known.then_some("org.example.App"), "{what}");
+        }
+        std::fs::remove_dir_all(proc).unwrap();
     }
 
     #[test]
