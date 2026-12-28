@@ -101,12 +101,12 @@ impl World {
                 false => Undoable::Move { from, to, listed: false, id, left: None, link: None },
             }
         };
-        let kind = self.pick(6);
+        let kind = self.pick(7);
         self.trail.push(format!("{kind} on {name}, there: {there}"));
         let mut steps = Vec::new();
         match kind {
-            // A copy, or a move from `src`, over the file there if there is one.
-            0..=2 => {
+            // A copy, a paste out of the bin or a move from `src`, over the file there if any.
+            0..=3 => {
                 if there {
                     let old = self.bins.trash_only(&at, None).unwrap();
                     steps.push(Undoable::displaced(old, at.clone()));
@@ -114,24 +114,31 @@ impl World {
                 if kind == 0 {
                     self.write(&at);
                     steps.push(Undoable::Landed(at.clone(), landed(&at), Label::Copy));
+                    return steps;
+                }
+                let from = self.path("src", &format!("{name}{}", self.written));
+                self.write(&from);
+                if kind == 1 {
+                    let was = self.bins.trash_only(&from, None).unwrap();
+                    std::fs::rename(&was.files, &at).unwrap();
+                    std::fs::remove_file(&was.info).unwrap();
+                    steps.push(Undoable::Unbinned { was, landed: landed(&at), at });
                 } else {
-                    let from = self.path("src", &format!("{name}{}", self.written));
-                    self.write(&from);
                     let (name, text) = self.files().pop_first().expect("the file in src");
                     // It was there all along.
                     self.states.iter_mut().for_each(|s| _ = s.insert(name.clone(), text.clone()));
                     steps.push(moved(from, &at));
                 }
             }
-            3 if there => {
+            4 if there => {
                 steps.push(Undoable::trashed(self.bins.trash_only(&at, None).unwrap()));
             }
-            4 if !there => {
+            5 if !there => {
                 self.write(&at);
                 steps.push(Undoable::New(at.clone(), item_id(&at)));
             }
             // Two files that swap their names.
-            5 if there => {
+            6 if there => {
                 let other = names.swap_remove(self.pick(names.len()));
                 let other = self.path("to", other);
                 if other.exists() {
@@ -180,8 +187,7 @@ impl World {
                         let item = record.with_extension("");
                         let item =
                             self.dir.path().join("Trash/files").join(item.file_name().unwrap());
-                        let from = crate::trash::trashed(&item).unwrap().original;
-                        std::fs::rename(&item, from).unwrap();
+                        std::fs::rename(&item, step.step.path()).unwrap();
                     }
                     for (path, text) in records.into_iter().filter(|(p, _)| !p.exists()) {
                         std::fs::write(path, text).unwrap();

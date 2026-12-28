@@ -153,9 +153,11 @@ impl Removal {
                         (to, from.parent())
                     }
                     Undoable::Trash(t, _) | Undoable::Binned { old: t, .. } => {
-                        (&t.files, t.original.parent())
+                        (&t.files, step.path().parent())
                     }
-                    Undoable::Landed(p, ..) | Undoable::New(p, _) => (p, None),
+                    Undoable::Landed(p, ..)
+                    | Undoable::New(p, _)
+                    | Undoable::Unbinned { at: p, .. } => (p, None),
                     Undoable::Turned { .. }
                     | Undoable::Allowed { .. }
                     | Undoable::Folder(..)
@@ -264,7 +266,9 @@ impl Removal {
             }
             Removal::Restore { files, record, over, into } => {
                 trash::check_listed(files, record.as_ref())?;
-                let mut t = match trash::trashed(files) {
+                let listed = trash::trashed(files);
+                let was = listed.as_ref().ok().cloned();
+                let mut t = match listed {
                     // A paste says where it goes.
                     Err(_) if into.is_some() => trash::unrecorded(files)?,
                     t => t?,
@@ -296,7 +300,11 @@ impl Removal {
                 use crate::undo::Label;
                 let merged = std::mem::take(&mut back.merged);
                 let restored = || {
-                    Undoable::Landed(back.to.clone(), crate::undo::landed(&back.to), Label::Restore)
+                    let (at, landed) = (back.to.clone(), crate::undo::landed(&back.to));
+                    match was {
+                        Some(was) => Undoable::Unbinned { was, at, landed },
+                        None => Undoable::Landed(at, landed, Label::Restore),
+                    }
                 };
                 let named = |steps| Undoable::Batch(Some(Label::Restore), steps);
                 let undo = match back.replaced.clone() {
@@ -1575,51 +1583,75 @@ mod tests {
 
     #[test]
     fn a_restore_into_a_folder_lands_there_and_undoes_into_the_bin() {
-        let t = tempfile::tempdir().unwrap();
-        let root = t.path().join("Trash");
-        let (home, letters) = (t.path().join("home"), t.path().join("Letters"));
-        std::fs::create_dir_all(&home).unwrap();
-        std::fs::create_dir_all(&letters).unwrap();
-        let x = home.file("x.txt", "x");
-        let put = trash::trash_in(&root, &x).unwrap();
-        let bins = Bins::new(root.clone(), Vec::new());
-        let (wake, woke) = waker();
-        let job = RemoveJob::start(
-            vec![Removal::Restore {
-                files: put.files.clone(),
-                record: Some(put.clone()),
-                over: None,
-                into: Some(letters.clone()),
-            }],
-            Some(bins.clone()),
-            wake,
-        );
-        let got = run(job, woke);
-        let [
-            RemoveEvent::Done { removed: Removed::Restored { back, undo: Some(undo), .. }, .. },
-            RemoveEvent::Finished,
-        ] = got.as_slice()
-        else {
-            panic!("one restore with its undo: {got:?}");
-        };
-        let moved = letters.join("x.txt");
-        assert_eq!(back.to, moved);
-        assert!(moved.exists() && !x.exists());
-        assert!(!put.info.exists(), "the record goes with the item");
+        for (from, into, listed, older_than_days) in [
+            ("home/x.txt", "Letters", "home/x.txt", 0),
+            // The clean-up would erase it with its old date.
+            ("home/x.txt", "Letters", "home/x.txt", 30),
+            ("STICK/x.txt", "STICK/docs", "STICK/x.txt", 0),
+            // The bin of a drive names no place off it.
+            ("home/x.txt", "STICK/docs", "STICK/docs/x.txt", 0),
+            ("home/x.txt", "Documents", "STICK/docs/x.txt", 0),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let p = |n: &str| t.path().join(n);
+            let mut bins = Bins::new(p("home/Trash"), vec![t.path().into(), t.folder("STICK")]);
+            bins.policy.older_than_days = older_than_days;
+            std::os::unix::fs::symlink(t.folder("STICK/docs"), p("Documents")).unwrap();
+            t.folder(into);
+            let files = bins.trash(&t.file(from, "x"), None).unwrap().files;
+            let info = trash::info_path(&files).unwrap();
+            let text = std::fs::read_to_string(&info).unwrap();
+            let (path, _) = text.split_once("DeletionDate=").unwrap();
+            std::fs::write(&info, format!("{path}DeletionDate=2023-11-14T22:13:20\n")).unwrap();
+            let put = trash::trashed(&files).unwrap();
+            let (wake, woke) = waker();
+            let job = RemoveJob::start(
+                vec![Removal::Restore {
+                    files,
+                    record: Some(put.clone()),
+                    over: None,
+                    into: Some(p(into)),
+                }],
+                Some(bins.clone()),
+                wake,
+            );
+            let got = run(job, woke);
+            let [
+                RemoveEvent::Done {
+                    removed: Removed::Restored { back, undo: Some(undo), .. }, ..
+                },
+                RemoveEvent::Finished,
+            ] = got.as_slice()
+            else {
+                panic!("one restore with its undo: {got:?}");
+            };
+            let moved = p(into).join("x.txt");
+            assert_eq!(back.to, moved);
+            assert!(moved.exists() && !p(from).exists());
+            assert!(!put.info.exists(), "the record goes with the item");
 
-        let mut u = UndoStack::default();
-        u.push_all(vec![(**undo).clone()]);
-        let (done, error, _) = u.take().expect("the restore").reverse(Some(&bins), false);
-        assert!(error.is_none(), "{error:?}");
-        assert_eq!(done, 1);
-        assert!(!moved.exists());
-        let listed: Vec<Trashed> = std::fs::read_dir(root.join("files"))
-            .unwrap()
-            .flatten()
-            .map(|e| trash::trashed(&e.path()).unwrap())
-            .collect();
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].original, moved, "back in the bin from the folder it went to");
+            let mut u = UndoStack::default();
+            u.push_all(vec![(**undo).clone()]);
+            let binned = || {
+                let bins = bins.roots().into_iter().flat_map(|root| trash::by_origin(&root));
+                bins.flat_map(|(_, items)| items).collect::<Vec<_>>()
+            };
+            // Also once more after a Redo.
+            for _ in 0..2 {
+                u.undo_in(Some(&bins), false).unwrap().unwrap();
+                assert!(!moved.exists());
+                match binned().as_slice() {
+                    [t] if listed == from && older_than_days == 0 => assert_eq!(*t, put),
+                    [t] => {
+                        assert_eq!(t.original, p(listed));
+                        assert!(t.deleted > put.deleted);
+                    }
+                    all => panic!("{all:?}"),
+                }
+                u.redo_in(Some(&bins)).unwrap().unwrap();
+                assert!(moved.exists() && !p(from).exists() && binned().is_empty());
+            }
+        }
     }
 
     #[test]
@@ -1660,6 +1692,7 @@ mod tests {
         u.undo_in(Some(&bins), false).unwrap().unwrap();
         assert!(!beside.exists());
         assert_eq!(read(&x), "new", "the file holding the name stays");
+        assert_eq!(trash::trashed(&put.files).unwrap(), put);
         let binned: Vec<String> = std::fs::read_dir(root.join("files"))
             .unwrap()
             .flatten()

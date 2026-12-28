@@ -45,7 +45,7 @@ pub fn trash_in(root: &Path, path: &Path) -> io::Result<Trashed> {
         None => std::path::absolute(path)?,
     };
     let id = crate::undo::file_id(&path).ok_or(io::ErrorKind::NotFound)?;
-    trash_at(root, &path, id)
+    trash_at(root, &path, id, None)
 }
 
 /// Whether `path` sits on the same file system as the trash at `root`, so trashing it is a rename.
@@ -441,6 +441,17 @@ impl Bins {
         path: &Path,
         known: Option<bincap::Measured>,
     ) -> io::Result<Trashed> {
+        self.trash_listed(path, known, None)
+    }
+
+    /// [`Bins::trash_only`] of an item that came out of a trash, which goes back as `was`
+    /// ([`listed_as`]), dated now where the next clean-up would erase it for its age.
+    pub(crate) fn trash_listed(
+        &self,
+        path: &Path,
+        known: Option<bincap::Measured>,
+        was: Option<&Trashed>,
+    ) -> io::Result<Trashed> {
         use std::os::unix::fs::MetadataExt;
         // Trashed again, an item would lose its record and the place it came from.
         if within_bin(path) {
@@ -473,7 +484,11 @@ impl Bins {
         // Moved before any purge, so a refused move leaves every item in the trash. A move
         // within the drive takes no space: the trash is over its cap only until the purge.
         let before = bincap::used(&root);
-        let t = trash_at(&root, &path, id).map_err(|e| crate::ops::full_in(e, folder))?;
+        let days = self.policy.older_than_days;
+        let kept = |d: &i64| !crate::binage::expired(*d, now(), days);
+        let was = was.map(|w| Trashed { deleted: w.deleted.filter(kept), ..w.clone() });
+        let t =
+            trash_at(&root, &path, id, was.as_ref()).map_err(|e| crate::ops::full_in(e, folder))?;
         bincap::took(&root, &t, size, before);
         Ok(t)
     }
@@ -543,7 +558,7 @@ impl Bins {
         then: impl FnOnce(&Trashed) -> R,
     ) -> io::Result<(Trashed, R)> {
         let before = bincap::used(root);
-        let t = take_into(root, item, path, id)?;
+        let t = take_into(root, item, (path, now()), id)?;
         let done = then(&t);
         if std::fs::symlink_metadata(&t.files).is_ok() {
             let size = bincap::item_size(&t.files, u64::MAX).unwrap_or(0);
@@ -868,7 +883,12 @@ impl Arrival {
 
 /// Moves the absolute `path` into the trash at `root` while it is `id` ([`take_into`]), making the
 /// home trash if need be. For a drive's trash the links in `path`'s folder are resolved already.
-fn trash_at(root: &Path, path: &Path, id: (u64, u64)) -> io::Result<Trashed> {
+fn trash_at(
+    root: &Path,
+    path: &Path,
+    id: (u64, u64),
+    was: Option<&Trashed>,
+) -> io::Result<Trashed> {
     use std::os::fd::AsFd;
     refuse_holding_mount(path)?;
     refuse_mount_point(path)?;
@@ -881,9 +901,26 @@ fn trash_at(root: &Path, path: &Path, id: (u64, u64)) -> io::Result<Trashed> {
     if topdir_of(root).is_none() {
         create_dir(root)?;
     }
-    let t = take_into(root, (dir.as_fd(), &name), path, id).map_err(off_drive)?;
+    let listed = listed_as(root, path, was);
+    let t = take_into(root, (dir.as_fd(), &name), listed, id).map_err(off_drive)?;
     crate::ops::sync_renamed(path, &t.files)?;
     Ok(t)
+}
+
+/// Where the trash at `root` lists `path` as deleted from, and when: as in `was`, its record in a
+/// trash before, unless that place is off the drive.
+pub(crate) fn listed_as<'a>(
+    root: &Path,
+    path: &'a Path,
+    was: Option<&'a Trashed>,
+) -> (&'a Path, i64) {
+    let on_drive = |t: &&Trashed| {
+        topdir_of(root).is_none_or(|top| bindir::beneath(top, &t.original).is_some())
+    };
+    match was.filter(on_drive) {
+        Some(was) => (&was.original, was.deleted.unwrap_or_else(now)),
+        None => (path, now()),
+    }
 }
 
 /// Opens the folder `dir` of an item that goes into the trash at `root` or comes back out of it,
@@ -914,13 +951,12 @@ fn held_path((dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr)) -> io::Res
     Ok(dir.join(std::ffi::OsStr::from_bytes(name.to_bytes())))
 }
 
-/// Move `name` in the open folder `dir`, known as `path`, into the trash at `root` while it is the
-/// item `id` ([`BinDir::take`]); a drive `root` that is not this user's own trash takes nothing.
-/// The home trash records `path` whole, a drive trash relative to the drive's top.
+/// Moves `name` in the open folder `dir` into the trash at `root`, listed as deleted from `path`
+/// `when`, while it is the item `id`. A drive `root` that is not this user's own takes nothing.
 fn take_into(
     root: &Path,
     (dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr),
-    path: &Path,
+    (path, when): (&Path, i64),
     id: (u64, u64),
 ) -> io::Result<Trashed> {
     let stored = match topdir_of(root) {
@@ -928,7 +964,6 @@ fn take_into(
         None => path,
     };
     let label = path.file_name().ok_or_else(not_in_bin)?.to_string_lossy();
-    let when = now();
     let bin = BinDir::open_made(root)?;
     let stem = bin.take(root, (dir, name), id, candidates(&label), &trashinfo(stored, when))?;
     Ok(Trashed {
@@ -942,7 +977,7 @@ fn take_into(
 
 /// `path` made absolute with its folder's links resolved and its own name kept: where it really is,
 /// without following a link that `path` itself is.
-fn real(path: &Path) -> io::Result<PathBuf> {
+pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
     let path = std::path::absolute(path)?;
     match (path.parent(), path.file_name()) {
         (Some(dir), Some(name)) => {
