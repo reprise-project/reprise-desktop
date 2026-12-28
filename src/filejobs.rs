@@ -80,6 +80,8 @@ pub struct FileJobs {
     pub jobs: Vec<Job>,
     /// The selection after the last landing.
     landed: Option<BTreeSet<String>>,
+    /// The selected icon that is being renamed, until the person picks one.
+    pub(crate) renaming: Option<PathBuf>,
     /// Ctrl+Z, or Ctrl+Y when `true`, was pressed while the job of its kind ran on this entry, and
     /// starts the next one at its end.
     undo_after: Option<(bool, EntryId)>,
@@ -94,6 +96,7 @@ impl FileJobs {
     /// alone, also when they picked the one that stood.
     pub(crate) fn keep_selection(&mut self) {
         self.landed = None;
+        self.renaming = None;
         self.jobs.iter_mut().for_each(|j| j.picked = None);
     }
 }

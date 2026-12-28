@@ -541,6 +541,11 @@ impl State {
         sure: bool,
     ) {
         let history = self.desktop_history();
+        let selected = self
+            .desktop
+            .as_ref()
+            .is_some_and(|v| v.selection.single().is_some_and(|i| v.entries[i].path == entry.path));
+        self.filejobs.renaming = selected.then(|| entry.path.clone());
         let asked = typed.clone();
         let action = Action::changes(tr!("dlg-edit-rename"), State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
@@ -587,6 +592,13 @@ impl State {
                 Ok(to) => {
                     if let Some((view, to)) = state.desktop.as_mut().zip(to) {
                         follow_rename(view, &entry.path, &to);
+                        // A read that listed the new name first took the selection with the old.
+                        if view.selection.is_empty()
+                            && state.filejobs.renaming.take_if(|p| *p == entry.path).is_some()
+                        {
+                            let i = view.entries.iter().position(|e| e.path == to);
+                            view.selection.set_only(i);
+                        }
                     }
                     state.rescan_desktop();
                 }
@@ -835,39 +847,46 @@ mod tests {
     #[test]
     fn a_renamed_icon_stays_selected_under_its_new_name_and_f2_renames_it_again() {
         const F2: u32 = 60;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        crate::fsjobs::setup(&mut h.state);
-        h.state.focus_desktop();
-        let desk = crate::harness::scratch_dir("rename-keeps-selection");
-        std::fs::write(desk.join("a.txt"), "").unwrap();
-        crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
-        h.state.rescan_desktop();
-        let listed = |s: &State, name: &str| {
-            let view = s.desktop.as_ref().unwrap();
-            (view.entries.iter()).position(|e| e.name == name && e.label.starts_with(&name[..1]))
-        };
-        h.until("a.txt listed", |s| listed(s, "a.txt").is_some());
-        h.state.place_icon("a.txt", (3, 3).into());
-        std::fs::write(desk.join("a.txt"), "saved since the listing").unwrap();
-        h.state.begin_rename(listed(&h.state, "a.txt").unwrap());
-        h.state.rename_paste("b");
-        h.state.commit_rename();
-        h.until("b.txt listed", |s| listed(s, "b.txt").is_some());
-        let i = listed(&h.state, "b.txt").unwrap();
-        let view = h.state.desktop.as_ref().unwrap();
-        assert_eq!(view.positions.get("b.txt"), Some(&(3, 3)));
-        assert_eq!(view.selection.set, [i].into(), "b.txt is the selection");
-        assert_eq!(view.selection.focus, Some(i), "b.txt has the focus");
-        h.tap_key(F2);
-        let renaming = h.state.desktop.as_ref().unwrap().rename.as_ref().map(|r| r.0);
-        assert_eq!(renaming, Some(i), "F2 renames b.txt again");
-
-        // A read that listed the new name first has parked the cell.
-        let view = h.state.desktop.as_mut().unwrap();
-        view.parked.insert("c.txt".into(), (4, 4));
-        follow_rename(view, &desk.join("c.txt"), &desk.join("d.txt"));
-        assert_eq!(view.positions.get("d.txt"), Some(&(4, 4)));
+        for read_first in [false, true] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            h.state.focus_desktop();
+            let desk = crate::harness::scratch_dir("rename-keeps-selection");
+            std::fs::write(desk.join("a.txt"), "").unwrap();
+            crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
+            h.state.rescan_desktop();
+            let listed = |s: &State, name: &str| {
+                let mut entries = s.desktop.as_ref().unwrap().entries.iter();
+                entries.position(|e| e.name == name && e.label.starts_with(&name[..1]))
+            };
+            h.state.place_icon("a.txt", (3, 3).into());
+            std::fs::write(desk.join("a.txt"), "saved since the listing").unwrap();
+            crate::fsjobs::setup(&mut h.state);
+            h.state.begin_rename(listed(&h.state, "a.txt").unwrap());
+            h.state.rename_paste("b");
+            h.state.commit_rename();
+            if read_first {
+                while !desk.join("b.txt").exists() {
+                    std::thread::yield_now();
+                }
+                // Without its threads the read lands before the rename's answer.
+                let threads = std::mem::take(&mut h.state.fsjobs);
+                h.state.rescan_desktop();
+                h.state.fsjobs = threads;
+                assert_eq!(listed(&h.state, "a.txt"), None);
+            }
+            h.until("b.txt in its cell", |s| {
+                let cell = s.desktop.as_ref().unwrap().positions.get("b.txt");
+                listed(s, "b.txt").is_some() && cell == Some(&(3, 3))
+            });
+            let i = listed(&h.state, "b.txt").unwrap();
+            let view = h.state.desktop.as_ref().unwrap();
+            assert_eq!(view.selection.set, [i].into(), "read first: {read_first}");
+            assert_eq!(view.selection.focus, Some(i), "read first: {read_first}");
+            h.tap_key(F2);
+            let renaming = h.state.desktop.as_ref().unwrap().rename.as_ref().map(|r| r.0);
+            assert_eq!(renaming, Some(i), "F2 renames b.txt again");
+        }
     }
 
     #[test]
