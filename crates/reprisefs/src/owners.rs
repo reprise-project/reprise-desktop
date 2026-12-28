@@ -55,6 +55,24 @@ pub fn others_than(paths: &[PathBuf], me: u32) -> Others {
     .over(paths)
 }
 
+/// The folders next to `home` that are `uid`'s too, such as a deleted account's that it was given.
+/// Those on a network drive are left out, as in [`others_than`].
+pub fn beside(home: &Path, uid: u32) -> Vec<PathBuf> {
+    let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
+    let network = crate::places::network_mounts(mounts);
+    let around = home.parent().filter(|p| !p.ancestors().any(|a| network.contains(a)));
+    let mut found: Vec<PathBuf> = (around.and_then(|p| std::fs::read_dir(p).ok()))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path() != home && !network.contains(&e.path()))
+        .filter(|e| e.metadata().is_ok_and(|m| m.is_dir() && m.uid() == uid))
+        .map(|e| e.path())
+        .collect();
+    found.sort();
+    found
+}
+
 /// The full name of `uid`'s account as a sentence shows it; None without one.
 pub(crate) fn account_name(uid: u32) -> Option<String> {
     let name = crate::names::shown_line(&crate::sysinfo::full_name(uid)?, NAME_MAX);
@@ -377,6 +395,20 @@ mod tests {
         assert_eq!(cut(true, None), Others::default());
         assert!(!cut(true, None).ask() && cut(false, None).ask());
         assert!(cut(true, Some("Ann")).at_least, "a drive brought hers");
+    }
+
+    #[test]
+    fn a_folder_next_to_the_home_is_found_by_its_owner() {
+        let t = tempfile::tempdir().expect("a temp dir");
+        let at = |p: &str| t.path().join(p);
+        for name in ["anna", "ben/docs", "bea"] {
+            std::fs::create_dir_all(at(name)).expect("mkdir");
+        }
+        std::fs::write(at("a.txt"), "").expect("write");
+        std::os::unix::fs::symlink(at("ben"), at("link")).expect("link");
+        let me = rustix::process::geteuid().as_raw();
+        assert_eq!(beside(&at("anna"), me), [at("bea"), at("ben")]);
+        assert_eq!(beside(&at("anna"), me + 1), [] as [PathBuf; 0]);
     }
 
     #[test]
