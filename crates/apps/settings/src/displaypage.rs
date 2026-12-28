@@ -563,7 +563,8 @@ impl Display {
                         mode: w.mode.and_then(|i| h.modes.get(i).copied()),
                         transform: changes(&h.name).transform,
                         position: Some(w.position),
-                        scale: Some(w.scale),
+                        // A display that is off tells none; the desktop then picks its own.
+                        scale: Some(w.scale).filter(|&s| s > 0.0),
                         ..HeadConfig::default()
                     };
                     (h.name.clone(), cfg)
@@ -1787,6 +1788,7 @@ mod tests {
         let mut off = test_head("HDMI-A-1");
         off.enabled = false;
         off.current = None;
+        off.scale = 0.0;
         let mut d = Display::with_heads(vec![test_head("DP-1"), off]);
         assert_eq!(d.names(), ["DP-1"]);
         let (rows, sel) = d.projection_rows().unwrap();
@@ -1794,6 +1796,7 @@ mod tests {
         d.pick_projection(0);
         let ch = d.changes().unwrap();
         assert_eq!((ch.set[1].1.enabled, ch.set[1].1.position), (Some(true), Some((1920, 0))));
+        assert_eq!(ch.set[1].1.scale, None, "a scale of 0 ends Settings");
         assert_eq!(ch.back[1].1.enabled, Some(false), "No turns it off again");
     }
 
