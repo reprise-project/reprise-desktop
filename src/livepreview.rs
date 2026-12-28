@@ -52,6 +52,8 @@ pub type TextureSlot = Rc<RefCell<SlotPicture>>;
 pub struct SlotPicture {
     pub texture: Option<GlesTexture>,
     pub drawn: u64,
+    /// A part of the texture with no translucent pixel.
+    pub opaque: Rect,
 }
 
 impl SlotPicture {
@@ -596,6 +598,7 @@ fn draw(
     match &t.show {
         Show::Whole { slot, .. } => {
             let changed = fresh || !damage.is_empty();
+            slot.borrow_mut().opaque = opaque_part(&elements, view.scale, size);
             if fresh {
                 slot.borrow_mut().set(Some(target.texture().clone()));
             } else if changed {
@@ -622,6 +625,25 @@ fn draw(
         }
         Show::Well { .. } => false,
     }
+}
+
+/// The largest box of a picture of `size` that one of `elements` fills with opaque pixels.
+fn opaque_part(
+    elements: &[SceneElement<GlesRenderer>],
+    scale: Scale<f64>,
+    size: (i32, i32),
+) -> Rect {
+    let picture = Rect::new(0, 0, size.0, size.1);
+    (elements.iter())
+        .flat_map(|e| {
+            let at = e.geometry(scale).loc;
+            e.opaque_regions(scale)
+                .into_iter()
+                .map(move |r| Rect::new(r.loc.x + at.x, r.loc.y + at.y, r.size.w, r.size.h))
+                .map(|r| r.intersect(&picture))
+        })
+        .max_by_key(|r| i64::from(r.width) * i64::from(r.height))
+        .unwrap_or_default()
 }
 
 /// Front to back: the roots, then a client's frame glass over its backing, so the band reads as the
@@ -1132,6 +1154,27 @@ mod tests {
         let mut target = Target::new(r, size.into(), 1.0).unwrap();
         target.render(r, &elements).unwrap();
         target.read(r).unwrap()
+    }
+
+    #[test]
+    fn a_whole_picture_names_the_client_as_its_opaque_part() {
+        let mut r = reprisefx::headless::renderer();
+        let (mut h, mut c, t) =
+            crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n")
+                .screen_and_window("test.app", 300, 200);
+        h.draw_opaque(&mut c, t, CLIENT);
+        let slot = TextureSlot::default();
+        h.state.whole_thumb_create(t.id, (0, 0), slot.clone());
+        let (client, total) = {
+            let g = &h.state.win(t.id).unwrap().geom;
+            (g.client, g.total)
+        };
+        let s = &mut h.state;
+        let shot = Shot::of(&s.scene, s.win(t.id).unwrap(), true).unwrap();
+        let thumb = &mut s.live_previews.thumbs[0];
+        thumb.show = Show::Whole { px: (total.0 * 2, total.1 * 2), slot: slot.clone() };
+        assert!(draw(&mut r, &mut s.scene, thumb, &shot));
+        assert_eq!(slot.borrow().opaque, client.scaled(2));
     }
 
     #[test]

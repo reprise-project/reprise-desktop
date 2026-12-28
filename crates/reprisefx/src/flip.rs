@@ -10,12 +10,13 @@
 use std::cell::Cell;
 
 use reprisekit::flip::{self, Homography};
+use reprisekit::raster::Rect;
 use smithay::backend::renderer::Texture;
 use smithay::backend::renderer::element::{Element, Id, RenderElement};
 use smithay::backend::renderer::gles::{
     GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, ffi,
 };
-use smithay::backend::renderer::utils::CommitCounter;
+use smithay::backend::renderer::utils::{CommitCounter, OpaqueRegions};
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Buffer, Physical, Rectangle, Scale, Transform};
 
@@ -27,6 +28,10 @@ const GLASS: f32 = 0.25;
 
 /// Alpha of the black outline over the picture's outermost screen pixel.
 const RIM: f32 = 0.5;
+
+/// Screen pixels an opaque part gives up along its edges, where a mipmap's texel also holds some of
+/// what lies past them.
+const BLEED: i32 = 6;
 
 /// The tilted-card program and its trilinear sampler (0 for none), for one renderer.
 #[derive(Clone, Debug)]
@@ -123,14 +128,15 @@ impl FlipCard {
         }
     }
 
-    /// `to_screen` maps texels to physical pixels, `drawn` counts the host's draws into `texture`,
-    /// and `mipmapped` says its [`mipmaps`] are built. None when no part of the card lies in front
-    /// of the eye or the map collapses.
+    /// `to_screen` maps texels to pixels, `drawn` counts the draws into `texture`, and no texel of
+    /// `opaque` is translucent. None behind the eye or when the map collapses.
+    #[allow(clippy::too_many_arguments)]
     pub fn element(
         &self,
         fx: &FlipFx,
         texture: &GlesTexture,
         drawn: u64,
+        opaque: Rect,
         to_screen: Homography,
         alpha: f32,
         mipmapped: bool,
@@ -141,6 +147,13 @@ impl FlipCard {
             return None;
         }
         let back = to_screen.inverse()?;
+        let hides = flip::inside(&to_screen, opaque).inset(BLEED);
+        let hides = (alpha == 1.0 && !hides.is_empty()).then(|| {
+            Rectangle::new(
+                (hides.x - b.x, hides.y - b.y).into(),
+                (hides.width, hides.height).into(),
+            )
+        });
         let look = Look {
             texture: texture.tex_id(),
             size: (size.w, size.h),
@@ -163,6 +176,7 @@ impl FlipCard {
             geometry: Rectangle::new((b.x, b.y).into(), (b.width, b.height).into()),
             back: back.0.map(|r| r.map(|x| x as f32)),
             alpha,
+            hides,
         })
     }
 }
@@ -179,6 +193,8 @@ pub struct FlipCardElement {
     /// From output pixels, where the card was made, to texels.
     back: [[f32; 3]; 3],
     alpha: f32,
+    /// From the geometry's corner.
+    hides: Option<Rectangle<i32, Physical>>,
 }
 
 impl Element for FlipCardElement {
@@ -197,6 +213,10 @@ impl Element for FlipCardElement {
 
     fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
         self.geometry
+    }
+
+    fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        self.hides.into_iter().collect()
     }
 
     fn alpha(&self) -> f32 {
