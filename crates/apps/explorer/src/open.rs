@@ -1,11 +1,13 @@
 //! Opening the selected items: folders, programs and files.
 
+use crate::acting::Action;
 use crate::place::Place;
 use crate::{
     Explorer, Follow, Launch, Opened, Opening, copydlg, fileops, place, spawn_in, volumes,
 };
 use repriseapp::{Ctx, Reply};
 use reprisebus::instance::Handoff;
+use reprisefs::deadline::Gate;
 use reprisefs::listing::Item;
 use reprisefs::program::{Confirm, ScriptOpen};
 use reprisekit::controls::shellview::Field;
@@ -29,9 +31,8 @@ impl Explorer {
         (place::on_disk(it) || matches!(target, Target::Uri(_))).then_some(target)
     }
 
-    /// Opens folder item `it` here or in a new tab. A symlink opens its target, resolved on a
-    /// listing thread since the link's mount may be dead; a late answer lands on a wake
-    /// ([`Explorer::take_followed`]), dropped if the window has moved on by then.
+    /// Opens folder item `it` here or in a new tab. A symlink opens its target, resolved off the
+    /// loop since its mount may be dead; a late answer is dropped if the window has moved on.
     pub(crate) fn open_folder(&mut self, it: &Item, to: Follow, ctx: &mut Ctx) -> Reply {
         if let Some((file, inner)) = self.place.archive_entry(&it.path) {
             return self.followed(Place::Archive(file.to_path_buf(), inner), to, ctx);
@@ -39,20 +40,14 @@ impl Explorer {
         if !it.is_link {
             return self.followed(Place::from_path(&it.path), to, ctx);
         }
-        let path = it.path.clone();
-        match self.read_job(ctx, move || std::fs::canonicalize(&path).unwrap_or(path)) {
-            Ok(target) => self.followed(Place::from_path(&target), to, ctx),
-            Err(job) => {
-                self.following = Some((self.place.clone(), to, job));
-                Reply::none()
+        let (path, from) = (it.path.clone(), self.place.clone());
+        let resolve = move |_: &Gate| std::fs::canonicalize(&path).unwrap_or(path);
+        self.act(ctx, Action::reads(it.label()), resolve, move |ex, target, ctx| {
+            match ex.place == from {
+                true => ex.followed(Place::from_path(&target), to, ctx),
+                false => Reply::none(),
             }
-        }
-    }
-
-    pub(crate) fn take_followed(&mut self, ctx: &mut Ctx) -> Option<Reply> {
-        let target = self.following.as_ref()?.2.take()?;
-        let (from, to, _) = self.following.take()?;
-        (from == self.place).then(|| self.followed(Place::from_path(&target), to, ctx))
+        })
     }
 
     pub(crate) fn followed(&mut self, place: Place, to: Follow, ctx: &mut Ctx) -> Reply {

@@ -304,11 +304,14 @@ pub(crate) struct Reading {
     fresh: bool,
     /// Not only a watch wants it ([`Explorer::unasked`]).
     asked: bool,
+    /// When the window says that the place does not answer; None once it did.
+    tells: Option<std::time::Instant>,
 }
 
 impl Reading {
     pub(crate) fn new(key: (Place, bool, i32), begun: u64, job: Job<Read>) -> Reading {
-        Reading { key, job, begun, again: false, after: Vec::new(), fresh: false, asked: true }
+        let (after, tells) = (Vec::new(), None);
+        Reading { key, job, begun, again: false, after, fresh: false, asked: true, tells }
     }
 }
 
@@ -357,6 +360,8 @@ pub(crate) struct Checking {
     from: Place,
     /// What the text names once checked.
     job: Job<Found>,
+    /// As [`Reading::tells`].
+    tells: Option<std::time::Instant>,
 }
 
 /// A place as a listing's thread read it ([`Explorer::show`]).
@@ -838,9 +843,6 @@ pub struct Explorer {
     /// The mount point the shown folder was listed from, None off a drive. An unmount still writing
     /// leaves an empty folder there, which no listing tells from the drive's own.
     on_drive: Option<PathBuf>,
-    /// The place shown when a symlinked folder was opened, and its target's resolve
-    /// ([`Explorer::open_folder`]), still unanswered.
-    following: Option<(Place, Follow, Job<PathBuf>)>,
     opening: Vec<Opening>,
     picks: Vec<openmany::Pick>,
     /// Starts waiting on their tokens, in the order asked ([`Explorer::launch`]).
@@ -1228,7 +1230,6 @@ impl Explorer {
             checking: None,
             going: None,
             on_drive: None,
-            following: None,
             opening: Vec::new(),
             picks: Vec::new(),
             launches: Default::default(),
