@@ -1348,11 +1348,17 @@ pub(crate) enum Host {
     Bare,
 }
 
-/// Read ahead while the Start menu is Glass's, so its first opening waits for no font.
+/// Read ahead while the Start menu is Glass's, and the italic of the search cue also while the
+/// launcher is, so that no first opening waits for a font.
 pub fn start_panel_text(config: &Config) -> TextRenderer {
     let text = reprisekit::interfaces::start_panel_text();
-    if config.startmenu_style == reprisekit::interface::Interface::Glass {
+    let glass = reprisekit::interface::Interface::Glass;
+    if config.startmenu_style == glass {
         text.read_fonts();
+    }
+    if [config.interface, config.startmenu_style].contains(&glass) {
+        let font = reprisekit::glass::startpanel::font();
+        reprisekit::startpanel::search::italic(&font);
     }
     text
 }
