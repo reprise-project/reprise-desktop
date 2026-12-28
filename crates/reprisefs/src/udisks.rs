@@ -206,9 +206,13 @@ impl Volume {
 
     /// [`Volume::same_as`], a label written since or not.
     pub fn same_but_label(&self, other: &Volume) -> bool {
-        (self.path == other.path && self.disk == other.disk)
-            && (self.uuid == other.uuid && self.size == other.size)
-            && self.fs_type == other.fs_type
+        self.path == other.path && self.same_plugged_in_again(other)
+    }
+
+    /// [`Volume::same_but_label`], as `/dev/sdb1` or since then as `/dev/sdc1`.
+    pub fn same_plugged_in_again(&self, other: &Volume) -> bool {
+        (self.disk == other.disk && self.uuid == other.uuid)
+            && (self.size == other.size && self.fs_type == other.fs_type)
     }
 
     /// An encrypted container with no cleartext volume.

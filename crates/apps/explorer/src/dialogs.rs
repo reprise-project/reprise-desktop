@@ -948,7 +948,12 @@ impl Explorer {
     }
 
     /// `pick` is the button's place in [`failed_buttons`].
-    fn failed_answered(&mut self, asked: reprisefs::progress::Asked, pick: usize) -> Reply {
+    fn failed_answered(
+        &mut self,
+        asked: reprisefs::progress::Asked,
+        pick: usize,
+        ctx: &mut Ctx,
+    ) -> Reply {
         use reprisefs::progress::Decision;
         let decision = match pick {
             0 => Decision::Skip,
@@ -960,7 +965,7 @@ impl Explorer {
                 self.show_progress_dialogs();
                 return Reply::none();
             }
-            2 => Decision::Retry,
+            2 => return self.retry(asked, ctx),
             _ => Decision::Abort,
         };
         asked.answer(decision);
@@ -1097,7 +1102,7 @@ impl Explorer {
             return Reply::none();
         };
         let reply = match (c.asks, pick) {
-            (Asks::Failed(asked), _) => self.failed_answered(asked, pick),
+            (Asks::Failed(asked), _) => self.failed_answered(asked, pick, ctx),
             (Asks::Launcher { path, ask }, _) => self.launcher_answered(&path, *ask, pick, ctx),
             (Asks::Run { path, docs, open, question }, _) => {
                 self.run_answered(path, docs, open, question, pick, ctx)

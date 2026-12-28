@@ -13,6 +13,7 @@ use repriseapp::unlock::{self, Outcome, Unlock};
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::listing::Item;
 use reprisefs::portable::{self, Device};
+use reprisefs::progress::{Asked, Decision};
 use reprisefs::udisks::{self, BadLabelChar, Disk, Error, ErrorKind, Mounting, Snapshot, Volume};
 use reprisekit::textedit::Limit;
 use reprisekit::tr;
@@ -101,6 +102,7 @@ impl Explorer {
             return Reply::none();
         }
         self.volumes = snap;
+        self.note_put_drives();
         let gone = self.props.as_ref().is_some_and(|p| p.volume.is_some())
             && self.sheet_volume().is_none();
         let closed = match gone {
@@ -271,6 +273,54 @@ impl Explorer {
                 ),
             })
         })
+    }
+
+    /// The removable drives that `paths` are on.
+    pub(crate) fn drives_of(&self, paths: &[&Path]) -> Vec<Volume> {
+        let on = |m: &PathBuf| paths.iter().any(|p| p.starts_with(m));
+        (self.volumes.volumes.iter())
+            .filter(|v| self.volumes.removable(v) && v.mounts.iter().any(on))
+            .cloned()
+            .collect()
+    }
+
+    /// Keeps the removable drives of the running put. One that the desktop starts begins before the
+    /// first snapshot is there.
+    pub(crate) fn note_put_drives(&mut self) {
+        let Some(put) = self.put.as_ref().filter(|p| p.progress.drives.is_empty()) else {
+            return;
+        };
+        let srcs = put.items.iter().map(|(src, ..)| src.as_path());
+        let drives = self.drives_of(&srcs.chain([&*put.dir]).collect::<Vec<_>>());
+        if let Some(put) = &mut self.put {
+            put.progress.drives = drives;
+        }
+    }
+
+    /// Has the job `asked` holds try again, once its drive that was pulled out and put back in is
+    /// mounted: the balloon that offers it waits while a box has the keyboard.
+    pub(crate) fn retry(&mut self, asked: Asked, ctx: &mut Ctx) -> Reply {
+        let go_on = |ex: &mut Explorer, asked: Asked| {
+            asked.answer(Decision::Retry);
+            ex.show_progress_dialogs();
+        };
+        let Some((v, udisks)) = self.drive_back(&asked).zip(self.udisks.clone()) else {
+            go_on(self, asked);
+            return Reply::none();
+        };
+        let name = v.name(self.volumes.disk_of(&v));
+        self.spawn_job(ctx, move || {
+            let mounted = udisks.mount(&v.path);
+            Box::new(move |ex, ctx| {
+                go_on(ex, asked);
+                let Err(e) = mounted else {
+                    return Reply::none();
+                };
+                let title = reprisekit::kit_tr!("could-not-open", name = name);
+                ex.udisks_failed(&title, Mounting::Drive, &e, ctx)
+            })
+        });
+        Reply::none()
     }
 
     /// OK unlocks the drive or the disk image on a job, mounts what is inside and goes into it; a

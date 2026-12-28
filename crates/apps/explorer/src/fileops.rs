@@ -1590,6 +1590,7 @@ impl Explorer {
             left_out: Default::default(),
             progress,
         });
+        self.note_put_drives();
     }
 
     pub(crate) fn poll_put(&mut self, ctx: &mut Ctx) -> Option<Reply> {
