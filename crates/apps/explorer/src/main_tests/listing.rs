@@ -901,7 +901,7 @@ fn the_folders_pane_scrolls_to_a_new_pick_and_a_relist_leaves_the_pick_in_or_out
     let wide = "w".repeat(200);
     make(&format!("d58/{wide}"));
     for i in 0..40 {
-        make(&format!("d50/{i}"));
+        make(&format!("d30/{i}"));
     }
     let folder = |name: &str| Place::Folder(dir.path().join(name));
     let (top, here) = (Place::Folder(dir.path().to_path_buf()), folder("d59"));
@@ -932,14 +932,14 @@ fn the_folders_pane_scrolls_to_a_new_pick_and_a_relist_leaves_the_pick_in_or_out
     ex.refill_tree_node(&top, &mut ctx);
     assert!(seen(&ex, &ctx, &here), "late rows above a pick in view");
 
-    let opened = ex.tree_path_of(&folder("d50")).expect("a node");
-    ex.tree.top = row(&ex, &folder("d50"));
+    let opened = ex.tree_path_of(&folder("d30")).expect("a node");
+    ex.tree.top = row(&ex, &folder("d30"));
     let tl = ex.tree_layout(&ctx).expect("the Folders pane");
     let fill = ex.tree.toggle(ex.tree.top, &tl).fill;
     assert_eq!(fill, Some(opened.clone()));
     ex.fill_node(opened.clone(), &mut ctx);
     assert!(!seen(&ex, &ctx, &here));
-    assert_eq!(first(&ex), Some(folder("d50")), "the person opened it");
+    assert_eq!(first(&ex), Some(folder("d30")), "the person opened it");
     ex.tree.node_mut(&opened).expect("a node").expanded = false;
 
     ex.tree.top = row(&ex, &folder("d10"));
