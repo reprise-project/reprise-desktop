@@ -4297,6 +4297,15 @@ fn a_rename_on_a_share_without_noreplace_goes_by_what_the_server_has() {
     let from = t.file("from", "ours");
     renamed(t.path(), ("linked", "to"), Box::new(move || fs::remove_file(&from).unwrap())).unwrap();
     assert_eq!(fs::read_to_string(t.path().join("to")).unwrap(), "ours");
+
+    // A symbolic link stands where the hard one was asked for.
+    let t = tempfile::tempdir().unwrap();
+    t.file("from", "ours");
+    super::put::SOFT_LINK.set(true);
+    renamed(t.path(), ("name held", "to"), Box::new(|| ())).unwrap();
+    super::put::SOFT_LINK.set(false);
+    assert_eq!(names_in(t.path()), ["to"]);
+    assert_eq!(fs::read_to_string(t.path().join("to")).unwrap(), "ours");
 }
 
 #[test]
