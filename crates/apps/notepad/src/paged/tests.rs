@@ -398,7 +398,7 @@ fn save_as_notes_a_file_grown_since_it_opened() {
     append(&tmp.path().join("big.log"), b"grown\n");
     np.saveas_dialog();
     let copy = tmp.path().join("copy.log");
-    np.saveas_write(copy.clone());
+    np.saveas_write(copy.clone(), None);
     np.finish_walk();
     let text = np.asks.up().map(|(b, _)| b.fields.text.clone());
     assert!(text.is_some_and(|t| t.contains("has grown")));
@@ -413,7 +413,7 @@ fn save_as_keeps_the_caret_when_the_copy_shows_after_the_wait() {
     np.finish_walk();
     let bar = np.bar_text();
     np.saveas_dialog();
-    np.saveas_write(tmp.path().join("copy.log"));
+    np.saveas_write(tmp.path().join("copy.log"), None);
     let (release, gate) = std::sync::mpsc::channel();
     np.walk_gate = Some(gate);
     np.finish_walk();
@@ -432,7 +432,7 @@ fn save_as_onto_the_file_shown_looks_at_it_on_the_walk() {
     np.saveas_dialog();
     let (release, gate) = std::sync::mpsc::channel();
     np.walk_gate = Some(gate);
-    np.saveas_write(own.clone());
+    np.saveas_write(own.clone(), None);
     assert!(np.walking());
     release.send(()).expect("the walk waits");
     np.finish_walk();
@@ -522,7 +522,7 @@ fn save_as_copies_the_file_and_the_view_goes_on_from_the_copy() {
     let encoding = np.saveas.as_ref().and_then(|d| d.extra()).and_then(|f| f.enabled("encoding"));
     assert_eq!(encoding, Some(false));
     let copy = tmp.path().join("copy.log");
-    np.saveas_write(copy.clone());
+    np.saveas_write(copy.clone(), None);
     np.finish_walk();
     assert!(np.asks.is_empty());
     assert_eq!(std::fs::read(&copy).expect("read"), numbered(60).as_bytes());
@@ -531,7 +531,7 @@ fn save_as_copies_the_file_and_the_view_goes_on_from_the_copy() {
     assert_eq!(held(&tmp.path().join("big.log")), 0);
     let own = tmp.path().join("copy.log");
     np.saveas_dialog();
-    np.saveas_write(own.clone());
+    np.saveas_write(own.clone(), None);
     assert_eq!(std::fs::read(&own).expect("read"), numbered(60).as_bytes());
 }
 
@@ -545,13 +545,13 @@ fn a_copy_asks_about_a_file_that_got_its_name_while_it_was_written() {
         let (release, gate) = std::sync::mpsc::channel();
         np.walk_gate = Some(gate);
         match np.asks.is_empty() {
-            true => drop(np.saveas_write(copy.clone())),
+            true => drop(np.saveas_write(copy.clone(), None)),
             false => drop(np.answer_box(Some(0))),
         }
         std::fs::write(&copy, theirs).expect("write");
         release.send(()).expect("the walk waits");
         np.finish_walk();
-        assert!(matches!(np.asks.up(), Some((_, crate::Ask::Overwrite(p))) if *p == copy));
+        assert!(matches!(np.asks.up(), Some((_, crate::Ask::Overwrite(p, _))) if *p == copy));
         assert_eq!(std::fs::read_to_string(&copy).expect("read"), theirs);
     }
     np.answer_box(Some(0));
@@ -702,7 +702,7 @@ fn a_text_or_a_copy_saved_into_a_folder_of_someone_else_names_the_missing_permis
     std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o555)).expect("chmod");
     let why = format!("you do not have permission to save in {}.", shut.display());
     for mut np in [Notepad::new(None), paged_np(tmp.path())] {
-        np.saveas_write(shut.join("a.txt"));
+        np.saveas_write(shut.join("a.txt"), None);
         np.finish_walk();
         let text = np.asks.up().map(|(b, _)| b.fields.text.clone());
         assert_eq!(text, Some(format!("a.txt was not saved: {why}")));
@@ -715,7 +715,7 @@ fn a_copy_whose_file_cannot_be_read_names_that_file_and_not_the_folder_it_goes_i
     let mut np = paged_np(tmp.path());
     let unread = File::options().write(true).open(tmp.path().join("big.log")).expect("open");
     np.paged.as_mut().expect("paged").file = unread;
-    np.saveas_write(tmp.path().join("a.txt"));
+    np.saveas_write(tmp.path().join("a.txt"), None);
     np.finish_walk();
     let text = np.asks.up().map(|(b, _)| b.fields.text.clone());
     assert_eq!(text.as_deref(), Some("Notepad cannot read big.log.\nBad file descriptor."));

@@ -195,7 +195,7 @@ impl Notepad {
     /// Save As goes, and the overwrite question it raised with it.
     pub(crate) fn close_saveas(&mut self) {
         self.saveas = None;
-        self.asks.withdraw(|ask| matches!(ask, Ask::Overwrite(_)));
+        self.asks.withdraw(|ask| matches!(ask, Ask::Overwrite(..)));
     }
 
     fn saveas_format(&self) -> Format {
@@ -205,10 +205,10 @@ impl Notepad {
         picked.map_or(self.format, |row| self.format.with_encoding_row(row))
     }
 
-    /// Save As's accept once nothing stands in its way.
-    pub(crate) fn saveas_write(&mut self, path: PathBuf) -> Reply {
+    /// Save As's accept once nothing stands in its way, but for a file that is not as `seen`.
+    pub(crate) fn saveas_write(&mut self, path: PathBuf, seen: Option<Seen>) -> Reply {
         let format = self.saveas_format();
-        self.saveas_look(path, format, None, false)
+        self.saveas_look(path, format, seen.map(|seen| Some(seen.into())), false)
     }
 
     /// Asks first when the file is no longer as `unchanged` stamps it, with `taken` when another
@@ -260,7 +260,8 @@ impl Notepad {
             }
             // A removed file leaves nothing to write over, unless it is back by now.
             Found::Changed(None) => return self.saveas_look(path, format, None, true),
-            Found::Taken | Found::Changed(Some(_)) => self.ask_overwrite(path),
+            Found::Taken => self.ask_overwrite(path, None),
+            Found::Changed(seen) => self.ask_overwrite(path, seen),
             Found::Cancelled => {}
             Found::Clear(there, _) if self.paged.is_some() => {
                 return self.saveas_paged(path, there).unwrap_or_else(Reply::redraw_all);
@@ -289,9 +290,9 @@ impl Notepad {
         Reply::redraw_all()
     }
 
-    pub(crate) fn ask_overwrite(&mut self, path: PathBuf) {
+    pub(crate) fn ask_overwrite(&mut self, path: PathBuf, seen: Option<Seen>) {
         let b = self.overwrite_box(&path);
-        self.asks.ask_over(SAVEAS, b, Ask::Overwrite(path));
+        self.asks.ask_over(SAVEAS, b, Ask::Overwrite(path, seen));
     }
 
     /// No is the default; it, Escape and the close box go back to Save As with the file untouched.

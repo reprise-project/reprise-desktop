@@ -24,8 +24,9 @@ pub(crate) enum Ask {
     /// The encoding picked cannot hold the text; Yes saves in UTF-8 to Save As's pick, while the
     /// file there is as seen, or with `None` over the document's file.
     Unheld(Option<(PathBuf, Option<Seen>)>),
-    /// Save As picked a name another file has.
-    Overwrite(PathBuf),
+    /// Save As picked a name another file has, or the document's own with a file as seen in it that
+    /// another program wrote.
+    Overwrite(PathBuf, Option<Seen>),
     /// The file takes no writes; OK opens Save As on its name.
     ReadOnly,
     /// The file came out of a zip; Yes writes the document into it, No opens Save As on its name.
@@ -177,13 +178,13 @@ impl Notepad {
             }
             Ask::Recovered(claim, name) => self.recovered_answered(claim, name, button),
             Ask::Unheld(save_as) => self.unheld_answered(save_as, button),
-            Ask::Overwrite(path) if button == Some(0) => self.saveas_write(path),
+            Ask::Overwrite(path, seen) if button == Some(0) => self.saveas_write(path, seen),
             Ask::ReadOnly => self.read_only_answered(button),
             Ask::Update => self.update_answered(button),
             Ask::Walk => self.walk_cancelled(),
             Ask::Opening => self.opening_cancelled(),
             Ask::Saving => self.saving_cancelled(),
-            Ask::Overwrite(_) | Ask::NotFound | Ask::Replaced | Ask::Error => Reply::redraw_all(),
+            Ask::Overwrite(..) | Ask::NotFound | Ask::Replaced | Ask::Error => Reply::redraw_all(),
         }
     }
 }

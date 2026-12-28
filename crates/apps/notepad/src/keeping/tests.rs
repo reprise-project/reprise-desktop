@@ -330,7 +330,7 @@ fn unsaved_text_of_a_file_on_an_encrypted_drive_stays_there_or_in_memory() {
             assert!(np.save());
         }),
         ("saved there", &|np| {
-            np.saveas_write(vault.join("c.txt"));
+            np.saveas_write(vault.join("c.txt"), None);
         }),
     ];
     for (how, go) in ways {
@@ -429,7 +429,7 @@ fn save_as_of_a_recovered_text_on_its_own_name_asks_over_a_file_written_since() 
         next.saveas_dialog();
         next.saveas_driven(repriseapp::filedlg::Driven::Picked(file.clone()));
         if asks {
-            assert!(matches!(next.asks.up(), Some((_, Ask::Overwrite(p))) if *p == file));
+            assert!(matches!(next.asks.up(), Some((_, Ask::Overwrite(p, _))) if *p == file));
             assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), since);
             assert_eq!(kept(&dir).len(), 1);
             next.answer_box(Some(0));

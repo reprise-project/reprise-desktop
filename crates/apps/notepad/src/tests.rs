@@ -1593,7 +1593,7 @@ fn save_as_writes_the_encoding_picked_and_the_document_keeps_it() {
         c.selected = 3;
     }
     let out = tmp.path().join("be.txt");
-    np.saveas_write(out.clone());
+    np.saveas_write(out.clone(), None);
     assert!(np.saveas.is_none());
     let want: Vec<u8> = [0xFE, 0xFF, 0, b'a', 0, b'\r', 0, b'\n', 0, b'b'].to_vec();
     assert_eq!(std::fs::read(&out).expect("read"), want);
@@ -1718,14 +1718,14 @@ fn save_as_cp1252_that_cannot_hold_the_text_asks_over_save_as() {
         let cp1252 = ENCODINGS.iter().position(|&(_, e, _)| e == Encoding::Cp1252);
         pick_encoding(np.saveas.as_mut(), cp1252.expect("a CP1252 row"));
         let out = tmp.path().join("out.txt");
-        np.saveas_write(out.clone());
+        np.saveas_write(out.clone(), None);
         assert!(matches!(np.asks.up(), Some((_, Ask::Unheld(Some(_))))));
         assert_eq!(np.parent(box_win(&np)), Some(SAVEAS));
         np.answer_box(Some(1));
         assert!(np.saveas.is_some(), "No goes back to Save As");
         assert!(!out.exists());
 
-        np.saveas_write(out.clone());
+        np.saveas_write(out.clone(), None);
         if theirs {
             std::fs::write(&out, "theirs").expect("write");
         }
@@ -2024,13 +2024,13 @@ fn save_as_of_recovered_text_refuses_its_recovery_file_and_lets_it_go_once_saved
     std::os::unix::fs::symlink(&kept, &soft).expect("symlink");
     np.saveas_dialog();
     for onto in [&kept, &hard, &soft] {
-        np.saveas_write(onto.clone());
+        np.saveas_write(onto.clone(), None);
         assert!(box_text(&np).is_some_and(|t| t.contains("Choose another name")), "{onto:?}");
         np.asks.withdraw(|_| true);
         kept_unsaved(&np, &kept);
     }
     let copy = tmp.path().join("copy.txt");
-    np.saveas_write(copy.clone());
+    np.saveas_write(copy.clone(), None);
     assert_eq!(std::fs::read(&copy).expect("read"), b"old");
     assert!(!kept.exists() && np.rescued.is_none() && !np.dirty());
 }
@@ -2671,7 +2671,7 @@ fn a_rescued_document_is_offered_at_the_next_start_and_its_file_goes_once_saved(
     assert!(next.dirty());
     assert!(kept[0].exists());
 
-    next.saveas_write(tmp.path().join("saved.txt"));
+    next.saveas_write(tmp.path().join("saved.txt"), None);
     assert!(!kept[0].exists());
     assert!(recovered_in(&dir).is_empty());
 }
@@ -3630,7 +3630,7 @@ fn focus(np: &Notepad) -> usize {
 
 fn overwriting(np: &Notepad) -> Option<&Path> {
     match np.asks.up() {
-        Some((_, Ask::Overwrite(p))) => Some(p),
+        Some((_, Ask::Overwrite(p, _))) => Some(p),
         _ => None,
     }
 }
