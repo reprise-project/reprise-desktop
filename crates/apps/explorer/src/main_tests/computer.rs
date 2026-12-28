@@ -1504,10 +1504,15 @@ impl StickDrive {
 
 #[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
 impl StickBlock {
-    fn mount(&self, _options: std::collections::HashMap<String, zbus::OwnedVariant>) -> String {
+    /// Fails without a folder to mount.
+    fn mount(
+        &self,
+        _options: std::collections::HashMap<String, zbus::OwnedVariant>,
+    ) -> zbus::fdo::Result<String> {
         let dir = self.0.lock().unwrap().mount_in.clone();
-        std::fs::rename(dir.join("STICK.out"), dir.join("STICK")).unwrap();
-        dir.join("STICK").display().to_string()
+        std::fs::rename(dir.join("STICK.out"), dir.join("STICK"))
+            .map_err(|_| zbus::fdo::Error::Failed("wrong fs type, bad superblock".into()))?;
+        Ok(dir.join("STICK").display().to_string())
     }
 }
 
@@ -1676,12 +1681,13 @@ fn retry_mounts_the_stick_of_the_job_that_was_put_back_in_and_no_other() {
         |ex, dir, ctx| ex.extract_into(vec![dir.join("STICK/b.tar")], dir.to_path_buf(), ctx);
     let retry = reprisekit::controls::dlgtemplate::BUTTON_IDS[2];
     let stick = stick_service();
-    for (job, start, drives_first, back, mounts) in [
-        ("copy", put, true, "uuid-other", false),
-        ("copy", put, true, "uuid-stick", true),
-        ("copy", put, false, "uuid-stick", true),
-        ("extract", extract, true, "uuid-stick", true),
-        ("extract", extract, false, "uuid-stick", true),
+    for (job, start, drives_first, back, mounts, fs) in [
+        ("copy", put, true, "uuid-other", false, "vfat"),
+        ("copy", put, true, "uuid-stick", true, "vfat"),
+        ("copy", put, true, "uuid-stick", false, "ntfs"),
+        ("copy", put, false, "uuid-stick", true, "vfat"),
+        ("extract", extract, true, "uuid-stick", true, "vfat"),
+        ("extract", extract, false, "uuid-stick", true, "vfat"),
     ] {
         let t = tempfile::tempdir().expect("a temp dir");
         t.file("a.txt", "a");
@@ -1689,6 +1695,9 @@ fn retry_mounts_the_stick_of_the_job_that_was_put_back_in_and_no_other() {
         let mut tar = std::process::Command::new("bsdtar");
         tar.current_dir(t.path()).args(["-cf", "STICK.out/b.tar", "a.txt"]);
         assert!(tar.status().expect("bsdtar runs").success());
+        if fs == "ntfs" {
+            std::fs::remove_dir_all(t.path().join("STICK.out")).unwrap();
+        }
         stick.state.lock().unwrap().mount_in = t.path().to_path_buf();
         let (mut ctx, mut ex) = window_at(test_ctx(), Place::Folder(t.path().to_path_buf()));
         ex.udisks = Some(Udisks::on(stick.client.clone()));
@@ -1698,7 +1707,12 @@ fn retry_mounts_the_stick_of_the_job_that_was_put_back_in_and_no_other() {
             drives.send(now.clone()).unwrap();
             wake_until(ex, ctx, |ex| ex.volumes == *now);
         };
-        let mut mounted = stick_snapshot("Stick", "uuid-stick");
+        let snapshot = |uuid| {
+            let mut snap = stick_snapshot("Stick", uuid);
+            snap.volumes[0].fs_type = fs.into();
+            snap
+        };
+        let mut mounted = snapshot("uuid-stick");
         mounted.volumes[0].mounts = vec![t.path().join("STICK")];
         if drives_first {
             tell(&mut ex, &mut ctx, &mounted);
@@ -1706,11 +1720,15 @@ fn retry_mounts_the_stick_of_the_job_that_was_put_back_in_and_no_other() {
         start(&mut ex, t.path(), &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.holds_a_job());
         tell(&mut ex, &mut ctx, &mounted);
-        tell(&mut ex, &mut ctx, &stick_snapshot("Stick", back));
+        tell(&mut ex, &mut ctx, &snapshot(back));
         ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(retry), &mut ctx);
-        wake_until(&mut ex, &mut ctx, |ex| ex.holds_a_job() || !ex.busy());
-        let seen = (t.path().join("STICK").exists(), ex.holds_a_job());
+        let holds = |ex: &Explorer| ex.holds_a_job() || ex.job_waits_behind();
+        wake_until(&mut ex, &mut ctx, |ex| holds(ex) || !ex.busy());
+        let seen = (t.path().join("STICK").exists(), holds(&ex));
         assert_eq!(seen, (mounts, !mounts), "{job}, {back}, drives first {drives_first}");
+        let check = matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. })
+            if text.contains("check it for errors"));
+        assert_eq!(check, fs == "ntfs", "{job}, {back}, drives first {drives_first}");
     }
 }
 

@@ -266,12 +266,7 @@ impl Explorer {
             let mounted = udisks.mount(&v.path);
             Box::new(move |ex, from, ctx| match mounted {
                 Ok(at) => ex.mounted_here(from, at, ctx),
-                Err(e) => ex.udisks_failed(
-                    &reprisekit::kit_tr!("could-not-open", name = name),
-                    Mounting::Drive,
-                    &e,
-                    ctx,
-                ),
+                Err(e) => ex.not_opened(&v, &name, &e, ctx),
             })
         })
     }
@@ -318,8 +313,7 @@ impl Explorer {
                 let Err(e) = mounted else {
                     return Reply::none();
                 };
-                let title = reprisekit::kit_tr!("could-not-open", name = name);
-                ex.udisks_failed(&title, Mounting::Drive, &e, ctx)
+                ex.not_opened(&v, &name, &e, ctx)
             })
         });
         Reply::none()
@@ -454,8 +448,10 @@ impl Explorer {
                     Ok(Ok(at)) => self.go(Place::Folder(at), ctx),
                     Ok(Err(e)) => {
                         let title = match what {
-                            Mounting::Drive => reprisekit::kit_tr!("could-not-open", name = name),
                             Mounting::Image => reprisekit::kit_tr!("could-not-mount", name = name),
+                            Mounting::Drive | Mounting::Ntfs => {
+                                reprisekit::kit_tr!("could-not-open", name = name)
+                            }
                         };
                         self.udisks_failed(&title, what, &e, ctx)
                     }
@@ -844,6 +840,12 @@ impl Explorer {
         }
         // The answer lands on a wake, which redraws no window of its own.
         Reply::redraw_all()
+    }
+
+    /// [`Explorer::udisks_failed`] for the drive `v`, shown as `name`, that was not mounted.
+    fn not_opened(&mut self, v: &Volume, name: &str, e: &Error, ctx: &mut Ctx) -> Reply {
+        let title = reprisekit::kit_tr!("could-not-open", name = name);
+        self.udisks_failed(&title, Mounting::of(v), e, ctx)
     }
 
     /// A box titled `title` over a failed UDisks2 call; nothing for a dismissed prompt.

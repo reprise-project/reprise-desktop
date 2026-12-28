@@ -947,6 +947,7 @@ mount-denied =
 mount-damaged =
     { $what ->
         [image] The file system on this disk image is damaged, or of a kind this computer cannot read.
+        [ntfs] The file system on this drive is damaged, or of a kind this computer cannot read. If the drive was unplugged without being ejected first, a computer that can check NTFS drives has to check it for errors. Copy the files you need from it there first, as the check can damage them.
        *[drive] The file system on this drive is damaged, or of a kind this computer cannot read.
     }
 mount-failed =

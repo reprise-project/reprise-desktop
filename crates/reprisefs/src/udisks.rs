@@ -1226,7 +1226,15 @@ pub fn image_balloon(image: &str) -> (String, String) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mounting {
     Drive,
+    /// A drive with NTFS, which the kernel does not mount after a pull cut a write off.
+    Ntfs,
     Image,
+}
+
+impl Mounting {
+    pub fn of(v: &Volume) -> Mounting {
+        if v.fs_type == "ntfs" { Mounting::Ntfs } else { Mounting::Drive }
+    }
 }
 
 /// How UDisks2 says in English that a file system is damaged or of an unknown kind. It answers in
@@ -1246,6 +1254,7 @@ const REASON_MAX: usize = 200;
 pub fn mount_failed_text(what: Mounting, e: &Error) -> Option<String> {
     let what = match what {
         Mounting::Drive => "drive",
+        Mounting::Ntfs => "ntfs",
         Mounting::Image => "image",
     };
     Some(match e.kind {
@@ -1688,6 +1697,9 @@ pub(crate) mod tests {
             ),
         ] {
             assert_eq!(mount_failed_text(Mounting::Drive, &e).as_deref(), told);
+            let ntfs = Mounting::of(&Volume { fs_type: "ntfs".into(), ..Default::default() });
+            let same = mount_failed_text(ntfs, &e).as_deref() == told;
+            assert_eq!(same, told != Some(damaged), "{e}");
             let image = mount_failed_text(Mounting::Image, &e);
             assert!(!image.is_some_and(|t| t.contains("this drive") || t.contains("the drive")));
         }
