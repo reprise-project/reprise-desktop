@@ -497,7 +497,7 @@ impl AddWizard {
         let uri = self.uri();
         if self.name.trim().is_empty() || self.named_for != uri {
             let from = match self.chosen_device() {
-                Some(d) => d.name().to_string(),
+                Some(d) => d.name(),
                 None => address_name(uri.as_deref().unwrap_or_default()),
             };
             self.name = free_name(&suggest_name(&from), s);
@@ -761,7 +761,7 @@ impl AddWizard {
         self.say(tr!("wizard-adding"));
         self.sync_next();
         let info = match self.chosen_device() {
-            Some(d) => d.name().to_string(),
+            Some(d) => d.name(),
             None => String::new(),
         };
         Outcome::Add {
