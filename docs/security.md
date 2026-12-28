@@ -608,7 +608,7 @@ A choice that lets somebody do more leaves these alone, unless it is the only it
 
 Hidden items in other folders do change. Opening the home folder itself lets others reach the hidden items in it whose own modes are open, and the page says so. It never offers others the right to change the home folder or one above it, since they could swap what runs at the next log on.
 
-A choice that gives more than the umask also goes into the folder's default ACL, for the items made there later, but never into the home folder's and never over a default ACL of another shape. Accepted: it takes the umask's place, so a program that relies on `umask 077` makes open files in such a folder. One that asks for mode `0600` does not. A copy of the folder keeps only what closes new items. Undo gives rights back only to the same file, if nothing changed them since.
+A choice that gives more than the umask also goes into the folder's default ACL, for the items made there later, but never into the home folder's and never over a default ACL of another shape. Accepted: it takes the umask's place, so a program that relies on `umask 077` makes open files in such a folder. One that asks for mode `0600` does not. A copy of the folder keeps only what closes new items. Undo gives rights back only to the same file, if nothing changed them since. A drive that keeps no creation times, such as NFS version 3, tells files apart by their number alone.
 
 ### Printing
 

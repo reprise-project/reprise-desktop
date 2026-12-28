@@ -47,7 +47,7 @@ const LOOK: Duration = Duration::from_millis(if cfg!(test) { 30_000 } else { 50 
 /// For `.putting`, held alone only while a history is read.
 const PUT_PATIENCE: Duration = Duration::from_secs(5);
 
-const MAGIC: &[u8] = b"reprise-undo 14";
+const MAGIC: &[u8] = b"reprise-undo 15";
 
 /// Holds [`MAGIC`] and twice the longest [`Label::name`] and [`EntryId`], the history's and Redo's.
 const HEAD: u64 = 256;
@@ -1082,7 +1082,7 @@ mod tests {
                         items: ["", "in/x.txt"]
                             .map(|rel| crate::rights::Moded {
                                 rel: rel.into(),
-                                id: (1, u64::MAX),
+                                id: ItemId { file: (1, u64::MAX), born: Some(u64::MAX) },
                                 group: 100,
                                 was: Stand { mode: 0o640, passed: None },
                                 left: Stand {
