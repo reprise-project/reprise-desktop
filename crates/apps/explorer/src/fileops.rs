@@ -2586,7 +2586,9 @@ impl Explorer {
             Ok((items, to, clashes, gone))
         };
         let title = tr!("removing-poll-removal-error-restoring-file-or-folder");
-        self.act(ctx, Action::looks(title.clone()), work, move |ex, done, ctx| {
+        let shows = Some((Kind::Restore, Place::RecycleBin.title(), String::new()));
+        let action = Action { shows, ..Action::looks(title.clone()) };
+        self.act(ctx, action, work, move |ex, done, ctx| {
             let (items, to, clashes, gone) = match done {
                 Ok(done) => done,
                 Err(text) => return ex.message_box(&title, text, ctx),
