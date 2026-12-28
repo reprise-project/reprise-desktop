@@ -152,6 +152,15 @@ pub enum Op {
     },
 }
 
+impl Op {
+    pub fn sets_password(&self) -> bool {
+        matches!(
+            self,
+            Op::Password { .. } | Op::OwnPassword { .. } | Op::SwitchOn { password: Some(_), .. }
+        )
+    }
+}
+
 async fn connect(timeout: Duration) -> zbus::Result<zbus::Connection> {
     zbus::connection::Builder::system().method_timeout(timeout).build().await
 }
@@ -535,25 +544,20 @@ fn told(ops: &[Op], i: usize, why: Failure) -> Failure {
         Failure::TimedOut => Failure::Text(reprisekit::kit_tr!("polkit-gave-up")),
         why => why,
     };
-    let password = |op: &Op| {
-        matches!(
-            op,
-            Op::Password { .. } | Op::OwnPassword { .. } | Op::SwitchOn { password: Some(_), .. }
-        )
-    };
     let expires = unmade.iter().any(|op| matches!(op, Op::Expire { .. }));
-    let beside = if expires && made.iter().any(password) {
+    let beside = if expires && made.iter().any(Op::sets_password) {
         let others = if unmade.len() == 1 { "made" } else { "some" };
         tr!("account-password-kept", others = others)
     } else {
         let left = match unmade {
             // The helper may fail after it set the password, and a call given up may still land.
             [failed, ..]
-                if password(failed) && !matches!(why, Failure::Dismissed | Failure::Refused(_)) =>
+                if failed.sets_password()
+                    && !matches!(why, Failure::Dismissed | Failure::Refused(_)) =>
             {
                 "password-unsure"
             }
-            _ if unmade.iter().any(password) => "password",
+            _ if unmade.iter().any(Op::sets_password) => "password",
             _ if expires => "expire",
             [_] => "none",
             _ => "some",
