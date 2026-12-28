@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
       - name: Validate the desktop entries
         run: scripts/desktop-validate
-      # makepkg refuses root; -s finds the depends installed and needs sudo only for one missing.
+      # makepkg refuses root; -s installs the depends that the CI list leaves out, through sudo.
       - name: Create build user
         run: |
           useradd -m builder

@@ -221,9 +221,26 @@ To turn remote logins off, clear the check box or set `enabled = false` and relo
 - **libjxl** 0.11.1 or later, for JPEG XL screenshots. Without it they save as PNG.
 - **D-Bus:** dbus-broker, or dbus-daemon 1.15 or later. Remote Desktop, the Inhibit portal, the screen reader's keys and the box for network passwords need it.
 - **Xwayland:** 23.1 or later, needed for X11 programs.
-- **Fonts and icons:** A UI font and an icon theme ([assets](assets.md#fonts)). Classic and Blue are sized for Wine's Tahoma: `ttf-tahoma` from the AUR on Arch, `fonts-wine` on Ubuntu, which the `.deb` recommends. Without it Reprise uses the wider DejaVu Sans (`ttf-dejavu`). For GTK programs on Ubuntu, also copy `/usr/share/wine/fonts/tahoma*.ttf` into `~/.local/share/fonts` and log in again. For icons that the chosen theme lacks, install `adwaita-icon-theme` on Arch; Ubuntu's `.deb` recommends `adwaita-icon-theme-legacy`.
+- **Fonts:** A UI font ([assets](assets.md#fonts)). Classic and Blue are sized for Wine's Tahoma: `ttf-tahoma` from the AUR on Arch, `fonts-wine` on Ubuntu, which the `.deb` recommends. Without it Reprise uses the wider DejaVu Sans (`ttf-dejavu`). For GTK programs on Ubuntu, also copy `/usr/share/wine/fonts/tahoma*.ttf` into `~/.local/share/fonts` and log in again.
 - **Desktop file system:** One with `user.` extended attributes (ext4, btrfs, xfs or tmpfs), where Reprise marks the launchers you trust.
 - **Kernel features:** `user.` extended attributes on the tmpfs of `$XDG_RUNTIME_DIR`, to open and copy files out of a zip on an encrypted drive. DRM syncobj timelines for explicit sync (NVIDIA). Linux 6.16 or later for Deskflow and libei input (`SO_PASSRIGHTS`).
+
+### For a normal desktop
+
+The Arch package installs these, and Ubuntu's `.deb` recommends them. Reprise starts without them, but lacks what each one is for.
+
+- **adwaita-icon-theme** (with `adwaita-cursors` on Arch and `adwaita-icon-theme-legacy` on Ubuntu): The pointer, and the icons that the chosen theme lacks.
+- **xdg-user-dirs:** The folders Desktop, Documents, Downloads and so on in a new home folder.
+- **xdg-utils:** Web links, Help, Edit File... in Settings and Send To > Mail Recipient.
+- **shared-mime-info:** File types and icons on the desktop, in Explorer and in Properties.
+- **WirePlumber:** Default sound devices, volume and mute, and Remote Desktop sound.
+- **pipewire-pulse:** Desktop and microphone audio in OBS and browsers.
+- **xdg-desktop-portal:** 1.19 or later. Screen sharing, screenshots, remote desktop, Deskflow, global shortcuts, file dialogs, permissions, light or dark preference, and Flatpak drag-and-drop.
+- **UDisks2:** Mounting drives and disk images, Safely Remove Hardware and Eject.
+- **UPower:** Battery icon, power alarms, battery idle timeouts, and charge limit (UPower 1.90 or later).
+- **AccountsService:** User Accounts, your picture on the login screen and in Start, and a language shared with other login managers.
+- **polkit:** 125 or later, with its `polkit-agent-helper.socket` started. Every task that asks for an administrator's password needs it: accounts, the login manager, printers, language, updates, other users' processes and drives. `50-reprise-timezone.rules` lets local administrators (`wheel`, `sudo` or `admin`) set the time zone without a password.
+- **plocate:** File search in the launcher and Explorer. It finds what its last `updatedb` saw.
 
 ### Optional
 
@@ -231,16 +248,12 @@ Missing packages disable only their feature.
 
 **Sound, power and hardware**
 
-- **WirePlumber:** Default sound devices, volume and mute, and Remote Desktop sound.
-- **pipewire-pulse:** Desktop and microphone audio in OBS and browsers.
 - **pipewire-audio** (Arch; Ubuntu has it in `pipewire-bin`): `pw-play` and `pw-record`, for the sounds of notifications and desktop events and the level meters in Volume Control under Glass.
 - **sound-theme-freedesktop:** Notification balloon and desktop event sounds.
-- **UPower:** Battery icon, power alarms, battery idle timeouts, and charge limit (UPower 1.90 or later).
 - **power-profiles-daemon:** 0.20 or later. Power profiles in Power Options and battery menu, plus low-battery power saver.
 - **BlueZ:** Bluetooth icon (with an adapter), Bluetooth Devices, and `[lock] away_device`.
 - **BlueZ OBEX:** `bluez-obex` on Arch or `bluez-obexd` on Ubuntu, for receiving Bluetooth files.
 - **KDE Connect (`kdeconnect`):** Phone icon (battery, Ring phone, Send files) and phones in Send To.
-- **UDisks2:** Mounting drives and disk images, Safely Remove Hardware and Eject.
 - **gvfs MTP and PTP:** `gvfs-mtp` and `gvfs-gphoto2` on Arch (`gvfs-backends` on Ubuntu), for phones and cameras in Computer > Portable Devices.
 - **bolt:** Thunderbolt and USB4 authorization prompts and Settings > Thunderbolt.
 - **iio-sensor-proxy:** Screen auto-rotation (`[display] auto_rotate`).
@@ -269,11 +282,9 @@ Missing packages disable only their feature.
 - **avahi-daemon:** Finding printers in Add Printer and in the Print dialog, and SMB and SFTP servers in the Network place.
 - **PackageKit, Flatpak, snapd and fwupd:** System, Flatpak, snap and firmware updates in Software Updates. PackageKit also installs updates at Turn Off and Restart, and uninstalls programs from the Start menu (Arch uses `pacman` for that). Flatpak installs `.flatpakref` and `.flatpak` files.
 - **pacman-contrib** (Arch): old downloaded packages in Disk Usage's Clean Up, through `paccache`.
-- **AccountsService:** User Accounts, your picture on the login screen and in Start, and a language shared with other login managers. Ubuntu's `.deb` recommends it.
 
 **Security**
 
-- **polkit:** 125 or later, with its `polkit-agent-helper.socket` started. Every task that asks for an administrator's password needs it: accounts, the login manager, printers, language, updates, other users' processes and drives. `50-reprise-timezone.rules` lets local administrators (`wheel`, `sudo` or `admin`) set the time zone without a password.
 - **gnome-keyring** (or another Secret Service): Saved passwords for programs, shares and networks. A login with a password unlocks it, and so does the lock screen. A password that you change at Reprise's login screen or in User Accounts changes the keyring's too. Under autologin, create the keyring once with `gnome-keyring-daemon --unlock` (type a password, press Ctrl+D) or by one login with a password.
 - **kwallet-pam:** KWallet unlock at login. Name the wallet `kdewallet`, and use the login password and Blowfish encryption. The wallet keeps its password when you change the login password: change it in KWalletManager too.
 - **fprintd:** Fingerprints for the lock screen (User Accounts > Fingerprints). For admin prompts too, make `auth sufficient pam_fprintd.so` the first `auth` line of `/etc/pam.d/polkit-1`. If that file is missing, copy `/usr/lib/pam.d/polkit-1` there first: a file with that line alone accepts no password. After a prompt you cancelled, the reader can wait up to 20 minutes until you type a password.
@@ -282,7 +293,6 @@ Missing packages disable only their feature.
 
 **Portals and toolkits**
 
-- xdg-desktop-portal 1.19 or newer, for screen sharing, screenshots, remote desktop, Deskflow, global shortcuts, file dialogs, permissions, light or dark preference, and Flatpak drag-and-drop.
 - xdg-desktop-portal-gtk, for GTK3 printing.
 - gnome-themes-extra, for GTK3's dark theme under a dark look.
 - Qt's desktop portal platform theme, for Reprise's file dialog and dark scheme in Qt programs. Arch has it in `qt6-base` and `qt5-base`, Ubuntu in `qt6-xdgdesktopportal-platformtheme` (which the `.deb` recommends) and `qt5-xdgdesktopportal-platformtheme`.
@@ -297,11 +307,9 @@ Missing packages disable only their feature.
 - **Noto Sans:** Glass's text where Segoe UI and Selawik are missing. DejaVu Sans, the next in line, cuts some labels.
 - **CJK fonts:** Noto Sans CJK (or similar). WenQuanYi Bitmap Song (`xfonts-wqy` on Debian and Ubuntu) draws crisp Chinese text with `antialias = false`. The packages install a fontconfig rule, `/etc/fonts/conf.d/64-reprise-cjk.conf`, so that Japanese, Korean and Chinese text gets the Noto CJK face of its language in every program. To turn it off, remove the link on Arch. On Debian and Ubuntu, divert it: `sudo dpkg-divert --local --rename --divert /etc/fonts/conf.d/64-reprise-cjk.conf.off --add /etc/fonts/conf.d/64-reprise-cjk.conf`.
 - **Colour emoji font:** Noto Color Emoji (or similar) for colour emoji in text and the emoji picker.
-- **shared-mime-info:** File types and icons on the desktop, in Explorer and in Properties.
-- **xdg-utils:** Web links, Help, Edit File... in Settings and Send To > Mail Recipient. Ubuntu's `.deb` recommends it.
 - **libarchive** (`libarchive-tools` on Ubuntu): `bsdtar`, for zip files and Extract. Ubuntu's `.deb` recommends it.
 - **gzip, xz, zstd and bzip2** (`xz-utils` for xz on Ubuntu): Extract on a lone `.gz`, `.xz`, `.zst` or `.bz2` file. Ubuntu's `.deb` recommends them.
-- **plocate or fd (8.7 or later):** File search in the launcher and Explorer. plocate finds what its last `updatedb` saw; `fd` adds newer files and the drives that `updatedb` leaves out.
+- **fd:** 8.7 or later. File search that also finds newer files and the drives that `updatedb` leaves out.
 - **localsearch:** Full-text search in the launcher and Start menu (enable in Settings > Search).
 - **evolution-data-server:** Calendar events under the clock from GNOME Calendar, Evolution, or GNOME Online Accounts.
 - **ffprobe (in `ffmpeg`):** Length, title, artist and album of songs and videos in Explorer. Needs `bubblewrap`.
