@@ -630,10 +630,11 @@ pub fn write_refused(path: &Path) -> Option<io::ErrorKind> {
 pub fn write_document(
     path: &Path,
     there: Option<&std::fs::Metadata>,
+    listed: Option<u64>,
     bytes: &[u8],
 ) -> io::Result<Option<std::fs::Metadata>> {
     use std::io::Write;
-    save_to(path, false, Some(there), |mut f| f.write_all(bytes))
+    save_to(path, false, Some(there), listed, |mut f| f.write_all(bytes))
 }
 
 /// [`write_document`], making the folders `path` lacks during the same walk, so no folder is made
@@ -644,7 +645,7 @@ pub fn write_document_making_folders(
     bytes: &[u8],
 ) -> io::Result<()> {
     use std::io::Write;
-    save_to(path, true, there, |mut f| f.write_all(bytes)).map(drop)
+    save_to(path, true, there, None, |mut f| f.write_all(bytes)).map(drop)
 }
 
 /// [`write_document`] of what `fill` writes into the new file, which starts empty.
@@ -653,18 +654,19 @@ pub fn write_document_with(
     there: Option<&std::fs::Metadata>,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
-    save_to(path, false, Some(there), fill).map(drop)
+    save_to(path, false, Some(there), None, fill).map(drop)
 }
 
 fn save_to(
     path: &Path,
     make_folders: bool,
     there: Option<Option<&std::fs::Metadata>>,
+    listed: Option<u64>,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<Option<std::fs::Metadata>> {
     let saved = Spot::of(path, make_folders).and_then(|spot| {
         let there = there.map(|there| there.map(Seen::of_meta));
-        save(Spot { there, ..spot }, fill)
+        save(Spot { there, listed, ..spot }, fill)
     });
     saved.map_err(|e| save_error(path, e))
 }
@@ -868,6 +870,8 @@ struct Spot {
     linked: bool,
     /// All that the save may replace, inner None for nothing. None is whatever has the name.
     there: Option<Option<Seen>>,
+    /// The number of the file that `there` hides ([`listed_other`]), which the save replaces then.
+    listed: Option<u64>,
 }
 
 /// One name of a path [`Spot::of`] walks.
@@ -965,6 +969,7 @@ impl Spot {
                         meta: None,
                         linked,
                         there: None,
+                        listed: None,
                     });
                 }
                 opened => File::from(opened?),
@@ -982,6 +987,7 @@ impl Spot {
                     meta: Some(meta),
                     linked,
                     there: None,
+                    listed: None,
                 });
             }
             if !may_follow(&dir.metadata()?, &meta) {
@@ -1034,7 +1040,7 @@ impl Spot {
             }
         };
         let shown = path.to_path_buf();
-        Ok(Spot { dir, name, shown, held, meta, linked: false, there: None })
+        Ok(Spot { dir, name, shown, held, meta, linked: false, there: None, listed: None })
     }
 
     /// `name` opened with `flags`, never through a link at it when they hold `O_NOFOLLOW`.
@@ -1140,7 +1146,12 @@ impl Spot {
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             now => Some(Seen::of_meta(&now?)),
         };
-        match there.map_or(now.is_none(), |there| there.unedited(now)) {
+        let same = match self.listed {
+            // The share tells either file for the name, by turns.
+            Some(listed) => listed_ino(&self.shown)? == Some(listed),
+            None => there.map_or(now.is_none(), |there| there.unedited(now)),
+        };
+        match same {
             true => Ok(()),
             false => Err(io::Error::from_raw_os_error(libc::EAGAIN)),
         }

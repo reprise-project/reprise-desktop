@@ -80,9 +80,10 @@ impl Wrote {
         &self,
         path: &Path,
         there: Option<&Metadata>,
+        listed: Option<u64>,
         bytes: &[u8],
     ) -> std::io::Result<Option<Stamp>> {
-        let written = reprisefs::ops::write_document(path, there, bytes);
+        let written = reprisefs::ops::write_document(path, there, listed, bytes);
         let seen = written.as_ref().map_or(there, Option::as_ref);
         let stamp = seen.map(|m| Stamp::from(Seen::of(m)).holding(bytes));
         if let Some(stamp) = stamp {
@@ -152,7 +153,7 @@ mod tests {
     fn a_file_rewritten_between_its_stat_and_its_bytes_is_told_from_them() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.txt");
-        let written = reprisefs::ops::write_document(&path, None, b"ours").unwrap();
+        let written = reprisefs::ops::write_document(&path, None, None, b"ours").unwrap();
         rewrite(&path, b"hers", 1);
         let stamp = Stamp::from(Seen::of(&written.unwrap())).holding(b"ours");
         assert!(!holds(stamp, &path), "her write came right after ours");
@@ -176,7 +177,7 @@ mod tests {
         let there = reprisefs::ops::stat_there(&path).unwrap();
         std::fs::remove_dir_all(dir.path()).unwrap();
         let wrote = Wrote::default();
-        wrote.write(&path, there.as_ref(), b"new").unwrap_err();
+        wrote.write(&path, there.as_ref(), None, b"new").unwrap_err();
         std::fs::create_dir(dir.path()).unwrap();
         for (left, ours) in [(b"new", true), (b"her", false), (b"new", true)] {
             rewrite(&path, left, 1);

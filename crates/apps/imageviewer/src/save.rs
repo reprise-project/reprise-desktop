@@ -214,7 +214,7 @@ fn other(from: &Shown, there: Option<&Metadata>, bytes: &[u8]) -> bool {
 
 /// False when something else than `there` has the name by now, which stays.
 fn write(to: &Path, there: Option<&Metadata>, bytes: &[u8]) -> Result<bool, String> {
-    match reprisefs::ops::write_document(to, there, bytes) {
+    match reprisefs::ops::write_document(to, there, None, bytes) {
         Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(false),
         done => done.map(|_| true).map_err(|e| reprisefs::ops::save_why(to, &e)),
     }

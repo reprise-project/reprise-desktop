@@ -72,7 +72,7 @@ impl Viewer {
         let (bytes, at) = (doc.bytes.clone(), to.clone());
         let write = move || {
             let there = if replace { ops::stat_there(&at) } else { Ok(None) };
-            match there.and_then(|there| ops::write_document(&at, there.as_ref(), &bytes)) {
+            match there.and_then(|there| ops::write_document(&at, there.as_ref(), None, &bytes)) {
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(false),
                 done => done.map(|_| true).map_err(|e| ops::save_why(&at, &e)),
             }
