@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use crate::compositor::State;
@@ -96,8 +97,8 @@ impl UserPictures {
         }
     }
 
-    pub(crate) fn largest(&self) -> Option<Canvas> {
-        (self.read.values().flatten()).max_by_key(|c| c.width).cloned()
+    pub(crate) fn largest(&self) -> Option<Arc<Canvas>> {
+        (self.read.values().flatten()).max_by_key(|c| c.width).cloned().map(Arc::new)
     }
 
     /// None while a read runs and is not stuck.

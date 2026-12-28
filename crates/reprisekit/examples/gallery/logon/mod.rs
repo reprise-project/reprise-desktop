@@ -17,6 +17,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Color;
 use reprisekit::wallpapers;
+use std::sync::Arc;
 
 const OUTPUT: Rect = Rect::new(0, 0, 800, 600);
 const GAP: i32 = 10;
@@ -29,7 +30,7 @@ pub fn users() -> Vec<LogonUser> {
         .map(|(i, (name, real))| LogonUser {
             name: name.into(),
             real_name: real.into(),
-            picture: Some(userpic::draw(userpic::ALL[i], userpic::SAVED_PX)),
+            picture: Some(Arc::new(userpic::draw(userpic::ALL[i], userpic::SAVED_PX))),
             note: [Some(UserNote::Remote), Some(UserNote::LoggedOn), None][i],
             stock: i,
         })

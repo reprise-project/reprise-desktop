@@ -6,6 +6,7 @@ use crate::interfaces::blue_theme;
 use crate::logon::tests::{LockState, remote_since};
 use crate::logon::{LogonKey, LogonUser, PowerAction, hit};
 use crate::style::TextSpec;
+use std::sync::Arc;
 
 const OUTPUT: Rect = Rect::new(0, 0, 1024, 768);
 
@@ -27,7 +28,7 @@ fn users() -> Vec<LogonUser> {
         .map(|(i, (name, real))| LogonUser {
             name: name.into(),
             real_name: real.into(),
-            picture: (i == 0).then(|| userpic::draw(userpic::ALL[5], 96)),
+            picture: (i == 0).then(|| Arc::new(userpic::draw(userpic::ALL[5], 96))),
             note: (i == 1).then_some(UserNote::LoggedOn),
             stock: i,
         })
@@ -630,7 +631,7 @@ fn a_user_without_a_picture_gets_the_stock_picture_of_its_place_in_the_list() {
         fnv(&drawn(&m, Variant::Blue, 1).0)
     };
     let third = userpic::draw(userpic::ALL[2], PICTURE as u32);
-    assert_eq!(lock(2, None), lock(0, Some(third)), "the third stock picture");
+    assert_eq!(lock(2, None), lock(0, Some(Arc::new(third))), "the third stock picture");
     assert_ne!(lock(2, None), lock(0, None));
 }
 

@@ -279,6 +279,7 @@ mod tests {
     use crate::logon::{LogonKey, LogonUser};
     use crate::pointer::Interaction;
     use crate::textedit::EditKey;
+    use std::sync::Arc;
 
     #[test]
     fn the_ring_turned_for_a_steps_time_stands_at_that_step() {
@@ -292,7 +293,7 @@ mod tests {
             .map(|i| LogonUser {
                 name: format!("user{i}"),
                 real_name: String::new(),
-                picture: Some(userpic::draw(userpic::ALL[i], userpic::SAVED_PX)),
+                picture: Some(Arc::new(userpic::draw(userpic::ALL[i], userpic::SAVED_PX))),
                 note: None,
                 stock: i,
             })

@@ -5,6 +5,7 @@ use reprisekit::glass::contrast::Contrast;
 use reprisekit::interface::Interface;
 use reprisekit::logon::{Logon, LogonKey, LogonUser, Part, UserNote};
 use reprisekit::pointer::Interaction;
+use std::sync::Arc;
 
 fn users() -> Vec<LogonUser> {
     [("alice", "Alice Liddell"), ("bob", ""), ("carol", "Carol Shaw")]
@@ -13,7 +14,7 @@ fn users() -> Vec<LogonUser> {
         .map(|(i, (name, real))| LogonUser {
             name: name.into(),
             real_name: real.into(),
-            picture: (i != 1).then(|| userpic::draw(userpic::ALL[i * 3], 256)),
+            picture: (i != 1).then(|| Arc::new(userpic::draw(userpic::ALL[i * 3], 256))),
             note: [Some(UserNote::Remote), Some(UserNote::LoggedOn), None][i],
             stock: i,
         })
