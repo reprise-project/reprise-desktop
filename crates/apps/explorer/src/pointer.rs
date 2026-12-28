@@ -999,7 +999,7 @@ impl Explorer {
 
     /// Whether a scroll bar's arrow is held, which [`Explorer::bars_tick`] repeats.
     pub(crate) fn arrow_held(&self) -> bool {
-        let pane = self.pane.as_ref().is_some_and(|p| p.qv.thumb.ticking());
+        let pane = self.pane.as_ref().is_some_and(|p| p.qv.ticking());
         pane || self.thumb.ticking() || self.tree_thumb.ticking() || self.taskpane.bar.ticking()
     }
 

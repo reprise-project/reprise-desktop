@@ -216,6 +216,17 @@ fn text_scrolls_by_wheel_page_and_end_but_a_picture_does_not() {
     assert_eq!(qv.view.top, 2, "the press and one repeat");
     qv.motion((5, 5), &text, &m, r);
     assert!(!qv.tick(t0 + 2 * REPEAT_AFTER, &text, &m, r), "off the arrow");
+    qv.release();
+
+    let inner = qv.text_layout(&text, &m, r).expect("text").inner;
+    qv.press((inner.x + 1, inner.y + 7), false, &text, &m, r);
+    assert!(!qv.ticking());
+    qv.motion((inner.x + 1, r.bottom() + 50), &text, &m, r);
+    assert!(qv.ticking() && qv.tick(t0, &text, &m, r));
+    assert_eq!(qv.view.top, 3, "a drag at rest past the edge");
+    assert_eq!(qv.copy().expect("a selection").lines().count(), rows);
+    qv.release();
+    assert!(!qv.ticking());
 
     qv.set_body(Body::Picture(picture(1)));
     assert!(!qv.scroll(3, &text, &m, r));

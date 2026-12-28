@@ -403,7 +403,7 @@ impl Explorer {
             return Reply::none();
         };
         let redraw = f(p);
-        Reply { redraw, tick: p.qv.thumb.ticking(), ..Reply::none() }
+        Reply { redraw, tick: p.qv.ticking(), ..Reply::none() }
     }
 }
 

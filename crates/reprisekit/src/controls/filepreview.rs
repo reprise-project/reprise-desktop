@@ -179,8 +179,10 @@ pub struct FilePreview {
     pub thumb: ThumbDrag,
     /// Follows the pointer only while an arrow is held.
     bars: Pointer<(Axis, ScrollHit)>,
-    /// A press on the text is held.
-    selecting: bool,
+    /// Where the pointer is while a press on the text is held.
+    selecting: Option<(i32, i32)>,
+    /// That is where a tick scrolls the text.
+    scrolling: bool,
     /// The picture at the size it last drew at.
     fitted: RefCell<Option<Fitted>>,
 }
@@ -195,7 +197,8 @@ impl FilePreview {
             view: View::default(),
             thumb: ThumbDrag::default(),
             bars: Pointer::new(),
-            selecting: false,
+            selecting: None,
+            scrolling: false,
             fitted: RefCell::new(None),
         }
     }
@@ -208,7 +211,7 @@ impl FilePreview {
         self.body = body;
         self.view = View::default();
         self.thumb = ThumbDrag::default();
-        self.selecting = false;
+        (self.selecting, self.scrolling) = (None, false);
         self.fitted.replace(None);
     }
 
@@ -302,22 +305,23 @@ impl FilePreview {
         if !lay.inner.contains(at.0, at.1) {
             return false;
         }
-        self.selecting = true;
+        self.selecting = Some(at);
         let pos = multiedit::pos_at(mono, m, edit, &lay, self.view, at.0, at.1);
         edit.place(pos, extend)
     }
 
     /// While the left button is held. True when the thumb or the selection moved.
     pub fn motion(&mut self, at: (i32, i32), mono: &TextRenderer, m: &Metrics, r: Rect) -> bool {
-        if !self.thumb.holding() && !self.thumb.ticking() && !self.selecting {
+        if !self.thumb.holding() && !self.thumb.ticking() && self.selecting.is_none() {
             return false;
         }
         let (Some(lay), Body::Text(edit)) = (self.text_layout(mono, m, r), &mut self.body) else {
             return false;
         };
-        if self.selecting {
-            let (x, y) = at;
-            let step = multiedit::select_drag(mono, m, edit, &lay, &mut self.view, x, y, false);
+        if let Some((x, y)) = &mut self.selecting {
+            (*x, *y) = at;
+            let step = multiedit::select_drag(mono, m, edit, &lay, &mut self.view, *x, *y, false);
+            self.scrolling = step.scrolling;
             return step.changed;
         }
         if self.thumb.ticking() {
@@ -334,8 +338,23 @@ impl FilePreview {
         }
     }
 
-    /// While `thumb` says that an arrow is held. True when it scrolled.
+    /// Whether an arrow is held or a selection drag rests at an edge: the host sends
+    /// [`FilePreview::tick`].
+    pub fn ticking(&self) -> bool {
+        self.thumb.ticking() || self.scrolling
+    }
+
+    /// True when it scrolled.
     pub fn tick(&mut self, now: Instant, mono: &TextRenderer, m: &Metrics, r: Rect) -> bool {
+        if let Some((x, y)) = self.selecting.filter(|_| self.scrolling) {
+            let (Some(lay), Body::Text(edit)) = (self.text_layout(mono, m, r), &mut self.body)
+            else {
+                return false;
+            };
+            let step = multiedit::select_drag(mono, m, edit, &lay, &mut self.view, x, y, true);
+            self.scrolling = step.scrolling;
+            return step.changed;
+        }
         let Some((bar, hit)) = self.thumb.tick(now, self.bars.lit()) else {
             return false;
         };
@@ -349,7 +368,7 @@ impl FilePreview {
     /// Returns the text a selection drag picked, for the primary selection.
     pub fn release(&mut self) -> Option<String> {
         self.thumb.release();
-        self.selecting = false;
+        (self.selecting, self.scrolling) = (None, false);
         match &mut self.body {
             Body::Text(edit) => edit.settle_pick(),
             _ => None,
