@@ -567,7 +567,7 @@ One link of yours is accepted, drive C of your own Wine prefix (`PREFIX/dosdevic
 
 **Shortcuts to a file.** An entry whose command is `xdg-open` with one path or `file:` address opens the file as its own icon would, with the same questions. Its command line never runs. Create Shortcut, a drag and Send To make only such shortcuts.
 
-- An address on another computer is refused. A `#part` reaches only a program that does not run the file.
+- An address on another computer is refused. A path on a share that is not connected makes Explorer connect to that share, and Connect to Server shows its address. A `#part` reaches only a program that does not run the file.
 - At login nobody can answer, so an autostart entry of this kind opens only folders and files that would open in their default program without a question. It never starts a program, script, launcher or runnable type, also with `confirm_scripts = false`. A file that root owns under `/usr` or `/opt` goes to `xdg-open`.
 - Session restore, Settings, Welcome and the page of a finished install do not start such an entry.
 - An entry that names any other program starts it as written, whatever files it gets, and so does a command typed in Run or bound to a key.
