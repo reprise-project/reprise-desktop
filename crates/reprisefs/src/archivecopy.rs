@@ -169,7 +169,13 @@ pub fn rewrite_copy(copy: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     crate::archive::rewriting(copy, || {
         let mode = std::fs::Permissions::from_mode(0o444);
-        crate::ops::write_beside(copy, Some(mode), |f| f.write_all(bytes))
+        let mut wrote = None;
+        crate::ops::write_beside(copy, Some(mode), |f| {
+            f.write_all(bytes)?;
+            wrote = Some(f.metadata()?);
+            Ok(())
+        })?;
+        Ok(wrote)
     })
 }
 
