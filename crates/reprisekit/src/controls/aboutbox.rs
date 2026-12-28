@@ -217,7 +217,9 @@ pub const LOGO: i32 = 64;
 const LOGO_X: i32 = 16;
 const TABLE_Y: i32 = BANNER_Y + BANNER_H + 16;
 const GROUP_X: i32 = 96;
+/// Where the lines start, further right past a label that comes nearer than [`LABEL_GAP`].
 const LINE_X: i32 = 204;
+const LABEL_GAP: i32 = 8;
 const RIGHT: i32 = 12;
 const PITCH: i32 = 16;
 const GROUP_GAP: i32 = 6;
@@ -299,8 +301,10 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
     }
     let (rows, _) = system_rows(s);
     let groups: Vec<&Group> = s.groups.iter().filter(|g| !g.lines.is_empty()).collect();
-    let line_w = w - RIGHT - LINE_X;
-    let grown_w = u.rect(Rect::new(LINE_X, 0, line_w, 0)).width;
+    let widest = groups.iter().map(|g| text.measure(&g.label, false, u.px(px))).max().unwrap_or(0);
+    let line_x = LINE_X.max(GROUP_X + u.design(widest) + LABEL_GAP);
+    let line_w = w - RIGHT - line_x;
+    let grown_w = u.rect(Rect::new(line_x, 0, line_w, 0)).width;
     let fit = |line: &str| {
         let shown = crate::text::split_mnemonic(line).0;
         let cut = text.ellipsize(&shown, grown_w, false, u.px(px));
@@ -313,12 +317,12 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
             last_group = Some(gi);
             items.push(Item::label(
                 GROUP_IDS[gi],
-                Rect::new(GROUP_X, y, LINE_X - GROUP_X, row_h(px)),
+                Rect::new(GROUP_X, y, line_x - GROUP_X, row_h(px)),
                 &groups[gi].label,
             ));
         }
         let line = lines.next().map(String::as_str).unwrap_or_default();
-        let r = Rect::new(LINE_X, y, line_w, row_h(px));
+        let r = Rect::new(line_x, y, line_w, row_h(px));
         items.push(match fit(line) {
             Some((cut, whole)) => Item::label(LINE_IDS[i], r, &cut).tip(whole),
             None => Item::label(LINE_IDS[i], r, line),
@@ -718,11 +722,18 @@ mod tests {
         .map(|s| just_fits(s))
         .collect();
         let system = System { logo: None, groups: vec![Group { label: "Lines:".into(), lines }] };
+        let label = "The operating system's name:";
+        let long = vec![Group { label: label.into(), lines: vec!["Linux".into()] }];
+        let labelled = System { logo: None, groups: long };
         for pct in [100, 125, 150, 175, 200] {
             let theme = Theme::default().with_form_text(pct);
             let built = system_form(&system, &text, px, theme.text);
             built.drawn_with(&theme.paint());
             assert_eq!(built.overflows(&text, theme.fonts.size_px), [], "{pct}%");
+            let built = system_form(&labelled, &text, px, theme.text);
+            let at = |id: &str| theme.text.rect(built.item(id).unwrap().rect).x;
+            let end = at("group0") + text.measure(label, false, theme.fonts.size_px);
+            assert!(at("line0") >= end + LABEL_GAP, "{pct}%: beside a long label");
         }
     }
 
