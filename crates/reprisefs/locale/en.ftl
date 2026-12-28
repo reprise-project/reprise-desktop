@@ -626,11 +626,21 @@ not-turned-why =
         [read-only] The file is read-only
         [changed] Another program changed the file meanwhile
         [png] This PNG cannot be read
-        [png-loses] Rotating would lose details this PNG holds
         [png-changes] Coding this PNG again would change its pixels
         [too-large] The picture is too large to rotate here
        *[type] The file holds no JPEG or PNG picture
     }
+# Where a not-turned-why stands: one thing that coding the PNG again would lose.
+not-turned-loses =
+    { $lost ->
+        [deep] Rotating would cut this PNG from 16 bits a channel to 8
+        [profile] Rotating would lose the color profile of this PNG
+        [exif] Rotating would lose the Exif of this PNG
+        [details] Rotating would lose details of this PNG such as text
+       *[animated] Rotating would keep only one frame of this PNG
+    }
+# Two of these sentences on one line; $more has no full stop either.
+not-turned-also = { $why }. { $more }
 
 ## Pinned folders and Favorites
 # In a box on the desktop or over a file dialog; $error is a sentence of io-why in reprisekit.

@@ -709,17 +709,7 @@ impl Viewer {
         let Message { text, lists, .. } = match over {
             Over::Whole => tr!("save-turn-over", name = name).into(),
             Over::Loses(l) => {
-                let lines = [
-                    (l.deep, "deep"),
-                    (l.profile, "profile"),
-                    (l.exif, "exif"),
-                    (l.details, "details"),
-                    (l.animated, "animated"),
-                ];
-                let lost: Vec<_> = (lines.into_iter())
-                    .filter(|(lost, _)| *lost)
-                    .map(|(_, what)| tr!("turn-loss", what = what))
-                    .collect();
+                let lost: Vec<_> = l.keys().map(|what| tr!("turn-loss", what = what)).collect();
                 Message::from(tr!("save-turn-loses", name = name))
                     .then(Message::list(&lost, 0))
                     .then(tr!("save-turn-copy"))
