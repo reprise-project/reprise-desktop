@@ -201,6 +201,8 @@ account-switch-failed =
 account-switch-no-password = The account { $login } has no password, so it cannot be switched on. Type a new password for it on the Password tab, which switches it on too.
 account-log-off-failed = The account could not be logged off. { $why }
 account-name-unreadable = The account was not deleted, because its user name could not be read. { $why }
+# After an Apply that set a new password, alone or among other changes.
+account-password-set = The new password was set.
 # An Apply of several changes stopped at one of them, after it made some. $left is about those that
 # were not made: "none" when only the one that failed is left, which is told after this; "password" or
 # "password-unsure" when a new password is one of them; "expire" when the tick props-at-next-login is.

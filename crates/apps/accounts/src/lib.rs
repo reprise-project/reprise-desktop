@@ -76,6 +76,8 @@ enum After {
     /// Apply or OK of sheet number `sheet` (see `sheets`), for account `uid`.
     Props {
         close: bool,
+        /// A new password is one of the changes.
+        password: bool,
         sheet: u64,
         uid: u32,
     },
@@ -658,7 +660,7 @@ impl AccountsApp {
                     p.set_last_admin(last);
                     p.set_password_mode(u.password_mode);
                     let mut off = Some((u.off, u.expired));
-                    if let After::Props { close, .. } = after
+                    if let After::Props { close, password, .. } = after
                         && ours
                     {
                         if done.is_ok() {
@@ -666,6 +668,10 @@ impl AccountsApp {
                             p.applied(u);
                             if close {
                                 self.close_props();
+                            } else if password {
+                                let icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
+                                let text = tr!("account-password-set");
+                                self.error.inform_over(PROPS, &title(), text, icon);
                             }
                         } else {
                             if let Err(acct::Failure::Partly { picture, expired, .. }) = done {
@@ -1036,7 +1042,8 @@ impl AccountsApp {
             | props::Outcome::Fingers(_) => Reply::none(),
             props::Outcome::Redraw => Reply::redraw(),
             props::Outcome::Apply(ops) | props::Outcome::ApplyAndClose(ops) => {
-                if !self.run(ops, After::Props { close, sheet, uid })
+                let password = ops.iter().any(Op::sets_password);
+                if !self.run(ops, After::Props { close, password, sheet, uid })
                     && let Some(p) = &mut self.props
                 {
                     p.unapplied();
@@ -1502,7 +1509,7 @@ mod tests {
             you: false,
         }];
         assert!(
-            !app.run(ops, After::Props { close: false, sheet: 0, uid: 1000 }),
+            !app.run(ops, After::Props { close: false, password: false, sheet: 0, uid: 1000 }),
             "a second job is dropped"
         );
         assert!(!file.exists());
@@ -1731,7 +1738,7 @@ mod tests {
         let mut app = AccountsApp::new();
         app.users.refresh(rows.clone(), faces(2));
         app.open_props(1000);
-        let after = After::Props { close: true, sheet: app.sheets, uid: 1000 };
+        let after = After::Props { close: true, password: false, sheet: app.sheets, uid: 1000 };
         app.props = None;
         app.open_props(1001);
         type_name(&mut app);
@@ -1755,7 +1762,7 @@ mod tests {
             app.users.refresh(rows.clone(), faces(2));
             app.open_props(1000);
             let (tx, rx) = channel();
-            let after = After::Props { close: true, sheet: app.sheets, uid: 1000 };
+            let after = After::Props { close: true, password: false, sheet: app.sheets, uid: 1000 };
             app.job = Some((rx, after));
             let mut ctx = test_ctx();
             assert!(
@@ -2001,7 +2008,7 @@ mod tests {
         app.open_props(1000);
         app.submitted(props::Outcome::Refuse("refused".into()));
         assert_eq!(error_over(&app), Some(PROPS));
-        let after = After::Props { close: true, sheet: app.sheets, uid: 1000 };
+        let after = After::Props { close: true, password: false, sheet: app.sheets, uid: 1000 };
         job_fails(&mut app, after, rows.clone());
         assert!(app.props.is_some(), "a failed OK keeps the sheet");
         app.error.close();
@@ -2032,7 +2039,7 @@ mod tests {
         page.set_check("admin", true);
         page.set_check("remote", true);
         p.sheet.pages[props::TAB_PASSWORD].set_check("at_login", true);
-        let after = After::Props { close: true, sheet: app.sheets, uid: 1001 };
+        let after = After::Props { close: true, password: false, sheet: app.sheets, uid: 1001 };
         let said = "The other changes to the account were made.";
         let failed = acct::Failure::Partly { text: said.into(), picture: true, expired: true };
         // The full name is another program's change meanwhile.
@@ -2571,7 +2578,12 @@ mod tests {
             app.event(win, Event::CloseRequest, &mut ctx);
             WITHDRAWN.take()
         };
-        let sheet = |a: &AccountsApp| After::Props { close: true, sheet: a.sheets, uid: 1000 };
+        let sheet = |a: &AccountsApp| After::Props {
+            close: true,
+            password: false,
+            sheet: a.sheets,
+            uid: 1000,
+        };
         let dialog = |a: &AccountsApp| After::Add { dialog: a.adds };
         assert_eq!(cancel(&mut app, PROPS, sheet), 1);
         assert_eq!(cancel(&mut app, ADD, dialog), 1);
@@ -2649,7 +2661,7 @@ mod tests {
         assert!(!apply_lit(&app), "Apply greys while the mode is read");
         app.event(MAIN, Event::Wake, &mut ctx);
         app.event(MAIN, Event::Wake, &mut ctx);
-        assert_eq!(error_text(&app), None);
+        assert_eq!(error_text(&app), Some(tr!("account-password-set")));
         assert!(
             app.props.as_ref().unwrap().sheet.pages[props::TAB_PASSWORD].can_focus("current"),
             "the page asks for the current password again once one is set"
