@@ -43,16 +43,23 @@ impl Spaces {
     }
 }
 
+/// What the drive of the folder shown still takes.
+#[derive(Clone, Copy)]
+pub(crate) enum Room {
+    Free(u64),
+    ReadOnly,
+}
+
 /// For the status bar. One read is out at a time, so a dead mount holds one thread.
 #[derive(Default)]
 pub(crate) struct FolderFree {
-    pub read: Option<(PathBuf, u64)>,
-    out: Option<(PathBuf, Job<Option<Totals>>)>,
+    pub read: Option<(PathBuf, Room)>,
+    out: Option<(PathBuf, Job<Option<Room>>)>,
 }
 
 impl FolderFree {
-    pub(crate) fn of(&self, dir: &Path) -> Option<u64> {
-        (self.read.as_ref()).and_then(|(at, free)| (at == dir).then_some(*free))
+    pub(crate) fn of(&self, dir: &Path) -> Option<Room> {
+        (self.read.as_ref()).and_then(|(at, room)| (at == dir).then_some(*room))
     }
 }
 
@@ -96,7 +103,14 @@ impl Explorer {
         if self.folder_free.out.is_none() {
             let stat = self.statvfs;
             let at = dir.clone();
-            self.folder_free.out = Some((dir, self.spawn_read(ctx, move || stat(&at))));
+            let read = move || match reprisefs::ops::check_write(&at) {
+                Err(e) if e.kind() == std::io::ErrorKind::ReadOnlyFilesystem => {
+                    Some(Room::ReadOnly)
+                }
+                // A file system with nothing to measure (a pseudo or an empty one) reads 0 bytes.
+                _ => stat(&at).filter(|&(total, _)| total > 0).map(|(_, free)| Room::Free(free)),
+            };
+            self.folder_free.out = Some((dir, self.spawn_read(ctx, read)));
         }
         self.take_folder_free(SPACE_WAIT, ctx);
     }
@@ -120,8 +134,7 @@ impl Explorer {
             self.read_folder_free(ctx);
             return false;
         }
-        // A file system with nothing to measure (a pseudo or an empty one) reads 0 bytes.
-        self.folder_free.read = answer.filter(|&(total, _)| total > 0).map(|(_, free)| (at, free));
+        self.folder_free.read = answer.map(|room| (at, room));
         self.refresh_chrome(ctx);
         true
     }

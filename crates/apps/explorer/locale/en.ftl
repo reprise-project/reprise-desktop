@@ -233,6 +233,12 @@ place-build-computer-network-locations = Network Locations
 volumes-unlock-event-removable-disk = Removable Disk
 # The status line while a drive, phone or disk image is being mounted; $name is its name.
 volumes-mounting = Mounting { $name }...
+# The box over an NTFS drive that was not ejected, titled "Could not open BACKUP", and its button.
+volumes-offer-read-only =
+    The drive was probably unplugged without being ejected first. Nothing can be saved to it until a computer that can check NTFS drives has checked it for errors.
+
+    You can open it read-only and copy your files off it. Reprise then writes nothing to the drive. Copy them before the check, as the check can damage them.
+volumes-open-read-only = Open Read-Only
 volumes-label-limit-title = Name too long
 volumes-label-limit = This drive's name can be at most { $n } characters long.
 volumes-label-bytes = The name is too long for this drive. It has room for { $n } plain letters; accented and non-Latin letters each take the room of two or more.
@@ -580,6 +586,12 @@ status-objects-free =
         [one] { $objects } object (Disk free space: { $free })
        *[other] { $objects } objects (Disk free space: { $free })
     }
+# The folder is on a drive that is mounted read-only.
+status-objects-read-only =
+    { $objects ->
+        [one] { $objects } object (Read-only drive)
+       *[other] { $objects } objects (Read-only drive)
+    }
 # A compressed folder that holds links, which its listing leaves out; Extract All... brings them out.
 status-objects-links =
     { $objects ->
@@ -744,6 +756,9 @@ details-pane-date-modified = Date modified:
 details-pane-date-span = { $first } - { $last }
 details-pane-size = Size:
 details-pane-space-free = Space free:
+# The label before "Read-only", in place of the free space, in a folder on such a drive.
+details-pane-drive = Drive:
+details-pane-read-only = Read-only
 details-pane-total-size = Total size:
 details-pane-original-location = Original location:
 details-pane-date-deleted = Date deleted:

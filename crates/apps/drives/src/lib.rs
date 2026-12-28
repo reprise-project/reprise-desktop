@@ -26,7 +26,7 @@ use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisebus::instance::Handoff;
 use repriseconf::config::OnInsert;
 use reprisefs::apps::AppId;
-use reprisefs::udisks::{ErrorKind, Mounting, Snapshot, Volume};
+use reprisefs::udisks::{self, ErrorKind, Mounting, Snapshot, Volume};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::menu::{
     MenuAction, MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu, place_popup,
@@ -451,6 +451,14 @@ impl DrivesApp {
         Reply::redraw_all()
     }
 
+    /// None when the person dismissed the prompt.
+    fn not_mounted(&self, volume: &str, e: &udisks::Error) -> Option<String> {
+        match self.snap().volume(volume) {
+            Some(v) if udisks::opens_read_only(v, e) => Some(tr!("opens-read-only")),
+            _ => udisks::mount_failed_text(Mounting::Drive, e),
+        }
+    }
+
     fn mounted(&mut self, volume: &str, result: Result<PathBuf, reprisefs::udisks::Error>) {
         let name = self
             .snap()
@@ -471,7 +479,7 @@ impl DrivesApp {
             }
             Err(e) => {
                 self.open_after.remove(volume);
-                if let Some(why) = reprisefs::udisks::mount_failed_text(Mounting::Drive, &e) {
+                if let Some(why) = self.not_mounted(volume, &e) {
                     log::warn!("mounting {volume}: {e}");
                     self.notify((
                         reprisekit::kit_tr!("could-not-mount", name = name.as_str()),
@@ -1209,6 +1217,21 @@ mod tests {
             assert!(matches!(asked.last(), Some(Seen::Resident(_))), "{what}");
             answer(&mut app);
             assert_eq!(sent.stream(), [Seen::Withdrawn(0)], "{what}");
+        }
+    }
+
+    #[test]
+    fn only_an_ntfs_stick_that_was_not_ejected_is_said_to_open_read_only() {
+        let refused = |why| udisks::classify("org.freedesktop.UDisks2.Error.Failed", why);
+        for (fs, why, offers) in [
+            ("ntfs", "wrong fs type, bad superblock", true),
+            ("ntfs", "Input/output error", false),
+            ("vfat", "wrong fs type, bad superblock", false),
+        ] {
+            let mut app = DrivesApp::default();
+            app.snapshot_in(stick(Volume { fs_type: fs.into(), ..Volume::default() }));
+            let told = app.not_mounted("sdb1", &refused(why)).expect("a text");
+            assert_eq!(told.contains("read-only from Computer"), offers, "{fs}: {told}");
         }
     }
 
