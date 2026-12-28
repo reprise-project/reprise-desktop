@@ -466,6 +466,8 @@ pub struct Explorer {
     pub(crate) search_crumb: Option<Place>,
     /// The shell layout's details pane, its facts set with the status bar's panels.
     pub details: reprisekit::controls::detailspane::DetailsPane,
+    /// The details pane wears a stand-in for an icon still decoding.
+    details_wait: bool,
     /// The look took the shell layout when the window last looked ([`Explorer::follow_look`]).
     shell_on: bool,
     /// The narrowest client the shell layout keeps its nav row whole in, at the last look.
@@ -1032,6 +1034,7 @@ impl Explorer {
             crumb_places: Vec::new(),
             search_crumb: None,
             details: Default::default(),
+            details_wait: false,
             shell_on: false,
             shell_min_w: 0,
             menu_min_w: 0,

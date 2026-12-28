@@ -17,7 +17,9 @@ impl Explorer {
     pub(crate) fn sync_details(&mut self, ctx: &mut repriseapp::Ctx) {
         if self.shell_on {
             self.request_selected_thumb(ctx.icons.scale());
+            let waits = ctx.icons.waits();
             let mut facts = self.facts_for(&mut ctx.icons, ctx.theme.text);
+            self.details_wait = ctx.icons.waits() != waits;
             if let Some(text) = self.mounting_text() {
                 facts.subtitle = text;
             }
@@ -67,10 +69,8 @@ impl Explorer {
     /// Without an item count while it is [`Explorer::uncounted`]; its free space once read.
     fn folder_facts(&self, icons: &mut IconCache) -> Facts {
         let px = detailspane::ICON;
-        // None while the best name still decodes.
         let icon = (self.place_icon_names(&self.place).into_iter())
-            .find_map(|n| icons.get_unread(n, px).map_or(Some(None), |ic| ic.map(Some)))
-            .flatten();
+            .find_map(|n| icons.get_unread(n, px).unwrap_or_else(|| Some(icons.stand_in(n, px))));
         let mut rows = Vec::new();
         let room = (self.place.path()).and_then(|dir| self.folder_free.of(&dir));
         if let Some(room) = room.filter(|_| self.place != Place::RecycleBin) {
