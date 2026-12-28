@@ -1416,9 +1416,13 @@ struct StickState {
     /// Each PowerOff waits until this is cleared.
     held: bool,
     powered_off: Vec<&'static str>,
+    /// Mount puts the folder `STICK.out` here back as `STICK`.
+    mount_in: std::path::PathBuf,
 }
 
 struct StickDrive(std::sync::Arc<std::sync::Mutex<StickState>>, &'static str);
+
+struct StickBlock(std::sync::Arc<std::sync::Mutex<StickState>>);
 
 const STICK_BLOCK: &str = "/org/freedesktop/UDisks2/block_devices/sdz1";
 const STICK_DRIVES: &str = "/org/freedesktop/UDisks2/drives";
@@ -1498,6 +1502,15 @@ impl StickDrive {
     }
 }
 
+#[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
+impl StickBlock {
+    fn mount(&self, _options: std::collections::HashMap<String, zbus::OwnedVariant>) -> String {
+        let dir = self.0.lock().unwrap().mount_in.clone();
+        std::fs::rename(dir.join("STICK.out"), dir.join("STICK")).unwrap();
+        dir.join("STICK").display().to_string()
+    }
+}
+
 fn stick_volume(drive: &str, uuid: &str) -> reprisefs::udisks::Volume {
     reprisefs::udisks::Volume {
         path: STICK_BLOCK.into(),
@@ -1541,11 +1554,13 @@ fn stick_service() -> StickService {
         uuid: "uuid-stick",
         held: false,
         powered_off: Vec::new(),
+        mount_in: Default::default(),
     }));
     let (service, client) = zbus::block_on(async {
         let mut service = zbus::connection::Builder::address(bus.1.as_str())
             .name("org.freedesktop.UDisks2")
-            .serve_at("/org/freedesktop/UDisks2", Stick(state.clone()));
+            .serve_at("/org/freedesktop/UDisks2", Stick(state.clone()))
+            .serve_at(STICK_BLOCK, StickBlock(state.clone()));
         for drive in ["Stick", "Other"] {
             service = service
                 .serve_at(format!("{STICK_DRIVES}/{drive}"), StickDrive(state.clone(), drive));
@@ -1647,6 +1662,55 @@ fn a_drive_coming_off_takes_no_second_eject_and_no_mount() {
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
     assert_eq!(stick.state.lock().unwrap().powered_off, ["Stick"]);
     assert!(ex.dialog().is_none());
+}
+
+#[test]
+fn retry_mounts_the_stick_of_the_job_that_was_put_back_in_and_no_other() {
+    type Start = fn(&mut Explorer, &Path, &mut Ctx);
+    let put: Start = |ex, dir, ctx| {
+        let (from, to) = (dir.join("a.txt"), dir.join("STICK"));
+        let args = ["--put".into(), "copy".into(), to.into(), "--".into(), from.into()];
+        ex.open_alone(crate::parse_args(args).alone.as_ref(), ctx);
+    };
+    let extract: Start =
+        |ex, dir, ctx| ex.extract_into(vec![dir.join("STICK/b.tar")], dir.to_path_buf(), ctx);
+    let retry = reprisekit::controls::dlgtemplate::BUTTON_IDS[2];
+    let stick = stick_service();
+    for (job, start, drives_first, back, mounts) in [
+        ("copy", put, true, "uuid-other", false),
+        ("copy", put, true, "uuid-stick", true),
+        ("copy", put, false, "uuid-stick", true),
+        ("extract", extract, true, "uuid-stick", true),
+    ] {
+        let t = tempfile::tempdir().expect("a temp dir");
+        t.file("a.txt", "a");
+        t.folder("STICK.out");
+        let mut tar = std::process::Command::new("bsdtar");
+        tar.current_dir(t.path()).args(["-cf", "STICK.out/b.tar", "a.txt"]);
+        assert!(tar.status().expect("bsdtar runs").success());
+        stick.state.lock().unwrap().mount_in = t.path().to_path_buf();
+        let (mut ctx, mut ex) = window_at(test_ctx(), Place::Folder(t.path().to_path_buf()));
+        ex.udisks = Some(Udisks::on(stick.client.clone()));
+        let (drives, changes) = std::sync::mpsc::channel();
+        ex.volume_changes = Some(changes);
+        let tell = |ex: &mut Explorer, ctx: &mut Ctx, now: &reprisefs::udisks::Snapshot| {
+            drives.send(now.clone()).unwrap();
+            wake_until(ex, ctx, |ex| ex.volumes == *now);
+        };
+        let mut mounted = stick_snapshot("Stick", "uuid-stick");
+        mounted.volumes[0].mounts = vec![t.path().join("STICK")];
+        if drives_first {
+            tell(&mut ex, &mut ctx, &mounted);
+        }
+        start(&mut ex, t.path(), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.holds_a_job());
+        tell(&mut ex, &mut ctx, &mounted);
+        tell(&mut ex, &mut ctx, &stick_snapshot("Stick", back));
+        ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(retry), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.holds_a_job() || !ex.busy());
+        let seen = (t.path().join("STICK").exists(), ex.holds_a_job());
+        assert_eq!(seen, (mounts, !mounts), "{job}, {back}, drives first {drives_first}");
+    }
 }
 
 #[test]

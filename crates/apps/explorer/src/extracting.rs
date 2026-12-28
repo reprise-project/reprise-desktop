@@ -432,9 +432,13 @@ impl Explorer {
             Batch::DeleteInZip { zip, roots, .. } => Some((zip.clone(), roots.clone())),
             _ => None,
         };
-        let sources = match &batch {
-            Batch::Extract(b) => b.iter().map(|a| a.src.clone()).collect(),
-            _ => Vec::new(),
+        let (sources, drives) = match &batch {
+            Batch::Extract(b) => {
+                let places = b.iter().flat_map(|a| [Some(&a.src), a.to.as_ref()]).flatten();
+                let drives = self.drives_of(&places.map(PathBuf::as_path).collect::<Vec<_>>());
+                (b.iter().map(|a| a.src.clone()).collect(), drives)
+            }
+            _ => Default::default(),
         };
         let renaming = match &batch {
             Batch::RenameInZip { zip, from, name } => {
@@ -507,7 +511,8 @@ impl Explorer {
                 (job, Kind::InZip(InZip::New), of.clone(), of)
             }
         };
-        let progress = Progress::new(job.meter().clone(), kind, from, to);
+        let mut progress = Progress::new(job.meter().clone(), kind, from, to);
+        progress.drives = drives;
         crate::fileops::wake_to_show(ctx);
         self.extracting = Some(Extracting {
             job,

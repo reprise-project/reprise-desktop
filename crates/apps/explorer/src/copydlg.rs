@@ -7,7 +7,8 @@ use crate::commands::{Command, command_for_key};
 use repriseapp::jobbox::box_input;
 use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisebus::mutex::lock;
-use reprisefs::progress::Meter;
+use reprisefs::progress::{Asked, Meter};
+use reprisefs::udisks::Volume;
 use reprisekit::controls::copyprogress::{self, CopyProgress, Kind, Outcome, Phase, SHOW_AFTER};
 use reprisekit::look::Paint;
 use reprisekit::theme::Color;
@@ -41,6 +42,9 @@ pub(crate) struct Progress {
     parked: bool,
     /// Its files came out of an archive with nobody watching, so its balloon tells of both.
     pub follows_unwatched: bool,
+    /// The removable drives that a copy, a move or an extraction reads and writes, as they were
+    /// mounted before one was pulled out.
+    pub drives: Vec<Volume>,
 }
 
 pub(crate) use repriseapp::jobbox::status;
@@ -80,6 +84,7 @@ impl Progress {
             shown: None,
             parked: false,
             follows_unwatched: false,
+            drives: Vec::new(),
         }
     }
 
@@ -171,11 +176,22 @@ impl Explorer {
         }
     }
 
+    fn job_of(&self, asked: &Asked) -> Option<(WinId, &Progress)> {
+        ([COPY, REMOVE, EXTRACT].into_iter())
+            .filter_map(|win| Some((win, self.progress(win)?)))
+            .find(|(_, p)| asked.is_for(&p.meter))
+    }
+
     /// The progress window up for the job `asked` holds.
-    pub(crate) fn progress_of(&self, asked: &reprisefs::progress::Asked) -> Option<WinId> {
-        [COPY, REMOVE, EXTRACT].into_iter().find(|&win| {
-            self.progress(win).is_some_and(|p| p.shown.is_some() && asked.is_for(&p.meter))
-        })
+    pub(crate) fn progress_of(&self, asked: &Asked) -> Option<WinId> {
+        self.job_of(asked).filter(|(_, p)| p.shown.is_some()).map(|(win, _)| win)
+    }
+
+    /// The drive of the job `asked` holds that is plugged in again and not mounted yet.
+    pub(crate) fn drive_back(&self, asked: &Asked) -> Option<Volume> {
+        let (_, job) = self.job_of(asked)?;
+        let ours = |v: &&Volume| job.drives.iter().any(|d| v.same_plugged_in_again(d));
+        self.volumes.unmounted().into_iter().find(ours).cloned()
     }
 
     fn waiting(&self, win: WinId) -> usize {

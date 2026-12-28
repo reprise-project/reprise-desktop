@@ -615,6 +615,8 @@ fn run(
             match m.decision() {
                 Decision::Retry => {
                     again = true;
+                    // The drive may be back under a new mount. An error may be about what landed.
+                    flushes.0.retain(|(d, _, landed)| d != dir || *landed);
                     continue;
                 }
                 Decision::Skip => {}
@@ -2209,6 +2211,7 @@ pub(crate) fn io_count(pid: u32, field: &str) -> Option<u64> {
 pub(crate) mod tests {
     use super::*;
     use crate::archive::tests::{Raw, SECRET_BY_PW, garbling_zip, raw_zip, two_password_zip};
+    use crate::progress::{FLUSH_FAULT, FlushFault};
     use reprisebus::testsession::TestDir as _;
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
@@ -2301,7 +2304,6 @@ pub(crate) mod tests {
 
     #[test]
     fn an_extraction_and_a_compression_end_once_the_drive_holds_what_landed() {
-        use crate::progress::{FLUSH_FAULT, FlushFault};
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         d.file("a.txt", "a");
@@ -2344,6 +2346,49 @@ pub(crate) mod tests {
                     The drive cannot be read or written";
         let failed = (Phase::Finishing, Some(said.to_string()));
         assert_eq!(finished(true, Some(FlushFault::Eio)), vec![failed; 2]);
+    }
+
+    #[test]
+    fn a_retried_extraction_flushes_the_drive_put_back_in_and_still_what_landed_before() {
+        crate::jobs::ONTO_A_DRIVE.set(Some(true));
+        for landed_before in [false, true] {
+            let t = tempfile::tempdir().unwrap();
+            let d = t.path();
+            d.file("a.txt", "a");
+            bsdtar(d, &["-cf", "a.tar", "a.txt"]);
+            let to = d.join("STICK");
+            let archive = |name| Archive { src: d.join(name), here: false, to: Some(to.clone()) };
+            let mut archives = vec![archive("a.tar")];
+            if landed_before {
+                std::fs::create_dir(&to).unwrap();
+                archives.push(archive("missing.tar"));
+                FLUSH_FAULT.set(Some(FlushFault::Eio));
+            }
+            let m = Meter::default();
+            m.ask_on_failure();
+            let got = std::cell::RefCell::new(Vec::new());
+            let send = |ev| {
+                let said = match ev {
+                    ArchiveEvent::Failed { .. } => "failed",
+                    ArchiveEvent::Landed { .. } => "landed",
+                    ArchiveEvent::Unflushed { .. } => "unflushed",
+                    _ => return true,
+                };
+                if said == "failed" {
+                    let again = !got.borrow().contains(&said);
+                    m.decide(if again { Decision::Retry } else { Decision::Skip });
+                    let _ = std::fs::create_dir(&to);
+                }
+                got.borrow_mut().push(said);
+                true
+            };
+            run(&archives, (&Listings::default(), &Given::default()), Limits::of, &m, &send);
+            let want = match landed_before {
+                false => &["failed", "landed"][..],
+                true => &["landed", "failed", "failed", "unflushed"],
+            };
+            assert_eq!(got.into_inner(), want);
+        }
     }
 
     #[test]
