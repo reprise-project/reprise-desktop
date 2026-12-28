@@ -5424,6 +5424,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "base64 0.23.1",
+ "blocking",
  "futures-util",
  "getrandom 0.4.4",
  "libc",
@@ -5433,6 +5434,7 @@ dependencies = [
  "reprisefs",
  "reprisekit",
  "reprisetray",
+ "reprisexdg",
  "rustix 1.1.7",
  "x25519-dalek",
  "zbus 6.9.0",

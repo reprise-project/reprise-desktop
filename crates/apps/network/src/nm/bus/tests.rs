@@ -1264,12 +1264,13 @@ impl FakeUser {
     }
 }
 
-struct FakeSettings;
+/// With the saved connections it lists.
+struct FakeSettings(&'static [&'static str]);
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
 impl FakeSettings {
     fn list_connections(&self) -> Vec<zbus::OwnedObjectPath> {
-        vec![zbus::OwnedObjectPath::try_from(HOME).unwrap()]
+        self.0.iter().map(|p| zbus::OwnedObjectPath::try_from(*p).unwrap()).collect()
     }
 
     fn get_connection_by_uuid(&self, uuid: &str) -> Result<zbus::OwnedObjectPath, Refused> {
@@ -1290,6 +1291,8 @@ struct FakeProfile {
     edited: bool,
     /// `GetSecrets` is answered with NoSecrets.
     no_secrets: bool,
+    /// How `GetSettings` and `Delete` are refused.
+    refuses: Option<fn(String) -> Refused>,
 }
 
 /// The name a [`FakeProfile`] changed under a write takes.
@@ -1297,7 +1300,19 @@ const EDITED: &str = "Home (edited)";
 
 impl FakeProfile {
     fn new(calls: Calls, settings: fn() -> HashMap<String, Props>) -> FakeProfile {
-        FakeProfile { calls, settings, version: 7, stale: 0, edited: false, no_secrets: false }
+        FakeProfile {
+            calls,
+            settings,
+            version: 7,
+            stale: 0,
+            edited: false,
+            no_secrets: false,
+            refuses: None,
+        }
+    }
+
+    fn answer(&self) -> Result<(), Refused> {
+        self.refuses.map_or(Ok(()), |refused| Err(refused("Refused.".into())))
     }
 
     fn record(&self, version: Option<u64>, settings: HashMap<String, Props>) {
@@ -1308,7 +1323,9 @@ impl FakeProfile {
 #[derive(zbus::DBusError, Debug)]
 #[zbus(prefix = "org.freedesktop.NetworkManager.Settings")]
 enum Refused {
+    Failed(String),
     InvalidConnection(String),
+    PermissionDenied(String),
     VersionIdMismatch(String),
     NoSecrets(String),
 }
@@ -1329,13 +1346,14 @@ fn home_eap_agent_held() -> HashMap<String, Props> {
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
 impl FakeProfile {
-    fn get_settings(&self) -> HashMap<String, Props> {
+    fn get_settings(&self) -> Result<HashMap<String, Props>, Refused> {
+        self.answer()?;
         let mut s = (self.settings)();
         if self.edited {
             let id = Variant::from(EDITED).try_to_owned().unwrap();
             s.entry("connection".into()).or_default().insert("id".into(), id);
         }
-        s
+        Ok(s)
     }
 
     #[zbus(property)]
@@ -1362,8 +1380,9 @@ impl FakeProfile {
         self.version += 1;
     }
 
-    fn delete(&self, #[zbus(header)] hdr: zbus::message::Header<'_>) {
+    fn delete(&self, #[zbus(header)] hdr: zbus::message::Header<'_>) -> Result<(), Refused> {
         self.calls.lock().unwrap().push(("Delete", may_ask(&hdr)));
+        self.answer()
     }
 
     fn update2(
@@ -1428,7 +1447,7 @@ fn joins_as(
             .server(zbus::Guid::generate())
             .p2p()
             .serve_at(MANAGER_PATH, FakeNm(recorded.clone(), true))
-            .serve_at(SETTINGS_PATH, FakeSettings)
+            .serve_at(SETTINGS_PATH, FakeSettings(&[HOME]))
             .serve_at(
                 HOME,
                 FakeProfile { stale: bus.stale, ..FakeProfile::new(recorded, profile) },
@@ -1548,7 +1567,7 @@ fn on_bus<T>(
         let server = zbus::connection::Builder::unix_stream(a)
             .server(zbus::Guid::generate())
             .p2p()
-            .serve_at(SETTINGS_PATH, FakeSettings)
+            .serve_at(SETTINGS_PATH, FakeSettings(&[HOME]))
             .serve_at(MANAGER_PATH, FakeNm(recorded.clone(), true))
             .serve_at(DEV, FakeRadio)
             .serve_at("/ap/wpa2", FakeAp(0x100))
@@ -2145,7 +2164,7 @@ fn held_for(uuid: &str) -> [Cmd; 7] {
         },
         Cmd::RenameProfile { device, uuid: uuid.into(), name },
         Cmd::KeepIp6 { uuid: uuid.into(), live: false, token: None },
-        Cmd::DeleteVpn(uuid.into()),
+        Cmd::DeleteVpn { uuid: uuid.into(), files: BTreeSet::new() },
     ]
 }
 
@@ -2186,18 +2205,32 @@ fn saves_vpn(profile: fn() -> HashMap<String, Props>, cmd: &Cmd, keyring: bool) 
 
 /// `served` records into its own calls.
 fn saves_to(served: FakeProfile, cmd: &Cmd, keyring: bool) -> (Answer, Calls) {
+    super::act::KEYRING.set(Some(keyring));
+    let answered = answers(served, None, cmd);
+    super::act::KEYRING.set(None);
+    answered
+}
+
+const OTHER: &str = "/org/freedesktop/NetworkManager/Settings/2";
+
+/// To `cmd` on "Home", as `served`, with [`OTHER`] `beside` it.
+fn answers(served: FakeProfile, beside: Option<FakeProfile>, cmd: &Cmd) -> (Answer, Calls) {
     let calls = served.calls.clone();
     let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
-    super::act::KEYRING.set(Some(keyring));
     let result = zbus::block_on(async move {
+        let mut server = zbus::connection::Builder::unix_stream(a)
+            .server(zbus::Guid::generate())
+            .p2p()
+            .serve_at(HOME, served)
+            .serve_at("/org/freedesktop/login1/user/self", FakeUser);
+        server = match beside {
+            Some(beside) => {
+                server.serve_at(SETTINGS_PATH, FakeSettings(&[HOME, OTHER])).serve_at(OTHER, beside)
+            }
+            None => server.serve_at(SETTINGS_PATH, FakeSettings(&[HOME])),
+        };
         let (server, client) = futures_util::future::join(
-            zbus::connection::Builder::unix_stream(a)
-                .server(zbus::Guid::generate())
-                .p2p()
-                .serve_at(SETTINGS_PATH, FakeSettings)
-                .serve_at(HOME, served)
-                .serve_at("/org/freedesktop/login1/user/self", FakeUser)
-                .build(),
+            server.build(),
             zbus::connection::Builder::unix_stream(b).p2p().build(),
         )
         .await;
@@ -2205,8 +2238,48 @@ fn saves_to(served: FakeProfile, cmd: &Cmd, keyring: bool) -> (Answer, Calls) {
         let (wakes, _woken) = async_channel::unbounded();
         command(&client, cmd, &wakes).await
     });
-    super::act::KEYRING.set(None);
     (result, calls)
+}
+
+/// Where an import writes a certificate and a key.
+fn imported() -> [PathBuf; 2] {
+    let certs = reprisexdg::data_home().unwrap().join("networkmanagement/certificates/nm-openvpn");
+    ["home-ca.pem", "home-key.pem"].map(|name| certs.join(name))
+}
+
+#[test]
+fn a_deleted_vpn_takes_its_files_along_once_networkmanager_let_it_go_and_no_other_names_them() {
+    use reprisebus::testsession::TestDir;
+    let names_the_key = || {
+        let data = HashMap::from([("key".to_string(), imported()[1].display().to_string())]);
+        profile(vec![("vpn.data", data.into())])
+    };
+    let logs_on_with_the_key =
+        || profile(vec![("802-1x.private-key", cert_path(&imported()[1]).into())]);
+    let [no_vpn, vpn, login]: [fn() -> HashMap<String, Props>; 3] =
+        [home, names_the_key, logs_on_with_the_key];
+    let denied: Option<fn(String) -> Refused> = Some(Refused::PermissionDenied);
+    for (row, delete, (settings, read), left, told) in [
+        ("Delete refused", denied, (no_vpn, None), [true, true], None),
+        ("nobody names them", None, (no_vpn, None), [false, false], Some(0)),
+        ("a VPN names the key", None, (vpn, None), [false, true], Some(0)),
+        ("an 802.1X login names it", None, (login, None), [false, true], Some(0)),
+        ("another user's own VPN", None, (vpn, denied), [false, false], Some(0)),
+        ("one that failed to read", None, (vpn, Some(Refused::Failed as _)), [true, true], Some(2)),
+    ] {
+        let files = imported().map(|f| std::env::temp_dir().file(f, "pem"));
+        let cmd = Cmd::DeleteVpn { uuid: HOME_UUID.into(), files: files.clone().into() };
+        let served = FakeProfile { refuses: delete, ..FakeProfile::new(Calls::default(), home) };
+        let beside = FakeProfile { refuses: read, ..FakeProfile::new(Calls::default(), settings) };
+        let (answer, calls) = answers(served, Some(beside), &cmd);
+        assert_eq!(files.each_ref().map(|f| f.exists()), left, "{row}");
+        let lines = answer.ok().map(|said| match said {
+            Some(NmMsg::FilesLeft(lines)) => lines.lines().count(),
+            said => said.iter().count(),
+        });
+        assert_eq!(lines, told, "{row}");
+        assert_eq!(*calls.lock().unwrap(), [("Delete", true)], "{row}");
+    }
 }
 
 /// The private key is typed for the keyring.

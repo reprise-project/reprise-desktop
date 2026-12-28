@@ -1,4 +1,5 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
+use std::path::PathBuf;
 
 use super::call::{Failure, activate, auth_failure, call_auth, clean, opath, proxy};
 use super::follow::{Joining, follow};
@@ -274,6 +275,50 @@ pub(super) fn told(answer: Result<bool, String>, asked: Asked) -> Result<(), Fai
 async fn delete(conn: &Connection, conn_path: &str) -> Result<(), Failure> {
     let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
     call_auth(&p, "Delete", &()).await
+}
+
+/// Then those of its `files` that an import wrote and no connection left names.
+async fn delete_vpn(
+    conn: &Connection,
+    uuid: &str,
+    files: &BTreeSet<PathBuf>,
+) -> Result<Option<NmMsg>, Failure> {
+    let path = by_uuid(conn, uuid).await?;
+    delete(conn, &path).await?;
+    let Some(home) = reprisexdg::data_home().filter(|_| !files.is_empty()) else {
+        return Ok(None);
+    };
+    let files = files.clone();
+    let left = match named_by_others(conn, &path).await {
+        // Another connection's path may lie on a mount that does not answer.
+        Ok(named) => {
+            blocking::unblock(move || crate::ovpn::delete_files(&home, &files, &named)).await
+        }
+        Err(e) => files.into_iter().map(|f| (f, e.to_string())).collect(),
+    };
+    let line = |(file, why): (PathBuf, String)| {
+        format!("{}: {why}", reprisefs::names::shown_line(&file.to_string_lossy(), usize::MAX))
+    };
+    let left: Vec<String> = left.into_iter().map(line).collect();
+    Ok((!left.is_empty()).then(|| NmMsg::FilesLeft(left.join("\n"))))
+}
+
+/// [`named_paths`] of each saved connection but `conn_path`. One of another user's alone can't be
+/// read and is left out: it can use no file that only this user may read, as an import writes them.
+async fn named_by_others(conn: &Connection, conn_path: &str) -> Result<Vec<PathBuf>, Failure> {
+    let private = |e: &zbus::Error| {
+        reprisebus::error::name(e).is_some_and(|n| n.ends_with(".Settings.PermissionDenied"))
+    };
+    let mut named = Vec::new();
+    for other in listed(conn).await?.iter().filter(|p| *p != conn_path) {
+        let p = proxy(conn, other, CONNECTION_IFACE).await?;
+        match p.call_method("GetSettings", &()).await {
+            Ok(reply) => named.extend(named_paths(&reply.body().deserialize().map_err(clean)?)),
+            Err(e) if private(&e) => {}
+            Err(e) => return Err(clean(e)),
+        }
+    }
+    Ok(named)
 }
 
 /// Up to the first that fails, told by whether one before it went.
@@ -1002,7 +1047,7 @@ pub(super) async fn command(
             let current = settings_of(conn, conn_path).await?;
             update(conn, conn_path, renamed(current, name)).await
         }
-        Cmd::DeleteVpn(uuid) => delete(conn, &by_uuid(conn, uuid).await?).await,
+        Cmd::DeleteVpn { uuid, files } => return delete_vpn(conn, uuid, files).await,
         Cmd::Forget { device, ssid } => {
             let paths = connections_for(conn, device, ssid).await;
             delete_each(paths, |path| async move { delete(conn, &path).await }).await

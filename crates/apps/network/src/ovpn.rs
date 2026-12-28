@@ -1,6 +1,10 @@
 //! An OpenVPN connection as NetworkManager's openvpn plugin keeps it: settings in `vpn.data`,
 //! the password and the private key's password in `vpn.secrets`.
 
+use std::collections::{BTreeSet, HashMap};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
 use reprisekit::tr;
 
 use crate::nm::Psk;
@@ -84,6 +88,58 @@ const FORM_KEYS: [&str; 10] = [
     "local-ip",
     "remote-ip",
 ];
+
+/// The keys whose file the plugin's import writes when the imported file holds it inline.
+const FILE_KEYS: [&str; 9] = [
+    "ca",
+    "cert",
+    "key",
+    "static-key",
+    "ta",
+    "tls-crypt",
+    "tls-crypt-v2",
+    "extra-certs",
+    "crl-verify-file",
+];
+
+/// Where the import writes them, below `$XDG_DATA_HOME`.
+const IMPORT_DIR: &str = "networkmanagement/certificates/nm-openvpn";
+
+pub fn named_files(data: &HashMap<String, String>) -> BTreeSet<PathBuf> {
+    FILE_KEYS.iter().filter_map(|k| data.get(*k)).map(PathBuf::from).collect()
+}
+
+/// This user's own regular files among `files` directly in [`IMPORT_DIR`]. Empty where a link
+/// stands in for a folder of it: that may lead to files no import wrote.
+pub fn imported_files(data_home: &Path, files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    let dir = data_home.join(IMPORT_DIR);
+    let real = data_home.canonicalize().map(|home| home.join(IMPORT_DIR));
+    if !real.is_ok_and(|real| dir.canonicalize().is_ok_and(|d| d == real)) {
+        return BTreeSet::new();
+    }
+    let me = rustix::process::geteuid().as_raw();
+    let own = |f: &&PathBuf| {
+        f.parent() == Some(&*dir)
+            && f.symlink_metadata().is_ok_and(|m| m.is_file() && m.uid() == me)
+    };
+    files.iter().filter(own).cloned().collect()
+}
+
+/// Deletes the [`imported_files`] of `files` for good, less those a path in `named` leads to.
+/// Gives each that could not go, and why.
+pub fn delete_files(
+    data_home: &Path,
+    files: &BTreeSet<PathBuf>,
+    named: &[PathBuf],
+) -> Vec<(PathBuf, String)> {
+    let mut files = imported_files(data_home, files);
+    files.retain(|f| !named.iter().any(|n| reprisefs::ops::same_file(n, f)));
+    let refused = |f: PathBuf| {
+        let e = std::fs::remove_file(&f).err()?;
+        Some((f, reprisekit::ioerr::why(&e)))
+    };
+    files.into_iter().filter_map(refused).collect()
+}
 
 pub fn from_data(name: &str, data: &[(String, String)]) -> Config {
     let get =
@@ -229,6 +285,66 @@ mod tests {
         assert_eq!(cfg.ca, "/etc/vpn/ca.crt");
         assert_eq!(cfg.rest, pairs(&[("dev", "tun"), ("password-flags", "1")]));
         assert_eq!(to_data(&cfg), data, "an untouched form saves what it loaded");
+    }
+
+    #[test]
+    fn only_an_imports_own_files_that_nothing_else_names_are_deleted() {
+        use crate::testdir::TestDir;
+        use reprisebus::testsession::TestDir as _;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = TestDir::new();
+        let (home, certs) = (dir.path(), dir.path().join(IMPORT_DIR));
+        let set_up = || {
+            let _ = std::fs::remove_dir_all(home.join("networkmanagement"));
+            for name in ["work.pem", "sub/work.pem"] {
+                certs.file(name, name);
+            }
+            home.file("me.key", "me.key");
+            symlink(home.join("me.key"), certs.join("link.pem")).unwrap();
+            symlink(certs.join("work.pem"), certs.join("alias.pem")).unwrap();
+        };
+        let there = || {
+            [certs.join("work.pem"), certs.join("sub/work.pem"), certs.join("link.pem")]
+                .iter()
+                .chain([&home.join("me.key")])
+                .filter(|f| f.symlink_metadata().is_ok())
+                .count()
+        };
+        let run = |file: &str, named: &[&str]| {
+            let named: Vec<PathBuf> = named.iter().map(|n| certs.join(n)).collect();
+            delete_files(home, &BTreeSet::from([certs.join(file)]), &named)
+        };
+        let outside = home.join("me.key").display().to_string();
+        for (file, named, goes) in [
+            ("work.pem", &[][..], true),
+            ("work.pem", &["1194", "sub/work.pem"], true),
+            ("work.pem", &["work.pem"], false),
+            ("work.pem", &["alias.pem"], false),
+            ("work.pem", &["sub/../work.pem"], false),
+            (&outside, &[], false),
+            ("../../../me.key", &[], false),
+            ("link.pem", &[], false),
+            ("sub/work.pem", &[], false),
+            ("sub", &[], false),
+            ("gone.pem", &[], false),
+        ] {
+            set_up();
+            assert_eq!(run(file, named), [], "{file}, named: {named:?}");
+            assert_eq!(certs.join("work.pem").exists(), !goes, "{file}, named: {named:?}");
+            assert_eq!(there(), if goes { 3 } else { 4 }, "{file}, named: {named:?}");
+        }
+
+        set_up();
+        let writable = |mode| std::fs::set_permissions(&certs, PermissionsExt::from_mode(mode));
+        writable(0o555).unwrap();
+        let denied = vec![(certs.join("work.pem"), "Access is denied".to_string())];
+        assert_eq!(run("work.pem", &[]), denied);
+        writable(0o755).unwrap();
+
+        std::fs::rename(&certs, home.join("keys")).unwrap();
+        symlink(home.join("keys"), &certs).unwrap();
+        assert_eq!(run("work.pem", &[]), []);
+        assert!(certs.join("work.pem").exists(), "the folder is a link");
     }
 
     #[test]
