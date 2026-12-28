@@ -473,9 +473,9 @@ left-out-unfinished-many = { $count } items (unfinished copies are left there: {
 # A copy whose drive or server went away before what it had written could be removed. $path is the
 # hidden item left there.
 unfinished-copy-title = Unfinished Copy Left Behind
-unfinished-copy = { $path } is an unfinished copy that could not be removed. It is hidden. Delete it once the drive or server answers again.
+unfinished-copy = { $path } is an unfinished copy that could not be removed. It is hidden. Delete it once the drive or server answers again. If the drive was unplugged, first copy the files you need from it to this computer: deleting it, or checking the drive for errors, can damage them.
 # The same for $count copies. Their paths follow, a line each, where the box has room for them.
-unfinished-copy-many = { $count } unfinished copies could not be removed. They are hidden. Delete them once the drive or server answers again.
+unfinished-copy-many = { $count } unfinished copies could not be removed. They are hidden. Delete them once the drive or server answers again. If the drive was unplugged, first copy the files you need from it to this computer: deleting them, or checking the drive for errors, can damage those files.
 # Copies on a drive or server that takes files but no change of their dates, as some shares do for a
 # guest. A move to another drive copies too.
 undated-title = Some Dates Were Not Kept
