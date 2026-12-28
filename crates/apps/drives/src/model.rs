@@ -231,7 +231,7 @@ pub fn arrival_name(snap: &Snapshot, volume: &str) -> String {
 pub fn ask_balloon(locked: bool) -> (String, [String; 2]) {
     match locked {
         true => (tr!("locked-body"), [tr!("unlock-and-open"), tr!("unlock")]),
-        false => (tr!("mount-body"), [tr!("mount-and-open"), tr!("mount")]),
+        false => (tr!("new-drive-body"), [tr!("open"), tr!("mount")]),
     }
 }
 
@@ -484,7 +484,7 @@ mod tests {
 
     #[test]
     fn the_ask_balloon_offers_mount_or_unlock() {
-        assert_eq!(ask_balloon(false).1, ["Mount and Open", "Mount"]);
+        assert_eq!(ask_balloon(false).1, ["Open", "Mount"]);
         assert_eq!(ask_balloon(true).1, ["Unlock and Open", "Unlock"]);
     }
 

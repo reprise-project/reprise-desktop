@@ -1371,8 +1371,8 @@ mod tests {
     #[test]
     fn a_balloon_button_comes_back_as_its_tag_and_index() {
         assert_eq!(
-            actions(true, &["Mount and Open".into(), "Mount".into()]),
-            [("button0".into(), "Mount and Open"), ("button1".into(), "Mount")],
+            actions(true, &["Open".into(), "Mount".into()]),
+            [("button0".into(), "Open"), ("button1".into(), "Mount")],
             "buttons replace the body click"
         );
         assert_eq!(actions(true, &[]), [("default".into(), "")]);

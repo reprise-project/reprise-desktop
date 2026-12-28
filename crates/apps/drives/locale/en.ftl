@@ -20,8 +20,8 @@ new-drive = New drive: { $name }
 locked-body = This drive is locked. Unlock it to use the files on it.
 unlock-and-open = Unlock and Open
 unlock = Unlock
-mount-body = Mount it to use the files on it.
-mount-and-open = Mount and Open
+new-drive-body = Open it to use the files on it.
+open = Open
 mount = Mount
 mounted-body = Mounted at { $path }. Click here to open it.
 # Under the title "Could not mount BACKUP": an NTFS drive that Explorer can still open read-only.
