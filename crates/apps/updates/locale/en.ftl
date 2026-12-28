@@ -27,7 +27,7 @@ update-count =
 headline-unchecked = Reprise has not checked for updates yet.
 headline-checking = Checking for updates...
 headline-up-to-date = Your computer is up to date.
-headline-none-found = No updates were found.
+headline-packages-unchecked = System packages were not checked for updates. Make sure the packagekit package is installed, then click Check Now.
 headline-none-selected = 0 of { $updates } selected. Check the updates you want to install.
 headline-some-selected = { $picked } of { $updates } selected. Click Install to download and install { $picked ->
         [one] it
@@ -84,7 +84,7 @@ tip-due-system = Restart to finish updating
 tip-due-reprise = Log off or restart to finish updating Reprise
 tip-logoff = Log off to finish installing updates
 tip-up-to-date = Your computer is up to date
-tip-none-found = No updates were found
+tip-packages-unchecked = System packages were not checked for updates
 tip-available = { $updates } { $count ->
         [one] is
        *[other] are
@@ -109,7 +109,7 @@ install-late-access = { $name } can do more now than Reprise could tell before. 
 balloon-installed-title = Updates installed
 balloon-installed-restart = Restart your computer to finish installing them.
 balloon-installed-logoff = Log off and back on to finish installing them.
-balloon-installed-none-found = No other updates were found.
+balloon-installed-packages-unchecked = System packages were not checked for updates.
 balloon-due-system = The system was updated. Some devices may not work until you restart.
 balloon-due-reprise-title = Reprise was updated
 balloon-due-reprise = Log off and back on, or restart, to use the new version.

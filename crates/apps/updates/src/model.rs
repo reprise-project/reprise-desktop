@@ -489,7 +489,7 @@ pub fn tray_look(phase: &Phase, updates: &[Update], skipped: Skipped) -> TrayLoo
         _ if updates.is_empty() => TrayLook {
             icon: trayart::Updates::Available,
             tip: match skipped.packages {
-                true => tr!("tip-none-found"),
+                true => tr!("tip-packages-unchecked"),
                 false => tr!("tip-up-to-date"),
             },
             active: false,
@@ -569,7 +569,7 @@ pub fn installed_balloon(restart: Restart, skipped: Skipped) -> (String, String)
     let body = match restart {
         Restart::System => tr!("balloon-installed-restart"),
         Restart::Session => tr!("balloon-installed-logoff"),
-        Restart::None if skipped.packages => tr!("balloon-installed-none-found"),
+        Restart::None if skipped.packages => tr!("balloon-installed-packages-unchecked"),
         Restart::None => tr!("headline-up-to-date"),
     };
     (tr!("balloon-installed-title"), body)
@@ -815,12 +815,16 @@ mod tests {
             tray_look(&Phase::Ready, &[], Skipped::default()).tip,
             "Your computer is up to date"
         );
-        assert_eq!(tray_look(&Phase::Ready, &[], unchecked).tip, "No updates were found");
+        let tip = tray_look(&Phase::Ready, &[], unchecked).tip;
+        assert_eq!(tip, "System packages were not checked for updates");
         assert_eq!(
             installed_balloon(Restart::None, Skipped::default()).1,
             "Your computer is up to date."
         );
-        assert_eq!(installed_balloon(Restart::None, unchecked).1, "No other updates were found.");
+        assert_eq!(
+            installed_balloon(Restart::None, unchecked).1,
+            "System packages were not checked for updates."
+        );
     }
 
     #[test]

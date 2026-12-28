@@ -388,7 +388,7 @@ impl Window {
                 model::admin_headline(updates)
             }
             Phase::Ready if updates.is_empty() && self.skipped.packages => {
-                tr!("headline-none-found")
+                tr!("headline-packages-unchecked")
             }
             _ => model::headline(phase, updates, picked),
         };
@@ -895,7 +895,11 @@ mod tests {
         assert_eq!(message(&w), "Your computer is up to date.");
         w.skipped.packages = true;
         env.sync(&mut w, &Phase::Ready, &[]);
-        assert_eq!(message(&w), "No updates were found.");
+        assert_eq!(
+            message(&w),
+            "System packages were not checked for updates. Make sure the packagekit package is \
+             installed, then click Check Now."
+        );
         assert_eq!(
             label(&w, "progress"),
             "System packages are not checked: PackageKit is not installed or did not start."
