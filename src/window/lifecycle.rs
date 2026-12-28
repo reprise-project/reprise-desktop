@@ -990,6 +990,7 @@ impl State {
             self.focused = None;
             self.x11_focus_gone(w);
             if let Some(l) = launch {
+                let l = crate::mapfocus::Launch { closed: true, ..l };
                 crate::mapfocus::give_back(l, self.turns.count());
             }
         }

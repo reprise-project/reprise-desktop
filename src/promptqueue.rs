@@ -85,14 +85,19 @@ impl State {
         }
     }
 
-    /// Whether a password box of process `pid` heard the person within [`JUST_TYPED`], and no other
-    /// program but a prompt since, or its passphrase box has the keyboard.
+    /// When a password box of process `pid` last heard the person; None once another program but a
+    /// prompt did since.
+    pub(crate) fn password_typed_at(&self, pid: i32) -> Option<std::time::Instant> {
+        let (client, at) = self.password_typed.as_ref()?;
+        (self.pid_of_client(client) == Some(pid)).then_some(*at)
+    }
+
+    /// Whether [`State::password_typed_at`] is within [`JUST_TYPED`], or `pid`'s passphrase box has
+    /// the keyboard.
     pub(crate) fn typed_password_into(&self, pid: u32) -> bool {
-        let typed = self.password_typed.as_ref().is_some_and(|(client, at)| {
-            let theirs = self.pid_of_client(client).map(u32::try_from);
-            theirs == Some(Ok(pid)) && at.elapsed() < JUST_TYPED
-        });
-        typed || self.front_prompt().is_some_and(|p| self.unlocks(p, pid))
+        (i32::try_from(pid).ok().and_then(|p| self.password_typed_at(p)))
+            .is_some_and(|at| at.elapsed() < JUST_TYPED)
+            || self.front_prompt().is_some_and(|p| self.unlocks(p, pid))
     }
 
     /// Whether `w`, mapping, waits behind the prompt with the keyboard. The session end's box lets
@@ -1413,11 +1418,22 @@ mod tests {
         }
     }
 
+    fn minimize(h: &mut Harness, c: &mut TestClient, w: Toplevel) {
+        c.side.shells[w.shell].toplevel.set_minimized();
+        h.roundtrip(c);
+        assert!(h.state.win(w.id).unwrap().minimized);
+    }
+
     #[test]
     fn a_prompt_for_a_flatpak_that_hid_its_window_takes_the_keyboard_until_the_person_types_on() {
-        for (typed_on, asked, front) in
-            [(false, true, true), (true, true, false), (false, false, false)]
-        {
+        type Leave = fn(&mut Harness, &mut TestClient, Toplevel);
+        let hide: Leave = crate::activation::tests::hide;
+        for (leave, typed_on, asked, front) in [
+            (hide, false, true, true),
+            (minimize, false, true, true),
+            (hide, true, true, false),
+            (hide, false, false, false),
+        ] {
             let mut h = desk();
             let mut other = h.connect_as(OTHER_APP);
             let behind = h.map_toplevel(&mut other, "other", 400, 300);
@@ -1425,7 +1441,7 @@ mod tests {
             let w = h.map_toplevel(&mut c, "org.example.App", 400, 300);
             h.state.focus_window(w.id);
             tap(&mut h, KEY_D);
-            crate::activation::tests::hide(&mut h, &mut c, w);
+            leave(&mut h, &mut c, w);
             assert_eq!(h.state.focused, Some(behind.id));
             if typed_on {
                 tap(&mut h, KEY_D);
@@ -1438,6 +1454,121 @@ mod tests {
             let front = if front { t.id } else { behind.id };
             assert_eq!(h.state.focused, Some(front), "typed on: {typed_on}, asked: {asked}");
         }
+    }
+
+    #[test]
+    fn the_administrators_box_takes_the_keyboard_only_for_the_program_in_front() {
+        type Client = fn(&mut Harness) -> TestClient;
+        type Then<'a> = &'a dyn Fn(&mut Harness, &mut TestClient, Toplevel);
+        let terminal = i32::try_from(std::os::unix::process::parent_id()).expect("a pid");
+        // Started from the terminal, as its command below is from it.
+        let program: Client = |h| h.connect_as(std::process::id() as i32);
+        let flatpak: Client = |h| h.connect_in_flatpak_as("org.example.App", i32::MAX - 46);
+        let drives: Client = |h| h.connect_as(TEST_DRIVES_PID);
+        let other: Client = |h| h.connect_as(OTHER_APP);
+        let mut command = std::process::Command::new("sleep").arg("60").spawn().expect("sleep");
+        let command_pid = i32::try_from(command.id()).expect("a pid");
+        let stays: Then = &|_, _, _| {};
+        let draws: Then = &|h, _, _| {
+            let x = h.connect_x11();
+            let w = h.map_x11(&x, "app", 400, 300);
+            std::mem::forget(x);
+            let win = h.state.win_mut(w).expect("the window");
+            win.x11_pid = Some(command_pid);
+            win.x11_pidfd = crate::hang::process_pidfd(command_pid).ok();
+            h.state.set_minimized(w, true);
+        };
+        fn password(h: &mut Harness, _: &mut TestClient, _: Toplevel) {
+            let (mut a, one) = prompt(h, POLKIT);
+            h.click_into(&mut a, one);
+            tap(h, KEY_D);
+            close(h, &mut a, one);
+        }
+        let unlocked: Then = &|h, c, w| {
+            close(h, c, w);
+            password(h, c, w);
+        };
+        let own_pid = std::process::id() as i32;
+        let started_and_closed: Then = &|h, c, w| {
+            let turns = h.state.turns.count();
+            crate::mapfocus::grant(own_pid, turns);
+            let launch = crate::mapfocus::take_recorded_launch(&[own_pid], None, None, turns);
+            h.state.win_mut(w.id).expect("the window").launch = launch;
+            close(h, c, w);
+        };
+        let picked: Then = &|h, c, w| {
+            started_and_closed(h, c, w);
+            crate::mapfocus::grant(own_pid, h.state.turns.count());
+        };
+        fn panel(h: &mut Harness, c: &mut TestClient, w: Toplevel) {
+            use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
+            close(h, c, w);
+            let (_, layer) = h.map_exclusive_layer_on(c, None, Layer::Overlay);
+            tap(h, KEY_ENTER);
+            layer.destroy();
+            h.roundtrip(c);
+        }
+        let panel_shut: Then = &|h, c, w| {
+            use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
+            close(h, c, w);
+            let (_, layer) = h.map_exclusive_layer_on(c, None, Layer::Overlay);
+            h.state.input_to_reprise();
+            layer.destroy();
+            h.roundtrip(c);
+        };
+        let panel_left: Then = &|h, c, w| {
+            panel(h, c, w);
+            tap(h, KEY_D);
+        };
+        let turned: Then = &|h, c, w| {
+            close(h, c, w);
+            h.state.input_to_reprise();
+        };
+        let this = Asker::process(std::process::id());
+        let its_command = Asker::process(command.id());
+        let app = Asker { app_id: Some("org.example.App".into()), ..Asker::process(command.id()) };
+        let applet = Asker::process(TEST_DRIVES_PID as u32);
+        let tray = Asker::process(OTHER_APP as u32);
+        for (what, client, then, asker, takes) in [
+            ("in front", program, stays, &this, true),
+            ("in front, its command asks", program, stays, &its_command, true),
+            ("minimized", program, &minimize, &this, false),
+            ("minimized, its command asks", program, &minimize, &its_command, false),
+            ("hidden", program, &crate::activation::tests::hide, &this, false),
+            ("closed, still running", program, &close, &this, false),
+            ("just started and closed", program, started_and_closed, &this, false),
+            ("closed, then picked in the tray", program, picked, &this, true),
+            ("picked in its tray panel", other, &panel, &tray, true),
+            ("typed on since the pick", other, panel_left, &tray, false),
+            ("its panel closed by a click elsewhere", other, panel_shut, &tray, false),
+            ("a command without windows", other, &minimize, &its_command, true),
+            ("its command, an X11 program, minimized", program, draws, &its_command, false),
+            ("a Flatpak in front", flatpak, stays, &app, true),
+            ("a Flatpak, minimized", flatpak, &minimize, &app, false),
+            ("after another one's password", other, &password, &Asker::process(1), false),
+            ("a password, nobody known", other, &password, &Asker::default(), false),
+            ("the mount after an unlock", drives, &close, &applet, true),
+            ("the mount after two passwords", drives, unlocked, &applet, true),
+            ("the mount, Reprise used since", drives, turned, &applet, false),
+        ] {
+            let mut h = desk();
+            let mut shell = h.connect_as(terminal);
+            let behind = h.map_toplevel(&mut shell, "terminal", 400, 300);
+            let mut c = client(&mut h);
+            let w = h.map_toplevel(&mut c, "app", 400, 300);
+            h.state.focus_window(w.id);
+            tap(&mut h, KEY_D);
+            then(&mut h, &mut c, w);
+            let stays = h.state.win(w.id).is_some_and(|x| x.mapped && !x.hidden());
+            let front = if stays { w.id } else { behind.id };
+            assert_eq!(h.state.focused, Some(front), "{what}");
+            let mut p = h.connect_as(TEST_PROMPT_PID);
+            let tag = asker.onto(crate::window::FIXED_DIALOG_TAG);
+            let t = h.map_dialog(&mut p, POLKIT, None, &tag, (300, 150));
+            let front = if takes { t.id } else { front };
+            assert_eq!(h.state.focused, Some(front), "{what}");
+        }
+        command.kill().and_then(|()| command.wait()).expect("sleep ends");
     }
 
     #[test]

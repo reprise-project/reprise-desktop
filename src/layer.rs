@@ -33,6 +33,8 @@ pub struct LayerShell {
     over_desktop: bool,
     /// The taskbar's keys `focused` took the keyboard from; the last one leaving hands it back.
     from_bar: Option<crate::barkeys::BarKeys>,
+    /// The process of the panel the user last picked in, which closed on it, and the turn count.
+    pub(crate) picked: Option<(i32, u64)>,
     usable: Vec<(Output, Rect, Rect)>,
 }
 
@@ -47,6 +49,7 @@ impl LayerShell {
             focused: None,
             over_desktop: false,
             from_bar: None,
+            picked: None,
             usable: Vec::new(),
         }
     }
@@ -312,6 +315,7 @@ impl WlrLayerShellHandler for State {
             if s.layers_shell.focused.as_ref() == Some(l.wl()) {
                 s.layers_shell.focused = None;
                 s.focus_next_layer_or_top();
+                s.picked_in_panel(l.wl());
             }
             arrange(s, &l.output);
         });
@@ -328,6 +332,15 @@ impl State {
         let l = self.layer_of(root)?;
         let at = self.scene.position(l.tree).unwrap_or_default();
         Some((self.layout_box(Some(&l.output)), (at.x, at.y)))
+    }
+
+    /// Notes a pick in a tray panel, which closes on it.
+    fn picked_in_panel(&mut self, panel: &WlSurface) {
+        let client = panel.client().map(|c| c.id());
+        let pid = client.as_ref().and_then(|c| self.pid_of_client(c));
+        if self.turns.last_to() == Some(client.as_ref()) {
+            self.layers_shell.picked = pid.zip(Some(self.turns.count()));
+        }
     }
 
     pub(crate) fn layer_of(&self, surface: &WlSurface) -> Option<&LayerSurface> {
