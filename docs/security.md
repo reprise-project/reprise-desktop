@@ -263,7 +263,7 @@ Pick a long random one: the front holds the hashes, and a guessable password of 
 - Clear it before you delete an account and make one with the same name and UID.
 - A change of `/etc/group` counts at once. One in `systemd-homed`, `sssd`, LDAP or `nscd` needs `systemctl reload reprise-login`.
 
-User Accounts puts an account into `reprise-remote` or takes it out through a root helper (`reprise-accounts-helper --remote-log-on LOGIN on|off`, polkit action `org.reprise.accounts.remote-log-on`). That asks for an administrator's password each time, in a box that names the account. The helper:
+User Accounts puts an account into `reprise-remote` or takes it out through the `change` step of its root helper ([Accounts](#accounts)). That asks for an administrator's password each time, in a box that names the account. The helper:
 
 - Takes no group name and never makes the group. Where `[remote_desktop] group` names another group, which may grant more than remote logins, the check box greys.
 - Refuses an account with a uid outside 1000 to 59999, so root too, and a login not spelled as in `passwd`.
@@ -762,10 +762,9 @@ An AppImage's icon, name and categories are read by `unsquashfs` in the jail des
 User Accounts always requires a password, and enrolls fingerprints only for yourself. For these steps it runs the root helper `reprise-accounts-helper`, with an administrator's password each time. Each step has a polkit action of its own, `org.reprise.accounts.` and its name:
 
 - **`add`** makes an account, after a box that names it and its type, and gets the password as a hash on standard input. It gets a user and group ID above every earlier one, so files of a deleted account never become its own. None is made when that number (`/var/lib/reprise-accounts/last-id`) cannot be trusted, when something is at the path of the new home, or when old fingerprints under the name cannot be removed.
-- **`expire`** asks for a new password at the next log on.
+- **`change`** makes what one OK changes about one account: a new password, which it gets as a hash on standard input, the question for a new one at the next log on, and whether the account can log on from another computer ([Remote Desktop password](#remote-desktop-password)). Reprise's password box names the account and each of these. It refuses a new password while the old one is locked.
 - **`switch`** turns an account off, on, or on with a new password. Off locks the password and expires the account, which also stops keys, fingerprints, automatic log on, `sshd`, `cron` and `su`. What already runs goes on, and the login screen no longer lists the account. It never turns off the account that asks or the last administrator who can log on, and User Accounts refuses one that is logged on.
 - **`delete`** deletes an account and sees to its files, after a box that names it, its home and what becomes of the files.
-- **`remote-log-on`** is under [Remote Desktop password](#remote-desktop-password).
 
 For `delete` the helper gets only the login and the choice. It refuses, before any change:
 

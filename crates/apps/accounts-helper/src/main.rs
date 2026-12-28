@@ -17,8 +17,9 @@ const MAX_LINE: usize = 512;
 
 use reprise_accounts_helper::add::{self, Add};
 use reprise_accounts_helper::numbers::{self, Numbers};
-use reprise_accounts_helper::remote::System;
-use reprise_accounts_helper::{Db, LINGER, PRINTS, TOLD, Task, delete, free, remote, run, switch};
+use reprise_accounts_helper::{
+    Db, LINGER, PRINTS, TOLD, Task, change, delete, free, remote, run, switch,
+};
 
 const ETC: &str = "/etc";
 
@@ -51,7 +52,18 @@ fn main() -> ExitCode {
             }
             ExitCode::from(ended.code())
         }
-        Task::RemoteLogOn(change) => changed(change.run(&System::real())),
+        Task::Change(change) => {
+            let hash = if change.password { hash_given() } else { Ok(String::new()) };
+            let done = (hash.map_err(|why| (0, why)))
+                .and_then(|hash| change.run(&hash, &switch::System::real()));
+            match done {
+                Ok(()) => ExitCode::SUCCESS,
+                Err((made, why)) => {
+                    eprintln!("{}", capped(&why));
+                    ExitCode::from(change::code(made))
+                }
+            }
+        }
         Task::Switch(change) => {
             let hash = match change.to {
                 switch::Turn::NewPassword => hash_given(),
@@ -70,7 +82,6 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Task::Expire(account) => changed(account.run(&remote::account, &run)),
         Task::Add(account) => make(&account, numbers),
     }
 }
@@ -110,16 +121,6 @@ fn hash_given() -> Result<String, String> {
         .read_to_string(&mut hash)
         .map_err(|e| format!("the password's hash: {e}"))?;
     Ok(hash.strip_suffix('\n').unwrap_or(&hash).to_string())
-}
-
-fn changed(done: Result<(), String>) -> ExitCode {
-    match done {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("{}", capped(&e));
-            ExitCode::from(1)
-        }
-    }
 }
 
 fn capped(line: &str) -> &str {

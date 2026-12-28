@@ -21,6 +21,7 @@ use repriselogin::machine::MACHINE_CONFIG;
 use repriselogin::stock::Stock;
 
 use crate::{passwd, picture};
+use reprise_accounts_helper::change::Change;
 pub use reprise_accounts_helper::delete::Files;
 use reprise_accounts_helper::delete::{Delete, Ended, Refused};
 use reprise_accounts_helper::remote::{Account, Group};
@@ -122,7 +123,7 @@ pub enum Op {
     },
     /// A session it has open stays.
     RemoteLogOn {
-        login: String,
+        path: String,
         on: bool,
     },
     SwitchOff {
@@ -522,12 +523,34 @@ pub fn apply(ops: &[Op]) -> Result<(), Failure> {
         check_fresh(ops)?;
         zbus::block_on(async {
             let conn = connect(APPLY_TIMEOUT).await.map_err(|e| e.to_string())?;
-            for (i, op) in ops.iter().enumerate() {
-                run(&conn, op).await.map_err(|why| told(ops, i, why))?;
+            let mut made = 0;
+            for some in runs(ops) {
+                let done = match changed(&some[0]) {
+                    Some(path) if some.len() > 1 => change(&conn, path, some).await,
+                    _ => run(&conn, &some[0]).await.map_err(|why| (0, why)),
+                };
+                done.map_err(|(more, why)| told(ops, made + more, why))?;
+                made += some.len();
             }
             Ok(())
         })
     })
+}
+
+/// `ops`, with those together that the helper makes in one run, after one password box.
+fn runs(ops: &[Op]) -> impl Iterator<Item = &[Op]> {
+    ops.chunk_by(|a, b| changed(a).is_some() && changed(a) == changed(b))
+}
+
+/// The account that a [`Change`] can make `op` to. A new password alone stays AccountsService's,
+/// whose box lets a new name, type and picture through too.
+fn changed(op: &Op) -> Option<&str> {
+    match op {
+        Op::Password { path, .. } | Op::Expire { path } | Op::RemoteLogOn { path, .. } => {
+            Some(path)
+        }
+        _ => None,
+    }
 }
 
 /// Why `ops[i]` failed, a dismissed prompt too, with what came of the changes beside it, a typed
@@ -680,7 +703,9 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
             let hash = passwd::crypt(password)?;
             user_call(conn, path, "SetPassword", &(hash.as_str(), "")).await
         }
-        Op::Expire { path } => expire(&user_name(conn, path).await?),
+        Op::Expire { path } | Op::RemoteLogOn { path, .. } => {
+            change(conn, path, std::slice::from_ref(op)).await.map_err(|(_, why)| why)
+        }
         Op::OwnPassword { current, new } => {
             let (current, new) = (current.clone(), new.clone());
             // passwd waits on a terminal: a thread of its own keeps it off the bus's executor.
@@ -688,7 +713,6 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
                 .join()
                 .map_err(|_| tr!("account-passwd-stopped"))?
         }
-        Op::RemoteLogOn { login, on } => remote_log_on(login, *on),
         Op::SwitchOff { path, login } => {
             switch(login, Turn::Off, None)?;
             follow_switch(conn, path, false).await;
@@ -815,29 +839,41 @@ fn not_made(login: &str, code: Option<i32>, why: String) -> Failure {
     })
 }
 
-fn expire(login: &str) -> Result<(), Failure> {
-    let change = helper::expire::Expire { login: login.into() };
-    pkexec(helper_command(&change.args()))?.map_err(|why| {
-        Failure::Text(tr!(
-            "account-expire-failed",
-            login = login,
-            why = and_why(Failure::Text(why))
-        ))
+/// Makes one of the [`runs`]. The error tells how many of `ops` were made.
+async fn change(conn: &zbus::Connection, path: &str, ops: &[Op]) -> Result<(), (usize, Failure)> {
+    let nothing = |why| (0, why);
+    let login = user_name(conn, path).await.map_err(nothing)?;
+    let hash = match &ops[0] {
+        Op::Password { password, .. } => Some(passwd::crypt(password)),
+        _ => None,
+    };
+    let hash = hash.transpose().map_err(|why| nothing(why.into()))?;
+    let command = helper_command(&change_of(&login, ops).args());
+    let ran = pkexec_with(command, hash.as_deref(), APPLY_TIMEOUT).map_err(nothing)?;
+    ran.map_err(|(code, why)| {
+        let made = helper::change::made(code);
+        (made, not_changed(&ops[made], &login, why))
     })
 }
 
-fn remote_command(login: &str, on: bool) -> Command {
-    let change = helper::remote::LogOn { login: login.into(), on };
-    helper_command(&change.args())
+fn change_of(login: &str, ops: &[Op]) -> Change {
+    Change {
+        login: login.into(),
+        password: ops.iter().any(Op::sets_password),
+        expire: ops.iter().any(|op| matches!(op, Op::Expire { .. })),
+        remote: ops.iter().find_map(|op| match op {
+            Op::RemoteLogOn { on, .. } => Some(*on),
+            _ => None,
+        }),
+    }
 }
 
-fn remote_log_on(login: &str, on: bool) -> Result<(), Failure> {
-    pkexec(remote_command(login, on))?.map_err(|why| {
-        Failure::Text(tr!(
-            "account-remote-failed",
-            login = login,
-            why = and_why(Failure::Text(why))
-        ))
+fn not_changed(op: &Op, login: &str, why: String) -> Failure {
+    let why = and_why(Failure::Text(why));
+    Failure::Text(match op {
+        Op::Expire { .. } => tr!("account-expire-failed", login = login, why = why),
+        Op::RemoteLogOn { .. } => tr!("account-remote-failed", login = login, why = why),
+        _ => tr!("account-password-failed", login = login, why = why),
     })
 }
 
@@ -874,16 +910,11 @@ fn helper_command(args: &[OsString]) -> Command {
     c
 }
 
-/// The outer error is [`pkexec`]'s; the inner one the program's exit code and stderr.
+/// The outer error is pkexec's own (dismissed, not allowed, given up); the inner one the exit code
+/// and stderr of the program it ran, which failed.
 type Ran = Result<Result<(), (Option<i32>, String)>, Failure>;
 
-/// Runs the pkexec command `c`. The outer error is pkexec's own (dismissed, not allowed, given
-/// up); the inner one is the stderr of the program it ran, which failed.
-fn pkexec(c: Command) -> Result<Result<(), String>, Failure> {
-    Ok(pkexec_with(c, None, APPLY_TIMEOUT)?.map_err(|(_, why)| why))
-}
-
-/// [`pkexec`] with `stdin` as a line of the program's standard input, telling its exit code too.
+/// Runs the pkexec command `c`, with `stdin` as a line of the program's standard input.
 fn pkexec_with(mut c: Command, stdin: Option<&str>, limit: Duration) -> Ran {
     let what = std::iter::once(c.get_program())
         .chain(c.get_args())
@@ -1239,12 +1270,27 @@ mod tests {
     }
 
     #[test]
-    fn remote_log_on_changes_through_pkexec_of_the_helper_which_names_the_group() {
-        for (on, word) in [(true, "on"), (false, "off")] {
-            let c = remote_command("mia", on);
+    fn a_password_an_expiry_and_a_remote_log_on_of_one_ok_take_one_password_box() {
+        let path = || "/u/1001".to_string();
+        let name = Op::RealName { path: path(), name: "Mia Bo".into() };
+        let set = Op::Password { path: path(), password: "temp-pw1".to_string().into() };
+        let expire = Op::Expire { path: path() };
+        let remote = |on| Op::RemoteLogOn { path: path(), on };
+        let off = Op::SwitchOff { path: path(), login: "mia".into() };
+        let all = [&name, &set, &expire, &remote(true), &off].map(Op::clone);
+        let sizes = |ops: &[Op]| runs(ops).map(<[Op]>::len).collect::<Vec<_>>();
+        assert_eq!(sizes(&all), [1, 3, 1]);
+        assert_eq!(sizes(&all[..2]), [1, 1]);
+        for (ops, words) in [
+            (&all[1..4], ["new-password", "expire", "remote-on"]),
+            (&all[1..3], ["new-password", "expire", "keep"]),
+            (&all[2..3], ["keep", "expire", "keep"]),
+            (&[remote(false)], ["keep", "keep", "remote-off"]),
+        ] {
+            let c = helper_command(&change_of("mia", ops).args());
             assert_eq!(c.get_program(), reprisefs::pkexec::PATH);
             let args: Vec<_> = c.get_args().collect();
-            assert_eq!(args, [helper::PATH, "--remote-log-on", "mia", word]);
+            assert_eq!(args, [&[helper::PATH, "--change", "mia"], &words[..]].concat());
         }
     }
 
@@ -1343,7 +1389,7 @@ mod tests {
         let expire = Op::Expire { path: path() };
         let admin = Op::Admin { path: path(), admin: true };
         let picture = Op::Picture { path: path(), file: "/run/face.png".into(), you: false };
-        let remote = Op::RemoteLogOn { login: "mia".into(), on: true };
+        let remote = Op::RemoteLogOn { path: path(), on: true };
         let off = Op::SwitchOff { path: path(), login: "mia".into() };
         let name = Op::RealName { path: path(), name: "Mia Bo".into() };
         const REST: &str = "The other changes to the account were made.";

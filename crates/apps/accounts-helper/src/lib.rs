@@ -18,9 +18,9 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub mod add;
+pub mod change;
 mod command;
 pub mod delete;
-pub mod expire;
 pub mod numbers;
 pub mod remote;
 pub mod switch;
@@ -33,10 +33,9 @@ pub const PATH: &str = "/usr/lib/reprise/reprise-accounts-helper";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Task {
     Delete(delete::Delete),
-    RemoteLogOn(remote::LogOn),
+    Change(change::Change),
     Add(add::Add),
     Switch(switch::Switch),
-    Expire(expire::Expire),
 }
 
 impl Task {
@@ -44,10 +43,9 @@ impl Task {
         let (switch, rest) = args.split_first().ok_or_else(usage)?;
         match switch.to_str() {
             Some(delete::SWITCH) => delete::Delete::parse(rest).map(Task::Delete),
-            Some(remote::SWITCH) => remote::LogOn::parse(rest).map(Task::RemoteLogOn),
+            Some(change::SWITCH) => change::Change::parse(rest).map(Task::Change),
             Some(add::SWITCH) => add::Add::parse(rest).map(Task::Add),
             Some(switch::SWITCH) => switch::Switch::parse(rest).map(Task::Switch),
-            Some(expire::SWITCH) => expire::Expire::parse(rest).map(Task::Expire),
             _ => Err(usage()),
         }
     }
@@ -55,12 +53,12 @@ impl Task {
 
 fn usage() -> String {
     format!(
-        "usage: reprise-accounts-helper {} LOGIN keep|remove|give [RECEIVER], {} LOGIN on|off, {} \
-         LOGIN on|off|new-password, {} LOGIN, or {} LOGIN standard|admin keep|expire NAME",
+        "usage: reprise-accounts-helper {} LOGIN keep|remove|give [RECEIVER], {} LOGIN \
+         keep|new-password keep|expire keep|remote-on|remote-off, {} LOGIN on|off|new-password, or \
+         {} LOGIN standard|admin keep|expire NAME",
         delete::SWITCH,
-        remote::SWITCH,
+        change::SWITCH,
         switch::SWITCH,
-        expire::SWITCH,
         add::SWITCH
     )
 }

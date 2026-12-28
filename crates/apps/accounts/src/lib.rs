@@ -2094,7 +2094,7 @@ mod tests {
         assert!(app.accounts_done());
         assert_eq!(error_text(&app).as_deref(), Some(said));
         let p = app.props.as_ref().expect("the sheet stays");
-        let remote = Op::RemoteLogOn { login: "al".into(), on: true };
+        let remote = Op::RemoteLogOn { path: p.user.path.clone(), on: true };
         assert_eq!(p.ops(|_| Err("a picture".into())), Ok(vec![remote]));
     }
 

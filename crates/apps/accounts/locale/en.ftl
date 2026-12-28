@@ -251,6 +251,7 @@ account-home-not-its-own = The account { $login } was not deleted, because its f
 # After Delete Files. Keep Files is accounts-keep-files.
 account-files-not-its-own = The account { $login } was not deleted: { $home } is a link, belongs to somebody else, or is in a folder that others can change, and Delete Files could delete what is not the account's. Choose Keep Files to delete the account alone.
 account-remote-failed = Whether the account { $login } can log on from another computer could not be changed.{ $why }
+account-password-failed = The password of the account { $login } could not be set.{ $why }
 account-expire-failed = The account { $login } could not be set to ask for a new password.{ $why }
 account-not-made = The account { $login } was not made.{ $why }
 # $why names the folder.
