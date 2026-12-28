@@ -274,6 +274,7 @@ impl Host {
             declared: None,
             activation: crate::Activation::NEW,
             suspended: None,
+            drew: Instant::now(),
             fullscreen: false,
             configured: false,
             dirty: true,

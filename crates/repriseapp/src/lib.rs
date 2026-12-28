@@ -241,7 +241,7 @@ struct Slot {
     attached: usize,
     /// What each buffer lags `canvas` by.
     stale: [draw::Stale; 2],
-    /// Without its pixels once the window gave them back ([`Slot::give_back_pictures`]).
+    /// Without its pixels once the window gave them back ([`Host::settle_pictures`]).
     canvas: Canvas,
     /// Per slot, sized for one buffer and replaced on resize: a shared pool doubles on every
     /// busy-buffer miss during a resize until `wl_shm_pool.resize` overflows.
@@ -260,6 +260,8 @@ struct Slot {
     activation: Activation,
     /// Since when nothing of the toplevel is shown.
     suspended: Option<std::time::Instant>,
+    /// Its last frame, or its start.
+    drew: std::time::Instant,
     fullscreen: bool,
     configured: bool,
     /// The whole window; `changed` holds the parts.
@@ -554,6 +556,8 @@ struct Host {
     /// The scroll carry for columns and rows, dropped when the pointer leaves a surface.
     wheel: [reprisekit::pointer::WheelCarry; 2],
     pointer_in: Option<WinId>,
+    /// A timer will look for windows that lie still.
+    still_timed: bool,
     loop_handle: LoopHandle<'static, Host>,
     qh: QueueHandle<Host>,
     app: Box<dyn App>,

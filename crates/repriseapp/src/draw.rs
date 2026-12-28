@@ -366,6 +366,7 @@ impl Host {
         s.frame_pending = true;
         s.buffers[k].as_ref().expect("buffer").attach_to(surface).expect("attach");
         s.window.commit();
+        s.drew = Instant::now();
         if !std::mem::replace(&mut s.mapped, true) {
             self.sync_children();
         }

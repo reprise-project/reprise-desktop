@@ -1,4 +1,5 @@
-//! What a program gives back while it stays up: free heap, and the pictures of hidden windows.
+//! What a program gives back while it stays up: free heap, and the pictures of windows that are
+//! hidden or lie still.
 
 use crate::{Host, Slot, shmpool};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,6 +62,27 @@ impl Host {
 /// A look at another desktop and back finds the window's pictures still there.
 pub(crate) const HIDDEN: Duration = Duration::from_secs(10);
 
+/// Longer than a clock or a progress bar rests: the first draw after it paints the window whole.
+const STILL: Duration = Duration::from_secs(5);
+
+/// What a window lets go of the two copies of its picture.
+#[derive(Debug, PartialEq)]
+enum Spare {
+    Nothing,
+    Canvas,
+    Both,
+}
+
+/// `hidden` is for how long, `None` in sight; `still` is since the last draw, `None` with the
+/// keyboard or the pointer in the window.
+fn spare(hidden: Option<Duration>, still: Option<Duration>) -> Spare {
+    match (hidden, still) {
+        (Some(hidden), _) if hidden >= HIDDEN => Spare::Both,
+        (None, Some(still)) if still >= STILL => Spare::Canvas,
+        _ => Spare::Nothing,
+    }
+}
+
 impl Slot {
     /// The compositor shows the window, its previews and its captures from a copy of its own. The
     /// canvas keeps its size and target: a new size or screen is compared with them.
@@ -77,14 +99,43 @@ impl Host {
     /// In each turn: a buffer may be released late, and a hidden window may draw.
     pub(crate) fn settle_pictures(&mut self) {
         let now = Instant::now();
-        let hidden = |s: &&mut Slot| s.suspended.is_some_and(|since| now >= since + HIDDEN);
-        self.slots.iter_mut().filter(hidden).for_each(Slot::give_back_pictures);
+        let used = [self.focus, self.pointer_in];
+        let mut waits = false;
+        for s in &mut self.slots {
+            let still = (!used.contains(&Some(s.id))).then(|| now - s.drew);
+            match spare(s.suspended.map(|since| now - since), still) {
+                Spare::Nothing => {
+                    waits |= s.suspended.is_none() && still.is_some() && !s.canvas.pixels.is_empty()
+                }
+                Spare::Canvas => s.canvas.pixels = Vec::new(),
+                Spare::Both => s.give_back_pictures(),
+            }
+        }
+        if waits && !std::mem::replace(&mut self.still_timed, true) {
+            crate::timers::once(&self.loop_handle, STILL, |host| host.still_timed = false);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_lets_go_of_what_it_does_not_need() {
+        let (short, long) = (Some(Duration::from_secs(4)), Some(Duration::from_secs(11)));
+        for (hidden, still, want) in [
+            (None, short, Spare::Nothing),
+            (None, long, Spare::Canvas),
+            (None, None, Spare::Nothing),
+            (short, long, Spare::Nothing),
+            (long, long, Spare::Both),
+            (long, short, Spare::Both),
+            (long, None, Spare::Both),
+        ] {
+            assert_eq!(spare(hidden, still), want, "hidden {hidden:?}, still {still:?}");
+        }
+    }
 
     #[test]
     fn free_heap_goes_back_once_after_the_start_and_after_each_last_close() {
