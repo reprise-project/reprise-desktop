@@ -62,6 +62,13 @@ fn clamp_into(p: Point<f64, Logical>, r: Rectangle<i32, Logical>) -> Point<f64, 
     ))
 }
 
+/// Whether `r` may take a device pixel of the layout cell `cell`: rounding carries it less than a
+/// cell past its edges at any scale of 1 or more.
+fn reaches(r: Rectangle<i32, Logical>, cell: Point<i32, Logical>) -> bool {
+    let within = |cell: i32, from: i32, len: i32| (from - 1..=from + len).contains(&cell);
+    within(cell.x, r.loc.x, r.size.w) && within(cell.y, r.loc.y, r.size.h)
+}
+
 struct Copied(Cell<Option<Rectangle<i32, Logical>>>);
 
 fn copied_cell(output: &Output) -> &Copied {
@@ -201,7 +208,7 @@ impl<R: Renderer, D> Scene<R, D> {
             Content::Tree(_)
                 if n.clip.is_some_and(|c| {
                     let c = Rectangle::new(pos + c.loc, c.size);
-                    !grid.pixels(c).contains(grid.pixel(point))
+                    !reaches(c, cell.loc) || !grid.pixels(c).contains(grid.pixel(point))
                 }) =>
             {
                 None
@@ -232,10 +239,13 @@ impl<R: Renderer, D> Scene<R, D> {
                 })
             }
             _ => {
-                if !Self::leaf_pixels(n, pos, grid)?.contains(grid.pixel(point)) {
+                let bounds = Self::leaf_rect(n, pos)?;
+                if !reaches(bounds, cell.loc)
+                    || !Self::leaf_pixels(n, pos, grid)?.contains(grid.pixel(point))
+                {
                     return None;
                 }
-                let at = clamp_into(point, Self::leaf_rect(n, pos)?);
+                let at = clamp_into(point, bounds);
                 let local = at - pos.to_f64();
                 n.input.accepts(local).then_some(Hit {
                     node: id,
