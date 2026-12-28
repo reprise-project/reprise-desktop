@@ -1856,11 +1856,14 @@ pub(crate) fn spawn_io(
     confine(&mut cmd, fence).map_err(|e| Failure::of(&e))?;
     cmd.args(&argv[1..]).stdin(stdin).stdout(stdout);
     cmd.stderr(Stdio::piped());
-    cmd.spawn().map_err(|e| {
+    let child = cmd.spawn().map_err(|e| {
         let package = crate::sysinfo::family().pick("libarchive", "libarchive-tools");
         let why = reprisekit::ioerr::start_why(&e);
         Failure::Tool(tr!("extract-no-bsdtar", why = why, package = package))
-    })
+    })?;
+    #[cfg(test)]
+    tests::spawned(&child);
+    Ok(child)
 }
 
 /// The longest line [`lines`] takes: an output with a longer one is no listing.
@@ -2222,6 +2225,14 @@ pub(crate) mod tests {
         /// Hears each look of this thread's [`writing`], and whether it stepped the meter.
         pub(crate) static LOOKED: std::cell::RefCell<Option<Look>> =
             const { std::cell::RefCell::new(None) };
+        /// What `/proc` said of each child this thread started.
+        static SPAWNED: std::cell::RefCell<Vec<String>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn spawned(child: &Child) {
+        let status = std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap();
+        SPAWNED.with_borrow_mut(|s| s.push(status));
     }
 
     pub(super) fn looked(more: bool) {
@@ -2841,7 +2852,7 @@ pub(crate) mod tests {
             let limits = |_: &Path| Limits::from_free(u64::MAX, None);
             drop(extract((&a, &[], &[]), &mut Vec::new(), m, Totals::default(), listed, limits));
         };
-        type Job<'a> = (&'a str, &'a (dyn Fn(&Meter) + Sync));
+        type Job<'a> = (&'a str, &'a dyn Fn(&Meter));
         let jobs: [Job; 6] = [
             ("a folder's listing", &|m| drop(crate::archive::list(&tar, m))),
             ("Extract's listing", &|m| drop(list(&tar, false, m))),
@@ -2851,32 +2862,13 @@ pub(crate) mod tests {
             ("a password", &|m| drop(crate::archive::try_key(&tar, &key, m))),
         ];
         for (name, job) in jobs {
-            // Its child is stopped, so it is there to be looked at.
-            let m = Meter::default();
-            m.set_paused(true);
-            let (started, thread) = mpsc::channel();
-            let status = std::thread::scope(|s| {
-                let m = &m;
-                s.spawn(move || {
-                    // SAFETY: gettid only reads.
-                    started.send(unsafe { libc::gettid() }).unwrap();
-                    job(m);
-                });
-                let children = format!("/proc/self/task/{}/children", thread.recv().unwrap());
-                let end = Instant::now() + reprisebus::testbus::CEILING;
-                let mut status = String::new();
-                while !["Name:\tbsdtar\n", "Name:\tgzip\n"].iter().any(|n| status.starts_with(n))
-                    && Instant::now() < end
-                {
-                    std::thread::sleep(Duration::from_millis(5));
-                    let child = std::fs::read_to_string(&children).unwrap();
-                    let status_of = format!("/proc/{}/status", child.trim());
-                    status = std::fs::read_to_string(status_of).unwrap_or_default();
-                }
-                m.cancel();
-                status
-            });
-            assert!(status.contains("\nNoNewPrivs:\t1\n"), "{name}: {status}");
+            SPAWNED.take();
+            job(&Meter::default());
+            let children = SPAWNED.take();
+            assert!(!children.is_empty(), "{name}");
+            for status in children {
+                assert!(status.contains("\nNoNewPrivs:\t1\n"), "{name}: {status}");
+            }
         }
     }
 
