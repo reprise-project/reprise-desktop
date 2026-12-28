@@ -7,6 +7,7 @@ use crate::controls::shellview::{Entry, Group, Layout, Mode, ShellView, draw_wra
 use crate::look::widgets::{draw_focus_ring, item};
 use crate::look::{self, Paint};
 use crate::raster::{Canvas, Rect};
+use crate::shape::{opaque, pack};
 use crate::style::PaneLook;
 use crate::text::{Align, TextRenderer};
 use crate::textedit::Caret;
@@ -379,8 +380,16 @@ pub(crate) fn draw_heading(
     let from = x + text.measure(&shown, false, px) + HEADING_RULE_GAP * s;
     let rule = Rect::new(from, line.y, r.right() - HEADING_RULE_GAP * s - from, line.height);
     if rule.width > 0 {
-        (panes.heading_rule)(c, rule, s * c.scale());
+        draw_heading_rule(c, rule, s * c.scale(), panes.heading_rule);
     }
+}
+
+/// One design px at `d`, halfway down `r`.
+pub(crate) fn draw_heading_rule(c: &mut Canvas, r: Rect, d: i32, ink: Color) {
+    let dev = r.scaled(c.scale());
+    let row = Rect::new(dev.x, dev.y + (dev.height - d) / 2, dev.width, d);
+    let ink = pack(opaque(ink));
+    c.compose_rows(row, |_| ink);
 }
 
 /// How far the ink of an entry or a heading may run past its rect, at 100% text.

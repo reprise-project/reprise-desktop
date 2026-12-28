@@ -2,7 +2,9 @@
 //! from shapes at the style's scale; dark mode remaps them.
 
 use crate::raster::Insets;
-use crate::shape::{Stops, centre, draw, ellipse, opaque, premul, rounded, scaled, shares, stroke};
+use crate::shape::{
+    Px, Stops, centre, draw, ellipse, opaque, premul, rounded, scaled, shares, stroke,
+};
 use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
@@ -31,19 +33,17 @@ pub(super) const BOX_W: i32 = 2 * BOX_END + 1;
 pub(super) const BOX_TOP: i32 = 12;
 pub(super) const BOX_BOTTOM: i32 = 3;
 pub(super) const BOX_RADIUS: f64 = 2.5;
-/// Where a box's face steps from its pale upper half to its deeper lower half.
-pub(super) const BOX_STEP: f64 = 12.0;
 
 const BOX_STATES: [State; 3] = [State::Normal, State::Hot, State::Pressed];
 
 /// Pairs run top to bottom. Without `inner` the face runs to the outline; `shade` is rows under the
 /// top.
-struct BoxInks {
-    outline: [Color; 2],
-    inner: Option<[Color; 2]>,
-    shade: &'static [Color],
-    upper: [Color; 2],
-    lower: [Color; 2],
+pub(super) struct BoxInks {
+    pub(super) outline: [Color; 2],
+    pub(super) inner: Option<[Color; 2]>,
+    pub(super) shade: &'static [Color],
+    pub(super) upper: [Color; 2],
+    pub(super) lower: [Color; 2],
 }
 
 const HOT: BoxInks = BoxInks {
@@ -119,28 +119,37 @@ fn inks(state: State) -> Option<&'static BoxInks> {
 }
 
 fn boxes(d: i32) -> PartImage {
+    box_part(&BOX_STATES, inks, (BOX_H, BOX_TOP, BOX_BOTTOM), d)
+}
+
+/// The boxes of a command bar or a ribbon at 100% text, `h` rows of which `top` and `bottom` keep
+/// their height. The face steps to its deeper half under `top`. Clear where `inks` is None.
+pub(super) fn box_part(
+    states: &[State],
+    inks: impl Fn(State) -> Option<&'static BoxInks>,
+    (h, top, bottom): (i32, i32, i32),
+    d: i32,
+) -> PartImage {
     let k = f64::from(d);
-    let fh = BOX_H * d;
-    let n = BOX_STATES.len() as i32;
-    let (w, h) = (f64::from(BOX_W) * k, f64::from(BOX_H) * k);
-    let atlas = draw(BOX_W, BOX_H * n, d, |x, y| {
+    let fh = h * d;
+    let n = states.len() as i32;
+    let step = f64::from(top);
+    let (w, ht) = (f64::from(BOX_W) * k, f64::from(h) * k);
+    let atlas = draw(BOX_W, h * n, d, |x, y| {
         let i = (y as i32 / fh) as usize;
-        let Some(ink) = inks(BOX_STATES[i]) else {
+        let Some(ink) = inks(states[i]) else {
             return crate::shape::CLEAR;
         };
         let y = y - f64::from(i as i32 * fh);
         let row = centre(y as i32, d);
-        let t = row / f64::from(BOX_H - 1);
-        let between = |pair: [Color; 2], t: f64| {
-            Stops(&[(0.0, opaque(pair[0])), (1.0, opaque(pair[1]))]).at(t)
-        };
-        let outer = rounded(x, y, w, h, BOX_RADIUS * k);
-        let inner = rounded(x - k, y - k, w - 2.0 * k, h - 2.0 * k, (BOX_RADIUS - 1.0) * k);
-        let body = rounded(x - 2.0 * k, y - 2.0 * k, w - 4.0 * k, h - 4.0 * k, 0.0);
-        let face = if row < BOX_STEP - 0.5 {
-            between(ink.upper, (row - 2.0) / (BOX_STEP - 3.0))
+        let t = row / f64::from(h - 1);
+        let outer = rounded(x, y, w, ht, BOX_RADIUS * k);
+        let inner = rounded(x - k, y - k, w - 2.0 * k, ht - 2.0 * k, (BOX_RADIUS - 1.0) * k);
+        let body = rounded(x - 2.0 * k, y - 2.0 * k, w - 4.0 * k, ht - 4.0 * k, 0.0);
+        let face = if row < step - 0.5 {
+            between(ink.upper, (row - 2.0) / (step - 3.0))
         } else {
-            between(ink.lower, (row - BOX_STEP) / (f64::from(BOX_H) - 3.0 - BOX_STEP))
+            between(ink.lower, (row - step) / (f64::from(h) - 3.0 - step))
         };
         let shaded = (row.round() as i32 - 1).try_into().ok();
         let face = match shaded.and_then(|i: usize| ink.shade.get(i)) {
@@ -150,7 +159,11 @@ fn boxes(d: i32) -> PartImage {
         let inner_ink = ink.inner.map_or(face, |pair| between(pair, t));
         shares(&[(between(ink.outline, t), outer - inner), (inner_ink, inner - body), (face, body)])
     });
-    PartImage::new(atlas, &BOX_STATES, d).sizing(Insets::new(BOX_END, BOX_TOP, BOX_END, BOX_BOTTOM))
+    PartImage::new(atlas, states, d).sizing(Insets::new(BOX_END, top, BOX_END, bottom))
+}
+
+pub(super) fn between(pair: [Color; 2], t: f64) -> Px {
+    Stops(&[(0.0, opaque(pair[0])), (1.0, opaque(pair[1]))]).at(t)
 }
 
 /// Design px: an arc from the left of its circle over the top to below its right, then the stem.

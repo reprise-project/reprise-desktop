@@ -279,7 +279,7 @@ pub struct PaneLook {
     pub details_value: Color,
     pub heading: Color,
     /// From past the title to the heading's right end, one design px tall in the middle of `r`.
-    pub heading_rule: fn(&mut Canvas, Rect, i32),
+    pub heading_rule: Color,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

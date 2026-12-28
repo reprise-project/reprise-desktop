@@ -258,7 +258,8 @@ fn box_inks(state: State, mode: Mode) -> Option<BoxInks> {
 
 /// The boxes at rest (clear), lit, held and focused.
 fn boxes(mode: Mode, d: i32) -> PartImage {
-    use commandbar::{BOX_H, BOX_RADIUS, BOX_STEP, BOX_W};
+    use commandbar::{BOX_H, BOX_RADIUS, BOX_TOP, BOX_W};
+    let step = f64::from(BOX_TOP);
     let k = f64::from(d);
     let fh = BOX_H * d;
     let n = BOX_STATES.len() as i32;
@@ -276,11 +277,11 @@ fn boxes(mode: Mode, d: i32) -> PartImage {
         let outer = rounded(x, y, w, h, BOX_RADIUS * k);
         let inner = rounded(x - k, y - k, w - 2.0 * k, h - 2.0 * k, (BOX_RADIUS - 1.0) * k);
         let body = rounded(x - 2.0 * k, y - 2.0 * k, w - 4.0 * k, h - 4.0 * k, 0.0);
-        let face = if row < BOX_STEP - 0.5 {
-            let s = ((row - 2.0) / (BOX_STEP - 3.0)).clamp(0.0, 1.0);
+        let face = if row < step - 0.5 {
+            let s = ((row - 2.0) / (step - 3.0)).clamp(0.0, 1.0);
             tint(inks.face, between(inks.upper, 1.0 - (1.0 - s) * (1.0 - s)))
         } else {
-            let s = (row - BOX_STEP) / (f64::from(BOX_H) - 3.0 - BOX_STEP);
+            let s = (row - step) / (f64::from(BOX_H) - 3.0 - step);
             tint(inks.face, between(inks.lower, s))
         };
         let col = (x as i32) / d;
@@ -308,7 +309,7 @@ fn boxes(mode: Mode, d: i32) -> PartImage {
     });
     PartImage::new(atlas, &BOX_STATES, d).sizing(Insets::new(
         commandbar::BOX_END,
-        commandbar::BOX_TOP,
+        BOX_TOP,
         commandbar::BOX_END,
         commandbar::BOX_BOTTOM,
     ))
@@ -323,7 +324,7 @@ fn panes(mode: Mode) -> PaneLook {
             details_label: DETAILS_LABEL,
             details_value: DETAILS_VALUE,
             heading: HEADING,
-            heading_rule: rule_light,
+            heading_rule: HEADING_RULE,
         },
         Mode::Dark => PaneLook {
             nav_edge: dark::remap_color(NAV_EDGE),
@@ -332,7 +333,7 @@ fn panes(mode: Mode) -> PaneLook {
             details_label: DARK_DETAILS_LABEL,
             details_value: DARK_DETAILS_VALUE,
             heading: DARK_HEADING,
-            heading_rule: rule_dark,
+            heading_rule: DARK_HEADING_RULE,
         },
     }
 }
@@ -380,24 +381,10 @@ fn details(c: &mut Canvas, r: Rect, d: i32, ink: fn(Color) -> Color, flourish: f
 const FLOURISH_PHASE: f64 = 180.0;
 const FLOURISH_FLOOR: f64 = 12.0;
 
-fn rule_light(c: &mut Canvas, r: Rect, d: i32) {
-    rule(c, r, d, HEADING_RULE);
-}
-
-fn rule_dark(c: &mut Canvas, r: Rect, d: i32) {
-    rule(c, r, d, DARK_HEADING_RULE);
-}
-
-fn rule(c: &mut Canvas, r: Rect, d: i32, ink: Color) {
-    let dev = r.scaled(c.scale());
-    let row = Rect::new(dev.x, dev.y + (dev.height - d) / 2, dev.width, d);
-    let ink = pack(opaque(ink));
-    c.compose_device(row, |_, _| ink);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::shellgrid::draw_heading_rule;
     use crate::glass::{Style, style};
     use crate::pins::fnv;
 
@@ -441,7 +428,7 @@ mod tests {
         let look = panes(mode);
         let mut c = Canvas::new((w * d) as u32, ((h + 8) * d) as u32).at_scale(d);
         (look.details)(&mut c, Rect::new(0, 0, w, h), d);
-        (look.heading_rule)(&mut c, Rect::new(0, h, w, 8), d);
+        draw_heading_rule(&mut c, Rect::new(0, h, w, 8), d, look.heading_rule);
         c
     }
 

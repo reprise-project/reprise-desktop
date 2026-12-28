@@ -32,7 +32,7 @@ pub fn look(mode: Mode) -> PaneLook {
             details_label: DETAILS_LABEL,
             details_value: DETAILS_VALUE,
             heading: HEADING,
-            heading_rule: rule_light,
+            heading_rule: HEADING_RULE,
         },
         Mode::Dark => PaneLook {
             nav_edge: dark::remap_color(NAV_EDGE),
@@ -41,7 +41,7 @@ pub fn look(mode: Mode) -> PaneLook {
             details_label: DARK_DETAILS_LABEL,
             details_value: DARK_DETAILS_VALUE,
             heading: DARK_HEADING,
-            heading_rule: rule_dark,
+            heading_rule: DARK_HEADING_RULE,
         },
     }
 }
@@ -71,19 +71,4 @@ fn details(c: &mut Canvas, r: Rect, d: i32, [line, shade, face]: [Color; 3]) {
 fn ease_out(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     1.0 - (1.0 - t) * (1.0 - t)
-}
-
-fn rule_light(c: &mut Canvas, r: Rect, d: i32) {
-    rule(c, r, d, HEADING_RULE);
-}
-
-fn rule_dark(c: &mut Canvas, r: Rect, d: i32) {
-    rule(c, r, d, DARK_HEADING_RULE);
-}
-
-fn rule(c: &mut Canvas, r: Rect, d: i32, ink: Color) {
-    let dev = r.scaled(c.scale());
-    let row = Rect::new(dev.x, dev.y + (dev.height - d) / 2, dev.width, d);
-    let ink = pack(premul(ink, 255));
-    c.compose_rows(row, |_| ink);
 }
