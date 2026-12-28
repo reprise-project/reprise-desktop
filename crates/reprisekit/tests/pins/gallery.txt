@@ -108,6 +108,7 @@ end-session@1 84de04b0831fc162
 monitors@1 f0bbb48a58947c72
 location-prompt@1 5a96c4444adcb74b
 power-box@1 5a8d4879ab24aa31
+ease-of-access@1 6cab7cdefacc83f9
 font-dialog@1 045c5a47e0b5094d
 font-dialog-2x@1 2836bc509b99d094
 print-dialogs@1 df1cd653c5274190

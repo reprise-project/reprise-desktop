@@ -18,6 +18,8 @@ pub enum Kind {
     Run,
     /// Rename Desktop for desktop n: OK names it the field's text.
     Rename(usize),
+    /// The login screen's Ease of Access box: OK sets both aids as its check boxes say.
+    EaseOfAccess,
     /// A Welcome panel's Classic box; [`PowerBox::event`].
     Power(Box<super::welcome::PowerBox>),
 }
@@ -307,6 +309,7 @@ impl FormDialog {
             FormKind::Location(ref id) => location_event(self, id.clone(), ev),
             FormKind::Message(ref answers) => message_event(&self.form, answers, ev),
             FormKind::Run | FormKind::Rename(_) => self.field_event(ev),
+            FormKind::EaseOfAccess => ease_of_access_event(&self.form, ev),
             FormKind::Power(ref b) => b.outcome(&self.form, ev),
         }
     }
@@ -439,6 +442,20 @@ fn message_event(
             .find(|a| matches!(a, Outcome::RetypeName { .. }))
             .cloned()
             .unwrap_or(Outcome::Close),
+        Event::None => Outcome::Nothing,
+        _ => Outcome::Redraw,
+    }
+}
+
+fn ease_of_access_event(form: &Form, ev: reprisekit::controls::form::Event) -> Outcome {
+    use reprisekit::controls::easeofaccess::{HIGH_CONTRAST, READER};
+    use reprisekit::controls::form::{CANCEL, Event, OK};
+    let ticked = |id| form.checked(id) == Some(true);
+    match ev {
+        Event::Default | Event::Pressed(OK) => {
+            Outcome::EaseOfAccess { high_contrast: ticked(HIGH_CONTRAST), reader: ticked(READER) }
+        }
+        Event::Pressed(CANCEL) | Event::Cancel => Outcome::Close,
         Event::None => Outcome::Nothing,
         _ => Outcome::Redraw,
     }

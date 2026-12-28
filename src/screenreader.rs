@@ -8,7 +8,6 @@
 
 use std::io;
 use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Command};
@@ -17,6 +16,7 @@ use std::time::Duration;
 
 use reprisefs::screenreader::{self, PROGRAM, Stopped};
 use reprisekit::tr;
+use reprisexdg::program::executable;
 
 use crate::compositor::{ClientState, Host, State};
 use crate::media::Report;
@@ -129,16 +129,25 @@ impl State {
         self.show_osd(&Report::ScreenReader(switched));
     }
 
+    /// Whether the login screen's reader is on; None while none is installed.
+    pub fn greeter_reader(&self) -> Option<bool> {
+        let on = self.greeter.reader.is_some();
+        (on || executable(Path::new(GREETER_READER))).then_some(on)
+    }
+
+    fn greeter_reader_switched(&mut self, switched: Switched) {
+        let on = switched == Switched::On;
+        crate::greeterview::tick_aid(self, reprisekit::controls::easeofaccess::READER, on);
+        self.show_osd(&Report::ScreenReader(switched));
+    }
+
     /// Stops the reader the login screen started, else starts `program` when installed. Plays no
     /// sound, which would start a player.
     fn toggle_greeter_reader(&mut self, program: &Path) {
         if self.stop_greeter_reader() {
-            self.show_osd(&Report::ScreenReader(Switched::Off));
-            return;
+            return self.greeter_reader_switched(Switched::Off);
         }
-        let installed =
-            (program.metadata()).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
-        if !installed {
+        if !executable(program) {
             log::info!("screen reader: no {}", program.display());
             return;
         }
@@ -146,7 +155,7 @@ impl State {
             Ok(child) => {
                 log::info!("screen reader: {} ({})", Switched::On.title(), child.id());
                 self.greeter.reader = Some(child);
-                self.show_osd(&Report::ScreenReader(Switched::On));
+                self.greeter_reader_switched(Switched::On);
             }
             Err(e) => log::warn!("screen reader: {}: {e}", program.display()),
         }

@@ -538,7 +538,10 @@ impl State {
                 FormKind::EndSession => crate::sessionend::prompting(self),
                 FormKind::Location(desktop_id) => crate::location::waiting(self, desktop_id),
                 FormKind::Message(_) => d.end_program_proc().is_none_or(|p| self.hangs(p)),
-                FormKind::Run | FormKind::Rename(_) | FormKind::Power(_) => true,
+                FormKind::Run
+                | FormKind::Rename(_)
+                | FormKind::EaseOfAccess
+                | FormKind::Power(_) => true,
             },
             Style::Welcome(_) | Style::TrayCustomize(_) => true,
         }
@@ -629,7 +632,10 @@ impl State {
                         self.end_program_due(p);
                     }
                 }
-                FormKind::Run | FormKind::Rename(_) | FormKind::Power(_) => {}
+                FormKind::Run
+                | FormKind::Rename(_)
+                | FormKind::EaseOfAccess
+                | FormKind::Power(_) => {}
             },
             Style::Welcome(_) | Style::TrayCustomize(_) => {}
         }

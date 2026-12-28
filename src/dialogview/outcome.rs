@@ -113,6 +113,9 @@ impl State {
                 self.aid_switched(aid, true);
             }
             Outcome::HighContrast(on) => self.set_high_contrast(on),
+            Outcome::EaseOfAccess { high_contrast, reader } => {
+                crate::greeterview::set_aids(self, high_contrast, reader)
+            }
             Outcome::TrayChoices(c) => crate::tray::apply_choices(self, c),
             Outcome::TraySystemIcons => {
                 let customize = self.dialogs.views.last().map(|v| v.id);

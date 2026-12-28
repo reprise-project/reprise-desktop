@@ -458,6 +458,13 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ),
         ("key_aid_prompt", Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, true)),
         ("high_contrast_prompt", Dialog::high_contrast_prompt(true, true)),
+        (
+            "ease_of_access",
+            Dialog::ease_of_access(&reprisekit::controls::easeofaccess::Fields {
+                high_contrast: false,
+                reader: None,
+            }),
+        ),
         ("end_program", Dialog::end_program("foot", crate::hang::Proc::bare(4321))),
         (
             "ask_run",

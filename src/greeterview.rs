@@ -1,6 +1,7 @@
 //! The login screen. Under `Host::Greeter` every key and press no open dialog or menu takes comes
 //! here, ahead of the binds (`keyroute`).
 
+use reprisekit::controls::easeofaccess::{self, Fields};
 use reprisekit::interface::Interface;
 use reprisekit::kit_tr;
 use reprisekit::logon::{Logon, LogonAction, LogonUser, Part, UserNote};
@@ -13,6 +14,7 @@ use smithay::utils::{Logical, Point};
 use crate::compose::Compose;
 use crate::compositor::State;
 use crate::config::primary_output;
+use crate::dialog::Kind;
 use crate::greeterconv::{Conversation, Step};
 use crate::input::BTN_LEFT;
 use crate::logonview::{self, Host, LogonView, Typed};
@@ -24,7 +26,7 @@ pub struct GreeterView {
     /// The link to reprise-login; the greeter then exits 1.
     pub lost: bool,
     pub login: Option<Greeter>,
-    /// The screen reader Super+Alt+S started (`screenreader`).
+    /// The screen reader this screen started (`screenreader`).
     pub reader: Option<std::process::Child>,
     #[cfg(test)]
     pub heard: Vec<Heard>,
@@ -200,6 +202,7 @@ fn rewear(state: &mut State, fresh: &Greeting) -> bool {
     // No greeting carries the key aids switched on at this screen.
     config.accessibility = state.config.accessibility.clone();
     crate::configwatch::reload(state, config);
+    tick_aid(state, easeofaccess::HIGH_CONTRAST, crate::highcontrast::is_on(&state.config));
     let Some(g) = state.greeter.login.as_mut() else {
         return false;
     };
@@ -358,10 +361,32 @@ fn act(state: &mut State, action: LogonAction) {
         LogonAction::PowerMenu => open_power_menu(state),
         LogonAction::NextLayout => state.next_layout(),
         LogonAction::EaseOfAccess => {
-            let on = !crate::highcontrast::is_on(&state.config);
-            state.open_dialog(crate::dialog::Dialog::high_contrast_prompt(on, false));
+            let fields = Fields {
+                high_contrast: crate::highcontrast::is_on(&state.config),
+                reader: state.greeter_reader(),
+            };
+            state.open_dialog(crate::dialog::Dialog::ease_of_access(&fields));
         }
         LogonAction::SwitchUser | LogonAction::Media(_) => {}
+    }
+}
+
+/// The Ease of Access box's OK.
+pub fn set_aids(state: &mut State, high_contrast: bool, reader: bool) {
+    if state.greeter.reader.is_some() != reader {
+        state.toggle_screen_reader();
+    }
+    state.set_high_contrast(high_contrast);
+}
+
+/// The keys of `aid` work over the open Ease of Access box too, whose check box follows them.
+pub fn tick_aid(state: &mut State, aid: &'static str, on: bool) {
+    for i in 0..state.dialogs.views.len() {
+        let form = state.dialogs.views[i].dialog.form_mut();
+        if let Some(f) = form.filter(|f| f.kind == Kind::EaseOfAccess) {
+            f.form.set_check(aid, on);
+            state.redraw_dialog(i);
+        }
     }
 }
 

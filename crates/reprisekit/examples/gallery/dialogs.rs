@@ -5,8 +5,9 @@ use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameStat
 use reprisekit::controls::askingapp::AskingApp;
 use reprisekit::controls::form;
 use reprisekit::controls::{
-    aboutbox, columnpick, endsession, favorites, filedlg, fontdlg, importsheet, installsheet,
-    locationprompt, namebox, pagesetup, powerbox, printdlg, printprefs, printpreview, shellview,
+    aboutbox, columnpick, easeofaccess, endsession, favorites, filedlg, fontdlg, importsheet,
+    installsheet, locationprompt, namebox, pagesetup, powerbox, printdlg, printprefs, printpreview,
+    shellview,
 };
 use reprisekit::interface::Interface;
 use reprisekit::look;
@@ -285,6 +286,22 @@ pub fn render_power_box() -> Canvas {
             })
         };
         boxes.iter().map(one).collect()
+    })
+}
+
+/// The login screen's Ease of Access box, then without a screen reader installed.
+pub fn render_ease_of_access() -> Canvas {
+    use easeofaccess::Fields;
+    let states = [
+        Fields { high_contrast: true, reader: Some(false) },
+        Fields { high_contrast: false, reader: None },
+    ];
+    look_columns(&interfaces::three_looks(), |theme, text| {
+        let one = |f: &Fields| {
+            let (form, client) = easeofaccess::form(f);
+            form_box(theme, text, client, &form)
+        };
+        states.iter().map(one).collect()
     })
 }
 

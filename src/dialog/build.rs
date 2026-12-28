@@ -340,6 +340,13 @@ impl Dialog {
         )
     }
 
+    pub fn ease_of_access(fields: &reprisekit::controls::easeofaccess::Fields) -> Dialog {
+        use reprisekit::controls::easeofaccess;
+        let (form, client) = easeofaccess::form(fields);
+        let form = FormDialog::from_client(client, form, FormKind::EaseOfAccess);
+        Dialog::new(easeofaccess::title(), Style::Form(Box::new(form)), Placement::Center)
+    }
+
     /// For a window whose client did not answer a ping after it was asked to close. End Now ends
     /// `proc`, Cancel (the default) leaves it running.
     pub fn end_program(program: &str, proc: crate::hang::Proc) -> Dialog {

@@ -318,7 +318,10 @@ impl Dialog {
         match &self.style {
             Style::Form(f) => match f.kind {
                 FormKind::EndSession | FormKind::Location(_) | FormKind::Message(_) => true,
-                FormKind::Run | FormKind::Rename(_) | FormKind::Power(_) => false,
+                FormKind::Run
+                | FormKind::Rename(_)
+                | FormKind::EaseOfAccess
+                | FormKind::Power(_) => false,
             },
             Style::Welcome(_) | Style::TrayCustomize(_) => false,
         }
@@ -531,6 +534,11 @@ pub enum Outcome {
     TurnOn(crate::keyfilter::Aid),
     /// Switch High Contrast on (true) or off.
     HighContrast(bool),
+    /// The Ease of Access box's OK: both aids as they are to be (`greeterview::set_aids`).
+    EaseOfAccess {
+        high_contrast: bool,
+        reader: bool,
+    },
     TrayChoices(traycustomize::Choices),
     /// The tray's Customize asked for the system icons' list.
     TraySystemIcons,

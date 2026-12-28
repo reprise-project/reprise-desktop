@@ -1,0 +1,12 @@
+Classic both off 44189cc26ef09752 51fac3f06a28e590
+Classic both on 7c876900f05372c2 a93d70459ff13c60
+Classic no reader 07fafb8ea9a3a311 27fd1eb10bc3675e
+Blue both off 231a53053809a659 ac3c7bd706242374
+Blue both on 774dc9b1b18c8145 a3cf5af713267404
+Blue no reader d15456b44c6917f5 a614baadbce53426
+Glass Light both off c87e1a2c8f48ab7f 69a59bffef445404
+Glass Light both on fa18d5ae7c049ca7 66fe2e91398fad48
+Glass Light no reader f74728e2608a385f 107773b7e3300aaa
+Glass Dark both off b30467bd374a6e23 af937e0dfa01af05
+Glass Dark both on d73489d46d1923ef 1e2388325c492ae5
+Glass Dark no reader 62c4036c0ad17138 26f2e6739b13bf0d
