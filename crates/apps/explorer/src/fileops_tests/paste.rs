@@ -1385,27 +1385,39 @@ fn a_look_for_taken_names_given_up_shows_the_box_and_ends() {
 fn what_looks_at_files_that_answer_late_has_its_progress_window_up_from_the_look_on() {
     use crate::copydlg::{COPY, EXTRACT, REMOVE};
     use repriseapp::Event;
-    use reprisekit::controls::copyprogress::{Phase, SHOW_AFTER};
-    for (win, cancels) in [COPY, EXTRACT, REMOVE].into_iter().flat_map(|w| [(w, false), (w, true)])
-    {
+    use reprisekit::controls::copyprogress::{Kind, Phase, SHOW_AFTER};
+    let home = OwnBin::new();
+    let kinds = [Kind::Copy, Kind::Compress, Kind::Erase, Kind::Restore];
+    for (kind, cancels) in kinds.into_iter().flat_map(|k| [(k, false), (k, true)]) {
+        let win = match kind {
+            Kind::Copy => COPY,
+            Kind::Compress => EXTRACT,
+            _ => REMOVE,
+        };
         let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[("b.txt", "b")]);
         let zip = dest.join("a.zip");
         std::fs::write(&zip, reprisefs::zipwrite::EMPTY_ZIP).expect("write");
         let (mut ctx, mut ex) = folder_window(&dest);
+        if kind == Kind::Restore {
+            ex.trash_now(&[dest.join("b.txt")], &mut ctx);
+            ex.finish_puts(&mut ctx);
+        }
         ex.select_paths(&[dest.join("b.txt")]);
         // One listing of a zip would end the other.
         ex.archives.entries(&zip).expect("the zip lists");
         let held = Held::reads(&mut ex);
         for _ in 0..2 {
             let from = vec![src.join("a.txt")];
-            if win == REMOVE {
-                ex.confirm_delete(true, &mut ctx);
-            } else if win == EXTRACT {
-                ex.put_in_zip(&from, (&zip, Path::new("")), None, &mut ctx);
-            } else {
-                ex.run(Command::Paste, &mut ctx);
-                ex.pasted(FileClip { cut: false, paths: from }, &mut ctx);
-            }
+            let binned = [home.path().join("Trash/files/b.txt")];
+            match kind {
+                Kind::Erase => ex.confirm_delete(true, &mut ctx),
+                Kind::Restore => ex.put_paths(DropOp::Move, &binned, &dest, &mut ctx),
+                Kind::Compress => ex.put_in_zip(&from, (&zip, Path::new("")), None, &mut ctx),
+                _ => {
+                    ex.run(Command::Paste, &mut ctx);
+                    ex.pasted(FileClip { cut: false, paths: from }, &mut ctx)
+                }
+            };
         }
         let up = |ex: &Explorer| ex.children().iter().any(|c| c.id == win);
         assert!(!up(&ex));
@@ -1415,7 +1427,7 @@ fn what_looks_at_files_that_answer_late_has_its_progress_window_up_from_the_look
             p.started -= SHOW_AFTER;
         }
         ex.wake(&mut ctx);
-        assert!(up(&ex), "{win:?}");
+        assert!(up(&ex), "{kind:?}");
         ex.event(win, Event::Tick, &mut ctx);
         let look = ex.progress(win).expect("the look");
         let shown = &look.shown.as_ref().expect("up").cp.status;
@@ -1431,24 +1443,26 @@ fn what_looks_at_files_that_answer_late_has_its_progress_window_up_from_the_look
             until("the look ends", || !meter.parked());
             ex.wake(&mut ctx);
             assert!(ex.dialog().is_none() && ex.put.is_none() && ex.extracting.is_none());
-            assert!(!dest.join("a.txt").exists());
+            assert!(ex.removing.is_none() && !dest.join("a.txt").exists());
+            assert_eq!(dest.join("b.txt").exists(), kind != Kind::Restore);
             continue;
         }
         ex.event(win, alt('r'), &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty() && ex.acting.is_empty());
-        if win == REMOVE {
+        if kind == Kind::Erase {
             assert!(!up(&ex) && matches!(ex.dialog(), Some(Dialog::Confirm(_))));
             assert!(ex.by_itself(ex.dialog_win()), "a key typed for another box is no Yes");
             continue;
         }
-        assert!(up(&ex), "{win:?}: the job goes on in the same window");
-        if win == EXTRACT {
+        assert!(up(&ex), "{kind:?}: the job goes on in the same window");
+        if kind == Kind::Compress {
             ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
             assert_eq!(super::into_zip::zip_holds(&zip), [("a.txt".into(), "a".into())]);
             assert!(!up(&ex));
             continue;
         }
         ex.finish_puts(&mut ctx);
-        assert!(!up(&ex) && dest.join("a.txt").exists());
+        let landed = if kind == Kind::Restore { "b.txt" } else { "a.txt" };
+        assert!(!up(&ex) && dest.join(landed).exists());
     }
 }
