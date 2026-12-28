@@ -13,6 +13,7 @@ use reprisefs::listing::Item;
 use reprisefs::ops::{DropOp, LeftOut, PutError};
 use reprisefs::replace::{Asker, Clash, Found, KeepBoth, Seen};
 use reprisefs::zipwrite::{Adding, Made, Over};
+use reprisekit::controls::copyprogress;
 use std::collections::hash_map::Entry as Slot;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
@@ -123,7 +124,10 @@ impl Explorer {
         };
         let (zip, since) = (zip.to_path_buf(), Some(self.touches));
         let title = reprisefs::compress::failure_title();
-        self.act(ctx, Action::reads(title.clone()), read, move |ex, read, ctx| {
+        let from = paths[0].parent().map(file_label).unwrap_or_default();
+        let shows = Some((copyprogress::Kind::Compress, from, file_label(&zip)));
+        let action = Action { shows, ..Action::looks(title.clone()) };
+        self.act(ctx, action, read, move |ex, read, ctx| {
             let checked = match read {
                 Ok(c) => c,
                 Err(why) => {
@@ -275,8 +279,9 @@ pub(crate) fn zip_clashes(
     let top: HashMap<PathBuf, Kind> = (archive::children(entries, &inner).into_iter())
         .map(|c| (archive::joined(Path::new(&c.name)), c.kind))
         .collect();
-    let folders: Vec<bool> =
-        (paths.iter()).map(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())).collect();
+    let folders: Vec<bool> = (paths.iter().take_while(|_| reprisefs::progress::go_on()))
+        .map(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
+        .collect();
     let mut refused = None;
     let clashes = (paths.iter().zip(&folders))
         .map(|(p, &folder)| {

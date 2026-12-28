@@ -2260,7 +2260,8 @@ impl Explorer {
     /// The look before the question of a Delete, or of an `erase`, under its progress window.
     fn looks_before_delete(&self, erase: bool) -> Action {
         let kind = if erase { Kind::Erase } else { Kind::Delete };
-        Action { shows: Some((kind, self.title_of(&self.place))), ..Action::looks(delete_title()) }
+        let shows = Some((kind, self.title_of(&self.place), String::new()));
+        Action { shows, ..Action::looks(delete_title()) }
     }
 
     /// The name of the theme icon that entry `i` wears, whatever its size.
