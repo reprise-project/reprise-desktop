@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
 use reprisekit::classic::frame::{Chrome, FrameGeometry};
+use reprisekit::controls::ribbon;
 use reprisescene::Input;
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
@@ -150,6 +151,7 @@ impl State {
             file_dialog: false,
             device_prompt: false,
             tool: false,
+            under_ribbon: false,
             place_tag: None,
             modal: false,
             owned: false,
@@ -522,7 +524,13 @@ impl State {
                 match self.win(w).is_some_and(|x| x.tool) {
                     true => {
                         // An owner drawing its own frame skips its header bar instead.
-                        let bar = reprisekit::toolplace::owner_bar(&self.config.theme.controls());
+                        let theme = &self.config.theme;
+                        let under =
+                            self.win(w).is_some_and(|x| x.under_ribbon) && ribbon::shown(theme);
+                        let bar = match under {
+                            true => ribbon::height(&theme.controls()),
+                            false => reprisekit::toolplace::owner_bar(&theme.controls()),
+                        };
                         let inner = self.win(p).map_or(area, |o| {
                             let c = o.geom.client;
                             let top = if o.csd { CSD_HEADER } else { bar };

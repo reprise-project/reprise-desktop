@@ -63,6 +63,8 @@ pub const FILE_DIALOG_TAG: &str = "file-dialog";
 pub const DEVICE_PROMPT_TAG: &str = "device-prompt";
 /// A floating tool window, such as a toolbar for a canvas: it opens beside its owner ([`beside`]).
 pub const TOOL_WINDOW_TAG: &str = "tool-window";
+/// A tool window whose owner shows a ribbon in the looks that draw one: it opens clear of that too.
+pub const RIBBON_TOOL_TAG: &str = "ribbon-tool-window";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DialogTag {
@@ -376,8 +378,10 @@ pub struct Window {
     pub file_dialog: bool,
     /// Tagged `device-prompt`: a prompt a device asked for (`mapfocus::is_prompt_window`).
     pub device_prompt: bool,
-    /// Tagged `tool-window`.
+    /// Tagged `tool-window` or `ribbon-tool-window`.
     pub tool: bool,
+    /// Tagged `ribbon-tool-window`.
+    pub under_ribbon: bool,
     /// A tag no caption reads (a sticky note's own name): the window keeps a frame of its own
     /// under it rather than its app's ([`Window::kept_key`]).
     pub place_tag: Option<String>,
@@ -1061,7 +1065,8 @@ impl State {
         let (tag, asked_by) = reprisebus::asker::Asker::split(tag);
         let file_dialog = tag == FILE_DIALOG_TAG;
         let device_prompt = tag == DEVICE_PROMPT_TAG;
-        let tool = tag == TOOL_WINDOW_TAG;
+        let under_ribbon = tag == RIBBON_TOOL_TAG;
+        let tool = under_ribbon || tag == TOOL_WINDOW_TAG;
         let place = (!file_dialog
             && !device_prompt
             && !tool
@@ -1081,6 +1086,7 @@ impl State {
         win.password = password;
         win.unasked = unasked;
         win.tool = tool;
+        win.under_ribbon = under_ribbon;
         win.asked_by = asked_by;
         if retagged {
             self.refresh_prompt(w);

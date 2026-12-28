@@ -19,6 +19,7 @@ use reprisekit::interface::Interface;
 use reprisekit::pins::fnv;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
+use reprisekit::theme::Theme;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::rc::Rc;

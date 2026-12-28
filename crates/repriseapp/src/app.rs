@@ -407,6 +407,8 @@ pub enum Caption {
     /// A floating tool window, such as a toolbar for a canvas: the compositor opens it beside its
     /// owner rather than over the middle of what the owner shows.
     Tool,
+    /// [`Caption::Tool`] of an owner with a ribbon in the looks that draw one.
+    RibbonTool,
     /// No frame at all: the window draws its own edges and names what moves and resizes it
     /// through [`Extended::grip`].
     None,

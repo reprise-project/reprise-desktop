@@ -205,6 +205,7 @@ impl Host {
             Caption::Fixed => "fixed-dialog",
             Caption::Device => "device-prompt",
             Caption::Tool => "tool-window",
+            Caption::RibbonTool => "ribbon-tool-window",
         }
     }
 

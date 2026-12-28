@@ -18,14 +18,20 @@ mod tests;
 pub use access::access;
 pub use draw::draw;
 pub use keys::Key;
-pub use layout::{GroupLayout, Layout, Slot, layout};
+pub use layout::{GroupLayout, Layout, Slot, height, layout};
 
 use crate::controls::hosted::{Anchor, Hosted, Spot};
 use crate::controls::menu::{MenuAction, MenuCtx, MenuItem, MenuTree, PopupMenu, level_shadow};
 use crate::pointer::{Click, DoubleClick};
 use crate::raster::{Canvas, Rect};
+use crate::style::Part;
 use crate::text::TextRenderer;
 use crate::theme::{Color, Theme};
+
+/// Whether the look draws one, in place of a menu bar.
+pub fn shown(theme: &Theme) -> bool {
+    (theme.look.style()).is_some_and(|st| st.has_parts(&[Part::RibbonBar]))
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Icon {
