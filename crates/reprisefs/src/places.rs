@@ -96,8 +96,8 @@ impl UserDirs {
         }
     }
 
-    /// The user directories with their icon names, whether or not they exist, without a stat: the
-    /// Start menus' document folders, and what a listing matches its folders against.
+    /// The user directories with their icon names, whether or not they exist, without a stat. One
+    /// that is turned off points at home and is left out.
     pub fn document_dirs(&self) -> Vec<(PathBuf, &'static str)> {
         const DIRS: [(&str, &str, &str); 5] = [
             ("DOCUMENTS", "Documents", "folder-documents"),
@@ -108,6 +108,7 @@ impl UserDirs {
         ];
         (DIRS.iter())
             .filter_map(|(key, fallback, icon)| Some((self.dir(key, fallback)?, *icon)))
+            .filter(|(dir, _)| Some(dir) != self.home.as_ref())
             .collect()
     }
 
@@ -1798,7 +1799,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
     fn special_folders_hold_every_user_folder_with_home_first() {
         let dirs = UserDirs {
             home: Some(PathBuf::from("/home/u")),
-            text: "XDG_DESKTOP_DIR=\"$HOME/Asztal\"\n".into(),
+            text: "XDG_DESKTOP_DIR=\"$HOME/Asztal\"\nXDG_MUSIC_DIR=\"$HOME/\"\n".into(),
         };
         let specials = dirs.special_folders();
         let icon = |p: &str| (specials.iter()).find(|(d, _)| *d == Path::new(p)).map(|(_, i)| *i);
@@ -1807,7 +1808,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         assert_eq!(icon("/home/u/Documents"), Some("folder-documents"));
         assert_eq!(icon("/home/u/Templates"), Some("folder-templates"));
         assert_eq!(icon("/home/u/Public"), Some("folder-publicshare"));
-        assert_eq!(specials.len(), 9);
+        assert_eq!(specials.len(), 8, "Music is turned off");
     }
 
     #[test]
