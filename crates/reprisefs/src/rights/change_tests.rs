@@ -748,6 +748,36 @@ fn an_undo_leaves_another_item_that_took_the_name_and_goes_through_no_link() {
 }
 
 #[test]
+fn an_undo_tells_an_item_made_anew_on_the_old_ones_number_by_its_birth() {
+    for (name, births) in [("a", true), ("in", true), ("a", false)] {
+        let t = tempfile::tempdir().unwrap();
+        let at = |name: &str| t.path().join(name);
+        folder(&at("in"), 0o755);
+        file(&at("a"), 0o644);
+        let path = at(name);
+        let born = || std::fs::metadata(&path).unwrap().created().unwrap();
+        let before = Before::read(&path).unwrap();
+        allow(&path, others(Access::None)).unwrap();
+        let (mut undo, old, closed) = (before.undo(&path).unwrap(), born(), mode(&path));
+        while born() <= old {
+            match name {
+                "a" => std::fs::remove_file(&path).map(|()| file(&path, closed)).unwrap(),
+                _ => std::fs::remove_dir(&path).map(|()| folder(&path, closed)).unwrap(),
+            }
+        }
+        let Undoable::Allowed { items, .. } = &mut undo else { panic!("{undo:?}") };
+        let it = &mut Arc::get_mut(items).unwrap()[0];
+        // ext4 gives the number again by itself.
+        it.id.file = crate::undo::file_id(&path).unwrap();
+        if !births {
+            it.id = it.id.file.into();
+        }
+        let undone = undo.reverse(None, false, Since::Copied, &mut Default::default());
+        assert_eq!((undone.is_err(), mode(&path) == closed), (births, births), "{name} {births}");
+    }
+}
+
+#[test]
 fn a_choice_made_with_read_only_keeps_what_the_choice_did_not_move() {
     let t = tempfile::tempdir().unwrap();
     let f = t.path().join("plan");

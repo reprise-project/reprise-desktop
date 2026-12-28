@@ -2032,18 +2032,23 @@ pub(crate) fn file_id(path: &Path) -> Option<FileId> {
 pub struct ItemId {
     pub file: FileId,
     /// Its birth in nanoseconds: what tells a file from one made anew at its path, also on the same
-    /// number. 0 for a folder, as exFAT gives one another birth with each item renamed into it.
+    /// number.
     born: Option<u64>,
 }
 
 impl ItemId {
     pub(crate) fn of(m: &std::fs::Metadata) -> ItemId {
+        match m.is_dir() {
+            // exFAT gives a folder another birth with each item renamed into it.
+            true => ItemId { file: (m.dev(), m.ino()), born: Some(0) },
+            false => ItemId::with_birth(m),
+        }
+    }
+
+    /// With a folder's own birth too, for a drive that keeps modes, which exFAT does not.
+    pub(crate) fn with_birth(m: &std::fs::Metadata) -> ItemId {
         let born = || m.created().ok()?.duration_since(std::time::UNIX_EPOCH).ok();
-        let born = match m.is_dir() {
-            true => Some(0),
-            false => born().map(|t| t.as_nanos() as u64),
-        };
-        ItemId { file: (m.dev(), m.ino()), born }
+        ItemId { file: (m.dev(), m.ino()), born: born().map(|t| t.as_nanos() as u64) }
     }
 
     /// Whether it is the item that `path` holds as `now`.
@@ -2052,7 +2057,7 @@ impl ItemId {
             || self.file.0 == now.file.0 && !self.born_apart(now) && renumbers(path)
     }
 
-    fn born_apart(&self, now: &ItemId) -> bool {
+    pub(crate) fn born_apart(&self, now: &ItemId) -> bool {
         self.born.is_some() && self.born != now.born
     }
 }

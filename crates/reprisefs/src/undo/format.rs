@@ -9,7 +9,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use super::FileId;
+use super::{FileId, ItemId};
 use crate::rights::{Moded, Stand};
 use crate::trash::{Trashed, percent_decode, percent_encode};
 use crate::zipwrite::is_copy_name;
@@ -127,19 +127,20 @@ impl TryFrom<Listed> for Trashed {
 
 /// A [`Moded`] without the names of its fields, as a change holds one for each item.
 #[derive(Serialize, Deserialize)]
-pub(crate) struct Row(#[serde(with = "inside")] PathBuf, FileId, u32, u32, u32);
+pub(crate) struct Row(#[serde(with = "inside")] PathBuf, FileId, Option<u64>, u32, u32, u32);
 
 impl From<Moded> for Row {
     fn from(it: Moded) -> Row {
-        Row(it.rel, it.id, it.group, it.was.number(), it.left.number())
+        let ItemId { file, born } = it.id;
+        Row(it.rel, file, born, it.group, it.was.number(), it.left.number())
     }
 }
 
 impl TryFrom<Row> for Moded {
     type Error = &'static str;
 
-    fn try_from(Row(rel, id, group, was, left): Row) -> Result<Moded, &'static str> {
+    fn try_from(Row(rel, file, born, group, was, left): Row) -> Result<Moded, &'static str> {
         let stand = |number| Stand::of(number).ok_or("no mode");
-        Ok(Moded { rel, id, group, was: stand(was)?, left: stand(left)? })
+        Ok(Moded { rel, id: ItemId { file, born }, group, was: stand(was)?, left: stand(left)? })
     }
 }

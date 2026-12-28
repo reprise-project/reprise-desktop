@@ -10,7 +10,7 @@ use crate::listing::{LINK_WAIT, follow_links};
 use crate::ops::{ByReason, LeftOut, Mount, OPEN_LEVELS, Reason, at, entries_at, on_a_line};
 use crate::progress::Meter;
 use crate::search::SNAP_DATA;
-use crate::undo::{FileId, Undoable};
+use crate::undo::{FileId, ItemId, Undoable};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::collections::HashSet;
@@ -656,6 +656,7 @@ struct Held {
     /// Leads to what `file` holds: an `O_PATH` descriptor takes no `fchmod`.
     at: PathBuf,
     st: libc::stat,
+    item: ItemId,
     for_new: ForNew,
 }
 
@@ -669,13 +670,17 @@ struct Wanted {
 impl Held {
     fn new(fd: OwnedFd) -> io::Result<Held> {
         let at = PathBuf::from(format!("/proc/self/fd/{}", fd.as_raw_fd()));
-        let st = at::stat_fd(fd.as_fd())?;
+        let file = File::from(fd);
+        let (st, item) = Held::look(&file)?;
         let for_new = match st.st_mode & libc::S_IFMT {
             libc::S_IFDIR => ForNew::read(&at),
             _ => ForNew::Umask,
         };
-        let file = fd.into();
-        Ok(Held { file, at, st, for_new })
+        Ok(Held { file, at, st, item, for_new })
+    }
+
+    fn look(file: &File) -> io::Result<(libc::stat, ItemId)> {
+        Ok((at::stat_fd(file.as_fd())?, ItemId::with_birth(&file.metadata()?)))
     }
 
     fn open(dir: BorrowedFd, name: &CStr) -> io::Result<Held> {
@@ -712,7 +717,8 @@ impl Held {
         let now = self.for_new.passed();
         let took = self.pass(now.zip(passed).map(|(now, then)| now.meet(then)));
         let wrote = crate::readonly::change_mode(&self.file, &self.at, mode, to.unnoted);
-        self.st = at::stat_fd(self.file.as_fd())?;
+        // On an overlay the write may have made the copy that a file's birth is read from.
+        (self.st, self.item) = Held::look(&self.file)?;
         wrote?;
         if self.mode() != mode {
             return Err(io::Error::other(tr!("rights-drive")));
@@ -785,7 +791,7 @@ pub fn allow(path: &Path, picked: &Picked) -> io::Result<()> {
 #[serde(into = "crate::undo::format::Row", try_from = "crate::undo::format::Row")]
 pub struct Moded {
     pub(crate) rel: PathBuf,
-    pub(crate) id: FileId,
+    pub(crate) id: ItemId,
     pub(crate) group: u32,
     pub(crate) was: Stand,
     pub(crate) left: Stand,
@@ -808,7 +814,7 @@ impl Before {
             path: path.into(),
             items: Arc::new([Moded {
                 rel: PathBuf::new(),
-                id: self.0,
+                id: held.item,
                 group: held.st.st_gid,
                 was: self.1,
                 left,
@@ -920,7 +926,7 @@ impl Walk<'_> {
         let was = held.stand();
         let moded = |held: &Held| Moded {
             rel: rel.to_path_buf(),
-            id: held.id(),
+            id: held.item,
             group: held.st.st_gid,
             was,
             left: held.stand(),
@@ -1170,7 +1176,8 @@ fn given_back(held: &mut Held, it: &Moded) -> io::Result<()> {
     let now = held.stand();
     // The owner's, the group's and everyone else's bits only: no Undo makes a set-user program.
     let was = Stand { mode: now.mode & !0o777 | it.was.mode & 0o777, ..it.was };
-    let same = held.id() == it.id && held.st.st_gid == it.group;
+    let same_item = held.id() == it.id.file && !it.id.born_apart(&held.item);
+    let same = same_item && held.st.st_gid == it.group;
     if same && now == was {
         return Ok(());
     }
