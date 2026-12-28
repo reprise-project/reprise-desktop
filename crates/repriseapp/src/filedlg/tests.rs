@@ -1768,6 +1768,28 @@ fn a_folder_made_or_removed_in_the_folder_shown_lists_without_a_refresh() {
 }
 
 #[test]
+fn a_file_that_comes_between_the_read_and_the_watch_is_listed() {
+    let t = tempfile::tempdir().unwrap();
+    let mut h = host_in(t.path());
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut dlg = open_dlg(&mut h);
+    h.thumbs_on(&crate::waker());
+    h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
+    until_watched(&h);
+    h.watch.as_mut().unwrap().clear();
+    h.watched = None;
+    // Or both changes could carry the time of one clock tick.
+    std::fs::File::open(t.path()).and_then(|d| d.set_modified(std::time::UNIX_EPOCH)).unwrap();
+    let sizes = shellview::listing_px(dlg.view(), dlg.text());
+    let read = read(t.path().into(), Extensions::default(), true, |_| true, 1, sizes);
+    t.file("late.txt", "");
+    let id = h.folders.id(t.path());
+    h.show_read(&mut dlg, id, read, &mut icons);
+    assert!(!has(&dlg, "late.txt"));
+    until(&mut h, &mut dlg, &mut icons, |d| has(d, "late.txt"));
+}
+
+#[test]
 fn a_press_before_and_one_after_a_new_listing_are_no_double_click() {
     let t = tempfile::tempdir().unwrap();
     t.file("m.txt", "");

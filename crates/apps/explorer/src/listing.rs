@@ -9,6 +9,7 @@ use crate::{
 use repriseapp::listicons::ReadIcons;
 use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Reply};
+use reprisefs::folderwatch::Seen;
 use reprisefs::listing::Item;
 use reprisefs::program::Confirm;
 use reprisekit::controls::shellview::{self, Entry, Group};
@@ -633,7 +634,10 @@ impl Explorer {
             };
             let mut listed = match &mut place {
                 Place::Archive(file, inner) => {
-                    place::archive_listing(&archives, (file, inner), &globs, show_hidden)
+                    let seen = Seen::of([file.to_path_buf()]);
+                    let archive = (&**file, inner);
+                    let listed = place::archive_listing(&archives, archive, &globs, show_hidden);
+                    Listed { seen, ..listed }
                 }
                 place => list(place, &globs, show_hidden, devices),
             };
@@ -702,7 +706,7 @@ impl Explorer {
         };
         let Read {
             place,
-            listed: Listed { items, groups, error, zip_writes, extract_to, hidden, took },
+            listed: Listed { items, groups, error, zip_writes, extract_to, hidden, took, seen },
             icons: read_icons,
             sizes,
             templates,
@@ -838,17 +842,17 @@ impl Explorer {
         if let Some(w) = self.watch.as_mut() {
             match (&place, place.path()) {
                 (Place::RecycleBin, Some(_)) => {
-                    let add = w.watch_all_later();
+                    let add = w.watch_all_later().since(seen);
                     drop(Job::spawn(None, move || add.run(&place::bin_watches())));
                 }
                 (Place::Archive(file, _), _) => {
-                    let add = w.watch_written_later();
+                    let add = w.watch_written_later().since(seen);
                     let dir = file.parent().unwrap_or(file).to_path_buf();
                     let named = [(dir, file.file_name().map(std::ffi::OsString::from))];
                     drop(Job::spawn(None, move || add.run(&named)));
                 }
                 (_, Some(dir)) => {
-                    let add = w.watch(&dir);
+                    let add = w.watch(&dir).since(seen);
                     drop(Job::spawn(None, move || add.run_then_ask(took, again)));
                 }
                 (_, None) => w.clear(),
@@ -943,7 +947,7 @@ impl Explorer {
                 zip_writes: self.zip_writes,
                 extract_to: self.extract_to.clone(),
                 hidden: self.hidden_count,
-                took: std::time::Duration::ZERO,
+                ..Listed::default()
             },
             icons: self.looks.keeping(&vec![true; self.items.len()]),
             sizes: shellview::listing_px(self.sv.mode, ctx.theme.text),
