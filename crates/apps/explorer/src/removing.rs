@@ -435,8 +435,8 @@ impl PendingRemoval {
             Some(Undoable::Rename { to, .. }) => (Kind::Rename, title(to), title(to)),
             Some(Undoable::Turned { path, .. }) => (Kind::Rotate, title(path), None),
             Some(Undoable::Allowed { path, .. }) => (Kind::Rights, title(path), None),
-            Some(Undoable::Trash(t, _) | Undoable::Binned { old: t, .. }) => {
-                (Kind::Restore, Some(Place::RecycleBin.title()), title(&t.original))
+            Some(step @ (Undoable::Trash(..) | Undoable::Binned { .. })) => {
+                (Kind::Restore, Some(Place::RecycleBin.title()), title(step.path()))
             }
             Some(Undoable::InZip { zip, wrote, .. }) => {
                 let does = match wrote {
@@ -447,9 +447,9 @@ impl PendingRemoval {
                 let of = zip.file_name().map(|n| n.to_string_lossy().into_owned());
                 (Kind::InZip(does), of.clone(), of)
             }
-            Some(Undoable::Landed(p, ..) | Undoable::New(p, _)) => {
-                (if erase { Kind::Erase } else { Kind::Delete }, title(p), None)
-            }
+            Some(
+                Undoable::Landed(p, ..) | Undoable::New(p, _) | Undoable::Unbinned { at: p, .. },
+            ) => (if erase { Kind::Erase } else { Kind::Delete }, title(p), None),
             Some(Undoable::FromBin(t, _)) => (Kind::Delete, title(&t.original), None),
             _ => (Kind::Delete, None, None),
         };

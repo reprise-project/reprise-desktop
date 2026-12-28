@@ -1062,7 +1062,7 @@ mod tests {
             Undoable::Batch(
                 None,
                 vec![
-                    Undoable::FromBin(folder, 0o2755),
+                    Undoable::FromBin(folder.clone(), 0o2755),
                     Undoable::Landed(
                         "/a/c".into(),
                         Some(Landed { id: (1, 2), contents: u64::MAX }),
@@ -1098,11 +1098,11 @@ mod tests {
                         Label::Extract,
                     ),
                     Undoable::Landed("/a/r".into(), None, Label::Restore),
-                    Undoable::Landed(
-                        "/a/s".into(),
-                        Some(Landed { id: (6, 7), contents: 8 }),
-                        Label::Restore,
-                    ),
+                    Undoable::Unbinned {
+                        was: folder.clone(),
+                        at: "/a/s".into(),
+                        landed: Some(Landed { id: (6, 7), contents: 8 }),
+                    },
                     Undoable::InZip {
                         zip: odd.clone(),
                         rewrote: Rewrote {
