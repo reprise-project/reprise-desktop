@@ -478,7 +478,7 @@ async fn accept(
     let (offered, cookie) = negotiate::peek_request(&request)
         .ok_or_else(|| Refused::Negotiation("not an X.224 Connection Request".into()))?;
     let names: Vec<String> = (ctx.nla_users.borrow().iter()).map(|u| u.user.clone()).collect();
-    let chosen = negotiate::choose_protocol(offered, cookie.as_deref(), &names);
+    let chosen = negotiate::choose_protocol(offered, cookie.as_deref(), &ctx.host, &names);
     if chosen.is_some_and(|p| p.intersects(SecurityProtocol::HYBRID | SecurityProtocol::HYBRID_EX))
     {
         (ctx.nla_throttle.borrow_mut().check(peer.ip())).map_err(Refused::Throttled)?;
@@ -514,8 +514,8 @@ async fn accept(
             io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
                 if nla_offered && security == SecurityProtocol::SSL =>
             {
-                let user = cookie.filter(|c| !c.is_empty() && c.len() <= MAX_USER);
-                Refused::NlaRequired(user)
+                let user = cookie.map(|c| repriselogin::account_name(&c).to_owned());
+                Refused::NlaRequired(user.filter(|u| !u.is_empty() && u.len() <= MAX_USER))
             }
             _ => tls_error(e),
         })?;
