@@ -81,3 +81,28 @@ fn a_tasks_badge_draws_in_its_buttons_corner() {
         );
     }
 }
+
+#[test]
+fn a_blue_icon_gets_a_halo_on_blues_task_buttons_and_quick_launch() {
+    use crate::icon::testing::{READABLE_ICON_PIXELS, blue_mark, haloed_pixels};
+    let theme = theme_for(Interface::Blue);
+    let s = theme.look.style().unwrap();
+    let counts = TaskbarCounts { tasks: 1, quick: 1, ..TaskbarCounts::default() };
+    let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40);
+    let text = TextRenderer::load(&FontConfig::default());
+    let start = TextRenderer::load(&s.start_text.font());
+    let draw = |icon: Canvas| {
+        let icon = Arc::new(icon);
+        let mut st = state_with_tasks(&["One"]);
+        st.tasks[0].icon = Some(icon.clone());
+        st.quick_icons = vec![Some(icon)];
+        let mut c = Canvas::new(800, layout.height as u32);
+        draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
+        c
+    };
+    let (blank, marked) = (draw(Canvas::new(16, 16)), draw(blue_mark()));
+    for r in [layout.tasks[0], layout.quick[0]] {
+        let n = haloed_pixels(&blank.copy_rect(r), &marked.copy_rect(r));
+        assert!(n >= READABLE_ICON_PIXELS, "{r:?}: {n} halo pixels");
+    }
+}

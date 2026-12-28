@@ -66,6 +66,20 @@ pub fn draw_frame(
     canvas.clear_rect(geom.client);
 }
 
+pub(crate) fn grounded_icon<'a>(
+    style: &Style,
+    im: &'a Canvas,
+    caption: &Canvas,
+    at: (i32, i32),
+    ink: Color,
+    s: i32,
+) -> icon::Grounded<'a> {
+    match style.glass {
+        Some(_) => icon::on_canvas(im, caption, at, ink, s),
+        None => icon::on_mid_tones(im, caption, at, ink, s),
+    }
+}
+
 /// Replaces `band` and the client edges its outset covers with `style`'s [`Part::ClientGlass`] (or
 /// [`Part::MaxClientGlass`]); a restored window's sides turn into its side borders down a client
 /// `client_h` tall.
@@ -203,7 +217,7 @@ fn draw_title(
     let grounded;
     let im = match state.icon {
         Some(im) => {
-            grounded = icon::on_canvas(im, canvas, (icon_x, icon_y), ink, s);
+            grounded = grounded_icon(style, im, canvas, (icon_x, icon_y), ink, s);
             &*grounded
         }
         None => {
@@ -456,10 +470,13 @@ mod tests {
     }
 
     fn draw(geom: &FrameGeometry, st: &FrameState) -> Canvas {
-        let theme = theme_for(Interface::Blue);
+        draw_with(&theme_for(Interface::Blue), geom, st)
+    }
+
+    fn draw_with(theme: &Theme, geom: &FrameGeometry, st: &FrameState) -> Canvas {
         let text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
         let mut c = Canvas::new(geom.total.0 as u32, geom.total.1 as u32);
-        draw_frame(&mut c, theme.look.style().unwrap(), &theme, &text, geom, st);
+        draw_frame(&mut c, theme.look.style().unwrap(), theme, &text, geom, st);
         c
     }
 
@@ -672,15 +689,22 @@ mod tests {
 
     #[test]
     fn a_dark_caption_icon_reads_on_the_blue_caption() {
-        use crate::icon::testing::{READABLE_ICON_PIXELS, dark_glyph, dark_knob, readable_pixels};
+        use crate::icon::testing::{
+            READABLE_ICON_PIXELS, blue_mark, dark_glyph, dark_knob, haloed_pixels, readable_pixels,
+        };
         let theme = theme_for(Interface::Blue);
         let g = FrameGeometry::layout(&theme.metrics, 300, 200, false, Chrome::WINDOW);
-        let with = |icon: &Canvas| {
+        let with_in = |theme: &Theme, icon: &Canvas| {
             let mut st = state(true, false);
             st.title = "";
             st.icon = Some(icon);
-            draw(&g, &st)
+            draw_with(theme, &g, &st)
         };
+        let mid_tone = crate::interfaces::blue_theme(crate::blue::Variant::Sapphire);
+        let blank = with_in(&mid_tone, &Canvas::new(16, 16));
+        let n = haloed_pixels(&blank, &with_in(&mid_tone, &blue_mark()));
+        assert!(n >= READABLE_ICON_PIXELS, "a halo round a blue mark on a mid-tone, got {n}");
+        let with = |icon: &Canvas| with_in(&theme, icon);
         let ground = with(&Canvas::new(16, 16));
         for (name, icon) in
             [("a dark grey square", dark_glyph(16, 1)), ("a shaded dark knob", dark_knob())]

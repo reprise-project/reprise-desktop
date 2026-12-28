@@ -50,7 +50,7 @@ pub fn draw_caption_tab(
     if let Some(icon) = tab.icon {
         let (iw, ih) = icon.device_size();
         let at = (x, r.y + (r.height - ih as i32) / 2);
-        let icon = crate::icon::on_canvas(icon, c, at, ink, s);
+        let icon = crate::style::frame::grounded_icon(st, icon, c, at, ink, s);
         c.blit_over(at.0, at.1, &icon);
         x += iw as i32 + 4 * s;
     }
