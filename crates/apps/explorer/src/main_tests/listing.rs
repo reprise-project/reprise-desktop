@@ -541,6 +541,44 @@ fn a_gone_folder_whose_check_answers_late_is_followed_on_a_later_wake() {
 }
 
 #[test]
+fn a_share_that_does_not_answer_is_told_once_and_shows_once_its_listing_ends() {
+    if !reprisebus::testsession::alone_with_mounts() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let office = dir.folder("office");
+    dir.folder("office/sub");
+    std::os::unix::fs::symlink("office/sub", dir.path().join("to office")).expect("a link");
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    let stopped = reprisebus::testsession::StoppedMount::over(&office);
+    // An open gate: no wait of a test's minute, and the reads go on to the share.
+    ex.held = Some(Default::default());
+    ex.action_deadline = std::time::Duration::from_millis(20);
+    let link = ex.index_of(&dir.path().join("to office"));
+    let place = Place::Folder(office.clone());
+    for (way, named) in [("a link", "to office"), ("typed", "office"), ("a folder", "office")] {
+        match way {
+            "a link" => {
+                ex.sv.selection.set_only(link);
+                ex.open_selected(&mut ctx);
+            }
+            "typed" => {
+                ex.run(Command::Navigate(office.to_string_lossy().into_owned()), &mut ctx);
+            }
+            _ => _ = ex.go(place.clone(), &mut ctx),
+        }
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        let Some(Dialog::Message { title, text, .. }) = ex.dialog() else { panic!("{way}") };
+        assert_eq!((title.as_str(), &**text), (named, "The location is not responding."), "{way}");
+        ex.dismiss_up(&mut ctx);
+        ex.wake(&mut ctx);
+        assert!(ex.dialog().is_none() && ex.place != place, "{way}");
+    }
+    drop(stopped);
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == place);
+}
+
+#[test]
 fn deleting_the_shown_folder_goes_to_the_folder_above() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let shown = dir.path().join("shown");

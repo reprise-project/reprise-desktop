@@ -460,7 +460,6 @@ impl Explorer {
             self.take_search(ctx),
             self.take_checked(ctx),
             self.take_gone(ctx),
-            self.take_followed(ctx),
             self.unasked(|ex| ex.take_drives(ctx)),
             clashed,
             self.take_asking(ctx),

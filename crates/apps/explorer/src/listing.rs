@@ -17,6 +17,11 @@ use reprisekit::icontheme::ListingIcons;
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+fn past(at: &mut Instant) -> bool {
+    *at <= Instant::now()
+}
 
 impl Explorer {
     /// Go somewhere new, recorded in the history. Going where we already are
@@ -106,6 +111,7 @@ impl Explorer {
                     place,
                     from: self.place.clone(),
                     job,
+                    tells: self.tells(ctx),
                 });
                 Reply::none()
             }
@@ -115,7 +121,12 @@ impl Explorer {
     /// Goes to a typed folder whose check ([`Explorer::navigate`]) answered late, unless the
     /// window has moved on since.
     pub(crate) fn take_checked(&mut self, ctx: &mut Ctx) -> Option<Reply> {
-        let found = self.checking.as_ref()?.job.take()?;
+        let c = self.checking.as_mut()?;
+        let Some(found) = c.job.take() else {
+            c.tells.take_if(past)?;
+            let place = c.place.clone();
+            return Some(self.tell_silent(&place, ctx));
+        };
         let c = self.checking.take()?;
         (c.from == self.place).then(|| self.checked(c.typed.as_deref(), c.place, found, ctx))
     }
@@ -232,8 +243,9 @@ impl Explorer {
                     let _ = ex.checked(None, place, found, ctx);
                 }
                 None => {
-                    ex.checking =
-                        Some(Checking { typed: None, place: place.clone(), from: place, job })
+                    // The listing beside it tells.
+                    let (from, tells) = (place.clone(), None);
+                    ex.checking = Some(Checking { typed: None, place, from, job, tells })
                 }
             }
         }
@@ -499,20 +511,19 @@ impl Explorer {
         // What waits on the read runs from `take_read`, once the listing is shown and outside any
         // `keeping_view` of this relist.
         if let Some(r) = joined.take_if(|r| !r.after.is_empty()) {
-            self.reading = Some(Reading { again: true, asked, ..r });
-            return Reply::none();
+            return self.read_later(Reading { again: true, asked, ..r }, ctx);
         }
-        let (begun, job, again) = match joined {
-            Some(r) => (r.begun, r.job, true),
+        let (begun, job, again, tells) = match joined {
+            Some(r) => (r.begun, r.job, true, r.tells),
             None => {
                 let (begun, job) = self.spawn_listing(key.0.clone(), ctx);
-                (begun, job, false)
+                (begun, job, false, None)
             }
         };
         if !carried.is_empty() {
             let (after, fresh) = (carried, !again);
-            self.reading = Some(Reading { key, job, begun, again, after, fresh, asked });
-            return Reply::none();
+            let r = Reading { key, job, begun, again, after, fresh, asked, tells };
+            return self.read_later(r, ctx);
         }
         match job.wait(self.list_wait()) {
             Some(read) => {
@@ -525,10 +536,33 @@ impl Explorer {
             }
             None => {
                 let (after, fresh) = (Vec::new(), false);
-                self.reading = Some(Reading { key, job, begun, again, after, fresh, asked });
-                Reply::none()
+                let r = Reading { key, job, begun, again, after, fresh, asked, tells };
+                self.read_later(r, ctx)
             }
         }
+    }
+
+    /// Leaves `r` to a wake. A relist that only a watch asks for does not put off what it tells.
+    fn read_later(&mut self, mut r: Reading, ctx: &Ctx) -> Reply {
+        // An archive may take that long to list.
+        if self.wait_end.is_none() && r.key.0.path().is_some() {
+            r.tells = self.tells(ctx);
+        }
+        self.reading = Some(r);
+        Reply::none()
+    }
+
+    /// When a place asked for now is said not to answer.
+    fn tells(&self, ctx: &Ctx) -> Option<Instant> {
+        let at = Instant::now() + self.action_deadline;
+        ctx.wake.wake_after(self.action_deadline);
+        Some(at)
+    }
+
+    /// Its read goes on, and shows it once it answers.
+    fn tell_silent(&mut self, place: &Place, ctx: &mut Ctx) -> Reply {
+        let text = reprisefs::deadline::not_responding(false, false);
+        self.message_box(&self.title_of(place), text, ctx)
     }
 
     /// Keeps `r`, a read of a place navigated away from, for a visit back to join, dropping the
@@ -611,7 +645,12 @@ impl Explorer {
 
     /// Shows a place read late ([`Explorer::show`]), keeping the view when it is the one shown.
     pub(crate) fn take_read(&mut self, ctx: &mut Ctx) -> Option<Reply> {
-        let read = self.reading.as_ref()?.job.take()?;
+        let r = self.reading.as_mut()?;
+        let Some(read) = r.job.take() else {
+            r.tells.take_if(past)?;
+            let place = r.key.0.clone();
+            return Some(self.tell_silent(&place, ctx));
+        };
         let Reading { begun, again, after, fresh, asked, .. } = self.reading.take()?;
         self.departures.landed(begun);
         let reply = if read.place == self.place {
