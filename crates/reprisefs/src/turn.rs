@@ -234,6 +234,9 @@ fn write_over(
     date: Option<(i64, i64)>,
 ) -> Result<Replaced, NotTurned> {
     hold()?;
+    if crate::ops::listed_other(path, read).is_some() {
+        return Err(NotTurned::Changed);
+    }
     let was = Stamp::of(read);
     let mut left = was;
     let fill = |mut f: &File| {
@@ -822,6 +825,19 @@ mod tests {
         });
         assert!(matches!(wrote, Err(NotTurned::Changed)), "{wrote:?}");
         assert_eq!(std::fs::read(&a).unwrap(), b"newer");
+    }
+
+    #[test]
+    fn a_picture_that_another_computer_put_behind_one_open_here_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.file("a.jpg", jpeg());
+        crate::flock::tests::on_share(t.path(), crate::flock::tests::Share::Numbered);
+        let _viewer = File::open(&path).unwrap();
+        let read = std::fs::metadata(&path).unwrap();
+        std::fs::rename(t.file("theirs", "newer"), &path).unwrap();
+        let wrote = write_over(&path, &read, b"turned", None);
+        assert!(matches!(wrote, Err(NotTurned::Changed)), "{wrote:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"newer");
     }
 
     #[test]
