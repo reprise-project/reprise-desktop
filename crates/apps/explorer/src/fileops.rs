@@ -3354,12 +3354,7 @@ impl Explorer {
         self.edit_undos(ctx, move |undos| {
             let copies: Vec<PathBuf> = undos
                 .top(|id, u| match id == entry {
-                    true => u
-                        .landed_copies()
-                        .into_iter()
-                        .filter(|p| p.symlink_metadata().is_ok())
-                        .map(Path::to_path_buf)
-                        .collect(),
+                    true => u.landed_copies().into_iter().map(Path::to_path_buf).collect(),
                     false => Vec::new(),
                 })
                 .unwrap_or_default();
