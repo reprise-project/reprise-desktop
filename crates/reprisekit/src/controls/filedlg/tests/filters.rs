@@ -81,15 +81,20 @@ fn picking_a_type_drops_the_typed_pattern() {
 }
 
 #[test]
-fn a_listed_name_or_folder_mode_takes_no_pattern() {
+fn a_listed_name_a_name_to_save_and_a_folders_take_no_pattern() {
     let mut d = multi(DlgMode::Open, false);
     d.set_listing(folder(2, None, vec![file("why?.txt")]));
     d.type_file_name("why?.txt");
     assert!(matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::Accept(_)));
     assert_eq!(d.wildcard(), None);
-    let mut d = multi(DlgMode::Folder, false);
-    d.type_file_name("*");
-    assert!(matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::Accept(_)));
+    for (mode, typed) in [(DlgMode::Folder, "*"), (DlgMode::Save, "What now?")] {
+        let mut d = multi(mode, false);
+        d.type_file_name(typed);
+        match d.key(R, form::Key::Enter, None, Mods::default()) {
+            Event::Accept(names) => assert_eq!(names, [typed]),
+            e => panic!("expected Accept, got {e:?} for {typed}"),
+        }
+    }
 }
 
 #[test]
@@ -474,16 +479,5 @@ fn only_a_completion_that_was_taken_counts_as_typed() {
         d.shell.selection.set_only(Some(0));
         assert!(matches!(key(&mut d, Key::Enter), Event::NeedListing(900)));
         assert_eq!(d.file_name(), after, "{name}, {keys:?}");
-    }
-}
-
-#[test]
-fn a_typed_pattern_in_save_leaves_files_of_type_and_a_listed_name_like_one_picks_it() {
-    for (typed, at_first, filter) in [("*.png", 1, 1), ("what?.jpg", 0, 1)] {
-        let mut d = pictures_save();
-        d.set_listing(folder(1, None, vec![file("what?.jpg")]));
-        d.set_filter(at_first);
-        d.type_file_name(typed);
-        assert_eq!(d.filter(), filter, "{typed}");
     }
 }
