@@ -267,19 +267,19 @@ impl Host {
         }
     }
 
-    /// Warms the icon theme off the loop, then takes it read afresh once a directory it reads
-    /// changes, or once home answers for a theme read without it.
+    /// Warms the icon theme off the loop, then takes it read afresh each time a directory it reads
+    /// changes, and once home answers for a theme read without it.
     pub(crate) fn watch_icons(&mut self) {
         self.icons_deferred = false;
         self.icon_watch = None;
         let tx = self.portal_done.clone();
-        let changed = move |watched, fresh| {
+        let changed = move |watched: std::sync::Weak<_>, fresh: Arc<_>| {
             _ = tx.send(Box::new(move |host: &mut Host| host.icons_changed(&watched, fresh)));
         };
         self.icon_watch = reprisefs::dirchange::watch_icons(self.ctx.icons.theme(), changed);
     }
 
-    fn icons_changed(&mut self, watched: &std::sync::Weak<IconTheme>, fresh: IconTheme) {
+    fn icons_changed(&mut self, watched: &std::sync::Weak<IconTheme>, fresh: Arc<IconTheme>) {
         let current = self.ctx.icons.theme();
         if !watched.upgrade().is_some_and(|t| Arc::ptr_eq(&t, &current)) {
             return;
@@ -289,7 +289,6 @@ impl Host {
         for s in self.slots.iter_mut() {
             s.dirty = true;
         }
-        self.watch_icons();
     }
 
     /// Loads the UI font again, and has the program load its own, once a font read under home

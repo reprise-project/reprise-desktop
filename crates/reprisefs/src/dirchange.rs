@@ -148,31 +148,34 @@ fn wait(
 /// One package install is one reload.
 const ICONS_SETTLE: Duration = Duration::from_millis(500);
 
-/// Warms `theme` on a thread. Once a directory it reads changes, or home's roots answer for a theme
-/// read without them, `changed` gets it with the theme read afresh and warm, which needs no disk.
+/// Warms `theme` on a thread. Each time a directory it reads changes, or home's roots answer for a
+/// theme read without them, `changed` gets the one before with the one read afresh, which is warm.
 pub fn watch_icons(
-    theme: Arc<IconTheme>,
-    changed: impl FnOnce(Weak<IconTheme>, IconTheme) + Send + 'static,
+    mut theme: Arc<IconTheme>,
+    changed: impl Fn(Weak<IconTheme>, Arc<IconTheme>) + Send + 'static,
 ) -> Option<Stop> {
     let (stop, stopped) = self::stop().inspect_err(|e| log::warn!("icon theme watch: {e}")).ok()?;
     reprisebus::thread::start("icon-watch", move || {
-        let armed = arm(&theme.watch_dirs());
-        theme.warm();
-        let read = theme.home_read().and_then(|read| {
-            let (stop, ended) = self::stop().ok()?;
-            read.late.on_end(stop);
-            Some((ended, move || read.found()))
-        });
-        let watched = Arc::downgrade(&theme);
-        drop(theme);
-        let woke = armed.and_then(|armed| wait(armed, ICONS_SETTLE, &stopped, read));
-        if let Ok(Woke::Changed) = woke
-            && let Some(theme) = watched.upgrade()
-        {
-            let fresh = theme.reload();
-            drop(theme);
-            fresh.warm();
-            changed(watched, fresh);
+        let mut before = None;
+        loop {
+            // Before the folders are listed, so no change falls between the two.
+            let armed = arm(&theme.watch_dirs());
+            theme.warm();
+            let read = theme.home_read().and_then(|read| {
+                let (stop, ended) = self::stop().ok()?;
+                read.late.on_end(stop);
+                Some((ended, move || read.found()))
+            });
+            let watched = Arc::downgrade(&theme);
+            match before.replace(watched.clone()) {
+                Some(before) => changed(before, theme),
+                None => drop(theme),
+            }
+            let woke = armed.and_then(|armed| wait(armed, ICONS_SETTLE, &stopped, read));
+            let (Ok(Woke::Changed), Some(old)) = (woke, watched.upgrade()) else {
+                return;
+            };
+            theme = Arc::new(old.reload());
         }
     });
     Some(stop)
@@ -306,12 +309,23 @@ mod tests {
         let apps = root.folder("test/16x16/apps");
         let theme = Arc::new(IconTheme::load("test", std::slice::from_ref(&root)));
         let (tx, rx) = mpsc::channel();
-        let stop = watch_icons(theme.clone(), move |_, fresh| _ = tx.send(fresh));
+        let late = apps.join("late.png");
+        let making = late.clone();
+        // Made once the first of the two is listed and before its host has it.
+        let changed = move |_, fresh| {
+            if !making.exists() {
+                std::fs::write(&making, "").expect("write");
+            }
+            _ = tx.send(fresh);
+        };
+        let stop = watch_icons(theme.clone(), changed);
         armed(&apps);
         let tool = apps.file("tool.png", "");
-        let fresh = rx.recv_timeout(CEILING).expect("the theme read afresh");
+        let read = || rx.recv_timeout(CEILING).expect("the theme read afresh");
+        let (first, second) = (read(), read());
         let stopped = reprisebus::testsession::StoppedMount::over(&root);
-        assert_eq!(fresh.lookup("tool", 16, 1), Some(tool));
+        assert_eq!(first.lookup("tool", 16, 1), Some(tool));
+        assert_eq!(second.lookup("late", 16, 1), Some(late));
         drop((stopped, stop));
     }
 

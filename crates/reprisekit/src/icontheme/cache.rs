@@ -122,8 +122,9 @@ impl IconCache {
     }
 
     /// Icon files decoded, and what [`IconCache::take_wanted`] has yet to hand out, stay.
-    pub fn set_theme(&mut self, theme: IconTheme) {
-        self.theme = Arc::new(LazyLock::new(Box::new(|| Arc::new(theme))));
+    pub fn set_theme(&mut self, theme: impl Into<Arc<IconTheme>>) {
+        let theme = theme.into();
+        self.theme = Arc::new(LazyLock::new(Box::new(|| theme)));
         self.known.get_mut().clear();
         self.last.retain(|(name, px, _), _| self.pending.contains_key(&(name.clone(), *px)));
         self.pending.clear();
