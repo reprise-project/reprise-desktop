@@ -70,7 +70,7 @@ fn an_open_start_menu_row_takes_an_icon_installed_while_it_is_open() {
     };
     assert_eq!(icon(&h), None, "no file has the name yet");
     apps.file("reprise-probe.svg", r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#ff0000"/></svg>"##);
-    h.state.icons.reload();
+    h.state.icons.set_theme(h.state.icons.theme().reload());
     h.state.relook_menu_icons();
     h.dispatch();
     assert_eq!(icon(&h), Some(0xFFFF_0000), "the open row wears the new file once it lands");

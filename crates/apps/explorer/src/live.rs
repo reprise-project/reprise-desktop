@@ -1858,7 +1858,7 @@ pub(crate) mod tests {
         c.pixels.fill(0xffff_00ff);
         let png = reprisekit::raster::to_png(&c);
         apps.file("reprise-test-app.png", png);
-        ctx.icons.reload();
+        ctx.icons.set_theme(ctx.icons.theme().reload());
         ex.follow_scale(1, &mut ctx);
         land_until(&mut ex, &mut ctx, installed);
     }
