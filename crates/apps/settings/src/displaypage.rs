@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use repriseapp::heads::{AdaptiveSync, Head, HeadConfig, HeadMode, HeadSet, Transform};
-use repriseconf::config::{OutputConfig, VrrPolicy, output_entry};
+use repriseconf::config::{OutputConfig, OutputMode, VrrPolicy, output_entry};
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::arrange::{self, Arrange, Tile};
 use reprisekit::controls::combo::{COMBO_H, Combo};
@@ -102,18 +102,20 @@ pub struct Display {
     profile_picks: Vec<(String, Option<PathBuf>)>,
 }
 
+/// By a quarter, mirrored or not.
+fn turned(t: Transform) -> bool {
+    matches!(
+        t,
+        Transform::Rotate90 | Transform::Rotate270 | Transform::Flipped90 | Transform::Flipped270
+    )
+}
+
 /// A quarter turn swaps the sides and `scale` divides them.
 pub fn logical_size(mode: Option<HeadMode>, transform: Transform, scale: f64) -> (i32, i32) {
     let Some(m) = mode else {
         return (0, 0);
     };
-    let (w, h) = match transform {
-        Transform::Rotate90
-        | Transform::Rotate270
-        | Transform::Flipped90
-        | Transform::Flipped270 => (m.height, m.width),
-        _ => (m.width, m.height),
-    };
+    let (w, h) = if turned(transform) { (m.height, m.width) } else { (m.width, m.height) };
     let s = if scale > 0.0 { scale } else { 1.0 };
     ((f64::from(w) / s).round() as i32, (f64::from(h) / s).round() as i32)
 }
@@ -457,7 +459,7 @@ impl Display {
                 }
             }
         }
-        if let Some(planned) = self.projection_set() {
+        if let Some(planned) = self.projection_set(&set) {
             set = planned;
         }
         let back = set
@@ -489,13 +491,7 @@ impl Display {
                 enabled: h.enabled,
                 position: h.position,
                 scale: h.scale,
-                turned: matches!(
-                    h.transform,
-                    Transform::Rotate90
-                        | Transform::Rotate270
-                        | Transform::Flipped90
-                        | Transform::Flipped270
-                ),
+                turned: turned(h.transform),
                 home: (self.homes.iter())
                     .find(|(n, _)| *n == h.name)
                     .map(|(_, home)| *home)
@@ -534,16 +530,38 @@ impl Display {
         self.projection = (self.showing() != Some(p)).then_some(p);
     }
 
-    /// For every connected display. It replaces the other picks but the primary and VRR.
-    fn projection_set(&self) -> Option<HeadSet> {
+    /// For every connected display, planned as if each ran its `picked` changes already.
+    fn projection_set(&self, picked: &HeadSet) -> Option<HeadSet> {
         let p = self.projection?;
-        let plan = projection::plan(&self.screens(), self.primary.as_deref(), p)?;
+        let changes = |name: &str| {
+            (picked.iter().find(|(n, _)| n == name)).map_or_else(HeadConfig::default, |(_, c)| *c)
+        };
+        let mut screens = self.screens();
+        for (h, s) in self.connected.iter().zip(&mut screens) {
+            let c = changes(&h.name);
+            // A display that stops copying goes back to its home, where a pick wins too.
+            if let Some(m) = c.mode {
+                s.current = h.modes.iter().position(|o| o.same(&m));
+                s.home.mode = Some(OutputMode {
+                    width: m.width,
+                    height: m.height,
+                    refresh_mhz: Some(m.refresh_mhz),
+                });
+            }
+            if let Some(scale) = c.scale {
+                (s.scale, s.home.scale) = (scale, Some(scale));
+            }
+            s.position = c.position.unwrap_or(s.position);
+            s.turned = turned(c.transform.unwrap_or(h.transform));
+        }
+        let plan = projection::plan(&screens, self.primary.as_deref(), p)?;
         Some(
             (self.connected.iter().zip(plan))
                 .map(|(h, w)| {
                     let cfg = HeadConfig {
                         enabled: Some(w.enabled),
                         mode: w.mode.and_then(|i| h.modes.get(i).copied()),
+                        transform: changes(&h.name).transform,
                         position: Some(w.position),
                         scale: Some(w.scale),
                         ..HeadConfig::default()
@@ -1777,6 +1795,33 @@ mod tests {
         let ch = d.changes().unwrap();
         assert_eq!((ch.set[1].1.enabled, ch.set[1].1.position), (Some(true), Some((1920, 0))));
         assert_eq!(ch.back[1].1.enabled, Some(false), "No turns it off again");
+    }
+
+    #[test]
+    fn picks_made_with_another_multiple_displays_row_are_asked_for_with_it() {
+        let mut copy = test_head("HDMI-A-1");
+        copy.position = (0, 0);
+        let copying = Display::with_heads(vec![test_head("DP-1"), copy]);
+        // DP-1 is picked at 1024x768, turned, at 200%, so it is 384 wide and 512 high.
+        for (mut d, row, at) in [
+            (pair(), 2, [(0, 0), (384, 0)]),
+            (pair(), 1, [(0, 0), (0, 0)]),
+            (copying.clone(), 2, [(0, 0), (0, 0)]),
+            (copying, 0, [(0, 0), (384, 0)]),
+        ] {
+            d.pick_projection(row);
+            d.pick_resolution(0);
+            d.pick_orientation(1);
+            d.pick_scale(scale_row(2.0));
+            let set = d.changes().unwrap().set;
+            let c = set[0].1;
+            assert_eq!(
+                (c.mode.map(|m| (m.width, m.height)), c.transform, c.scale),
+                (Some((1024, 768)), Some(Transform::Rotate90), Some(2.0)),
+                "row {row}"
+            );
+            assert_eq!([c.position, set[1].1.position], at.map(Some), "row {row}");
+        }
     }
 
     #[test]
