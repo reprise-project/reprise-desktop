@@ -102,6 +102,8 @@ enum Found {
     /// For the zip, which has a job of its own.
     Encoded(Coded),
     Failed(String),
+    /// A write that failed and left the file [`reprisefs::ops::damaged`].
+    Damaged(String),
     Written {
         stamp: Option<Stamp>,
         /// What [`reprisefs::recovery::beside`] says of the file.
@@ -184,6 +186,9 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
                 Some(now) => Found::Changed(Seen::there(path, &now)),
                 None => Found::Taken,
             };
+        }
+        Err(e) if reprisefs::ops::damaged(&e) => {
+            return Found::Damaged(reprisefs::ops::save_why(path, &e));
         }
         Err(e) => return unsaved(&e),
     };
@@ -310,13 +315,12 @@ impl Paint {
         }
     }
 
-    /// Lets go of the cancelled saves whose write ended. A failed one says so: it may have left the
-    /// file damaged.
+    /// Lets go of the cancelled saves whose write ended. Only one that damaged the file says so.
     pub(crate) fn reap(&mut self) {
         for late in std::mem::take(&mut self.late) {
             match ended(&late.job).map(|found| found.unwrap_or_else(stopped)) {
                 None => self.late.push(late),
-                Some(Found::Failed(why)) => {
+                Some(Found::Damaged(why)) => {
                     if self.path.as_ref() == Some(&late.path) {
                         self.doc.file_changed();
                     }
@@ -390,7 +394,7 @@ impl Paint {
                     self.update_zip(coded.bytes, then);
                 }
             }
-            Found::Failed(why) => match (&to, &self.zip_entry) {
+            Found::Failed(why) | Found::Damaged(why) => match (&to, &self.zip_entry) {
                 (Dest::Zip(_), Some((entry, _))) => {
                     let text = reprisefs::zipwrite::failure(&entry.zip, &why);
                     log::warn!("save into a zip: {why}");
@@ -694,9 +698,10 @@ mod tests {
     }
 
     #[test]
-    fn a_quit_waits_with_no_window_for_a_cancelled_saves_write_and_comes_back_when_it_fails() {
+    fn a_quit_waits_with_no_window_for_a_cancelled_saves_write_and_comes_back_when_it_damaged_the_file()
+     {
         let _turn = reprisebus::mutex::lock(&TURN);
-        for fails in [false, true] {
+        for damages in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let (mut p, mut ctx, go) = held_save(dir.path());
             let path = p.path.clone().unwrap();
@@ -705,14 +710,14 @@ mod tests {
             press_close(&mut p, &mut ctx);
             assert!(!answer(&mut p, Some(1)).quit);
             assert!(p.hidden());
-            if fails {
-                std::fs::remove_dir_all(dir.path()).unwrap();
+            if damages {
+                p.late[0].job = p.send(|| Found::Damaged("gone".into()));
             }
             settled.store(false, Ordering::Release);
             go.send(()).unwrap();
             wake_until(&mut p, &mut ctx, |p, reply| reply.quit || !p.hidden());
-            assert_eq!(p.hidden(), !fails);
-            if fails {
+            assert_eq!(p.hidden(), !damages);
+            if damages {
                 assert!(prompt_text(&p).unwrap().starts_with("Paint cannot save "));
                 assert!(p.doc.dirty, "a close asks again");
             } else {
@@ -722,23 +727,30 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_write_that_fails_says_so_ahead_of_save_changes() {
+    fn a_cancelled_write_that_fails_says_so_ahead_of_save_changes_only_if_it_damaged_the_file() {
         let _turn = reprisebus::mutex::lock(&TURN);
-        let dir = tempfile::tempdir().unwrap();
-        let (mut p, mut ctx, go) = held_save(dir.path());
-        let settled = begin_write(&p);
-        escape(&mut p, &mut ctx);
-        press_close(&mut p, &mut ctx);
-        let asked = p.prompt.win();
-        std::fs::remove_dir_all(dir.path()).unwrap();
-        settled.store(false, Ordering::Release);
-        go.send(()).unwrap();
-        wake_until(&mut p, &mut ctx, |p, _| p.late.is_empty());
-        assert!(prompt_text(&p).unwrap().starts_with("Paint cannot save "));
-        assert_ne!(p.prompt.win(), asked, "no box turns into another");
-        answer(&mut p, Some(0));
-        let up = p.prompt.up().map(|(_, what)| what);
-        assert_eq!(up, Some(&Prompt::SaveChanges(Then::Quit)));
+        for damages in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut p, mut ctx, go) = held_save(dir.path());
+            let settled = begin_write(&p);
+            escape(&mut p, &mut ctx);
+            press_close(&mut p, &mut ctx);
+            let asked = p.prompt.win();
+            if damages {
+                p.late[0].job = p.send(|| Found::Damaged("gone".into()));
+            }
+            std::fs::remove_dir_all(dir.path()).unwrap();
+            settled.store(false, Ordering::Release);
+            go.send(()).unwrap();
+            wake_until(&mut p, &mut ctx, |p, _| p.late.is_empty());
+            if damages {
+                assert!(prompt_text(&p).unwrap().starts_with("Paint cannot save "));
+                assert_ne!(p.prompt.win(), asked, "no box turns into another");
+                answer(&mut p, Some(0));
+            }
+            let up = p.prompt.up().map(|(_, what)| what);
+            assert_eq!(up, Some(&Prompt::SaveChanges(Then::Quit)));
+        }
     }
 
     #[test]

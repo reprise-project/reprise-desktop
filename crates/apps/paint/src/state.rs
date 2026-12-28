@@ -123,7 +123,7 @@ impl Paint {
     }
 
     /// Hides the windows and waits while a write is out: a quit amid it could leave the file half
-    /// written. One that failed brings them back.
+    /// written. One that damaged the file brings them back.
     pub(crate) fn quit(&mut self) -> Reply {
         self.reap();
         if self.save_unread() {

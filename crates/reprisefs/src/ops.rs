@@ -42,7 +42,7 @@ pub(crate) use fileio::{
     rename_over, stat_now, take_mode, take_undated, temp_part,
 };
 pub use fileio::{
-    copy_xattrs, create_temp_beside, is_read_only, listed_other, locked_edit, locked_with,
+    copy_xattrs, create_temp_beside, damaged, is_read_only, listed_other, locked_edit, locked_with,
     open_regular, open_regular_nofollow, open_regular_stat, read_opened, read_regular,
     read_regular_nofollow, real_path, save_why, stat_there, umask, write_atomic, write_beside,
     write_document, write_document_making_folders, write_document_with, write_private,
