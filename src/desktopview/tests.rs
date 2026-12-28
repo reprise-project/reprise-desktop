@@ -3517,10 +3517,9 @@ fn a_pasted_file_that_keep_both_numbers_lands_beside_the_old_one_and_is_selected
 fn a_pasted_folder_or_a_name_two_files_want_lands_beside_the_old_icon_and_is_selected() {
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-paste-numbers", &["a.txt"]);
+    std::fs::create_dir_all(desk.join("photos.2024")).unwrap();
+    // Not there: a slow server would answer a read of each only after seconds.
     let from = desk.with_file_name("desktop-paste-numbers-from");
-    for dir in [&desk, &from] {
-        std::fs::create_dir_all(dir.join("photos.2024")).unwrap();
-    }
     h.state.rescan_desktop();
     let paths = ["photos.2024", "a.txt", "a (2).txt"].map(|n| from.join(n));
     let found = crate::dragview::in_folder(paths.to_vec(), &desk);
