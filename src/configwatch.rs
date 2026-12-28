@@ -457,10 +457,7 @@ pub fn reload(state: &mut State, cfg: Config) {
         load_fonts(state);
     }
     if old.icons.theme != state.config.icons.theme {
-        let roots = reprisekit::icontheme::IconTheme::default_roots();
-        let loaded = reprisekit::icontheme::IconTheme::load(&state.config.icons.theme, &roots);
-        crate::iconwatch::apply(state, loaded);
-        crate::iconwatch::watch(state);
+        crate::iconwatch::load(state);
     }
     if new_fonts {
         crate::tray::invalidate_icons(state);

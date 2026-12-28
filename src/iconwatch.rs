@@ -24,6 +24,22 @@ pub fn setup(state: &mut State) {
     watch(state);
 }
 
+/// Reads the theme the config names off the loop.
+pub fn load(state: &mut State) {
+    let name = state.config.icons.theme.clone();
+    state.spawn_fs_job(move || {
+        let theme = IconTheme::load(&name, &IconTheme::default_roots());
+        theme.warm();
+        Box::new(move |state| {
+            // Another may have been picked meanwhile.
+            if state.config.icons.theme == name {
+                apply(state, theme);
+                watch(state);
+            }
+        })
+    });
+}
+
 /// A theme that the watch did not hand over needs a [`watch`] of its own.
 pub fn apply(state: &mut State, theme: impl Into<Arc<IconTheme>>) {
     state.icons.set_theme(theme);
@@ -36,6 +52,7 @@ pub fn apply(state: &mut State, theme: impl Into<Arc<IconTheme>>) {
     // An install can bring a Qt tool, or change which theme GTK and Qt are told to draw with.
     crate::toolkits::follow(state);
     relook(state);
+    crate::configwatch::redraw_for_scale(state);
 }
 
 /// A cold icon shows its stand-in until it lands.
@@ -74,7 +91,6 @@ fn changed(state: &mut State, watched: &Weak<IconTheme>, fresh: Arc<IconTheme>) 
     }
     log::info!("icon theme changed on disk, reloaded");
     apply(state, fresh);
-    crate::configwatch::redraw_for_scale(state);
 }
 
 #[cfg(test)]
@@ -125,6 +141,26 @@ mod tests {
         h.until("Qt programs are told the tool", |s| s.env.qt_generated == Some("qt6ct"));
         let conf = reprisexdg::config_home().expect("a config home").join("qt6ct/qt6ct.conf");
         assert!(conf.exists());
+    }
+
+    #[test]
+    fn a_picked_icon_theme_is_read_off_the_loop_and_the_last_pick_stays() {
+        use crate::fsjobs::Queue;
+        let mut h = Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        let start = h.state.config.clone();
+        let mut picked = start.clone();
+        picked.icons.theme = "picked".into();
+        crate::configwatch::reload(&mut h.state, picked.clone());
+        assert_eq!(h.state.icons.theme_name(), start.icons.theme, "read on a job");
+        reprisebus::testbus::until("the read ends", || h.state.fsjobs.idle(Queue::Files));
+        h.state.fsjobs.hold(Queue::Files, true);
+        crate::configwatch::reload(&mut h.state, start.clone());
+        h.dispatch();
+        assert_eq!(h.state.icons.theme_name(), start.icons.theme, "an older pick never lands");
+        h.state.fsjobs.hold(Queue::Files, false);
+        crate::configwatch::reload(&mut h.state, picked);
+        h.until("the pick lands", |s| s.icons.theme_name() == "picked");
     }
 
     #[test]
