@@ -458,6 +458,7 @@ impl Config {
             toolkits: file.toolkits.0,
             bluetooth: file.bluetooth.0,
             thumbnail_cache: file.thumbnail_cache.0,
+            touchscreens: file.touchscreens.into_iter().map(|t| t.0).collect(),
             tablets: file.tablets.into_iter().map(|t| t.0).collect(),
             remote_desktop: file.remote_desktop.0,
             recording: file.recording.0,

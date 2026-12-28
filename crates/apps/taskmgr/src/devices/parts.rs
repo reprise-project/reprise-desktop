@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use reprisefs::sysinfo::udev_prop;
+
 use super::read_trim;
 
 /// `block` is the device's name (`nvme0n1p2`, `dm-0`).
@@ -106,17 +108,6 @@ pub fn read_mounts(root: &Path) -> Vec<Mount> {
         .unwrap_or_default()
 }
 
-/// `at` is the block device's sysfs directory.
-pub fn udev_prop(root: &Path, at: &Path, key: &str) -> Option<String> {
-    let dev = read_trim(&at.join("dev"))?;
-    let db = std::fs::read_to_string(root.join(format!("run/udev/data/b{dev}"))).ok()?;
-    db.lines()
-        .filter_map(|l| l.strip_prefix("E:")?.split_once('='))
-        .find(|(k, _)| *k == key)
-        .map(|(_, v)| v.to_string())
-        .filter(|v| !v.is_empty())
-}
-
 /// `name` and every device stacked on it, through each one's `holders` and a holder's own
 /// partitions (a partitioned md array on whole disks).
 fn stack(root: &Path, at: &Path, name: &str, out: &mut Vec<String>) {
@@ -172,7 +163,7 @@ pub fn scan(root: &Path, disk: &str, mounts: &[Mount]) -> Vec<(Partition, Vec<Mo
             let sectors: u64 = read_trim(&p.join("size")).and_then(|s| s.parse().ok()).unwrap_or(0);
             let part = Partition {
                 fs: (on.first().map(|m| m.fs.clone()))
-                    .or_else(|| udev_prop(root, &p, "ID_FS_TYPE")),
+                    .or_else(|| udev_prop(root, 'b', &p, "ID_FS_TYPE")),
                 mounts: on.iter().map(|m| m.target.clone()).collect(),
                 bytes: sectors * super::disk::SECTOR,
                 name,

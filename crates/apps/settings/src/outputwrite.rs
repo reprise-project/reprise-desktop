@@ -1,10 +1,12 @@
-//! Writes `[[outputs]]` entries of `config.toml`; `toml_edit` leaves the rest of the file as it
-//! was.
+//! Writes `[[outputs]]` and `[[touchscreens]]` entries of `config.toml`; `toml_edit` leaves the
+//! rest of the file as it was.
 
 use std::path::{Path, PathBuf};
 
 use repriseapp::heads::{Head, Transform};
-use repriseconf::config::{Config, OutputConfig, VrrPolicy, primary_output};
+use repriseconf::config::{
+    Config, OutputConfig, TouchscreenEntry, VrrPolicy, find_touchscreen, primary_output,
+};
 use repriseconf::displays::{
     Layouts, Monitor, Plug, is_built_in, monitor_ids, outputs_fingerprint,
 };
@@ -13,11 +15,11 @@ use repriseconf::outputs::{
     OUTPUTS, bare, check_outputs, entries, entries_mut, entry_mut, keys as entry_keys,
 };
 use repriseconf::projection::Home;
-use repriseconf::startmenu::remove_entries;
+use repriseconf::startmenu::{remove_entries, tables, write_list};
 
 use crate::model::OutputWallpaper;
-use reprisekit::tr;
-use toml_edit::{Array, DocumentMut, Item, TableLike, Value, value};
+use reprisekit::{glob, tr};
+use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value, value};
 
 /// A None leaves that key as it is.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -32,6 +34,9 @@ pub struct OutputKeys {
     /// `Some(None)` removes the key.
     pub icc_profile: Option<Option<PathBuf>>,
 }
+
+/// A touchscreen's device name and the output it covers; None for the one Reprise finds.
+pub type TouchPick = (String, Option<String>);
 
 fn mode_text((w, h, mhz): (i32, i32, i32)) -> String {
     if mhz > 0 { format!("{w}x{h}@{}", hz_string(mhz)) } else { format!("{w}x{h}") }
@@ -161,6 +166,37 @@ pub fn set_output_in(
     Ok(())
 }
 
+const TOUCHSCREENS: repriseconf::Key = repriseconf::key("", "touchscreens");
+
+/// The entry named `device` goes before the first one that matches it. With `output` None it goes,
+/// or stays without an output where another entry would set one.
+fn set_touch_in(doc: &mut DocumentMut, device: &str, output: Option<&str>) -> Result<(), String> {
+    let read = |t: &dyn TableLike| {
+        let name = t.get("name").map_or(Some("*"), Item::as_str)?;
+        let output = t.get("output").and_then(Item::as_str).filter(|o| !o.is_empty());
+        Some(TouchscreenEntry { name: name.into(), output: output.map(str::to_string) })
+    };
+    let old = repriseconf::get(doc, &TOUCHSCREENS).and_then(tables).unwrap_or_default();
+    let mut list: Vec<TouchscreenEntry> = old.into_iter().filter_map(read).collect();
+    let first = list.iter().position(|t| glob::whole(&t.name, device)).unwrap_or(list.len());
+    if let Some(own) = list.iter().position(|t| t.name == device) {
+        list.remove(own);
+    }
+    let other = find_touchscreen(&list, device).and_then(|t| t.output.as_ref());
+    if output.is_some() || other.is_some() {
+        let output = output.map(str::to_string);
+        list.insert(first, TouchscreenEntry { name: device.into(), output });
+    }
+    let same = |pass, a: &TouchscreenEntry, b: &TouchscreenEntry| match pass {
+        0 => a == b,
+        _ => a.name == b.name,
+    };
+    write_list(doc, &TOUCHSCREENS, &list, read, same, |t| {
+        let output = t.output.as_ref().map(|o| ("output", value(o)));
+        Table::from_iter([("name", value(&t.name))].into_iter().chain(output))
+    })
+}
+
 pub fn plugs(heads: &[Head]) -> Vec<Plug> {
     ids(heads).into_iter().zip(heads.iter().map(|h| h.name.clone())).collect()
 }
@@ -181,6 +217,10 @@ pub fn ids<'a>(heads: impl IntoIterator<Item = &'a Head>) -> Vec<String> {
 
 pub fn outputs_in(config: &str) -> Vec<OutputConfig> {
     Config::parse_lenient(config).map(|(c, _)| c.outputs).unwrap_or_default()
+}
+
+pub fn touchscreens_in(config: &str) -> Vec<TouchscreenEntry> {
+    Config::parse_lenient(config).map(|(c, _)| c.touchscreens).unwrap_or_default()
 }
 
 /// The saved side-by-side arrangement in `layouts` first, else the `[[outputs]]` entry.
@@ -220,10 +260,18 @@ pub fn set_output(text: &str, plug: &Plug, keys: &OutputKeys) -> Result<String, 
 }
 
 /// All in one write, or none of them. Returns the file's text; Err is the error box's.
-pub fn save(path: &Path, outputs: &[(Plug, OutputKeys)]) -> Result<String, String> {
+pub fn save(
+    path: &Path,
+    outputs: &[(Plug, OutputKeys)],
+    touch: &[TouchPick],
+) -> Result<String, String> {
     let set = |text: &str| {
         let mut outputs = outputs.iter();
-        outputs.try_fold(text.to_string(), |text, (plug, keys)| set_output(&text, plug, keys))
+        let text = outputs
+            .try_fold(text.to_string(), |text, (plug, keys)| set_output(&text, plug, keys))?;
+        repriseconf::change(&text, |doc| {
+            touch.iter().try_for_each(|(d, o)| set_touch_in(doc, d, o.as_deref()))
+        })
     };
     repriseconf::edit_config(path, set)
 }
@@ -240,6 +288,34 @@ mod tests {
     /// On a monitor that says nothing of itself.
     fn set_output(text: &str, name: &str, keys: &OutputKeys) -> Result<String, String> {
         super::set_output(text, &plug(&[], name), keys)
+    }
+
+    #[test]
+    fn a_touchscreen_has_one_entry_and_automatic_takes_it_out() {
+        let set = |text: &str, output| {
+            repriseconf::change(text, |doc| set_touch_in(doc, "ILITEK", output)).unwrap()
+        };
+        let other = "[[touchscreens]]\nname = \"ELAN\" # the panel\noutput = \"eDP-1\"\n";
+        let added = set(other, Some("DP-1"));
+        let entry = |output| {
+            format!("{other}\n[[touchscreens]]\nname = \"ILITEK\"\noutput = \"{output}\"\n")
+        };
+        assert_eq!(added, entry("DP-1"));
+        assert_eq!(set(&added, Some("DP-2")), entry("DP-2"));
+        assert_eq!(set(&added, None), other);
+
+        let own = |output: &str| format!("[[touchscreens]]\nname = \"ILITEK\"\n{output}\n");
+        for name in ["# ours\nname = \"ILITEK*\"\n", ""] {
+            let theirs = format!("[[touchscreens]]\n{name}output = \"DP-1\" # left\n");
+            let picked = format!("{other}\n{}{theirs}", own("output = \"DP-2\"\n"));
+            let automatic = format!("{other}\n{}{theirs}", own(""));
+            let below = format!("{other}\n{theirs}\n{}", own("output = \"eDP-1\""));
+            for text in [format!("{other}\n{theirs}"), below, automatic.clone()] {
+                assert_eq!(set(&text, Some("DP-2")), picked, "{text}");
+                assert_eq!(set(&text, None), automatic, "{text}");
+            }
+            assert_eq!(set(&picked, None), automatic);
+        }
     }
 
     #[test]
@@ -405,15 +481,15 @@ mod tests {
         let keys = OutputKeys { adaptive_sync: Some(VrrPolicy::On), ..keys() };
         let vrr = [(plug(&[], "DP-1"), keys)];
         let text = "# mine\n\n[[outputs]]\nname = \"DP-1\"\nadaptive_sync = true\n";
-        assert_eq!(save(&path, &vrr).as_deref(), Ok(text));
+        assert_eq!(save(&path, &vrr, &[]).as_deref(), Ok(text));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         std::fs::write(&path, "[[[").unwrap();
-        let refused = save(&path, &vrr).unwrap_err();
+        let refused = save(&path, &vrr, &[]).unwrap_err();
         assert!(refused.starts_with("config.toml has a mistake in line 1: "), "{refused}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[[[");
         std::fs::write(&path, "outputs = 1\n").unwrap();
         assert_eq!(
-            save(&path, &vrr),
+            save(&path, &vrr, &[]),
             Err(
                 "outputs in config.toml is not a list of [[outputs]] tables. Correct it, then try \
                  again."

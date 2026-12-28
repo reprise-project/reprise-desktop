@@ -246,6 +246,7 @@ fn display_notes() -> Vec<(String, Form)> {
     use crate::displaypage::{Display, test_head};
     let mut d = Display::with_heads(vec![test_head("eDP-1"), test_head("DP-1")]);
     d.sensor = Some(false);
+    d.touchscreens = vec!["ILITEK ILITEK-TP".into()];
     let sensor = displaypage::page(&d, Area::MIN);
     d.pick_scale(4);
     vec![

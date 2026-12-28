@@ -95,7 +95,7 @@ pub fn scan(root: &Path, guest: bool) -> Vec<Disk> {
             let first = |files: &[&str], udev: &str| {
                 (files.iter())
                     .find_map(|f| read_trim(&at.join(f)).filter(|s| !s.is_empty()))
-                    .or_else(|| super::parts::udev_prop(root, &at, udev))
+                    .or_else(|| reprisefs::sysinfo::udev_prop(root, 'b', &at, udev))
             };
             let model = first(&["device/model", "device/name"], "ID_MODEL").unwrap_or_default();
             let flag = |f: &str| read_trim(&at.join(f)).as_deref() == Some("1");

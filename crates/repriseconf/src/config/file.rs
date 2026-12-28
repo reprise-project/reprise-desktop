@@ -6,7 +6,7 @@ use super::{
     FoldersConfig, GesturesConfig, IconsConfig, IdleConfig, KeyboardConfig, LockConfig,
     NIGHT_KELVIN, NightLightConfig, NightSchedule, NotificationsConfig, OsdConfig, PowerConfig,
     PreviewsConfig, ScreenshotConfig, SessionConfig, ShortcutOverlay, SoundsConfig, TabletConfig,
-    ToolkitsConfig, TouchscreenConfig, parse_hhmm,
+    ToolkitsConfig, TouchscreenConfig, TouchscreenEntry, parse_hhmm,
 };
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -464,6 +464,7 @@ pub struct FileConfig {
     pub mouse: Option<FileMouse>,
     pub touchpad: Option<FileTouchpad>,
     pub touchscreen: Section<TouchscreenConfig>,
+    pub touchscreens: Vec<Section<TouchscreenEntry>>,
     pub tablets: Vec<Section<TabletConfig>>,
     pub idle: Section<IdleConfig>,
     pub power: Section<PowerConfig>,

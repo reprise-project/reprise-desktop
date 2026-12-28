@@ -5,7 +5,7 @@ use repriseconf::config::VrrPolicy;
 
 use crate::displaypage::Display;
 use crate::monitordlg::MonitorDialog;
-use crate::outputwrite::OutputKeys;
+use crate::outputwrite::{OutputKeys, TouchPick};
 use reprisekit::tr;
 
 fn vrr_refused() -> String {
@@ -24,6 +24,7 @@ fn not_put_back() -> String {
 pub enum Effect {
     Save(String, OutputKeys),
     SavePrimary(String),
+    SaveTouch(Vec<TouchPick>),
     Fail(String),
     Quit,
 }
@@ -109,6 +110,9 @@ impl Flow {
             for (head, p) in ch.profiles {
                 let keys = OutputKeys { icc_profile: Some(p), ..OutputKeys::default() };
                 out.push(Effect::Save(head, keys));
+            }
+            if !ch.touch.is_empty() {
+                out.push(Effect::SaveTouch(ch.touch));
             }
             for (head, p) in ch.vrr {
                 // The compositor takes only on or off; "fullscreen" reaches it through the file.

@@ -32,14 +32,21 @@ use crate::{
 /// The touchscreens and where each finger that is down went.
 #[derive(Default)]
 pub struct TouchState {
-    /// Each touchscreen's `Device::id` and the output udev tags it with.
-    devices: Vec<(String, Option<String>)>,
+    devices: Vec<Touchscreen>,
     points: Vec<(TouchSlot, Route)>,
     /// Where each stirring finger moved since the last frame.
     stir_moves: Vec<(TouchSlot, Point<f64, Logical>)>,
     /// A client had touch events since the last frame.
     frame_due: bool,
     pub(crate) hold: Option<crate::touchhold::Hold>,
+}
+
+struct Touchscreen {
+    /// `Device::id`.
+    id: String,
+    /// The output udev tags it with.
+    tagged: Option<String>,
+    size: Option<(f64, f64)>,
 }
 
 impl TouchState {
@@ -111,20 +118,27 @@ fn ignore_stirs(
     stir_moves.clear();
 }
 
-/// Which output a touchscreen maps to: `configured` when in the layout, else `device` (udev's
-/// `WL_OUTPUT`), else the one built-in panel among `outputs`. None spans the layout.
-pub fn target_output<'a>(
-    configured: Option<&str>,
-    device: Option<&str>,
-    outputs: &[&'a str],
-) -> Option<&'a str> {
-    let present = |want: Option<&str>| want.and_then(|w| outputs.iter().copied().find(|&o| o == w));
-    if let Some(o) = present(configured).or_else(|| present(device)) {
+/// Which output a device maps to: the first of `wanted` in the layout, else the one built-in panel
+/// among `outputs`. None spans the layout.
+pub fn target_output<'a>(wanted: &[Option<&str>], outputs: &[&'a str]) -> Option<&'a str> {
+    let present = |w: &&str| outputs.iter().copied().find(|o| o == w);
+    if let Some(o) = wanted.iter().flatten().find_map(present) {
         return Some(o);
     }
     let mut builtin = outputs.iter().copied().filter(|o| repriseconf::displays::is_built_in(o));
     match (builtin.next(), builtin.next()) {
         (Some(o), None) => Some(o),
+        _ => None,
+    }
+}
+
+/// The only output whose size in mm is within a tenth of the touchscreen's. An output that does not
+/// tell its size has 0 by 0.
+fn output_of_size<'a>(size: (f64, f64), outputs: &[(&'a str, (i32, i32))]) -> Option<&'a str> {
+    let near = |a: f64, b: i32| (a - f64::from(b)).abs() < f64::from(b) / 10.0;
+    let mut same = outputs.iter().filter(|(_, (w, h))| near(size.0, *w) && near(size.1, *h));
+    match (same.next(), same.next()) {
+        (Some((o, _)), None) => Some(o),
         _ => None,
     }
 }
@@ -290,11 +304,20 @@ pub(crate) fn udev_property(device: &impl Device, key: &str) -> Option<String> {
     dev.property_value(key).map(|v| v.to_string_lossy().into_owned())
 }
 
+/// A touchscreen's or a tablet's active area in mm.
+pub(crate) fn size_mm(device: &impl Device) -> Option<(f64, f64)> {
+    let mm = |key| udev_property(device, key)?.parse().ok();
+    mm("ID_INPUT_WIDTH_MM").zip(mm("ID_INPUT_HEIGHT_MM"))
+}
+
 impl State {
     /// A new touchscreen: the seat offers wl_touch while one is plugged in.
     pub fn touch_added(&mut self, device: &impl Device) {
-        let output = udev_property(device, "WL_OUTPUT");
-        self.devices.touch.devices.push((device.id(), output));
+        self.devices.touch.devices.push(Touchscreen {
+            id: device.id(),
+            tagged: udev_property(device, "WL_OUTPUT"),
+            size: size_mm(device),
+        });
         if self.seat.get_touch().is_none() {
             self.seat.add_touch_with_default_grab(|| {
                 Box::new(EachFinger(GrabStartData {
@@ -310,7 +333,7 @@ impl State {
     pub fn touch_removed(&mut self, device: &impl Device) {
         let id = device.id();
         let touch = &mut self.devices.touch;
-        let Some(i) = touch.devices.iter().position(|(d, _)| *d == id) else {
+        let Some(i) = touch.devices.iter().position(|d| d.id == id) else {
             return;
         };
         touch.devices.remove(i);
@@ -326,14 +349,8 @@ impl State {
         &self,
         ev: &impl AbsolutePositionEvent<B>,
     ) -> Point<f64, Logical> {
-        let id = ev.device().id();
-        let tagged = self
-            .devices
-            .touch
-            .devices
-            .iter()
-            .find(|(d, _)| *d == id)
-            .and_then(|(_, o)| o.as_deref());
+        let (id, name) = (ev.device().id(), ev.device().name());
+        let device = self.devices.touch.devices.iter().find(|d| d.id == id);
         let outputs: Vec<(String, Transform, Rectangle<i32, Logical>)> = self
             .scene
             .outputs()
@@ -341,8 +358,16 @@ impl State {
             .map(|o| (o.name(), o.current_transform(), reprisescene::output_rect(o)))
             .collect();
         let names: Vec<&str> = outputs.iter().map(|(n, ..)| n.as_str()).collect();
-        let configured = self.config.touchscreen.output.as_deref();
-        let (transform, area) = target_output(configured, tagged, &names)
+        let sizes: Vec<(&str, (i32, i32))> = (self.scene.outputs().iter().zip(&names))
+            .map(|(o, n)| (*n, o.physical_properties().size.into()))
+            .collect();
+        let entry = crate::config::find_touchscreen(&self.config.touchscreens, &name);
+        let wanted = [
+            entry.and_then(|e| e.output.as_deref()).or(self.config.touchscreen.output.as_deref()),
+            device.and_then(|d| d.tagged.as_deref()),
+            device.and_then(|d| output_of_size(d.size?, &sizes)),
+        ];
+        let (transform, area) = target_output(&wanted, &names)
             .and_then(|t| outputs.iter().find(|(n, ..)| n == t))
             .map_or_else(|| (Transform::Normal, self.absolute_area()), |(_, t, r)| (*t, *r));
         let norm = ev.position_transformed((1, 1).into());
@@ -843,18 +868,44 @@ mod tests {
     }
 
     #[test]
-    fn the_configured_output_wins_when_present() {
-        for (configured, udev, outputs, want, what) in [
-            (Some("DP-1"), Some("eDP-1"), &["eDP-1", "DP-1"][..], Some("DP-1"), "configured"),
-            (Some("HDMI-A-1"), Some("DP-1"), &["eDP-1", "DP-1"], Some("DP-1"), "it is absent"),
-            (None, Some("DP-1"), &["eDP-1", "DP-1"], Some("DP-1"), "udev's next"),
-            (None, None, &["eDP-1", "DP-1"], Some("eDP-1"), "a lone laptop panel"),
-            (None, Some("DP-9"), &["DP-1", "LVDS-1"], Some("LVDS-1"), "udev's is absent"),
-            (None, None, &["DP-1", "HDMI-A-1"], None, "the whole layout"),
-            (None, None, &["eDP-1", "eDP-2"], None, "two panels"),
-            (None, None, &[], None, "no output"),
+    fn the_first_wanted_output_that_is_present_wins() {
+        for (wanted, outputs, want, what) in [
+            ([Some("DP-1"), Some("eDP-1")], &["eDP-1", "DP-1"][..], Some("DP-1"), "the first"),
+            ([Some("HDMI-A-1"), Some("DP-1")], &["eDP-1", "DP-1"], Some("DP-1"), "it is absent"),
+            ([None, Some("DP-1")], &["eDP-1", "DP-1"], Some("DP-1"), "the second"),
+            ([None, None], &["eDP-1", "DP-1"], Some("eDP-1"), "a lone laptop panel"),
+            ([None, Some("DP-9")], &["DP-1", "LVDS-1"], Some("LVDS-1"), "none is there"),
+            ([None, None], &["DP-1", "HDMI-A-1"], None, "the whole layout"),
+            ([None, None], &["eDP-1", "eDP-2"], None, "two panels"),
+            ([None, None], &[], None, "no output"),
         ] {
-            assert_eq!(target_output(configured, udev, outputs), want, "{what}");
+            assert_eq!(target_output(&wanted, outputs), want, "{what}");
         }
+    }
+
+    #[test]
+    fn a_touchscreen_lies_on_the_only_output_of_its_size() {
+        let (panel, monitor) = (("eDP-1", (309, 174)), ("DP-1", (527, 296)));
+        for (size, outputs, want, what) in [
+            ((531.0, 298.0), &[panel, monitor][..], Some("DP-1"), "the monitor's"),
+            ((309.0, 173.0), &[panel, monitor], Some("eDP-1"), "the laptop's own"),
+            ((531.0, 298.0), &[monitor, ("DP-2", (531, 299))], None, "two of one size"),
+            ((531.0, 330.0), &[panel, monitor], None, "another shape"),
+            ((0.0, 0.0), &[("DP-1", (0, 0))], None, "neither tells its size"),
+        ] {
+            assert_eq!(output_of_size(size, outputs), want, "{what}");
+        }
+    }
+
+    #[test]
+    fn each_touchscreen_lands_on_its_own_output() {
+        let mut h = Harness::with_toml(
+            "[touchscreen]\noutput = \"TEST-1\"\n\n[[touchscreens]]\nname = \"test Touch*\"\noutput = \"TEST-2\"\n",
+        );
+        h.output("TEST-1", 1024, 768);
+        h.output("TEST-2", 1024, 768);
+        h.add_touchscreen();
+        h.tap(0.0, 0.0);
+        assert_eq!(h.state.pointer_location(), Point::from((1024.0, 0.0)));
     }
 }

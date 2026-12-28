@@ -173,6 +173,7 @@ impl SettingsApp {
         changed |= self.region_done();
         changed |= self.installed_done();
         changed |= self.sensor_done();
+        changed |= self.touchscreens_done();
         changed |= self.thunderbolt_done();
         changed |= self.providers_done();
         changed |= self.login_users_done();
