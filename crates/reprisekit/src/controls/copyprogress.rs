@@ -46,6 +46,8 @@ pub enum Kind {
     Password(Rekey),
     /// A zip, both `from` and `to`, written again with items in it changed.
     InZip(InZip),
+    /// The look at the files of a Properties sheet, which has no job after it.
+    Properties,
 }
 
 reprisexdg::names! {
@@ -264,6 +266,7 @@ pub fn ended_note(
             tr!("copyprogress-done-in-zip", doing = doing.name(), items = items),
             tr!("copyprogress-done-in-zip-body", doing = doing.name(), zip = to),
         ),
+        Kind::Properties => return None,
         Kind::Empty => {
             (tr!("copyprogress-done-empty"), tr!("copyprogress-done-delete", items = items))
         }
@@ -310,6 +313,7 @@ impl CopyProgress {
             Kind::Attrs => tr!("copyprogress-title-attrs"),
             Kind::Password(rekey) => tr!("copyprogress-title-password", doing = rekey.name()),
             Kind::InZip(doing) => tr!("copyprogress-title-in-zip", doing = doing.name()),
+            Kind::Properties => tr!("copyprogress-title-properties"),
         }
     }
 
@@ -467,6 +471,7 @@ impl CopyProgress {
             Kind::Attrs => tr!("copyprogress-verb-attrs"),
             Kind::Password(rekey) => tr!("copyprogress-verb-password", doing = rekey.name()),
             Kind::InZip(doing) => tr!("copyprogress-verb-in-zip", doing = doing.name()),
+            Kind::Properties => tr!("copyprogress-verb-properties"),
         }
     }
 
@@ -490,6 +495,7 @@ impl CopyProgress {
                     | Kind::Attrs
                     | Kind::Password(_)
                     | Kind::InZip(InZip::Rename | InZip::New | InZip::Restore)
+                    | Kind::Properties
             ),
             stage: match self.status.phase {
                 Phase::Preparing | Phase::Waiting => Stage::Preparing,
@@ -512,7 +518,8 @@ impl CopyProgress {
                 | Kind::Rights
                 | Kind::Attrs
                 | Kind::Password(_)
-                | Kind::InZip(InZip::Rename | InZip::New | InZip::Restore) => End::Folder,
+                | Kind::InZip(InZip::Rename | InZip::New | InZip::Restore)
+                | Kind::Properties => End::Folder,
                 Kind::Delete => End::Bin,
                 Kind::Erase | Kind::Empty | Kind::InZip(InZip::Delete) => End::Gone,
             },
@@ -649,6 +656,7 @@ impl CopyProgress {
             (Phase::Preparing, Kind::Password(_) | Kind::InZip(_)) => {
                 tr!("copyprogress-preparing-zip")
             }
+            (Phase::Preparing, Kind::Properties) => tr!("copyprogress-preparing-properties"),
             (Phase::Preparing, _) => tr!("copyprogress-preparing-delete"),
             _ => self.status.current.clone(),
         }

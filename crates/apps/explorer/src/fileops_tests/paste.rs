@@ -1383,26 +1383,27 @@ fn a_look_for_taken_names_given_up_shows_the_box_and_ends() {
 
 #[test]
 fn what_looks_at_files_that_answer_late_has_its_progress_window_up_from_the_look_on() {
-    use crate::copydlg::{COPY, EXTRACT, REMOVE};
+    use crate::copydlg::{COPY, EXTRACT, PROPERTIES, REMOVE};
+    use crate::removing::PendingRemoval;
     use repriseapp::Event;
     use reprisekit::controls::copyprogress::{Kind, Phase, SHOW_AFTER};
     let home = OwnBin::new();
-    let kinds = [Kind::Copy, Kind::Compress, Kind::Erase, Kind::Restore];
+    let kinds = [Kind::Copy, Kind::Compress, Kind::Erase, Kind::Restore, Kind::Properties];
     for (kind, cancels) in kinds.into_iter().flat_map(|k| [(k, false), (k, true)]) {
         let win = match kind {
             Kind::Copy => COPY,
             Kind::Compress => EXTRACT,
+            Kind::Properties => PROPERTIES,
             _ => REMOVE,
         };
         let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[("b.txt", "b")]);
-        let zip = dest.join("a.zip");
-        std::fs::write(&zip, reprisefs::zipwrite::EMPTY_ZIP).expect("write");
+        let zip = dest.file("a.zip", reprisefs::zipwrite::EMPTY_ZIP);
         let (mut ctx, mut ex) = folder_window(&dest);
         if kind == Kind::Restore {
             ex.trash_now(&[dest.join("b.txt")], &mut ctx);
             ex.finish_puts(&mut ctx);
         }
-        ex.select_paths(&[dest.join("b.txt")]);
+        ex.select_paths(&[dest.join("b.txt"), zip.clone()]);
         // One listing of a zip would end the other.
         ex.archives.entries(&zip).expect("the zip lists");
         let held = Held::reads(&mut ex);
@@ -1412,6 +1413,7 @@ fn what_looks_at_files_that_answer_late_has_its_progress_window_up_from_the_look
             match kind {
                 Kind::Erase => ex.confirm_delete(true, &mut ctx),
                 Kind::Restore => ex.put_paths(DropOp::Move, &binned, &dest, &mut ctx),
+                Kind::Properties => ex.properties(&mut ctx),
                 Kind::Compress => ex.put_in_zip(&from, (&zip, Path::new("")), None, &mut ctx),
                 _ => {
                     ex.run(Command::Paste, &mut ctx);
@@ -1438,11 +1440,20 @@ fn what_looks_at_files_that_answer_late_has_its_progress_window_up_from_the_look
         held.let_go(&mut ex);
         until("Pause holds the look", || meter.parked());
         if cancels {
+            if kind == Kind::Properties {
+                let plan = vec![erasing(src.join("a.txt"))];
+                ex.remove(PendingRemoval::delete(plan, None, String::new()), &ctx);
+            }
             ex.event(win, Event::CloseRequest, &mut ctx);
+            if let Some(r) = &ex.removing {
+                assert!(!r.progress.meter.cancelled(), "a Delete beside the look goes on");
+                ex.finish_puts(&mut ctx);
+            }
             assert!(!ex.busy() && !up(&ex));
             until("the look ends", || !meter.parked());
             ex.wake(&mut ctx);
             assert!(ex.dialog().is_none() && ex.put.is_none() && ex.extracting.is_none());
+            assert!(ex.props.is_none() && ex.props_due.is_none());
             assert!(ex.removing.is_none() && !dest.join("a.txt").exists());
             assert_eq!(dest.join("b.txt").exists(), kind != Kind::Restore);
             continue;
@@ -1452,6 +1463,11 @@ fn what_looks_at_files_that_answer_late_has_its_progress_window_up_from_the_look
         if kind == Kind::Erase {
             assert!(!up(&ex) && matches!(ex.dialog(), Some(Dialog::Confirm(_))));
             assert!(ex.by_itself(ex.dialog_win()), "a key typed for another box is no Yes");
+            continue;
+        }
+        if kind == Kind::Properties {
+            wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+            assert!(!up(&ex));
             continue;
         }
         assert!(up(&ex), "{kind:?}: the job goes on in the same window");

@@ -1972,6 +1972,8 @@ fn a_sets_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_s
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let writing = gate.write().expect("lock");
     apply_read_only_held(&mut ex, &gate, &mut ctx);
+    let look = ex.progress(crate::copydlg::REMOVE).expect("the look before the write");
+    assert_eq!(look.kind, reprisekit::controls::copyprogress::Kind::Attrs);
     sheet_up(&mut ex, &c, &mut ctx);
     drop(writing);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| {

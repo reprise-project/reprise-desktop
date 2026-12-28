@@ -22,7 +22,9 @@ pub const REMOVE: WinId = WinId::named("remove progress");
 pub const EXTRACT: WinId = WinId::named("extract progress");
 /// The oldest file still coming out of a compressed folder to be opened ([`crate::Opening`]).
 pub const OPEN: WinId = WinId::named("open progress");
-pub const WINDOWS: [WinId; 4] = [COPY, REMOVE, EXTRACT, OPEN];
+/// The look at the files of a Properties sheet.
+pub const PROPERTIES: WinId = WinId::named("properties progress");
+pub const WINDOWS: [WinId; 5] = [COPY, REMOVE, EXTRACT, OPEN, PROPERTIES];
 /// The desktop file a task button's progress is sent for.
 pub(crate) const DESKTOP_ID: &str = "reprise-explorer";
 
@@ -55,6 +57,7 @@ pub(crate) use repriseapp::jobbox::status;
 pub(crate) fn look_win(kind: Kind) -> WinId {
     match kind {
         Kind::Compress => EXTRACT,
+        Kind::Properties => PROPERTIES,
         _ => REMOVE,
     }
 }
@@ -235,6 +238,7 @@ impl Explorer {
             COPY => self.put_queue.len() + behind(self.put.is_some(), self.clashing.len()),
             EXTRACT => self.extract_queue.len() + behind(self.extracting.is_some(), looks),
             REMOVE => self.remove_queue.len() + behind(self.removing.is_some(), looks),
+            PROPERTIES => behind(false, looks),
             _ => 0,
         }
     }
@@ -242,7 +246,7 @@ impl Explorer {
     /// What Log Off waits for while a job runs: the first running job's work.
     pub(crate) fn logout_reason(&self) -> Option<String> {
         let running = [COPY, REMOVE, EXTRACT].into_iter().find_map(|w| self.progress(w));
-        running.map(|p| holds_off(p.kind))
+        holds_off(running?.kind)
     }
 
     pub(crate) fn hold_logout(&mut self) {
@@ -364,7 +368,8 @@ impl Explorer {
                             p.meter.cancel();
                         }
                     }
-                    _ => reply = self.cancel_removals(ctx),
+                    REMOVE => reply = self.cancel_removals(ctx),
+                    _ => {}
                 }
                 self.publish_task_progress();
                 reply
@@ -404,8 +409,10 @@ impl Explorer {
     }
 }
 
-fn holds_off(kind: Kind) -> String {
-    match kind {
+/// None for a look that changes nothing.
+fn holds_off(kind: Kind) -> Option<String> {
+    Some(match kind {
+        Kind::Properties => return None,
         Kind::Copy => tr!("copy-holds-off-copying-files"),
         Kind::Move => tr!("copy-holds-off-moving-files"),
         Kind::Delete | Kind::Erase => tr!("copy-holds-off-deleting-files"),
@@ -420,7 +427,7 @@ fn holds_off(kind: Kind) -> String {
         Kind::Attrs => tr!("copy-holds-off-changing-attributes"),
         Kind::Password(rekey) => tr!("copy-holds-off-password", doing = rekey.name()),
         Kind::InZip(_) => tr!("copy-holds-off-in-zip"),
-    }
+    })
 }
 
 /// `(fraction, paused)` per running job: fractions averaged with equal weight (a put counts

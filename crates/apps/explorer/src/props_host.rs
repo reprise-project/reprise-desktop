@@ -18,6 +18,7 @@ use reprisefs::progress::go_on;
 use reprisefs::props::{Defaults, FileInfo, Inside, is_real_dir};
 use reprisefs::rights::Rights;
 use reprisefs::undo::Undoable;
+use reprisekit::controls::copyprogress::Kind;
 use reprisekit::controls::form::{self, Control};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::propsheet::{self, PropSheet};
@@ -106,6 +107,12 @@ impl Explorer {
         }
     }
 
+    /// A look at the files of a sheet, under the progress window of `kind`.
+    fn looks_for_sheet(&self, kind: Kind) -> Action {
+        let shows = Some((kind, self.title_of(&self.place), String::new()));
+        Action { shows, ..Action::looks(tr!("props-title")) }
+    }
+
     /// Puts up the sheet that `read` makes off the loop, or says which name could not be read.
     fn read_sheet(
         &mut self,
@@ -113,7 +120,7 @@ impl Explorer {
         read: impl FnOnce(&SheetReader) -> Option<Result<SheetRead, Unread>> + Send + 'static,
     ) -> Reply {
         let reader = self.sheet_reader(ctx);
-        let action = Action::looks(tr!("props-title"));
+        let action = self.looks_for_sheet(Kind::Properties);
         self.act(
             ctx,
             action,
@@ -1070,7 +1077,8 @@ impl Explorer {
             let mut looked = looked.iter().take_while(|_| go_on());
             asks && looked.any(|p| is_real_dir(p) && folder_has_contents(p))
         };
-        self.act(ctx, Action::looks(tr!("props-title")).of(sheet), work, move |ex, ask, ctx| {
+        let action = self.looks_for_sheet(Kind::Attrs).of(sheet);
+        self.act(ctx, action, work, move |ex, ask, ctx| {
             if !ask {
                 return ex.write_set_props(paths, moves, false, close, sheet, ctx);
             }
@@ -1184,7 +1192,7 @@ impl Explorer {
             Some((p, name))
         };
         let chosen: Vec<_> = now.iter().cloned().filter_map(named).collect();
-        let action = Action::looks(tr!("props-title")).of(target);
+        let action = self.looks_for_sheet(Kind::Properties).of(target);
         let read = move |r: &SheetReader| Some(SheetRead::Set(r.set(&chosen), caption));
         reply.and(self.reread_sheet(target, now, action, read, ctx))
     }
