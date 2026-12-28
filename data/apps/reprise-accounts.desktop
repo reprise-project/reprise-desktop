@@ -9,3 +9,4 @@ Icon=system-users
 Categories=Settings;
 Keywords=users;user;password;picture;login;
 StartupWMClass=reprise.accounts
+OnlyShowIn=reprise;

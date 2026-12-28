@@ -63,10 +63,12 @@ const NO_WINDOW_AT_START: [&str; 8] = [
 ];
 
 #[test]
-fn every_entry_with_a_window_at_start_asks_for_startup_notification() {
+fn every_entry_is_reprises_alone_and_asks_for_startup_notification_when_it_opens_a_window() {
     // repriseapp presents `XDG_ACTIVATION_TOKEN` for a program's first window.
     for e in desktop_entries() {
         let text = std::fs::read_to_string(root().join(format!("data/apps/{e}.desktop"))).unwrap();
+        // Its windows have no frame on a desktop that leaves the drawing of frames to programs.
+        assert!(text.lines().any(|l| l == "OnlyShowIn=reprise;"), "{e} shows on other desktops");
         let notify = text.lines().any(|l| l == "StartupNotify=true");
         assert_eq!(
             notify,
@@ -74,10 +76,6 @@ fn every_entry_with_a_window_at_start_asks_for_startup_notification() {
             "{e}: StartupNotify=true exactly when its program opens a window at start"
         );
         if !notify {
-            assert!(
-                text.lines().any(|l| l == "NoDisplay=true" || l == "OnlyShowIn=reprise;"),
-                "{e}: a click on it in another desktop's menu shows nothing"
-            );
             continue;
         }
         let program = text

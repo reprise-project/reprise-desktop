@@ -199,8 +199,8 @@ pub fn drain_signalfd(fd: &std::os::fd::OwnedFd) {
 pub struct SessionEnv {
     pub wayland_display: String,
     pub x11: Option<X11Env>,
-    /// `XDG_CURRENT_DESKTOP`, which picks `<desktop>-portals.conf` and filters autostart. A TTY
-    /// start leaves it unset, so it is filled in at startup.
+    /// `XDG_CURRENT_DESKTOP`, which picks `<desktop>-portals.conf` and filters autostart. Has our
+    /// name from [`take_desktop_name`].
     pub desktop: String,
     /// As [`repriseconf::look::text`] gives it.
     pub look: String,
@@ -270,10 +270,7 @@ impl SessionEnv {
         SessionEnv {
             locale: session_locale(get),
             wayland_display,
-            desktop: std::env::var("XDG_CURRENT_DESKTOP")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| "reprise".into()),
+            desktop: get("XDG_CURRENT_DESKTOP").unwrap_or_default(),
             cursor,
             qt_platform_theme: crate::config::TOOLKIT_AUTO.into(),
             qt_inherited: get("QT_QPA_PLATFORMTHEME").is_some(),
@@ -765,6 +762,24 @@ fn with_flatpak_exports(
         return None;
     }
     std::env::join_paths(exports.into_iter().chain(dirs)).ok()
+}
+
+/// Puts `reprise` first on `XDG_CURRENT_DESKTOP`, which a text login leaves unset and a profile
+/// script may set for another desktop; None when it was there. Call it in `main` as the others.
+pub fn take_desktop_name() -> Option<String> {
+    let names = with_reprise(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())?;
+    // SAFETY: the only other thread is `startread`'s, which looks at no environment.
+    unsafe { std::env::set_var("XDG_CURRENT_DESKTOP", &names) };
+    Some(names)
+}
+
+/// None when `names` has it.
+fn with_reprise(names: &str) -> Option<String> {
+    match names {
+        "" => Some("reprise".into()),
+        _ if names.split(':').any(|n| n == "reprise") => None,
+        _ => Some(format!("reprise:{names}")),
+    }
 }
 
 /// systemd's default, for an unset or empty `PATH`.
@@ -2727,6 +2742,18 @@ mod tests {
         ] {
             let got = with_flatpak_exports(dirs(&had), Some("/home/u/.local/share/flatpak".into()));
             assert_eq!(got, gets.map(Into::into), "{had}");
+        }
+    }
+
+    #[test]
+    fn reprise_goes_first_on_the_desktop_names_once() {
+        for (had, gets) in [
+            ("", Some("reprise")),
+            ("sway", Some("reprise:sway")),
+            ("GNOME:reprise", None),
+            ("Reprise", Some("reprise:Reprise")),
+        ] {
+            assert_eq!(with_reprise(had).as_deref(), gets, "{had}");
         }
     }
 

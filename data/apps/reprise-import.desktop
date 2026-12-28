@@ -8,3 +8,4 @@ Icon=reprise
 Categories=Utility;
 Keywords=migrate;gnome;plasma;kde;settings;
 StartupWMClass=reprise.import
+OnlyShowIn=reprise;

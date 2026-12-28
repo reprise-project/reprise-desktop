@@ -431,6 +431,9 @@ fn main() {
     if let Some(dirs) = spawn::take_flatpak_exports() {
         log::info!("XDG_DATA_DIRS with Flatpak's folders: {dirs:?}");
     }
+    if let Some(names) = spawn::take_desktop_name() {
+        log::info!("XDG_CURRENT_DESKTOP with our name: {names:?}");
+    }
     startread::read_shader_index_ahead();
     crash::install(cli.after_crash);
     if let Err(e) = fdlimit::raise() {

@@ -7,3 +7,4 @@ Icon=phone
 Categories=Network;
 StartupWMClass=reprise.phone
 NoDisplay=true
+OnlyShowIn=reprise;

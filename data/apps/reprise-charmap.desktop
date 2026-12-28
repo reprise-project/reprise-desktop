@@ -8,3 +8,4 @@ Icon=accessories-character-map
 Categories=Utility;
 Keywords=characters;symbols;unicode;emoji;special characters;
 StartupWMClass=reprise.charmap
+OnlyShowIn=reprise;
