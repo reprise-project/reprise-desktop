@@ -4,6 +4,7 @@
 //! cameras mount and unmount through gvfs. The calls can wait on a polkit prompt or the device, so
 //! they run as jobs and finish at a wake.
 
+use crate::copydlg::{COPY, EXTRACT};
 use crate::dialogs::{Asks, Confirm, Dialog};
 use crate::place::{self, Place};
 use crate::shares::Asking;
@@ -102,7 +103,7 @@ impl Explorer {
             return Reply::none();
         }
         self.volumes = snap;
-        self.note_put_drives();
+        self.note_drives();
         let gone = self.props.as_ref().is_some_and(|p| p.volume.is_some())
             && self.sheet_volume().is_none();
         let closed = match gone {
@@ -276,7 +277,7 @@ impl Explorer {
     }
 
     /// The removable drives that `paths` are on.
-    pub(crate) fn drives_of(&self, paths: &[&Path]) -> Vec<Volume> {
+    fn drives_of(&self, paths: &[PathBuf]) -> Vec<Volume> {
         let on = |m: &PathBuf| paths.iter().any(|p| p.starts_with(m));
         (self.volumes.volumes.iter())
             .filter(|v| self.volumes.removable(v) && v.mounts.iter().any(on))
@@ -284,16 +285,17 @@ impl Explorer {
             .collect()
     }
 
-    /// Keeps the removable drives of the running put. One that the desktop starts begins before the
-    /// first snapshot is there.
-    pub(crate) fn note_put_drives(&mut self) {
-        let Some(put) = self.put.as_ref().filter(|p| p.progress.drives.is_empty()) else {
-            return;
-        };
-        let srcs = put.items.iter().map(|(src, ..)| src.as_path());
-        let drives = self.drives_of(&srcs.chain([&*put.dir]).collect::<Vec<_>>());
-        if let Some(put) = &mut self.put {
-            put.progress.drives = drives;
+    /// Keeps the removable drives of the running put and extraction. One that the desktop starts
+    /// begins before the first snapshot is there.
+    pub(crate) fn note_drives(&mut self) {
+        for win in [COPY, EXTRACT] {
+            let Some(job) = self.progress(win).filter(|job| job.drives.is_empty()) else {
+                continue;
+            };
+            let drives = self.drives_of(&job.paths);
+            if let Some(job) = self.progress_mut(win) {
+                job.drives = drives;
+            }
         }
     }
 

@@ -1588,6 +1588,8 @@ impl Explorer {
         progress.follows_unwatched = (items.first()).is_some_and(|(src, ..)| {
             (self.put_holds.iter()).any(|(h, unwatched)| *unwatched && src.starts_with(h.path()))
         });
+        progress.paths = items.iter().map(|(src, ..)| src.clone()).collect();
+        progress.paths.push(pending.dir.clone());
         wake_to_show(ctx);
         self.put = Some(Put {
             job,
@@ -1606,7 +1608,7 @@ impl Explorer {
             left_out: Default::default(),
             progress,
         });
-        self.note_put_drives();
+        self.note_drives();
     }
 
     pub(crate) fn poll_put(&mut self, ctx: &mut Ctx) -> Option<Reply> {

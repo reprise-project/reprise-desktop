@@ -13,6 +13,7 @@ use reprisekit::controls::copyprogress::{self, CopyProgress, Kind, Outcome, Phas
 use reprisekit::look::Paint;
 use reprisekit::theme::Color;
 use reprisekit::tr;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -42,8 +43,9 @@ pub(crate) struct Progress {
     parked: bool,
     /// Its files came out of an archive with nobody watching, so its balloon tells of both.
     pub follows_unwatched: bool,
-    /// The removable drives that a copy, a move or an extraction reads and writes, as they were
-    /// mounted before one was pulled out.
+    /// What a copy, a move or an extraction reads, and the folders it writes to.
+    pub paths: Vec<PathBuf>,
+    /// The removable drives of `paths`, as they were mounted before one was pulled out.
     pub drives: Vec<Volume>,
 }
 
@@ -84,6 +86,7 @@ impl Progress {
             shown: None,
             parked: false,
             follows_unwatched: false,
+            paths: Vec::new(),
             drives: Vec::new(),
         }
     }
@@ -156,7 +159,7 @@ impl Progress {
 }
 
 impl Explorer {
-    fn progress(&self, win: WinId) -> Option<&Progress> {
+    pub(crate) fn progress(&self, win: WinId) -> Option<&Progress> {
         match win {
             COPY => (self.put.as_ref().map(|p| &p.progress))
                 .or_else(|| self.clashing.front().map(|c| &c.progress)),
@@ -168,7 +171,7 @@ impl Explorer {
         }
     }
 
-    fn progress_mut(&mut self, win: WinId) -> Option<&mut Progress> {
+    pub(crate) fn progress_mut(&mut self, win: WinId) -> Option<&mut Progress> {
         self.progress_and_forms(win).0
     }
 
