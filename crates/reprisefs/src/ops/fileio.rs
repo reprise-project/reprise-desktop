@@ -29,19 +29,24 @@ pub fn open_regular_nofollow(path: &Path) -> io::Result<std::fs::File> {
 
 /// [`open_regular_nofollow`], for writing too with `write`.
 pub(crate) fn open_regular_nofollow_as(path: &Path, write: bool) -> io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let held = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
-        .open(path)?;
-    reopen_held_as(held.into(), write)
+    let path = super::at::c_path(path)?;
+    open_held(|| open_at(cwd(), &path, libc::O_PATH | libc::O_NOFOLLOW), write)
 }
 
 /// The regular file at `path` (links followed, except below the document portal's root:
 /// [`crate::dropdata::open_unlinked_below`]) opened to read; a FIFO or device is never opened
 /// (`InvalidInput`), so the open cannot wait for a writer.
 pub fn open_regular(path: &Path) -> io::Result<std::fs::File> {
-    reopen_held(super::copy::open_source(path, libc::O_PATH)?)
+    open_held(|| super::copy::open_source(path, libc::O_PATH), false)
+}
+
+/// The file that `hold` finds, found anew after ESTALE, once: a share says that for a file that was
+/// replaced on its server, and the kernel asks again only where it opens a name.
+fn open_held(hold: impl Fn() -> io::Result<OwnedFd>, write: bool) -> io::Result<std::fs::File> {
+    match reopen_held_as(hold()?, write) {
+        Err(e) if e.raw_os_error() == Some(libc::ESTALE) => reopen_held_as(hold()?, write),
+        opened => opened,
+    }
 }
 
 /// [`open_regular`] and the file's `stat`, or that of what had the name before when it does not
@@ -236,21 +241,19 @@ fn sync_stat(dir: std::os::fd::RawFd, path: &Path, flags: libc::c_int) -> io::Re
 
 /// [`read_regular`] for a file held `O_PATH`.
 pub(crate) fn read_held(held: OwnedFd, max: u64) -> io::Result<Vec<u8>> {
-    read_opened(&reopen_held(held)?, max)
+    read_opened(&reopen_held_as(held, false)?, max)
 }
 
-/// A file held `O_PATH`, reopened to read through `/proc/self/fd` only once it is known to be a
-/// regular file.
-fn reopen_held(held: OwnedFd) -> io::Result<std::fs::File> {
-    reopen_held_as(held, false)
-}
-
+/// A file held `O_PATH`, reopened through `/proc/self/fd` only once it is known to be a regular
+/// file.
 fn reopen_held_as(held: OwnedFd, write: bool) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     let held = std::fs::File::from(held);
     if !held.metadata()?.is_file() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
     }
+    #[cfg(test)]
+    crate::flock::tests::reopened(&held)?;
     std::fs::OpenOptions::new()
         .read(true)
         .write(write)
