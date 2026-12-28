@@ -452,9 +452,13 @@ impl State {
         W: FnOnce() -> OnLoop + Send + 'static,
     {
         if let Err(back) = self.spawn_or_back(queue, work, None) {
-            self.fsjobs.pools[queue as usize].waiting.push_back(back);
-            self.retry_jobs();
+            self.keep(queue, back);
         }
+    }
+
+    fn keep(&mut self, queue: Queue, back: Waiting) {
+        self.fsjobs.pools[queue as usize].waiting.push_back(back);
+        self.retry_jobs();
     }
 
     fn spawn_or_back<W>(
@@ -513,21 +517,20 @@ impl State {
 
     /// For an action asked for by hand: past [`ACTION_DEADLINE`] an error box says the location is
     /// not responding and the answer is dropped.
-    pub fn spawn_fs_action<W>(&mut self, action: Action, work: W) -> bool
+    pub fn spawn_fs_action<W>(&mut self, action: Action, work: W)
     where
         W: FnOnce(&Gate) -> OnLoop + Send + 'static,
     {
         let queued = self.turns.queued();
         let work = move |gate: &Gate| as_of(queued, work(gate));
         let Some(tx) = self.fsjobs.tx.clone() else {
-            work(&Gate::default())(self);
-            return true;
+            return work(&Gate::default())(self);
         };
         let gate = Gate::default();
         let deadline = self.fsjobs.deadline();
         let watch = gate.clone();
         let late = action.late;
-        let armed = self.give_up_after(deadline, gate.steps.clone(), move |state| {
+        self.give_up_after(deadline, gate.steps.clone(), move |state| {
             if let Some(changing) = watch.give_up() {
                 log::warn!("fsjobs: {} gave up after {deadline:?}", action.title);
                 let text = action.not_responding(changing);
@@ -536,11 +539,9 @@ impl State {
             }
         });
         let work = gated(gate, late, work);
-        let spawned = (self.spawn_pooled(Queue::Actions, tx, work, None)).is_ok();
-        if !spawned {
-            self.handle.remove(armed);
+        if let Err(back) = self.spawn_pooled(Queue::Actions, tx, work, None) {
+            self.keep(Queue::Actions, back);
         }
-        spawned
     }
 
     /// The first job to wait starts a timer that checks the pool until its jobs start or the stall
@@ -579,8 +580,7 @@ impl State {
         W: FnOnce() -> OnLoop + Send + 'static,
     {
         if let Err(work) = self.start_job(work) {
-            self.fsjobs.pools[Queue::Actions as usize].waiting.push_back((work, None));
-            self.retry_jobs();
+            self.keep(Queue::Actions, (work, None));
         }
     }
 
@@ -662,10 +662,10 @@ mod tests {
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, "reprise.polkit", 300, 150);
         let (go, wait) = std::sync::mpsc::channel::<()>();
-        assert!(h.state.spawn_fs_action(Action::reads("Open"), move |_| {
+        h.state.spawn_fs_action(Action::reads("Open"), move |_| {
             let _ = wait.recv();
             Box::new(|_: &mut State| {})
-        }));
+        });
         h.until("the box", |s| !s.dialogs.views.is_empty());
         assert_eq!(h.state.focused, Some(prompt.id));
         drop(go);
@@ -678,7 +678,7 @@ mod tests {
         h.state.fsjobs.deadline = Some(Duration::from_millis(800));
         let answered = Arc::new(AtomicBool::new(false));
         let answer = Arc::clone(&answered);
-        assert!(h.state.spawn_fs_action(Action::reads("Paste"), move |gate| {
+        h.state.spawn_fs_action(Action::reads("Paste"), move |gate| {
             gate.steps.over(|| {
                 for _ in 0..8 {
                     std::thread::sleep(Duration::from_millis(200));
@@ -686,7 +686,7 @@ mod tests {
                 }
             });
             Box::new(move |_: &mut State| answer.store(true, Ordering::Release))
-        }));
+        });
         h.until("the answer", |_| answered.load(Ordering::Acquire));
         assert!(h.state.dialogs.views.is_empty());
     }
@@ -704,6 +704,11 @@ mod tests {
             paint.store(true, Ordering::Release);
             Box::new(|_| {})
         });
+        let pasted = Arc::new(AtomicBool::new(false));
+        let paste = Arc::clone(&pasted);
+        h.state.spawn_fs_action(Action::reads("Paste"), move |_| {
+            Box::new(move |_| paste.store(true, Ordering::Release))
+        });
         let ran = Arc::new(Mutex::new(Vec::new()));
         for (job, refused) in [("add", true), ("clear", true), ("add again", false)] {
             h.state.fsjobs.refuse_threads = refused;
@@ -715,6 +720,7 @@ mod tests {
         }
         h.until("all three", |_| lock(&ran).len() == 3);
         h.until("the job of no queue", |_| painted.load(Ordering::Acquire));
+        h.until("the action", |_| pasted.load(Ordering::Acquire));
         assert_eq!(*lock(&ran), ["add", "clear", "add again"]);
     }
 
