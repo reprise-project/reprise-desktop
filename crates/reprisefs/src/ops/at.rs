@@ -91,9 +91,10 @@ pub(crate) fn rename_free_by(
             let program = || super::put::fs_type(&dir).is_some_and(|fs| fuse_block(&dir, fs));
             let looks = !own && !super::parts::is_part(from) && program();
             // NFS links the file it remembers here, and unlinks the one that has the name by now.
-            let link = !own && !stat_at_now(from_dir, from)?.is_dir();
+            let was = (!own).then(|| stat_at_now(from_dir, from)).transpose()?;
+            let was = was.filter(|was| !was.is_dir());
             // SAFETY: both names are NUL-terminated and both folders are open.
-            let linked = link
+            let linked = was.is_some()
                 && unsafe {
                     libc::linkat(
                         from_dir.as_raw_fd(),
@@ -103,7 +104,18 @@ pub(crate) fn rename_free_by(
                         0,
                     )
                 } == 0;
-            if linked {
+            let e = io::Error::last_os_error();
+            #[cfg(test)]
+            if linked && super::put::SOFT_LINK.get() {
+                std::fs::remove_file(path_in(to_dir, to))?;
+                std::os::unix::fs::symlink(path_in(from_dir, from), path_in(to_dir, to))?;
+            }
+            // mergerfs can make a symbolic link, which leads nowhere once `from` is gone.
+            let same = |now: &Metadata| was.as_ref().is_some_and(|was| super::put::alike(was, now));
+            let soft = |now: Metadata| now.is_symlink() && !same(&now);
+            if linked && std::fs::symlink_metadata(path_in(to_dir, to)).is_ok_and(soft) {
+                super::unlink_at(to_dir, to, 0)?;
+            } else if linked {
                 #[cfg(test)]
                 crate::testfs::dead::at(
                     "linked",
@@ -125,14 +137,13 @@ pub(crate) fn rename_free_by(
                     Err(_) => Err(e),
                 };
             }
-            let e = io::Error::last_os_error();
-            if link && e.raw_os_error() == Some(libc::EEXIST) {
+            if !linked && was.is_some() && e.raw_os_error() == Some(libc::EEXIST) {
                 return Err(taken());
             }
             match stat_at_now(to_dir, to) {
                 Ok(_) => Err(taken()),
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                Err(_) if link => rename_over_own(rename, 0, to_dir, to),
+                Err(_) if was.is_some() => rename_over_own(rename, 0, to_dir, to),
                 // A folder replaces at most an empty one, and nobody else takes a name of our own.
                 Err(_) => rename(0),
             }

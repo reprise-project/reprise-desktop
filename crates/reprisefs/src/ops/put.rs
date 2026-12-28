@@ -1022,7 +1022,7 @@ fn nothing_left(swap: Swap) -> Result<(Swap, LeftOut), PutError> {
 }
 
 /// Whether `a` and `b` are of one kind, size and modification time.
-fn alike(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+pub(super) fn alike(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     a.file_type() == b.file_type()
         && a.size() == b.size()
