@@ -341,6 +341,8 @@ fn a_resized_sheet_moves_its_buttons_and_pages_take_a_layout() {
 fn a_held_list_arrow_repeats_on_the_hosts_ticks() {
     use crate::classic::widgets::BarHit;
     use crate::controls::scrollbar::REPEAT_AFTER;
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
     let mut s = long_list_sheet();
     let down = Some(Hit::ListBar(BarHit::Forward));
     assert_eq!(s.motion(135, 380, down), Event::Redraw, "lit");
@@ -349,8 +351,8 @@ fn a_held_list_arrow_repeats_on_the_hosts_ticks() {
     assert_eq!(list_top(&s), 17);
     assert!(s.ticking());
     let t0 = std::time::Instant::now();
-    assert_eq!(s.tick(t0), Event::None, "the pause starts");
-    assert_eq!(s.tick(t0 + REPEAT_AFTER), Event::Redraw);
+    assert_eq!(s.tick(t0, &text, px), Event::None, "the pause starts");
+    assert_eq!(s.tick(t0 + REPEAT_AFTER, &text, px), Event::Redraw);
     assert_eq!(list_top(&s), 34);
     assert_eq!(s.release(), Event::Redraw, "pressed back to lit");
     assert!(!s.ticking());

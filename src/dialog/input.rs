@@ -95,12 +95,12 @@ impl Dialog {
     }
 
     /// A host tick at `now`: a held arrow steps once it repeats. True when something moved.
-    pub fn tick(&mut self, now: std::time::Instant) -> bool {
+    pub fn tick(&mut self, now: std::time::Instant, text: &TextRenderer, px: u32) -> bool {
         if self.scroll(|fit, form| fit.tick(form, now)) == Some(true) {
             return true;
         }
         if let Some(f) = self.form_mut() {
-            return f.form.tick(now) != reprisekit::controls::form::Event::None;
+            return f.form.tick(now, text, px) != reprisekit::controls::form::Event::None;
         }
         self.tray_mut().is_some_and(|t| t.tick(now) != traycustomize::Event::None)
     }

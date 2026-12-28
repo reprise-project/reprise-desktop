@@ -606,6 +606,7 @@ fn a_motion_on_a_form_with_a_check_box_measures_no_list_rows() {
 
 #[test]
 fn a_held_list_arrow_scrolls_on_ticks_until_the_release() {
+    let t = tr();
     let names: Vec<String> = (0..20).map(|i| format!("item {i}")).collect();
     let icons = iconlist::IconList::new(names.clone(), vec![None; 20], None);
     let r = Rect::new(10, 10, 140, 80);
@@ -628,11 +629,11 @@ fn a_held_list_arrow_scrolls_on_ticks_until_the_release() {
         let t0 = std::time::Instant::now();
         f.click(Some(Hit { item: 0, part }));
         assert!(f.ticking());
-        assert_eq!(f.tick(t0), Event::None, "the first tick sets the pause");
-        assert_eq!(f.tick(t0 + REPEAT_AFTER), Event::Redraw);
+        assert_eq!(f.tick(t0, &t, PX), Event::None, "the first tick sets the pause");
+        assert_eq!(f.tick(t0 + REPEAT_AFTER, &t, PX), Event::Redraw);
         assert_eq!(at(&f), 2, "{part:?}");
         f.motion(0, 0, None);
-        assert_eq!(f.tick(t0 + REPEAT_AFTER + REPEAT_EVERY), Event::None, "off the arrow");
+        assert_eq!(f.tick(t0 + REPEAT_AFTER + REPEAT_EVERY, &t, PX), Event::None, "off the arrow");
         f.release();
         assert!(!f.ticking());
     }
@@ -657,15 +658,16 @@ fn a_held_arrow_of_a_memos_bottom_bar_goes_on_by_the_presss_step() {
     f.click(f.hit(x, r.bottom() - 6, &t, PX));
     let (t0, step) = (std::time::Instant::now(), left(f));
     assert!(step > 0 && f.ticking());
-    assert_eq!(f.tick(t0), Event::None, "the first tick sets the pause");
-    assert_eq!(f.tick(t0 + REPEAT_AFTER), Event::Redraw);
+    assert_eq!(f.tick(t0, &t, PX), Event::None, "the first tick sets the pause");
+    assert_eq!(f.tick(t0 + REPEAT_AFTER, &t, PX), Event::Redraw);
     assert_eq!(left(f), 2 * step);
     f.motion(0, 0, None);
-    assert_eq!(f.tick(t0 + 2 * REPEAT_AFTER), Event::None, "off the arrow");
+    assert_eq!(f.tick(t0 + 2 * REPEAT_AFTER, &t, PX), Event::None, "off the arrow");
 }
 
 #[test]
 fn a_held_arrow_of_a_drop_list_ends_as_escape_closes_the_list() {
+    let t = tr();
     let mut c = Combo::new(&["row"; 20], 0, 5);
     c.open = Some(0);
     let mut f = Form::new(vec![Item::new("c", Rect::new(10, 10, 140, 22), Control::Combo(c))]);
@@ -673,9 +675,9 @@ fn a_held_arrow_of_a_drop_list_ends_as_escape_closes_the_list() {
     drawn(&f, &Theme::default());
     let t0 = std::time::Instant::now();
     f.click(Some(Hit { item: 0, part: Part::Combo(combo::Hit::Bar(BarHit::Forward)) }));
-    f.tick(t0);
+    f.tick(t0, &t, PX);
     assert!(f.ticking());
     f.key(Key::Escape);
-    assert_eq!(f.tick(t0 + REPEAT_AFTER), Event::None);
+    assert_eq!(f.tick(t0 + REPEAT_AFTER, &t, PX), Event::None);
     assert!(!f.ticking());
 }

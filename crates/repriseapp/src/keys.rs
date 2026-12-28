@@ -238,7 +238,7 @@ pub fn sheet_input(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<props
 pub fn sheet_fed(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet::Event> {
     let px = sheet.open().units().px(ctx.base_px());
     Some(match ev {
-        Event::Tick if sheet.ticking() => sheet.tick(std::time::Instant::now()),
+        Event::Tick if sheet.ticking() => sheet.tick(std::time::Instant::now(), &ctx.text, px),
         Event::Blink => sheet.open_mut().tip_tick().then_some(propsheet::Event::Redraw)?,
         Event::Key(k) => {
             if let Some(ev) = sheet.row_key(k.sym, k.mods.ctrl, k.mods.alt, k.mods.shift) {
@@ -536,7 +536,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
         Event::Focus(true) => return None,
         Event::Pointer(PointerInput::Scroll { .. }) if form.hotkey_focused() => return None,
         Event::Tick | Event::FocusKept if form.consent_settle(now) => form::Event::Redraw,
-        Event::Tick if form.ticking() => form.tick(now),
+        Event::Tick if form.ticking() => form.tick(now, &ctx.text, px),
         Event::Focus(false) | Event::ShortcutsInactive => {
             form.blur_hotkey().then_some(form::Event::Redraw)?
         }

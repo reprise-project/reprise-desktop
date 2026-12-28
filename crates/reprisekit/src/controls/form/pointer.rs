@@ -214,7 +214,7 @@ impl Form {
     }
 
     /// During a selection sweep a point above or below a line counts at its x. One past a box of
-    /// lines counts on the next line over the edge, which scrolls it in.
+    /// lines counts at its nearest spot in the full rows; [`Form::tick`] scrolls the box.
     fn sweep_hit(&self, x: i32, y: i32, text: &TextRenderer, px: u32) -> Option<Hit> {
         let Some(Drag::Edit(i)) = self.drag else {
             return None;
@@ -222,14 +222,8 @@ impl Form {
         let r = self.at(self.items.get(i)?);
         if let Control::Memo(memo) = &self.items[i].control {
             let text = text.dialog(self.font);
-            let m = memo.metrics(px, &self.rendered.controls.get(), self.units());
-            let lay = multiedit::layout(text, &m, &memo.edit, r, 1);
-            let mut view = self.memo_view_1x(memo);
-            let (box_, past) = (lay.inner, lay.inner.y + 1 + lay.rows as i32 * m.line_h);
-            if y < box_.y {
-                view.top = view.top.saturating_sub(1);
-            }
-            let (x, y) = (x.clamp(box_.x, box_.right() - 1), y.clamp(box_.y, past));
+            let (m, lay, view) = self.memo_at_1x(memo, r, text, px);
+            let (x, y) = multiedit::in_full_rows(&m, &lay, x, y);
             let at = multiedit::pos_at(text, &m, &memo.edit, &lay, view, x, y);
             return Some(Hit { item: i, part: Part::Memo(at) });
         }
@@ -409,9 +403,7 @@ impl Form {
                         continue;
                     }
                     let text = text.dialog(self.font);
-                    let m = memo.metrics(px, &cm_all, self.units());
-                    let lay = multiedit::layout(text, &m, &memo.edit, r, 1);
-                    let view = self.memo_view_1x(memo);
+                    let (m, lay, view) = self.memo_at_1x(memo, r, text, px);
                     let bar = multiedit::bar_hit(text, &m, &memo.edit, &lay, view, x, y).and_then(
                         |(bar, h)| {
                             let span = multiedit::bar_span(text, &m, &memo.edit, &lay, view, bar)?;
@@ -1085,15 +1077,42 @@ impl Form {
         }
     }
 
-    /// Whether the arrow of a list or a memo is held: the host sends [`Form::tick`] until the
-    /// release.
+    /// Whether the arrow of a list or a memo is held, or a memo's sweep rests outside it: the host
+    /// sends [`Form::tick`] until the release.
     pub fn ticking(&self) -> bool {
-        matches!(self.drag, Some(Drag::Bar { thumb, .. } | Drag::Memo { thumb, .. })
-            if thumb.ticking())
+        match self.drag {
+            Some(Drag::Bar { thumb, .. } | Drag::Memo { thumb, .. }) => thumb.ticking(),
+            _ => self.sweep_past().is_some(),
+        }
     }
 
-    /// A host tick at `now`: a held arrow scrolls its control once it repeats.
-    pub fn tick(&mut self, now: Instant) -> Event {
+    /// The memo whose sweep rests outside it, and where.
+    fn sweep_past(&self) -> Option<(usize, (i32, i32))> {
+        let (Some(Drag::Edit(i)), Some((x, y))) = (self.drag, self.point) else {
+            return None;
+        };
+        let it = &self.items[i];
+        let past = matches!(it.control, Control::Memo(_)) && !self.at(it).contains(x, y);
+        past.then_some((i, (x, y)))
+    }
+
+    /// A host tick at `now`: a held arrow scrolls its control once it repeats, and a sweep outside
+    /// a memo goes on by a step.
+    pub fn tick(&mut self, now: Instant, text: &TextRenderer, px: u32) -> Event {
+        if let Some((i, (x, y))) = self.sweep_past()
+            && let Control::Memo(memo) = &self.items[i].control
+        {
+            let dialog = text.dialog(self.font);
+            let (m, lay, view) = self.memo_at_1x(memo, self.at(&self.items[i]), dialog, px);
+            let at = multiedit::in_full_rows(&m, &lay, x, y);
+            let to = multiedit::drag_scroll(dialog, &m, &memo.edit, &lay, view, at.0, at.1);
+            if let Some(to) = to {
+                memo.view.set(self.memo_view_device(memo, to));
+            }
+            let over = self.hit(x, y, text, px);
+            let ev = self.motion(x, y, over);
+            return if to.is_some() { Event::Redraw } else { ev };
+        }
         let lit = self.pointer.lit().and_then(|((_, l), how)| match l {
             Light::Bar(part) => Some(((Axis::Vertical, part), how)),
             Light::Across(part) => Some(((Axis::Horizontal, part), how)),

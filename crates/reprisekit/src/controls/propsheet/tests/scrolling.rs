@@ -187,13 +187,17 @@ fn a_held_page_arrow_repeats_on_the_hosts_ticks() {
     assert!(s.ticking());
     assert_eq!(s.page_offset().1, -LINE_H);
     let t0 = std::time::Instant::now();
-    assert_eq!(s.tick(t0), Event::None, "the pause starts");
-    assert_eq!(s.tick(t0 + REPEAT_AFTER), Event::Redraw);
+    assert_eq!(s.tick(t0, &text, px), Event::None, "the pause starts");
+    assert_eq!(s.tick(t0 + REPEAT_AFTER, &text, px), Event::Redraw);
     assert_eq!(s.page_offset().1, -2 * LINE_H);
-    assert_eq!(s.tick(t0 + REPEAT_AFTER + REPEAT_EVERY), Event::Redraw);
+    assert_eq!(s.tick(t0 + REPEAT_AFTER + REPEAT_EVERY, &text, px), Event::Redraw);
     assert_eq!(s.page_offset().1, -3 * LINE_H);
     s.motion(x - 40, y, None);
-    assert_eq!(s.tick(t0 + REPEAT_AFTER + 2 * REPEAT_EVERY), Event::None, "off the arrow");
+    assert_eq!(
+        s.tick(t0 + REPEAT_AFTER + 2 * REPEAT_EVERY, &text, px),
+        Event::None,
+        "off the arrow"
+    );
     s.release();
     assert!(!s.ticking());
 }

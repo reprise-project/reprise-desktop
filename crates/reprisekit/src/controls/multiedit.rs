@@ -2013,9 +2013,15 @@ pub struct SelectStep {
     pub scrolling: bool,
 }
 
-/// A selection drag held at (`x`, `y`), inside the edit or past any side of it. The point is taken
-/// at its nearest spot in the full rows; on a `tick` the view first steps as [`drag_scroll`]
-/// decides there, then the selection extends to the position under it.
+/// The nearest spot to (`x`, `y`) in the rows that show whole.
+pub fn in_full_rows(m: &Metrics, lay: &Layout, x: i32, y: i32) -> (i32, i32) {
+    let i = lay.inner;
+    let full = i.y + 1 + lay.rows.max(1) as i32 * m.line_h.max(1) - 1;
+    (x.min(i.right() - 1).max(i.x), y.min(full).min(i.bottom() - 1).max(i.y))
+}
+
+/// A selection drag held at (`x`, `y`), taken [`in_full_rows`]. On a `tick` the view first steps as
+/// [`drag_scroll`] decides there, then the selection extends to the position under it.
 #[expect(clippy::too_many_arguments)]
 pub fn select_drag(
     text: &TextRenderer,
@@ -2030,9 +2036,7 @@ pub fn select_drag(
     if edit.composing().is_some() {
         return SelectStep::default();
     }
-    let i = lay.inner;
-    let full = i.y + 1 + lay.rows.max(1) as i32 * m.line_h.max(1) - 1;
-    let (x, y) = (x.min(i.right() - 1).max(i.x), y.min(full).min(i.bottom() - 1).max(i.y));
+    let (x, y) = in_full_rows(m, lay, x, y);
     let before = *view;
     if tick && let Some(v) = drag_scroll(text, m, edit, lay, *view, x, y) {
         *view = v;
