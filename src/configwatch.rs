@@ -163,9 +163,15 @@ where
                 Some(Read::Parsed(cfg, notice, table)) => {
                     announce(state, notice);
                     let cfg = crate::darkmode::apply(&mut state.dark_mode, *cfg, &table);
+                    // How `repriseconf::wallpaper` tells of a background that is set again.
+                    let same = table == state.config_file;
                     state.config_file = table;
                     reprisefs::binage::poke();
                     reload(state, cfg);
+                    if same {
+                        state.apply_wallpaper_config();
+                        state.keep_wallpaper_files(false);
+                    }
                 }
                 Some(Read::Kept(Some(notice))) => announce(state, Some(notice)),
                 Some(Read::Kept(None)) | None => {}

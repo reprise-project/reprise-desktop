@@ -717,9 +717,12 @@ impl State {
     /// Glass's); any other shows the desktop colour on the outputs that change until their pictures
     /// land.
     fn set_wallpapers(&mut self, paths: Paths) {
-        match &self.wallpaper {
+        match &mut self.wallpaper {
+            // Picked again: a file may hold another picture by now, and the old one stays up until
+            // that is decoded.
             Some(w) if w.paths == paths => {
-                self.retry_wallpaper();
+                w.pictures.retain(|p| p.builtin.is_some());
+                self.change_wallpaper(paths, None);
             }
             Some(w) => {
                 let drawn = (paths.all())
@@ -1577,7 +1580,7 @@ impl State {
     }
 
     /// [`State::refit_wallpaper`], decoding files that failed or went missing again: after an
-    /// output change, or when the same pictures are picked again.
+    /// output change.
     pub fn retry_wallpaper(&mut self) {
         if let Some(w) = self.wallpaper.as_mut() {
             w.forget_failures();
@@ -2519,6 +2522,29 @@ mod tests {
         h.until("the file decodes", |s| {
             settled(s) && s.wallpaper.as_ref().is_some_and(|w| w.nodes.len() == 1)
         });
+    }
+
+    #[test]
+    fn a_background_set_again_shows_what_its_file_holds_now() {
+        use repriseconf::wallpaper::{Screens, Seen, set_background};
+        let (mut h, dir) = file_shown("again");
+        crate::fsjobs::setup(&mut h.state);
+        let (a, config) = (dir.join("a.png"), dir.join("config.toml"));
+        let text = format!("[wallpaper]\nimage = \"{}\"\n", a.display());
+        std::fs::write(&config, &text).unwrap();
+        h.state.config_file = text.parse().unwrap();
+        h.state.config_path = config.clone();
+        crate::configwatch::setup(&mut h.state, crate::configwatch::stamp(&config));
+        h.until("the config is watched", |s| !s.config_watch.syncing());
+        let (o, buffer) = (out(&h, "A-1"), node_of(&h, "A-1"));
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 40, 0, 255])).save(&a).unwrap();
+        set_background(&config, &a, &Screens::Desktop, &Seen::default(), &Default::default())
+            .unwrap();
+        h.until("the new picture shows", |s| {
+            settled(s) && s.wallpaper_canvas(&o).is_some_and(|c| c.pixels[0] == 0xFFC8_2800)
+        });
+        assert_eq!(node_of(&h, "A-1"), buffer, "the old one stays up meanwhile");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

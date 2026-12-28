@@ -121,7 +121,20 @@ fn change(
     if !gate.change(config) {
         return Ok(());
     }
-    crate::edit_config(config, |text| crate::change(text, |doc| edit(doc, image))).map(drop)
+    let mut same = false;
+    crate::edit_config(config, |text| {
+        let new = crate::change(text, |doc| edit(doc, image))?;
+        same = new == text;
+        Ok(new)
+    })?;
+    if same {
+        // Counts as a save for the desktop, which then reads the picture: it may be another by now.
+        std::fs::File::options()
+            .append(true)
+            .open(config)
+            .map_err(|e| reprisekit::ioerr::why(&e))?;
+    }
+    Ok(())
 }
 
 /// [`set_background`] in a config already read, with `image` as it is.
