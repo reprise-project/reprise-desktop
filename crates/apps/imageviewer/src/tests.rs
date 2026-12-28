@@ -4012,6 +4012,9 @@ mod resizing {
         v.encoder = sizing_encoder;
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
         v.command(title::IMAGE, row::RESIZE, &ctx);
+        retype(&mut v, "50", &mut ctx);
+        assert_eq!(field(&v, resizeform::H), "50", "Horizontal has the keyboard");
+        retype(&mut v, "100", &mut ctx);
         alt(&mut v, 'i', &mut ctx);
         assert_eq!(
             (field(&v, resizeform::H), field(&v, resizeform::V)),
