@@ -339,7 +339,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     let redraw = redraw(&state.config, &cfg);
     if redraw == Redraw::Nothing {
         // Programs started since still get the look.
-        publish_look(state);
+        crate::toolkits::follow(state);
         return;
     }
     // An open Start menu shows the old rows; it opens again on the new ones at the end.
@@ -567,7 +567,7 @@ fn close_bar_popups(state: &mut State) {
 }
 
 pub fn retheme(state: &mut State) {
-    publish_look(state);
+    crate::toolkits::follow(state);
     // Where windows are, before their frames take the new metrics.
     state.note_ways();
     let windows: Vec<_> = state.windows.iter().filter(|w| w.mapped).map(|w| w.id).collect();
@@ -613,21 +613,6 @@ pub(crate) fn redraw_panels(state: &mut State) {
     state.redraw_key_sheet();
     state.redraw_region();
     state.redraw_color_pick();
-}
-
-/// Hands the look to programs: the session environment, the toolkit themes, the GTK portal,
-/// XSETTINGS and the tray.
-fn publish_look(state: &mut State) {
-    let look = repriseconf::look::text(&state.config_file, state.config.dark);
-    let look = state.env.set_look(look, state.config.cursor.effective());
-    // The generated GTK theme lands in its slot before the portal names it.
-    let qt = crate::toolkits::refresh(state);
-    if look || qt {
-        crate::spawn::export_session_env(&state.env);
-    }
-    let appearance = crate::tray::settings::Appearance::live(state);
-    crate::spawn::theme_portal_gtk(&state.env, appearance.gtk_theme());
-    crate::tray::send_look(state, appearance);
 }
 
 /// What `retheme` draws that `update_layout` leaves at the old draw scale.
