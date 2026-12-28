@@ -3153,8 +3153,8 @@ pub(crate) mod tests {
         std::fs::create_dir(t.path().join("into")).unwrap();
         let into = std::fs::File::open(t.path().join("into")).unwrap();
         // UDP, which no rule of Landlock's holds back.
-        let script = "exec 2>&1; try() { \"$@\" >&3 && echo reached || echo refused; }; exec 3>&1
-            try cat \"$1\"; cd \"$2\"; try cat secret; try ls; try eval 'echo > new'
+        let script = "exec 2>&1; try() { \"$@\" >&$out && echo reached || echo refused; }
+            exec {out}>&1; try cat \"$1\"; cd \"$2\"; try cat secret; try ls; try eval 'echo > new'
             try chmod 600 secret; try setsid true
             try mv into/there into/moved
             try eval \"echo sent > /dev/udp/127.0.0.1/$3\"";
