@@ -5672,6 +5672,34 @@ fn a_put_that_ends_with_its_drive_gone_names_the_part_and_one_back_in_time_remov
     assert_eq!(fs::read(drive.join("big.bin")).unwrap().len(), 3 << 20);
 }
 
+#[test]
+fn a_folder_copy_whose_drive_was_pulled_fails_whole_and_not_at_an_entry() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, drive) = (t.folder("Project"), t.folder("drive"));
+    fs::create_dir(src.join("sub")).unwrap();
+    src.file("sub/big.bin", vec![7; 3 << 20]);
+    for pulled in [&src, &drive] {
+        let asked = std::rc::Rc::new(std::cell::Cell::new(false));
+        let ask: crate::progress::EntryAsk = Box::new({
+            let asked = asked.clone();
+            move |_, _| {
+                asked.set(true);
+                (crate::progress::Decision::Abort, Why::Skipped)
+            }
+        });
+        crate::places::PULLED.set(Some(pulled.clone()));
+        LOST.set(true);
+        let copied = asking_entries(Some(ask), || {
+            metered(&std::sync::Arc::<Meter>::default(), || {
+                copy_dir_until(&src, Top::Follow, &drive.join("Copy"), &AtomicBool::new(false))
+            })
+        });
+        LOST.set(false);
+        crate::places::PULLED.set(None);
+        assert!(copied.is_err() && !asked.get(), "{}", pulled.display());
+    }
+}
+
 struct Binned {
     t: tempfile::TempDir,
     bins: crate::trash::Bins,
