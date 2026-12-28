@@ -8,12 +8,13 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
 use repriseapp::listjob::Job;
+use repriseapp::sharelogin::{self, LoginBox, problem_text, wrapped, wrapped_to};
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::listing::Item;
-use reprisefs::netshare::mount::{self, Answer, Connecting, Credentials, Failed, Step};
+use reprisefs::netshare::mount::{self, Answer, Connecting, Failed, Step};
 use reprisefs::netshare::{self, Address, Problem, Snapshot};
 use reprisekit::controls::form::{self, Form};
-use reprisekit::controls::netconnect::{self as nc, Login};
+use reprisekit::controls::netconnect as nc;
 
 use crate::dialogs::Dialog;
 use crate::icons::IconSlot;
@@ -38,16 +39,6 @@ enum Then {
     DiskUsage,
 }
 
-pub struct LoginBox {
-    pub form: Form,
-    pub host: String,
-    /// The message unwrapped, wrapped again at each text size.
-    message: String,
-    /// The last password typed was wrong.
-    retry: bool,
-    pub(crate) icon: IconSlot,
-}
-
 pub(crate) struct Connection {
     /// `None` in a test.
     conn: Option<Connecting>,
@@ -58,19 +49,6 @@ pub(crate) struct Connection {
     connect: Option<ConnectBox>,
     /// Once mounted: the path the address leads to, and what is there.
     look: Option<(PathBuf, Job<Found>)>,
-}
-
-/// `text` wrapped to the boxes' message width at `ctx`'s text size, at most three lines.
-fn wrapped(text: &str, ctx: &Ctx) -> Vec<String> {
-    wrapped_to((nc::MSG_W, nc::MSG_LINES), text, ctx)
-}
-
-/// `text` wrapped to `width` design px at `ctx`'s text size, at most `most` lines.
-fn wrapped_to((width, most): (i32, usize), text: &str, ctx: &Ctx) -> Vec<String> {
-    let (forms, text) = (ctx.forms(), text.lines().filter(|l| !l.trim().is_empty()));
-    let (width, px) = (forms.text.len(width), forms.fonts.size_px);
-    let text = text.collect::<Vec<_>>().join("\n");
-    reprisekit::text::wrap_capped(&ctx.text, &text, width, px, false, most)
 }
 
 fn slot(ctx: &mut Ctx, name: &str) -> IconSlot {
@@ -99,44 +77,6 @@ impl ConnectBox {
     }
 }
 
-impl LoginBox {
-    fn open(l: &mount::Login, host: &str, ctx: &mut Ctx) -> LoginBox {
-        let icon = slot(ctx, nc::LOGIN_ICON);
-        let lines = wrapped(&l.message, ctx);
-        let form = nc::login_form(
-            &Login {
-                lines: &lines,
-                user: &l.user,
-                asks_user: l.asks_user,
-                domain: l.domain.as_deref(),
-                remember: l.remember,
-            },
-            icon.icon(),
-        );
-        LoginBox { form, host: host.to_string(), message: l.message.clone(), retry: l.retry, icon }
-    }
-
-    /// Read as the box draws.
-    pub(crate) fn set_caps_lock(&mut self, on: bool) {
-        // One line: Caps Lock's note stands in for the wrong password's until it goes.
-        let status = match (on, self.retry) {
-            (true, _) => reprisekit::kit_tr!("caps-lock-on"),
-            (false, true) => nc::wrong(),
-            (false, false) => String::new(),
-        };
-        self.form.set_text(nc::STATUS, &status);
-    }
-
-    fn credentials(&self) -> Credentials {
-        Credentials {
-            user: self.form.edit_text(nc::USER).to_string(),
-            domain: self.form.edit_text(nc::DOMAIN).to_string(),
-            password: self.form.edit_text(nc::PASSWORD).to_string().into(),
-            remember: self.form.checked(nc::REMEMBER) == Some(true),
-        }
-    }
-}
-
 /// What a question box asks about.
 pub enum Asking {
     /// A server's question during a connection.
@@ -158,25 +98,6 @@ impl Asking {
     /// host key (gvfs makes its Cancel last), forces an unmount or takes a file its type.
     pub fn default_choice(&self, n: usize) -> usize {
         n.saturating_sub(1)
-    }
-}
-
-/// The box title for a password asked by `host`.
-pub fn login_title(host: &str) -> String {
-    tr!("shares-login-title-connect-to-host", host = host)
-}
-
-/// Connect to Server's status line for `problem` connecting to `host`.
-fn problem_text(problem: &Problem, host: &str) -> String {
-    match problem {
-        Problem::NoGio => tr!("shares-problem-no-gio"),
-        Problem::UnknownHost => tr!("shares-problem-unknown-host", host = host),
-        Problem::Unclear => tr!("shares-problem-unclear", host = host),
-        Problem::Refused => tr!("shares-problem-refused", host = host),
-        Problem::Denied => tr!("shares-problem-denied", host = host),
-        Problem::NoAnswer => tr!("shares-problem-no-answer", host = host),
-        Problem::NoFolder => tr!("shares-problem-no-folder"),
-        Problem::Other(detail) => tr!("shares-problem-other", host = host, detail = detail),
     }
 }
 
@@ -323,7 +244,7 @@ impl Explorer {
     }
 
     fn start_connection(&mut self, addr: Address, b: &mut ConnectBox, ctx: &Ctx) {
-        b.tell(true, tr!("shares-connecting-to-host", host = addr.host.as_str()), ctx);
+        b.tell(true, sharelogin::connecting(&addr.host), ctx);
         let (poster, rx) = repriseapp::Poster::channel(ctx.wake.clone());
         // A test presses Connect without running gio.
         let conn = (!cfg!(test)).then(|| {
@@ -345,8 +266,7 @@ impl Explorer {
             }
             Some(Dialog::Login(b)) => {
                 if resized {
-                    let lines = wrapped(&b.message, ctx);
-                    b.form.set_lines("message", &lines);
+                    b.rewrap(ctx);
                 }
                 &mut b.form
             }
@@ -364,10 +284,17 @@ impl Explorer {
                 nc::follow(&mut b.form);
                 Reply::redraw()
             }
-            (Some(Dialog::Login(b)), form::Event::Changed(_)) => {
-                nc::follow(&mut b.form);
-                Reply::redraw()
-            }
+            (Some(Dialog::Login(b)), out) => match b.answered(out) {
+                sharelogin::Answer::None => Reply::none(),
+                sharelogin::Answer::Redraw => Reply::redraw(),
+                sharelogin::Answer::Cancel => self.dismiss_up(ctx),
+                sharelogin::Answer::Login(login) => {
+                    if let Some(c) = self.connection.as_ref().and_then(|c| c.conn.as_ref()) {
+                        c.answer(Answer::Login(login));
+                    }
+                    self.show_connect_again()
+                }
+            },
             (Some(_), form::Event::Pressed(form::CANCEL) | form::Event::Cancel) => {
                 self.dismiss_up(ctx)
             }
@@ -395,18 +322,6 @@ impl Explorer {
                     }
                     None => Reply::redraw_all(),
                 }
-            }
-            (Some(Dialog::Login(b)), form::Event::Pressed(form::OK) | form::Event::Default) => {
-                if b.form.enabled(form::OK) != Some(true) {
-                    return Reply::none();
-                }
-                let creds = b.credentials();
-                nc::set_busy(&mut b.form, true, &tr!("shares-connect-answered-connecting"));
-                nc::wipe(&mut b.form);
-                if let Some(c) = self.connection.as_ref().and_then(|c| c.conn.as_ref()) {
-                    c.answer(Answer::Login(creds));
-                }
-                self.show_connect_again()
             }
             (_, form::Event::None) => Reply::none(),
             _ => Reply::redraw(),
@@ -531,7 +446,7 @@ impl Explorer {
                 // A message box holds three buttons.
                 q.choices.truncate(3);
                 self.raise(Dialog::Question {
-                    title: login_title(&host),
+                    title: sharelogin::title(&host),
                     text: q.message,
                     choices: q.choices,
                     about: Asking::Connection,
@@ -746,7 +661,7 @@ pub(crate) mod tests {
         let Some(Dialog::Login(b)) = ex.dialogs.up_mut() else {
             panic!("the password box is up");
         };
-        assert_eq!(login_title(&b.host), "Connect to nas");
+        assert_eq!(b.title(), "Connect to nas");
         assert_eq!(b.form.edit_text(nc::USER), "alice");
         assert_eq!(status(&b.form), "");
         b.form.show_edit_text(nc::PASSWORD, "secret");
@@ -817,7 +732,7 @@ pub(crate) mod tests {
         let Some(Dialog::Connect(b)) = ex.dialog() else {
             panic!("Connect to Server stays up");
         };
-        assert_eq!(status(&b.form), tr!("shares-problem-no-gio"));
+        assert_eq!(status(&b.form), problem_text(&Problem::NoGio, "nas"));
         assert!(height(&ex) > short);
         let reason = wrapped_to((nc::STATUS_W, nc::STATUS_LINES), &"No answer\n".repeat(9), &ctx);
         assert_eq!(reason, ["No answer", "No answer", "No answer", "No answer..."]);

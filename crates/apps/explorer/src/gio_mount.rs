@@ -1,5 +1,5 @@
-//! Explorer's [`mount::Start`]: one GLib thread, started on first use, runs
-//! `g_file_mount_enclosing_volume` with a `GMountOperation` whose requests are posted as
+//! The [`mount::Start`] of Explorer and the file dialogs: one GLib thread, started on first use,
+//! runs `g_file_mount_enclosing_volume` with a `GMountOperation` whose requests are posted as
 //! [`Event`]s and answered through [`Operation::reply`]. The only module that touches GLib, so
 //! only the programs' binary links it.
 
@@ -28,10 +28,7 @@ impl Operation for Mounting {
     }
 }
 
-pub(crate) fn start(
-    uri: &str,
-    post: Box<dyn Fn(Event) + Send>,
-) -> Result<Arc<dyn Operation>, String> {
+pub fn start(uri: &str, post: Box<dyn Fn(Event) + Send>) -> Result<Arc<dyn Operation>, String> {
     let (replies, answers) = async_channel::unbounded();
     let cancellable = gio::Cancellable::new();
     let mounting = Mounting { replies, cancellable: cancellable.clone() };

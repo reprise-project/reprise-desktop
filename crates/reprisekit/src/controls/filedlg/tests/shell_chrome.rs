@@ -180,11 +180,22 @@ fn the_extra_rows_sit_under_file_name_at_every_text_size() {
 #[test]
 fn the_crumbs_are_the_folders_chain_and_a_segment_lists_its_folder() {
     let (mut d, _, text) = glass(DlgMode::Open);
-    let labels: Vec<&str> = (d.chrome.nav.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
-    assert_eq!(labels, ["Home", "Documents"]);
+    let labels = |d: &FileDlg| -> Vec<String> {
+        d.chrome.nav.crumbs.crumbs.iter().map(|c| c.label.clone()).collect()
+    };
+    assert_eq!(labels(&d), ["Home", "Documents"]);
     let home = segment(&d, &text, 0);
     let got = click(&mut d, &text, mid(home.button));
     assert_eq!(got[1], format!("{:?}", Event::NeedListing(HOME)));
+
+    // A share listed after its folder, which is then read again.
+    let crumbs = vec![crumb(ROOT, "Computer", 0), crumb(DOCS, "public on nas", 1)];
+    d.set_listing(Folder { crumbs, ..docs(vec![]) });
+    assert_eq!(labels(&d), ["Computer", "public on nas"]);
+    assert!(d.chrome.nav.search.cue_label().contains("public on nas"));
+    let computer = segment(&d, &text, 0);
+    let got = click(&mut d, &text, mid(computer.button));
+    assert_eq!(got[1], format!("{:?}", Event::NeedListing(ROOT)));
 }
 
 #[test]

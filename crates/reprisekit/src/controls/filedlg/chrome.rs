@@ -626,8 +626,8 @@ impl FileDlg {
         };
         let icon = icon.or_else(|| self.folder_icon.clone());
         self.chrome.seen.insert(folder, (label.clone(), icon.clone()));
+        let (crumbs, trail) = self.trail();
         if !same {
-            let (crumbs, trail) = self.trail();
             self.chrome.trail = trail;
             if self.chrome.place_text.is_empty() {
                 self.chrome.place_text = label.clone();
@@ -638,6 +638,12 @@ impl FileDlg {
             if self.focus == Focus::Address {
                 self.focus = Focus::Shell;
             }
+        } else if !self.chrome.nav.crumbs.searching {
+            // A share is named only once gvfs lists it, which may be after its folder.
+            self.chrome.trail = trail;
+            self.chrome.nav.crumbs.crumbs = crumbs;
+            self.chrome.nav.crumbs.set_icon(icon);
+            self.chrome.nav.search.set_cue(&label);
         }
         self.sync_pane();
     }

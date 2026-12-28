@@ -4,9 +4,11 @@
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Instant;
 
-use repriseapp::{App, Child, Ctx, Event, Extended, Flyout, Reply, Waker, WinId};
+use repriseapp::filedlg::{self, Driven};
+use repriseapp::{App, Child, Ctx, Event, Extended, FileDrop, Flyout, MAIN, Reply, Waker, WinId};
 use reprisebus::mutex::lock;
-use reprisekit::raster::Canvas;
+use reprisekit::controls::filedlg::{FileDlg, Hit};
+use reprisekit::raster::{Canvas, Rect};
 use smithay::reexports::calloop::channel::Sender;
 use smithay::reexports::wayland_server::Client;
 
@@ -41,6 +43,8 @@ struct Shared {
     answered: usize,
     flyout: Option<Flyout>,
     children: Vec<Child>,
+    /// Where the last tile of the file dialog is.
+    last_place: Option<(i32, i32)>,
     /// The document, never saved.
     typed: String,
     quit: bool,
@@ -53,8 +57,11 @@ const QUESTION: WinId = WinId::named("question");
 /// A window beside the main one.
 const SECOND: WinId = WinId::named("second");
 
+type Picker = (filedlg::Host, FileDlg);
+
 /// One resizable window, larger at a larger text size, and the flyout and children a test asks for.
-struct TestApp(Link);
+/// The window is the file dialog, when it has one.
+struct TestApp(Link, Option<Picker>);
 
 impl App for TestApp {
     fn title(&self) -> String {
@@ -65,13 +72,23 @@ impl App for TestApp {
     }
     fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
         let units = ctx.form_units();
-        (units.len(400), units.len(250))
+        match &self.1 {
+            Some((_, dlg)) => dlg.client(),
+            None => (units.len(400), units.len(250)),
+        }
     }
     fn children(&self, _: &Ctx) -> Vec<Child> {
         lock(&self.0.0).children.clone()
     }
-    fn event(&mut self, win: WinId, ev: Event, _: &mut Ctx) -> Reply {
+    fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        let driven = (self.1.as_mut()).map(|(host, dlg)| host.drive(dlg, &ev, ctx));
         let mut shared = lock(&self.0.0);
+        if let Some((_, dlg)) = &self.1 {
+            let (r, px) = (Rect::new(0, 0, ctx.size.0, ctx.size.1), ctx.forms().fonts.size_px);
+            let last = Some(Hit::Places(dlg.places().len() - 1));
+            let mut column = (0..r.height).map(|y| (40, y));
+            shared.last_place = column.find(|&(x, y)| dlg.hit(&ctx.text, px, r, x, y) == last);
+        }
         match ev {
             Event::Wake => {
                 shared.answered = shared.asked;
@@ -86,7 +103,11 @@ impl App for TestApp {
                 shared.told.push(Told::Event(win, ev));
             }
         }
-        Reply { quit: shared.quit, ..Reply::none() }
+        let reply = match driven {
+            Some(Driven::Reply(reply)) => *reply,
+            _ => Reply::none(),
+        };
+        Reply { quit: shared.quit, ..reply }
     }
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let draw = Draw { size: ctx.size, scale: c.scale(), anchor: ctx.anchor() };
@@ -100,6 +121,10 @@ impl Extended for TestApp {
     }
     fn parent(&self, win: WinId) -> Option<WinId> {
         (win == QUESTION).then_some(SECOND)
+    }
+    fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
+        let (host, dlg) = self.1.as_mut().filter(|_| win == MAIN)?;
+        Some(FileDrop { dlg, host })
     }
     fn emergency(&mut self) {
         let mut shared = lock(&self.0.0);
@@ -181,11 +206,22 @@ impl Drop for Program {
 impl Harness {
     /// A program and its window, which is mapped and has the keyboard.
     pub fn program(&mut self) -> (Program, WindowId) {
-        let (server, conn) = self.insert_client(None, |_| {});
+        self.program_as(None, || None)
+    }
+
+    /// [`Harness::program`] that stands for process `pid`, with the file dialog of `open`.
+    fn program_as(
+        &mut self,
+        pid: Option<i32>,
+        open: fn() -> Option<Picker>,
+    ) -> (Program, WindowId) {
+        let (server, conn) =
+            self.insert_client(None, |d| pid.into_iter().for_each(|pid| super::stand_for(d, pid)));
         let link = Link::default();
-        let app = TestApp(link.clone());
+        let shared = link.clone();
         let (tx, started) = mpsc::channel();
         let thread = std::thread::spawn(move || {
+            let app = TestApp(shared, open());
             let ended = repriseapp::run_on(conn, Box::new(app), move |look, _| {
                 let _ = tx.send((repriseapp::waker(), look));
             });
@@ -237,10 +273,17 @@ impl Harness {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harness::LEFT;
     use crate::harness::keys::*;
+    use crate::harness::{LEFT, scratch_dir};
+    use crate::inputproto::InputSource;
+    use crate::mapfocus::{TEST_PROMPT_PID, TEST_SETTINGS_PID};
     use crate::window::tests::above;
-    use repriseapp::{MAIN, PointerInput};
+    use repriseapp::PointerInput;
+    use reprisefs::netshare::mount;
+    use reprisefs::pins::{self, Pins};
+    use reprisekit::controls::filedlg::{DlgMode, Fields};
+    use smithay::backend::input::InputTime;
+    use smithay::desktop::PopupManager;
     use smithay::output::{Mode, Output};
 
     const SCALES: [f64; 2] = [1.0, 1.5];
@@ -444,6 +487,130 @@ mod tests {
             assert_eq!(h.state.windows.iter().map(|w| w.id).collect::<Vec<_>>(), [main]);
             assert_eq!(h.state.focused, Some(main), "at {scale}");
         }
+    }
+
+    /// A dialog whose last tile pins a folder of a share that is not connected.
+    fn pinned_share() -> Option<Picker> {
+        let dir = scratch_dir("pinned-share");
+        let file = dir.join("bookmarks");
+        let pin = pins::Target::Uri("smb://nas/public/Letters".into());
+        pins::edit_at(&file, |b| b.pin(&pin)).expect("a bookmarks file");
+        let pins = Pins::start_at(file, || {});
+        pins.wait_first(CEILING);
+        let mut host = filedlg::Host::default();
+        host.share_pins(pins);
+        let fields = Fields {
+            title: "Save As".into(),
+            accept_label: "Save".into(),
+            filters: vec!["All Files".into()],
+            mode: DlgMode::Save,
+        };
+        let dlg = host.open(&dir, fields, repriseapp::start_forms().text);
+        Some((host, dlg))
+    }
+
+    fn settle_until(h: &mut Harness, p: &Program, what: &str, done: impl Fn(&Harness) -> bool) {
+        let end = Instant::now() + CEILING;
+        while !done(h) {
+            assert!(Instant::now() < end, "{what} within {CEILING:?}");
+            h.settle(p);
+        }
+    }
+
+    /// Settings with the password box of a share over its file dialog, after a click on the pin.
+    fn asks_for_a_shares_password() -> (Harness, Program, WindowId) {
+        struct Server;
+        impl mount::Operation for Server {
+            fn reply(&self, _: mount::Reply) {}
+            fn cancel(&self) {}
+        }
+        filedlg::connect_shares(|_, post| {
+            post(mount::Event::Password(mount::Ask {
+                message: "Password required for share public on nas".into(),
+                user: "alice".into(),
+                needs_user: false,
+                guest: false,
+                keeps: false,
+            }));
+            Ok(Arc::new(Server))
+        });
+        let mut h =
+            Harness::with_toml("[keyboard]\nrepeat_rate = 0\n[clipboard]\nhistory = false\n");
+        h.output("TEST-1", 1920, 1080);
+        let (p, w) = h.program_as(Some(TEST_SETTINGS_PID), pinned_share);
+        let (x, y) = h.state.win(w).unwrap().client_origin();
+        let pin = lock(&p.link.0).last_place.expect("the pin's tile");
+        h.click(f64::from(x + pin.0), f64::from(y + pin.1));
+        settle_until(&mut h, &p, "a password box has the keyboard", |h| {
+            let holder = h.state.focused.and_then(|w| h.state.win(w));
+            holder.is_some_and(|x| h.state.is_password_box(x))
+        });
+        let asks = h.state.focused.unwrap();
+        (h, p, asks)
+    }
+
+    #[test]
+    fn a_prompt_waits_under_the_box_for_a_shares_password() {
+        let (mut h, _p, asks) = asks_for_a_shares_password();
+        let mut c = h.connect_as(TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut c, "reprise.polkit", 300, 150);
+        assert_eq!(h.state.focused, Some(asks));
+        assert!(above(&h, asks, prompt.id));
+    }
+
+    #[test]
+    fn the_box_for_a_shares_password_takes_no_paste_and_no_edit_menu_as_it_gets_the_keyboard() {
+        let (mut h, p, asks) = asks_for_a_shares_password();
+        let (mut c, other) = h.client("test.other", 200, 100);
+        h.state.focus_window(other.id);
+        h.roundtrip(&mut c);
+        c.copy(&["text/plain;charset=utf-8"], b"for the other window");
+        h.roundtrip(&mut c);
+        let menu = |h: &Harness| {
+            let x = h.state.win(asks).expect("the password box");
+            PopupManager::popups_for_surface(x.wl_surface()).next().is_some()
+        };
+        let paste = |h: &mut Harness| {
+            h.key(KEY_LEFTCTRL, true);
+            h.tap_key(KEY_V);
+            h.key(KEY_LEFTCTRL, false);
+        };
+        h.state.focus_window(asks);
+        let end = Instant::now() + CEILING;
+        while c.side.source_sends.is_empty() || !menu(&h) {
+            assert!(Instant::now() < end, "it pastes and opens its menu within {CEILING:?}");
+            if c.side.source_sends.is_empty() {
+                paste(&mut h);
+            } else {
+                h.tap_key(KEY_COMPOSE);
+            }
+            h.settle(&p);
+            h.roundtrip(&mut c);
+        }
+        h.tap_key(KEY_ESC);
+        h.settle(&p);
+        c.side.source_sends.clear();
+
+        // In one turn, so the program hears the keys before it draws the box waiting.
+        h.from(InputSource::Physical, |s| {
+            s.focus_window(other.id);
+            s.focus_window(asks);
+            for (key, down) in [
+                (KEY_LEFTCTRL, true),
+                (KEY_V, true),
+                (KEY_V, false),
+                (KEY_LEFTCTRL, false),
+                (KEY_COMPOSE, true),
+                (KEY_COMPOSE, false),
+            ] {
+                s.handle_key((key + 8).into(), down, InputTime::now());
+            }
+        });
+        h.settle(&p);
+        h.roundtrip(&mut c);
+        h.settle(&p);
+        assert!(!menu(&h), "a menu");
+        assert!(c.side.source_sends.is_empty(), "a paste");
     }
 
     #[test]

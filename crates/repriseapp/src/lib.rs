@@ -72,6 +72,7 @@ pub mod resizeform;
 mod runloop;
 pub mod saveas;
 pub mod scan;
+pub mod sharelogin;
 mod shmpool;
 mod sizing;
 pub mod sound;

@@ -8,10 +8,22 @@ use reprisekit::access::Tree;
 use reprisekit::raster::Canvas;
 
 pub(crate) const FILE_BOX: WinId = WinId::named("reprise file dialog box");
+/// The password box of a share, a form that takes its events as a program's do.
+pub(crate) const LOGIN_BOX: WinId = WinId::named("reprise file dialog login");
 
-/// One of the two windows the boxes take.
+/// One of the windows the boxes take.
 pub(crate) fn owns(win: WinId) -> bool {
-    Asks::<()>::new(FILE_BOX).owns(win)
+    win == LOGIN_BOX || Asks::<()>::new(FILE_BOX).owns(win)
+}
+
+/// The host of the dialog that the password box in `win` is over; None for any other window.
+pub(crate) fn login<'a>(
+    app: &'a mut dyn App,
+    shown: &Option<(WinId, Child)>,
+    win: WinId,
+) -> Option<&'a mut crate::filedlg::Host> {
+    let owner = owner(shown, win).filter(|_| win == LOGIN_BOX)?;
+    Some(app.drop_file_dialog(owner)?.host)
 }
 
 /// The dialog the box in `win` is over: its host takes the box's events, draws and reader tree.
@@ -19,12 +31,24 @@ pub(crate) fn owner(shown: &Option<(WinId, Child)>, win: WinId) -> Option<WinId>
     shown.as_ref().filter(|_| owns(win)).map(|(o, _)| *o)
 }
 
-/// The box's window, and whether its icon changed.
+/// [`crate::Extended::takes_password`], the box over a file dialog included.
+pub(crate) fn takes_password(
+    app: &mut dyn App,
+    shown: &Option<(WinId, Child)>,
+    win: WinId,
+) -> bool {
+    match login(app, shown, win) {
+        Some(host) => host.login_form().is_some_and(|f| crate::keys::has_password_field(f)),
+        None => app.takes_password(win),
+    }
+}
+
+/// The box's window, and whether what it shows changed.
 pub(crate) fn follow(app: &mut dyn App, owner: WinId, ctx: &mut Ctx) -> (Option<Child>, bool) {
     let Some(f) = app.drop_file_dialog(owner) else {
         return (None, false);
     };
-    let changed = f.host.prime_box(&mut ctx.icons);
+    let changed = f.host.land_connection(ctx) | f.host.prime_box(&mut ctx.icons);
     (f.host.box_child(ctx), changed)
 }
 
@@ -80,7 +104,7 @@ impl Host {
         }
     }
 
-    /// After each event: notes the box up now, and redraws it when its icon changed.
+    /// After each event: notes the box up now, and redraws it when it changed.
     pub(crate) fn follow_file_box(&mut self, win: WinId) {
         let owner = self.file_box.as_ref().map_or(win, |(o, _)| *o);
         let (child, changed) = follow(&mut *self.app, owner, &mut self.ctx);
@@ -106,17 +130,23 @@ impl Host {
     }
 
     pub(crate) fn draw_file_box(app: &mut dyn App, owner: WinId, c: &mut Canvas, ctx: &Ctx) {
-        if let Some(f) = app.drop_file_dialog(owner)
-            && let Some(m) = f.host.asking()
-        {
+        let Some(f) = app.drop_file_dialog(owner) else {
+            return;
+        };
+        if let Some(form) = f.host.login_form() {
+            crate::oneshot::draw_form(c, form, ctx);
+        } else if let Some(m) = f.host.asking() {
             m.draw(c, &ctx.forms(), &ctx.text);
         }
     }
 
     pub(crate) fn access_file_box(app: &mut dyn App, owner: WinId, tree: &mut Tree, ctx: &Ctx) {
-        if let Some(f) = app.drop_file_dialog(owner)
-            && let Some(m) = f.host.asking()
-        {
+        let Some(f) = app.drop_file_dialog(owner) else {
+            return;
+        };
+        if let Some(form) = f.host.login_form() {
+            crate::oneshot::access_form(form, tree, &ctx.text, ctx.forms().fonts.size_px);
+        } else if let Some(m) = f.host.asking() {
             m.access(tree, &ctx.text, &ctx.forms());
         }
     }
