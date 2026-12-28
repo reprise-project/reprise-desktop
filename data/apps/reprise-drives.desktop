@@ -7,3 +7,4 @@ Icon=media-eject
 Categories=System;
 StartupWMClass=reprise.drives
 NoDisplay=true
+OnlyShowIn=reprise;
