@@ -47,41 +47,32 @@ impl Explorer {
         self.fill_node(vec![0], ctx);
     }
 
-    /// A selection on a row that went follows the place shown, and a pane scrolled past the
-    /// Favorites keeps its rows in view.
+    /// A selection on a row that went follows the place shown.
     pub(crate) fn refill_favorites(&mut self, ctx: &mut Ctx) {
         if self.tree.style != treeview::Style::Nav {
             return;
         }
         let on_a_row =
             (self.tree.selected.as_ref()).is_some_and(|s| foldertree::is_favorite(&self.tree, s));
-        let rows = |tree: &TreeView| {
-            (tree.node(&[0])).map_or(0, |n| n.children.len() * n.expanded as usize)
-        };
-        let before = rows(&self.tree);
         let (favorites, _) = self.nav_places();
         let world = self.tree_world();
-        foldertree::refill_favorites(
-            &mut self.tree,
-            &mut self.tree_places,
-            &mut ctx.icons,
-            favorites,
-            &world.drive_mounts,
-            (world.px, world.scale),
-            &world.specials,
-        );
-        // `top`, `hot`, `over` and `drop_hilight` count visible rows, which the Favorites lead.
-        if self.tree.top > before {
-            self.tree.top = (self.tree.top + rows(&self.tree)).saturating_sub(before);
-        }
-        if let Some(tl) = self.tree_layout(ctx) {
-            self.tree.clamp_top(&tl);
-        }
+        self.keep_view(true, ctx, |ex, ctx| {
+            foldertree::refill_favorites(
+                &mut ex.tree,
+                &mut ex.tree_places,
+                &mut ctx.icons,
+                favorites,
+                &world.drive_mounts,
+                (world.px, world.scale),
+                &world.specials,
+            );
+            if on_a_row && ex.tree.selected.as_deref() == Some(&[0]) {
+                let place = ex.place.clone();
+                ex.tree_follow(&place, ctx);
+            }
+        });
+        // They count visible rows, which the Favorites lead.
         (self.tree.hot, self.tree.drop_hilight, self.tree.over.row) = (None, None, None);
-        if on_a_row && self.tree.selected.as_deref() == Some(&[0]) {
-            let place = self.place.clone();
-            self.tree_follow(&place, ctx);
-        }
     }
 
     /// The navigation pane's Favorites and its groups, named. A bookmark's folder is listed whether
@@ -326,17 +317,13 @@ impl Explorer {
     /// on takes the tree there ([`Explorer::refollow`]).
     fn fill_read(&mut self, node: &NodeRef, kids: Kids, ctx: &mut Ctx) -> Option<Vec<usize>> {
         let path = self.node_path(node)?;
-        let art = foldertree::fill_with(
-            &mut self.tree,
-            &mut self.tree_places,
-            path.clone(),
-            kids,
-            &mut ctx.icons,
-        );
+        // The rows of a folder that the person just opened may push the pick out of view.
+        let opened = self.tree.node(&path).is_some_and(|n| n.expanded && n.children.is_empty());
+        let art = self.keep_view(!opened, ctx, |ex, ctx| {
+            let (tree, places) = (&mut ex.tree, &mut ex.tree_places);
+            foldertree::fill_with(tree, places, path.clone(), kids, &mut ctx.icons)
+        });
         self.note_art(&node.0, art);
-        if let Some(tl) = self.tree_layout(ctx) {
-            self.tree.clamp_top(&tl);
-        }
         if self.refollow && node.0 == Place::Computer && self.mount_listed() {
             self.refollow = false;
             let here = self.place.clone();
@@ -681,14 +668,12 @@ impl Explorer {
 
     /// The path of the node the walk stopped at unread.
     fn walk_to(&mut self, place: &Place, ctx: &mut Ctx) -> Option<Vec<usize>> {
-        let (tree, places, icons) = (&mut self.tree, &mut self.tree_places, &mut ctx.icons);
-        let (filled, unread) =
-            foldertree::follow_read(tree, places, place, &self.drive_mounts, icons, Vec::new());
+        let (filled, unread) = self.keep_view(true, ctx, |ex, ctx| {
+            let (tree, places, icons) = (&mut ex.tree, &mut ex.tree_places, &mut ctx.icons);
+            foldertree::follow_read(tree, places, place, &ex.drive_mounts, icons, Vec::new())
+        });
         for (p, art) in filled {
             self.note_art(&p, art);
-        }
-        if let Some(tl) = self.tree_layout(ctx) {
-            self.tree.follow(&tl);
         }
         if *place == self.place && self.mount_listed() {
             self.refollow = false;
@@ -736,6 +721,44 @@ impl Explorer {
         let frame = self.layout(ctx).tree?;
         let px = ctx.theme.fonts.size_px;
         Some(treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls()))
+    }
+
+    /// Runs `change`, which may give the tree other rows or a sideways bar. The first row shown
+    /// stays first; a new pick comes into view, and with `hold` one that was in view stays there.
+    fn keep_view<T>(
+        &mut self,
+        hold: bool,
+        ctx: &mut Ctx,
+        change: impl FnOnce(&mut Self, &mut Ctx) -> T,
+    ) -> T {
+        // By id, as a path changes when a folder appears above it. A gap row has none.
+        let ids = |tree: &TreeView| -> Vec<Option<u64>> {
+            tree.visible().iter().map(|r| tree.node(&r.path).map(|n| n.id)).collect()
+        };
+        let pick = |tree: &TreeView| tree.node(tree.selected.as_ref()?).map(|n| n.id);
+        let (rows, top, picked) = (ids(&self.tree), self.tree.top, pick(&self.tree));
+        let first = rows.iter().skip(top).enumerate().find_map(|(k, id)| Some((k, (*id)?)));
+        let held = hold
+            && picked.is_some()
+            && (self.tree_layout(ctx))
+                .is_some_and(|tl| rows.iter().skip(top).take(tl.rows).any(|id| *id == picked));
+
+        let done = change(self, ctx);
+
+        let rows = ids(&self.tree);
+        let row = |id: Option<u64>| rows.iter().position(|r| *r == id);
+        if let Some((k, at)) = first.and_then(|(k, id)| Some((k, row(Some(id))?))) {
+            self.tree.lift(at - k);
+        }
+        if let Some(tl) = self.tree_layout(ctx) {
+            if pick(&self.tree) != picked {
+                self.tree.follow(&tl);
+            } else if let Some(i) = row(picked).filter(|_| held) {
+                self.tree.select(i, &tl);
+            }
+            self.tree.clamp_top(&tl);
+        }
+        done
     }
 
     pub(crate) fn tree_into_view(&mut self, ctx: &Ctx) {
