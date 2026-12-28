@@ -151,8 +151,8 @@ fn chord(accel: &str) -> String {
     reprisekit::keycap::shown_chord(&out)
 }
 
-/// `action: chords` each, sorted, without those Reprise has already. Two of GNOME's keys for one
-/// action are one row.
+/// `action: chords` each, sorted, without those Reprise has already and those with no chord left.
+/// Two of GNOME's keys for one action are one row.
 fn shortcuts(keys: &HashMap<(String, String), Variant>) -> Vec<String> {
     fn accels(v: &Variant) -> Option<Vec<&str>> {
         let all = match v.str() {
@@ -161,9 +161,9 @@ fn shortcuts(keys: &HashMap<(String, String), Variant>) -> Vec<String> {
         };
         Some(all.into_iter().filter(|a| !a.is_empty()).collect())
     }
-    let chords = |set: &[&str]| match set {
-        [] => tr!("import-none"),
-        set => set.iter().map(|a| chord(a)).collect::<Vec<_>>().join(", "),
+    let chords = |set: &[&str]| {
+        let shown: Vec<String> = set.iter().map(|a| chord(a)).collect();
+        (!shown.is_empty()).then(|| shown.join(", "))
     };
     const CUSTOM: &str = "custom-keybindings";
     let get = |dir: &str, key: &str| keys.get(&(dir.to_string(), key.to_string()));
@@ -181,17 +181,13 @@ fn shortcuts(keys: &HashMap<(String, String), Variant>) -> Vec<String> {
     let changed = changed.into_iter().filter_map(|(action, keys)| {
         let here = |set: &Vec<&str>| !set.is_empty() && set.iter().all(|a| is_default(action, a));
         let name = action_name(keys.keys().next()?);
-        let (same, other): (Vec<_>, Vec<_>) = keys.into_values().partition(here);
-        if !same.is_empty() && other.iter().all(Vec::is_empty) {
-            return None;
-        }
         let mut set: Vec<&str> = Vec::new();
-        for accel in other.into_iter().flatten() {
+        for accel in keys.into_values().filter(|set| !here(set)).flatten() {
             if !set.contains(&accel) {
                 set.push(accel);
             }
         }
-        Some(format!("{name}: {}", chords(&set)))
+        Some(format!("{name}: {}", chords(&set)?))
     });
     // GNOME leaves a removed shortcut's folder behind, off this list.
     let custom = get(MEDIA_KEYS, CUSTOM).map(strs).unwrap_or_default();
@@ -201,7 +197,7 @@ fn shortcuts(keys: &HashMap<(String, String), Variant>) -> Vec<String> {
             let text = reprisefs::names::said_name(get(dir, key)?.str()?);
             Some(text).filter(|t| !t.trim().is_empty())
         };
-        let keys = chords(&accels(get(dir, "binding")?)?);
+        let keys = chords(&accels(get(dir, "binding")?)?)?;
         Some(match text("name").or_else(|| text("command")) {
             Some(name) => format!("{name}: {keys}"),
             None => keys,
