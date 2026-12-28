@@ -178,6 +178,39 @@ pub(crate) fn listed_ino(path: &Path) -> io::Result<Option<u64>> {
     Ok(in_other_case)
 }
 
+/// [`listed_ino`] of a file told as `ino`, asked anew where they differ: a file swapped on the
+/// server itself is listed with its old number until something in the folder changes from here.
+pub(crate) fn listed_now(path: &Path, ino: u64) -> io::Result<Option<u64>> {
+    match listed_ino(path)? {
+        Some(listed) if listed != ino => {
+            list_anew(path)?;
+            listed_ino(path)
+        }
+        listed => Ok(listed),
+    }
+}
+
+/// Makes and removes a file beside `path`, so that a share reads its folder from the server.
+pub(crate) fn list_anew(path: &Path) -> io::Result<()> {
+    let (_, made) = create_temp_beside(path, None)?;
+    if let Err(e) = std::fs::remove_file(&made) {
+        log::warn!("reprisefs: cannot remove {}: {e}", made.display());
+    }
+    Ok(())
+}
+
+/// The number that an SMB share lists `path` with, through links, where `there`, its `stat`, is of
+/// another file: the share tells an old one for the name while a program here has it open to read.
+pub fn listed_other(path: &Path, there: &std::fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    let path = std::fs::canonicalize(path).ok()?;
+    let (dir, _) = super::parent_and_name(&path).ok()?;
+    // A folder that takes no new file tells only what it has listed.
+    let listed = || listed_now(&path, there.ino()).or_else(|_| listed_ino(&path)).ok();
+    let listed = super::unfit::on_share(dir).then(listed)??;
+    listed.filter(|&listed| listed != there.ino())
+}
+
 /// [`sync_stat`] of `path` and of its folder, as NFS looks a name up again once it knows that the
 /// folder changed.
 fn sync_name(path: &Path, flags: libc::c_int) -> io::Result<()> {

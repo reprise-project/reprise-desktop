@@ -132,13 +132,48 @@ fn an_open_with_its_stat_tells_the_file_a_link_leads_to_and_the_link_where_nothi
 fn a_folder_lists_a_name_in_another_case_only_where_none_is_equal() {
     let t = tempfile::tempdir().unwrap();
     let ino = |path: &Path| fs::metadata(path).unwrap().ino();
-    let listed = |name: &str| super::listed_ino(&t.path().join(name)).unwrap();
+    let listed = |name: &str| super::fileio::listed_ino(&t.path().join(name)).unwrap();
     let old = t.file("Old.zip", "a");
     assert_eq!((listed("old.zip"), listed("other.zip")), (Some(ino(&old)), None));
     let equal = t.file("old.zip", "b");
     // One of the others comes first in the listing, whichever way it goes.
     t.file("OLD.zip", "c");
     assert_eq!(listed("old.zip"), Some(ino(&equal)));
+}
+
+#[test]
+fn an_smb_share_lists_the_file_that_another_computer_put_behind_one_open_here() {
+    for (share, open_here, saved, locked, told) in [
+        (Some(Share::Numbered), true, true, false, true),
+        (Some(Share::Numbered), true, true, true, true),
+        (Some(Share::Numbered), true, false, false, false),
+        (Some(Share::Unnumbered), true, true, false, false),
+        // It lists an old file until something changes in the folder from here.
+        (Some(Share::Stale(1)), false, false, false, false),
+        (None, true, true, false, false),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        let (file, link) = (t.file("share/a.txt", "old"), t.path().join("link"));
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let folder = file.parent().unwrap();
+        if let Some(share) = share {
+            on_share(folder, share);
+        }
+        let _viewer = open_here.then(|| fs::File::open(&file).unwrap());
+        if saved {
+            fs::rename(t.file("share/theirs", "new"), &file).unwrap();
+        }
+        fs::File::open(folder).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+        let theirs = fs::metadata(&file).unwrap().ino();
+        let mode = |mode| fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+        mode(if locked { 0o555 } else { 0o755 });
+        for path in [&file, &link] {
+            let there = stat_there(path).unwrap().unwrap();
+            let case = format!("{share:?} {open_here} {saved} {locked} {}", path.display());
+            assert_eq!(listed_other(path, &there), told.then_some(theirs), "{case}");
+        }
+        mode(0o755);
+    }
 }
 
 #[test]

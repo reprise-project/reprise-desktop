@@ -405,6 +405,7 @@ impl Origin {
                     mtime_nsec: nsec.parse().ok()?,
                     len: len.parse().ok()?,
                     ino: ino.parse().ok()?,
+                    listed: None,
                 };
                 // An older one has no length after the hash.
                 let held_len = held.get(1).and_then(|l| l.parse().ok());
@@ -561,7 +562,7 @@ mod tests {
 
     #[test]
     fn an_origin_reads_back_as_it_was_written_and_a_damaged_one_not_at_all() {
-        let file = Seen { mtime: -1, mtime_nsec: 5, len: 7, ino: u64::MAX };
+        let file = Seen { mtime: -1, mtime_nsec: 5, len: 7, ino: u64::MAX, listed: None };
         let hashed = Some(Held { len: 9, hash: u64::MAX });
         let stamps = [None, Some(None), Some(hashed)].map(|s| s.map(|bytes| Stamp { file, bytes }));
         for (row, stamp) in (0..ENCODINGS.len()).flat_map(|r| stamps.map(|s| (r, s))) {

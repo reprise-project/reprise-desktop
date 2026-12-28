@@ -1521,7 +1521,7 @@ fn replace(
         Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS)) => {
             // Where a program here has the old zip open, both the open and an old listing tell that.
             if crate::ops::unfit::on_share(std::fs::File::open(&tmp.0).map_err(io)?) {
-                list_anew(zip).map_err(io)?;
+                crate::ops::list_anew(zip).map_err(io)?;
             }
             unchanged(&find_zip(zip, m, false).map_err(io)?.1)?;
             let put = crate::ops::rename_over(&tmp.0, zip);
@@ -1825,26 +1825,13 @@ fn open_zip(zip: &Path) -> std::io::Result<(std::fs::File, std::fs::Metadata)> {
     // The open tells an old file while any program here has that one open to read.
     if crate::ops::unfit::on_share(&file) {
         let changed = || tr!("archive-update-changed");
-        let listed = match crate::ops::listed_ino(zip)? {
-            Some(ino) if ino != meta.ino() => {
-                list_anew(zip)?;
-                crate::ops::listed_ino(zip)?
-            }
-            listed => listed,
-        };
-        match listed {
+        match crate::ops::listed_now(zip, meta.ino())? {
             Some(ino) if ino == meta.ino() => {}
             Some(_) => return Err(Error::other(changed())),
             None => return Err(Error::new(ErrorKind::NotFound, changed())),
         }
     }
     Ok((file, meta))
-}
-
-/// Makes and removes a file beside `zip`. Until something in its folder changes from here, an SMB
-/// share lists a zip that was swapped on the server itself with its old number, for minutes.
-fn list_anew(zip: &Path) -> std::io::Result<()> {
-    crate::ops::create_temp_ending(zip, None, TEMP_SUFFIX).map(|(_, made)| drop(Temp(made)))
 }
 
 /// The temp file a rewrite writes, removed unless it was renamed over the zip; once swapped with

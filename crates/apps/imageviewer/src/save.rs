@@ -205,6 +205,13 @@ fn there(path: &Path) -> Result<Option<Metadata>, String> {
     reprisefs::ops::stat_there(path).map_err(|e| reprisefs::ops::save_why(path, &e))
 }
 
+/// Whether the picture's file is another by now than the one shown, which held `from.fingerprint`:
+/// `there` is its `stat` and `bytes` what it reads as.
+fn other(from: &Shown, there: Option<&Metadata>, bytes: &[u8]) -> bool {
+    fingerprint(bytes) != from.fingerprint
+        || there.is_some_and(|there| reprisefs::ops::listed_other(&from.path, there).is_some())
+}
+
 /// False when something else than `there` has the name by now, which stays.
 fn write(to: &Path, there: Option<&Metadata>, bytes: &[u8]) -> Result<bool, String> {
     match reprisefs::ops::write_document(to, there, bytes) {
@@ -233,7 +240,7 @@ fn save_copy(
     };
     let changed = (file.as_ref()).is_some_and(|bytes| fingerprint(bytes) != from.fingerprint);
     let over_changed = || Err(tr!("over-changed", name = reprisefs::bincap::label(&from.path)));
-    if changed && over {
+    if over && file.as_ref().is_some_and(|bytes| other(from, there.as_ref(), bytes)) {
         return over_changed();
     }
     // Only the screen still holds a picture turned, cropped or resized there.
@@ -296,7 +303,7 @@ fn save_copy(
 fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
     let there = there(&from.path)?;
     let file = read(&from.path).map_err(|e| reprisekit::ioerr::why_ended(&e))?;
-    if fingerprint(&file) != from.fingerprint {
+    if other(from, there.as_ref(), &file) {
         return Ok(Saved::Changed);
     }
     let bytes = orient::turned_jpeg(&file, by)
@@ -316,7 +323,7 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
 fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
     let there = there(&from.path)?;
     let file = read(&from.path).map_err(|e| reprisekit::ioerr::why_ended(&e))?;
-    if fingerprint(&file) != from.fingerprint {
+    if other(from, there.as_ref(), &file) {
         return Ok(Saved::Changed);
     }
     let bytes = pngturn::turned_png(&file, from.by, encode).map_err(|stuck| match stuck {

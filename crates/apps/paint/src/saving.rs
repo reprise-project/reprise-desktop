@@ -153,7 +153,7 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
         return Found::Loses(loss);
     }
     let away = || l.beside.as_deref().is_some_and(|folder| !reprisefs::recovery::private(folder));
-    match there.as_ref().map(Seen::of) {
+    match there.as_ref().map(|there| Seen::there(path, there)) {
         // Its encrypted drive went and may have left a folder on plain storage.
         None if over && away() => return Found::Failed(reprisekit::kit_tr!("folder-away")),
         Some(now) if over && !l.stamp.is_some_and(|s| s.holds(path, now)) => {
@@ -174,7 +174,7 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
         Err(e) if e.kind() == ErrorKind::WouldBlock => {
             let now = reprisefs::ops::stat_there(path).ok().flatten().or(there);
             return match now.filter(|_| over) {
-                Some(now) => Found::Changed(Seen::of(&now)),
+                Some(now) => Found::Changed(Seen::there(path, &now)),
                 None => Found::Taken,
             };
         }

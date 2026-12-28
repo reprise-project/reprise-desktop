@@ -262,11 +262,10 @@ impl Notepad {
             Found::Changed(None) => return self.saveas_look(path, format, None, true),
             Found::Taken | Found::Changed(Some(_)) => self.ask_overwrite(path),
             Found::Cancelled => {}
-            Found::Clear(there) if self.paged.is_some() => {
+            Found::Clear(there, _) if self.paged.is_some() => {
                 return self.saveas_paged(path, there).unwrap_or_else(Reply::redraw_all);
             }
-            Found::Clear(there) => {
-                let seen = there.as_ref().map(Seen::of);
+            Found::Clear(_, seen) => {
                 let b = self.unheld_box(&path, format);
                 self.asks.ask_over(SAVEAS, b, Ask::Unheld(Some((path, seen))));
             }
