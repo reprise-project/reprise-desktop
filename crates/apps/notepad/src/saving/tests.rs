@@ -3,6 +3,7 @@ use crate::pending::{Pending, PendingAction};
 use crate::tests::{ready_box, test_ctx};
 use repriseapp::filedlg::Driven;
 use repriseapp::{App, Event, Extended, KeyInput, MAIN};
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::multiedit::MultiEdit;
 use std::sync::mpsc::{Receiver, Sender};
 
@@ -209,8 +210,7 @@ fn save_as_over_another_file_then_yes_then_cancel_leaves_it_untouched() {
 #[test]
 fn save_as_over_the_own_name_asks_about_each_file_that_another_program_puts_there() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("a.txt");
-    std::fs::write(&path, "old").expect("write");
+    let path = tmp.file("a.txt", "old");
     let mut np = Notepad::new(Some(path.clone()));
     np.event(MAIN, letter("x"), &mut test_ctx());
     np.saveas_dialog();
