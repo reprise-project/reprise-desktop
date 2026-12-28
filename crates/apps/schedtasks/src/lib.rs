@@ -612,6 +612,9 @@ impl SchedTasks {
     }
 
     fn wake(&mut self) -> Reply {
+        if let Some(d) = &mut self.new_task {
+            d.woke();
+        }
         let updates: Vec<Update> = match &self.bus {
             Some(bus) => bus.updates.try_iter().collect(),
             None => Vec::new(),

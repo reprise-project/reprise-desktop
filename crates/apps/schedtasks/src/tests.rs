@@ -894,6 +894,36 @@ fn new_task_and_edit_refuse_the_names_of_the_tasks_listed() {
 }
 
 #[test]
+fn a_program_on_a_share_that_does_not_answer_greys_create_until_it_does() {
+    use reprisekit::controls::form::Event::Changed;
+    if !reprisebus::testsession::alone_with_mounts() {
+        return;
+    }
+    let share = tempfile::tempdir().unwrap();
+    let mut w = window();
+    w.app.act(Act::New);
+    let typed = |w: &mut Window, id, text: &str| {
+        let d = w.app.new_task.as_mut().unwrap();
+        d.form.show_edit_text(id, text);
+        d.event(Changed(id));
+        (d.form.label(newtask::HINT).unwrap().to_string(), d.form.enabled(newtask::CREATE))
+    };
+    let silent = ("The location is not responding.".to_string(), Some(false));
+    let run = share.path().join("run.sh").to_string_lossy().into_owned();
+    typed(&mut w, newtask::NAME, "Back up");
+    let stopped = reprisebus::testsession::StoppedMount::over(share.path());
+    assert_eq!(typed(&mut w, newtask::PROGRAM, &run), silent);
+    assert_eq!(typed(&mut w, newtask::PROGRAM, "/bin/sh"), (String::new(), Some(true)));
+    assert_eq!(typed(&mut w, newtask::PROGRAM, &run), silent);
+    drop(stopped);
+    reprisebus::testbus::until("the share answers", || {
+        w.app.event(MAIN, Event::Wake, &mut ctx());
+        let form = &w.app.new_task.as_ref().unwrap().form;
+        form.label(newtask::HINT).is_some_and(|hint| hint.contains("run.sh"))
+    });
+}
+
+#[test]
 fn edit_on_files_changed_by_hand_says_so() {
     let mut w = window();
     w.tell(Update::Tasks(Ok(vec![made()])));
@@ -947,7 +977,7 @@ fn a_task_sent_keeps_its_box_with_ok_greyed_until_the_answer() {
 
         w.tell(Update::Refused(cmd.clone(), why()));
         assert!(ok(&w));
-        assert_eq!(w.app.new_task.as_ref().unwrap().task(), Ok(task("Back up 2")), "as typed");
+        assert_eq!(w.app.new_task.as_mut().unwrap().task(), Ok(task("Back up 2")), "as typed");
         assert_eq!(w.app.parent(w.app.note.win().unwrap()), Some(NEW_TASK));
 
         w.app.note.close();
