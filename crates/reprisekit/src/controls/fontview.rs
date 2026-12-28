@@ -91,8 +91,8 @@ impl Install {
     }
 }
 
-/// `faces` is empty for a file that is no font. Remove starts with no focus, so an Enter meant for
-/// something else leaves the font alone.
+/// `faces` is empty for no font, or with [`Install::Failed`] for an unread file. Remove starts with
+/// no focus, so an Enter meant for something else leaves the font alone.
 pub fn form(faces: &[FaceNames], picked: usize, install: &Install) -> Form {
     let installs = install.installs() && !faces.is_empty();
     let mut items = vec![Item::button(
@@ -133,7 +133,13 @@ pub fn form(faces: &[FaceNames], picked: usize, install: &Install) -> Form {
             items.push(line(COPYRIGHT, 2, f.copyright.clone()));
             items.extend(install.note().map(|note| line(NOTE, 3, note)));
         }
-        None => items.push(line(NAME, 0, tr!("fontview-this-file-is-not-a-font"))),
+        None => {
+            let why = match install {
+                Install::Failed(why) => why.clone(),
+                _ => tr!("fontview-this-file-is-not-a-font"),
+            };
+            items.push(line(NAME, 0, why));
+        }
     }
     let mut f = Form::new(items);
     if install.removes() {
