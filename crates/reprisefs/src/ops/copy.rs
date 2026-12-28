@@ -407,7 +407,14 @@ fn copy_entries(
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
                 Err(e) => e,
             };
-            match crate::progress::entry_failed(&from_path, e, before) {
+            // A Retry of the entry would go on in the folders held on a drive that was pulled: the
+            // copy fails whole, and its Retry starts on the drive that is there then.
+            let away = |at| crate::places::drive_away(at).is_some();
+            let answer = match away(from.path) || away(to.path) {
+                true => Err(e),
+                false => crate::progress::entry_failed(&from_path, e, before),
+            };
+            match answer {
                 Err(e) => {
                     let e = super::unfit::met(e, os, to.path);
                     return Err(in_tree(os.as_ref(), e));
