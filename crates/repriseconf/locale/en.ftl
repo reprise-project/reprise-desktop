@@ -76,6 +76,7 @@ keybind-startmenu = Start menu
 keybind-run = Run
 keybind-task-manager = Task Manager
 keybind-terminal = Terminal
+keybind-browser = Web Browser
 keybind-explorer = Explorer
 keybind-settings = Reprise Settings
 keybind-taskbar-item-1 = Taskbar button 1

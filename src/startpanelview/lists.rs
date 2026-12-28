@@ -12,9 +12,6 @@ use crate::raster::Canvas;
 
 use super::PICTURE;
 
-/// Its default program is the browser the pinned rows start with.
-const BROWSER_TYPE: &str = "x-scheme-handler/http";
-
 pub(super) fn tree_rows(groups: &[Group]) -> (Vec<TreeRow>, Vec<Option<usize>>) {
     let mut rows = Vec::new();
     let mut map = Vec::new();
@@ -236,7 +233,8 @@ impl State {
         let Some(scale) = self.start_panel_scale() else {
             return;
         };
-        let browser = (self.mime_lists.get()).default_app(BROWSER_TYPE, &self.app_index);
+        let browser =
+            (self.mime_lists.get()).default_app(crate::mimelists::BROWSER_TYPE, &self.app_index);
         self.launches.browser =
             browser.map(|i| &self.app_index[i]).filter(|a| a.shown).map(|a| a.id.clone());
         let State {
