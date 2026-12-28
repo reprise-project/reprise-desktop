@@ -818,7 +818,7 @@ fn draw_tile(c: &mut Canvas, m: &Logon, sc: &Scheme, i: usize, r: Rect, k: Lines
     if c.reaches(f) {
         let n = (PICTURE * s) as u32;
         let stock;
-        let picture = match &user.picture {
+        let picture = match user.picture.as_deref() {
             Some(p) => p,
             None => {
                 stock = userpic::draw(userpic::ALL[user.stock % userpic::ALL.len()], n);

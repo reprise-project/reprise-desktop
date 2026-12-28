@@ -594,7 +594,7 @@ fn shown_at(interface: repriselogin::Interface, w: i32, h: i32, scale: f64) -> (
     hn.state.update_layout();
     let g = hn.state.greeter.login.as_mut().unwrap();
     for (i, u) in g.view.model.users.iter_mut().enumerate() {
-        u.picture = Some(userpic::draw(userpic::ALL[i], userpic::SAVED_PX));
+        u.picture = Some(Arc::new(userpic::draw(userpic::ALL[i], userpic::SAVED_PX)));
     }
     redraw(&mut hn.state);
     (hn, d)

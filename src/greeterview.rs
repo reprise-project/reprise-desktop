@@ -1,6 +1,8 @@
 //! The login screen. Under `Host::Greeter` every key and press no open dialog or menu takes comes
 //! here, ahead of the binds (`keyroute`).
 
+use std::sync::Arc;
+
 use reprisekit::controls::easeofaccess::{self, Fields};
 use reprisekit::interface::Interface;
 use reprisekit::kit_tr;
@@ -73,8 +75,7 @@ fn user_note(note: Note) -> UserNote {
     }
 }
 
-/// At most [`USER_PICTURE`](crate::logonview::USER_PICTURE) a side: the screen copies and compares
-/// its model on every key.
+/// At most [`USER_PICTURE`](crate::logonview::USER_PICTURE) a side.
 fn user_picture(path: &std::path::Path) -> Option<reprisekit::raster::Canvas> {
     use crate::startpanelview::picture::{decode_picture, picture_at, read_picture};
     let bytes = read_picture(path)?;
@@ -102,7 +103,8 @@ fn logon_users(users: &[UserEntry], interface: Interface) -> Vec<LogonUser> {
             name: u.name.clone(),
             real_name: u.real_name.clone(),
             picture: (u.picture.as_deref().filter(|_| interface != Interface::Classic))
-                .and_then(user_picture),
+                .and_then(user_picture)
+                .map(Arc::new),
             note: u.note.map(user_note),
             stock: stock.of(&u.name),
         })
@@ -116,7 +118,7 @@ pub fn setup(state: &mut State, g: Greeting) {
         view: LogonView::new(model, state.compose.as_ref().map(Compose::over)),
         conv: Conversation::default(),
         started: false,
-        users: if g.show_users { g.users } else { Vec::new() },
+        users: g.users,
         worn,
     });
     refit(state);
@@ -133,11 +135,7 @@ fn screen(g: &Greeting, interface: Interface) -> Logon {
     model.ease_of_access = true;
     let last = g.recent_user.as_ref().or(g.last_user.as_ref());
     let another_in = (g.users.iter()).any(|u| u.note.is_some() && Some(&u.name) != last);
-    if interface == Interface::Glass
-        && g.show_users
-        && another_in
-        && g.notice != Some(Notice::SessionEndedEarly)
-    {
+    if interface == Interface::Glass && another_in && g.notice != Some(Notice::SessionEndedEarly) {
         model.pick_user(g.last_user.as_deref());
     }
     if g.notice == Some(Notice::SessionEndedEarly) {
@@ -206,11 +204,11 @@ fn rewear(state: &mut State, fresh: &Greeting) -> bool {
     let Some(g) = state.greeter.login.as_mut() else {
         return false;
     };
+    g.users.clone_from(&fresh.users);
     let afresh = g.view.model.interface != worn.0;
     let cancel = if afresh {
         let last_user = picked(&g.view.model).or_else(|| fresh.last_user.clone());
         g.view.model = screen(&Greeting { last_user, ..fresh.clone() }, worn.0);
-        g.users = if fresh.show_users { fresh.users.clone() } else { Vec::new() };
         g.conv.cancel()
     } else {
         g.view.model.over_picture = crate::greeter::background(fresh).is_some();
@@ -239,7 +237,7 @@ fn picked(m: &Logon) -> Option<String> {
 /// A later Greeting: the list, the tiles' notes and the notice follow it in place, and Switch
 /// User's opens on the tiles or an empty name.
 fn catch_up(g: &mut Greeter, fresh: &Greeting) -> Option<LogonAction> {
-    g.users = if fresh.show_users { fresh.users.clone() } else { Vec::new() };
+    g.users.clone_from(&fresh.users);
     let cancel = follow_users(g);
     for u in &mut g.view.model.users {
         let note = fresh.users.iter().find(|f| f.name == u.name).and_then(|f| f.note);

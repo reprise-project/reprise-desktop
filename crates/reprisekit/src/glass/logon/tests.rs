@@ -5,6 +5,7 @@ use crate::logon::tests::{LockState, assert_whole, remote_since};
 use crate::logon::{LogonKey, LogonUser, Part, PowerAction, UserNote, hit};
 use crate::pointer::Interaction;
 use crate::textedit::Preedit;
+use std::sync::Arc;
 
 const OUTPUT: Rect = Rect::new(0, 0, 1024, 768);
 
@@ -15,7 +16,7 @@ fn users(n: usize) -> Vec<LogonUser> {
         .map(|i| LogonUser {
             name: format!("user{i}"),
             real_name: if i == 0 { "Alice Liddell".into() } else { String::new() },
-            picture: (i == 0).then(|| userpic::draw(userpic::ALL[3], 128)),
+            picture: (i == 0).then(|| Arc::new(userpic::draw(userpic::ALL[3], 128))),
             note: (i == 1).then_some(UserNote::LoggedOn),
             stock: i,
         })

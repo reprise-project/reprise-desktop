@@ -11,6 +11,7 @@ use crate::raster::{Canvas, Rect};
 use crate::selection::scroll_into_view;
 use crate::text::{TextRenderer, access_key, split_mnemonic};
 use crate::textedit::{EditKey, Limit, TextEdit};
+use std::sync::Arc;
 
 pub mod media;
 mod motion;
@@ -20,7 +21,8 @@ pub use motion::{Change, Motion, Moves, Plan, Slice, Window};
 pub struct LogonUser {
     pub name: String,
     pub real_name: String,
-    pub picture: Option<Canvas>,
+    /// The host copies and compares the model on every key.
+    pub picture: Option<Arc<Canvas>>,
     pub note: Option<UserNote>,
     /// An index into `art::userpic::ALL`: what Blue shows without `picture`.
     pub stock: usize,
