@@ -225,7 +225,7 @@ pub enum Reason {
     RotateAll(String),
     /// Items a change of everything inside a folder left with the rights they had.
     Allow(String),
-    /// What a put or an extraction left unfinished and could not remove.
+    /// What a job left unfinished and could not remove.
     Unfinished {
         hidden: bool,
     },
@@ -453,8 +453,8 @@ impl Told {
         self.items.add(reason, name.to_string(), || line);
     }
 
-    /// Takes in what a put ([`crate::jobs::PutEvent::Unfinished`]) or an extraction
-    /// ([`crate::extract::ArchiveEvent::Unfinished`]) left unfinished.
+    /// Takes in what a job left unfinished ([`crate::jobs::PutEvent::Unfinished`],
+    /// [`crate::extract::ArchiveEvent::Unfinished`]).
     pub fn unfinished(&mut self, paths: &[PathBuf]) {
         for path in paths {
             let hidden = crate::hidden::is_hidden(path);

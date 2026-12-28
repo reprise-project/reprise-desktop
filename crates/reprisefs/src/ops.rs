@@ -61,7 +61,7 @@ pub(crate) use mounts::{
 };
 #[cfg(test)]
 pub(crate) use parts::own as own_part;
-pub(crate) use parts::{Part, collect_left, made_at_once, note_left, settle_left};
+pub(crate) use parts::{Part, collect_left, made_at_once, note_left, remove_made, settle_left};
 pub(crate) use program::{close_written, full_in, is_full, read_back, sync_written, written};
 pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;
@@ -76,7 +76,7 @@ pub use put::{
 pub(crate) use put::{
     Landing, Unlanded, born_at, exchange, go_on, land_part, make_room, merge_back, merge_clashes,
     merge_restoring, put_in_until, put_restored, refuse_stuck_move, remove_moved, sync_each,
-    sync_landed, unsupported,
+    sync_landed, unjournalled, unsupported,
 };
 
 use reprisekit::tr;

@@ -263,7 +263,7 @@ pub enum ArchiveEvent {
     Unsure {
         paths: Vec<PathBuf>,
     },
-    /// Folders that failed tries left on a drive that was pulled out. Comes last.
+    /// What failed tries left on a drive that was pulled out. Comes last.
     Unfinished {
         paths: Vec<PathBuf>,
     },
@@ -476,8 +476,19 @@ impl ArchiveJob {
         let (tx, events) = mpsc::channel();
         let m = meter.clone();
         let failed = tx.clone();
+        #[cfg(test)]
+        let fs = crate::ops::FS_TYPE.get();
         let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
+            #[cfg(test)]
+            crate::ops::FS_TYPE.set(fs);
+            crate::ops::collect_left();
             body(&m, &|ev| {
+                if matches!(ev, ArchiveEvent::Finished) {
+                    let paths = crate::ops::settle_left(&m.cancel);
+                    if !paths.is_empty() {
+                        let _ = tx.send(ArchiveEvent::Unfinished { paths });
+                    }
+                }
                 let sent = tx.send(ev).is_ok();
                 wake();
                 sent

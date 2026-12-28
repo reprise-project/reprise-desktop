@@ -1305,8 +1305,9 @@ fn rewrite_watched(
     let rules = edit.rules(in_zip)?;
     let copy = edit.back.as_ref().map(|(copy, _, _)| copy.as_path());
     sweep_temps(dir, zip, stale);
+    let mount = crate::ops::mounted(dir);
     let (out, tmp) = temp_beside(zip, &before).map_err(io)?;
-    let tmp = Temp(tmp);
+    let tmp = Temp(tmp, mount);
     if forced.is_none() {
         watch.reset(Duration::from_secs(2 * budget));
     }
@@ -1723,11 +1724,8 @@ fn temp_beside(zip: &Path, before: &std::fs::Metadata) -> std::io::Result<(Locke
     }
 }
 
-/// Clears away what rewrites left in the folder `dir` of `zip` as their process died or the drive
-/// went away: this user's `.<name>.<tag>.zipwrite` files, of `zip` (its name cut as a long one is in
-/// its temp names) or of any `.zip`, that no rewrite holds locked and nothing wrote to for `stale`.
-/// A whole zip may be the only copy of its changes, so it gets a free name anyone sees, and stays
-/// where that or reading it fails; one cut short is removed.
+/// Removes what killed rewrites left in the folder `dir` of `zip`, untouched for `stale`. A whole
+/// zip, perhaps the only copy of its changes, gets a free name; without a journal a cut one stays.
 fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
     let own = (zip.file_name())
         .map(|n| crate::ops::temp_part(&n.to_string_lossy(), TEMP_SUFFIX).to_owned());
@@ -1739,7 +1737,7 @@ fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
             false => dir.join(&left.of),
         };
         let whole = archive::zip_whole(&left.file);
-        if !left.is_there() {
+        if !left.is_there() || matches!(whole, Ok(false)) && crate::ops::unjournalled(dir) {
             continue;
         }
         let path = &left.path;
@@ -1835,14 +1833,12 @@ fn open_zip(zip: &Path) -> std::io::Result<(std::fs::File, std::fs::Metadata)> {
 }
 
 /// The temp file a rewrite writes, removed unless it was renamed over the zip; once swapped with
-/// the zip, the old zip.
-struct Temp(PathBuf);
+/// the zip, the old zip. The second is the [`crate::ops::mounted`] it was made under.
+struct Temp(PathBuf, Option<String>);
 
 impl Drop for Temp {
     fn drop(&mut self) {
-        if let Err(e) = std::fs::remove_file(&self.0) {
-            log::warn!("reprisefs: cannot remove {}: {e}", self.0.display());
-        }
+        crate::ops::remove_made(&self.0, self.1.as_deref());
     }
 }
 
@@ -3414,7 +3410,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let zip = t.file("a.zip", "ours");
         let tmp = t.file(".a.zip.0123456789abcdef.zipwrite", "theirs");
-        let why = kept_apart(Temp(tmp.clone()), &zip);
+        let why = kept_apart(Temp(tmp.clone(), None), &zip);
         assert!(why.ends_with("was kept as a (2).zip."), "{why}");
         assert!(!tmp.exists());
         sweep_temps(t.path(), &zip, Duration::ZERO);
@@ -3431,6 +3427,10 @@ mod tests {
         let (f, left) = crate::ops::create_temp_ending(&long, None, TEMP_SUFFIX).unwrap();
         f.set_modified(std::time::SystemTime::now() - Duration::from_secs(60)).unwrap();
         drop(f);
+        crate::ops::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+        sweep_temps(long.parent().unwrap(), &long, Duration::from_secs(1));
+        crate::ops::FS_TYPE.set(None);
+        assert!(left.exists(), "a drive without a journal keeps it");
         sweep_temps(long.parent().unwrap(), &long, Duration::from_secs(1));
         assert!(!left.exists(), "{}", left.display());
         assert_eq!(held(&long), ["a.txt", "b.txt"]);
@@ -3494,6 +3494,40 @@ mod tests {
         let out = paste(&zip, &["b.txt"]);
         assert_eq!(out.err(), Some(tr!("archive-update-mismatch")));
         assert_eq!(std::fs::read(&zip).unwrap(), old);
+    }
+
+    #[test]
+    fn a_half_rewrite_stays_and_is_named_once_its_drive_without_a_journal_was_unplugged() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let stick = crate::testfs::stick();
+        let zip = stick.file("a.zip", EMPTY_ZIP);
+        stick.file("src/b.txt", "b");
+        let half = |dir: &Path| {
+            let mut all = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
+            all.find(|p| p.to_string_lossy().ends_with(TEMP_SUFFIX))
+        };
+        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
+        for (fs, replug) in [(fat, false), (None, true), (fat, true)] {
+            let at = stick.clone();
+            let _hook = hook(&zip, move |hook| {
+                if hook == Hook::Written {
+                    std::fs::write(half(&at).expect("the temp file"), "half").unwrap();
+                    if replug {
+                        crate::testfs::replug();
+                    }
+                }
+            });
+            crate::ops::collect_left();
+            crate::ops::FS_TYPE.set(fs);
+            let out = paste(&zip, &["b.txt"]);
+            let named = crate::ops::settle_left(&Default::default());
+            crate::ops::FS_TYPE.set(None);
+            assert!(out.is_err());
+            assert_eq!(half(&stick).is_some(), fs == fat && replug, "{fs:?} {replug}");
+            assert_eq!(named, Vec::from_iter(half(&stick)), "{fs:?} {replug}");
+        }
     }
 
     /// Every entry `zip` holds by its central directory: path, folder, CRC-32 and size.

@@ -149,12 +149,26 @@ pub(crate) fn note_left(dir: &Path) {
         let Some(left) = left else { return };
         for path in names.filter(|n| own.is_some() && owner(n) == own).map(|n| dir.join(n)) {
             if left.iter().all(|part| part.shown != path) {
-                let mut part = Part::at(path, None);
-                part.mount = Some(String::new());
-                left.push(part);
+                left.push(Part::unplugged(path));
             }
         }
     });
+}
+
+/// Removes the file `path` that this thread's job made under the mount `was` ([`mounted`]). Once
+/// its drive was unplugged it stays, for [`settle_left`] to name.
+pub(crate) fn remove_made(path: &Path, was: Option<&str>) {
+    let stays = match out_since(path.parent().unwrap_or(Path::new(".")), was) {
+        true => {
+            let part = Part::unplugged(path.to_path_buf());
+            LEFT.with_borrow_mut(|left| left.as_mut().map(|left| left.push(part)))
+                .ok_or_else(|| std::io::Error::other("its drive was unplugged"))
+        }
+        false => std::fs::remove_file(path),
+    };
+    if let Err(e) = stays {
+        log::warn!("reprisefs: cannot remove {}: {e}", path.display());
+    }
 }
 
 /// Tries the parts [`collect_left`] kept again, now that the put ends, and returns the paths of those
@@ -192,6 +206,13 @@ impl Part {
             log::warn!("reprisefs: cannot record {}: {e}", r.display());
         }
         Some(Part::at(path, record.filter(|_| matches!(recorded, Some(Ok(true))))))
+    }
+
+    /// An entry at `path` from before its drive was unplugged.
+    fn unplugged(path: PathBuf) -> Part {
+        let mut part = Part::at(path, None);
+        part.mount = Some(String::new());
+        part
     }
 
     fn at(path: PathBuf, record: Option<PathBuf>) -> Part {

@@ -473,7 +473,8 @@ left-out-kept-many = { $count } items (the ones there have changed since you wer
 left-out-failed-many = { $count } items: { $why }
 left-out-linked-many = { $count } items (they were moved, but they also stay where they were)
 left-out-unfinished-many = { $count } items (unfinished copies are left there: { $why })
-# A copy or an extraction whose drive or server went away before what it had written could be removed.
+# A copy, an extraction or a zip whose drive or server went away before what was written of it could
+# be removed.
 # $path is the item left there. $hidden is "no" for the folder that Extract All... made.
 unfinished-copy-title = Unfinished Copy Left Behind
 unfinished-copy =
