@@ -37,15 +37,16 @@ pub(crate) use fileio::{
     EUID, MODE_FAILS, OnAGadget, REFILL_FAILS, RENAME_FAILS, SSHFS, TIMES_FAIL,
 };
 pub(crate) use fileio::{
-    clear_stale_temps, create_temp_ending, gadget_folder, gvfs_root, left_temps, listed_ino,
-    on_a_drive, on_a_gadget, open_now, open_regular_nofollow_as, read_held, rename_over, stat_now,
-    take_mode, take_undated, temp_part,
+    clear_stale_temps, create_temp_ending, gadget_folder, gvfs_root, left_temps, list_anew,
+    listed_now, on_a_drive, on_a_gadget, open_now, open_regular_nofollow_as, read_held,
+    rename_over, stat_now, take_mode, take_undated, temp_part,
 };
 pub use fileio::{
-    copy_xattrs, create_temp_beside, is_read_only, locked_edit, locked_with, open_regular,
-    open_regular_nofollow, open_regular_stat, read_opened, read_regular, read_regular_nofollow,
-    real_path, save_why, stat_there, umask, write_atomic, write_beside, write_document,
-    write_document_making_folders, write_document_with, write_private, write_refused,
+    copy_xattrs, create_temp_beside, is_read_only, listed_other, locked_edit, locked_with,
+    open_regular, open_regular_nofollow, open_regular_stat, read_opened, read_regular,
+    read_regular_nofollow, real_path, save_why, stat_there, umask, write_atomic, write_beside,
+    write_document, write_document_making_folders, write_document_with, write_private,
+    write_refused,
 };
 pub(crate) use fileio::{mount_of, write_beside_open};
 pub(crate) use left::ByReason;

@@ -89,7 +89,8 @@ impl Notepad {
         match found {
             Found::Changed(seen) => {
                 let mut b = self.changed_box(seen.is_none());
-                if seen.is_some() {
+                // While a program here has the old file open, a share shows only that one's text.
+                if seen.is_some_and(|seen| seen.listed.is_none()) {
                     b.fields.buttons.push(tr!("show-other-text"));
                 }
                 self.ask(b, Ask::Changed(seen));
@@ -104,7 +105,7 @@ impl Notepad {
                 false
             }
             Found::Recovery | Found::Taken | Found::Cancelled => false,
-            Found::Clear(_) => self.save_held(&p, format),
+            Found::Clear(..) => self.save_held(&p, format),
             Found::Written(stamp, beside) => {
                 self.beside = beside;
                 self.format = format;

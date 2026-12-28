@@ -64,7 +64,7 @@ pub(crate) enum Found {
     Taken,
     /// No look stopped it and it had nothing to write. The file as it was then, None when there was
     /// none.
-    Clear(Option<Metadata>),
+    Clear(Option<Metadata>, Option<Seen>),
     /// Before it wrote.
     Cancelled,
     /// With what [`reprisefs::recovery::beside`] says of the file.
@@ -102,7 +102,7 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
         Ok(there) => there,
         Err(e) => return Found::Failed(unsaved(p, &e)),
     };
-    let now = there.as_ref().map(Seen::of);
+    let now = there.as_ref().map(|there| Seen::there(p, there));
     if let Some(stamp) = l.unchanged.filter(|_| now.is_some() || !l.into_zip) {
         // No program changed it: the drive went, which may leave its folder on plain storage.
         let away = || match (&l.beside, p.parent()) {
@@ -149,7 +149,7 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
         return Found::Taken;
     }
     let Some(bytes) = l.bytes else {
-        return Found::Clear(there);
+        return Found::Clear(there, now);
     };
     if (step.compare_exchange(WAITING, WRITING, Ordering::AcqRel, Ordering::Acquire)).is_err() {
         return Found::Cancelled;
@@ -164,7 +164,7 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
             let there = reprisefs::ops::stat_there(p);
             return there.map_or_else(
                 |e| Found::Failed(unsaved(p, &e)),
-                |there| Found::Changed(there.as_ref().map(Seen::of)),
+                |there| Found::Changed(there.map(|there| Seen::there(p, &there))),
             );
         }
         Err(e) => return Found::Failed(unsaved(p, &e)),

@@ -26,6 +26,9 @@ pub struct Seen {
     pub mtime_nsec: i64,
     pub len: u64,
     pub ino: u64,
+    /// The file that really has the name ([`reprisefs::ops::listed_other`]): the rest is of the one
+    /// that hides it. None where none does.
+    pub listed: Option<u64>,
 }
 
 impl Stamp {
@@ -43,16 +46,16 @@ impl Stamp {
         Stamp { bytes: Some(held), ..self }
     }
 
-    /// Whether the file at `path`, there as `now`, is still the one stamped. A share numbers its files
-    /// anew on a new connection and may round their times otherwise, so a file of the same size is
-    /// read again, and only other bytes count as a change.
+    /// Whether `now`, the file at `path`, is the one stamped. A share may number and date its files
+    /// anew, so the same bytes count too, but not those of a file that hides another.
     pub fn holds(&self, path: &Path, now: Seen) -> bool {
         self.file == now
-            || self.bytes.is_some_and(|b| {
-                (now.len == self.file.len || now.len == b.len)
-                    && reprisefs::ops::read_regular(path, now.len.max(b.len))
-                        .is_ok_and(|now| hash(&now) == b.hash)
-            })
+            || now.listed.is_none()
+                && self.bytes.is_some_and(|b| {
+                    (now.len == self.file.len || now.len == b.len)
+                        && reprisefs::ops::read_regular(path, now.len.max(b.len))
+                            .is_ok_and(|now| hash(&now) == b.hash)
+                })
     }
 }
 
@@ -66,7 +69,18 @@ impl From<Seen> for Stamp {
 impl Seen {
     pub fn of(m: &std::fs::Metadata) -> Seen {
         use std::os::unix::fs::MetadataExt;
-        Seen { mtime: m.mtime(), mtime_nsec: m.mtime_nsec(), len: m.len(), ino: m.ino() }
+        Seen {
+            mtime: m.mtime(),
+            mtime_nsec: m.mtime_nsec(),
+            len: m.len(),
+            ino: m.ino(),
+            listed: None,
+        }
+    }
+
+    /// The file at `path`, which [`reprisefs::ops::stat_there`] tells as `there`. Asks the drive.
+    pub fn there(path: &Path, there: &std::fs::Metadata) -> Seen {
+        Seen { listed: reprisefs::ops::listed_other(path, there), ..Seen::of(there) }
     }
 }
 
@@ -110,6 +124,11 @@ mod tests {
         rewrite(&path, b"his!", 2);
         assert!(!holds(before.holding(b"hers"), &path));
         assert!(holds(before.holding(b"his!"), &path), "read after his write");
+
+        // Only listed: the bytes read are of the file that hides it.
+        let hidden = Seen { listed: Some(7), ..now(&path) };
+        assert!(!before.holding(b"his!").holds(&path, hidden));
+        assert!(Stamp::from(hidden).holds(&path, hidden), "the one asked about");
     }
 
     #[test]
