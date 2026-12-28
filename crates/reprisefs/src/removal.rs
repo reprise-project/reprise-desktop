@@ -16,7 +16,7 @@ use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -219,6 +219,15 @@ impl Removal {
             | Removal::Undo(_) => return None,
         };
         Some((path.clone(), folder))
+    }
+
+    /// Why it does not go on: a drive of its `place` is [`crate::ops::unplugged`].
+    fn unplugged(&self, (path, folder): (&Path, &Path)) -> Option<io::Error> {
+        let drive = [Some(folder), path.parent()].into_iter().flatten();
+        let drive = drive.into_iter().find_map(crate::ops::unplugged)?;
+        let what = if matches!(self, Removal::Restore { .. }) { "restore" } else { "delete" };
+        let text = tr!("delete-unplugged", drive = drive, what = what);
+        Some(io::Error::new(io::ErrorKind::NotConnected, text))
     }
 
     /// Whether it moves something into a bin or out of one.
@@ -438,12 +447,15 @@ impl RemoveJob {
         #[cfg(test)]
         let gvfs = crate::netshare::silent::ROOT.with_borrow(Clone::clone);
         #[cfg(test)]
-        let pulled = crate::places::PULLED.with_borrow(Clone::clone);
+        let (pulled, fs) =
+            (crate::places::PULLED.with_borrow(Clone::clone), crate::ops::FS_TYPE.get());
         reprisebus::thread::start("reprisefs-remove", move || {
             #[cfg(test)]
             crate::netshare::silent::ROOT.set(gvfs);
             #[cfg(test)]
             crate::places::PULLED.set(pulled);
+            #[cfg(test)]
+            crate::ops::FS_TYPE.set(fs);
             let _settle = settle;
             let mut holds = (history.filter(|_| items.iter().any(Removal::needs_bins)))
                 .map(|undos| undos.hold_bins());
@@ -475,6 +487,10 @@ impl RemoveJob {
                         return None;
                     }
                     let (path, folder) = it.place()?;
+                    [Some(&*folder), path.parent()]
+                        .into_iter()
+                        .flatten()
+                        .for_each(crate::ops::uses);
                     let drive = progress::drive_of(&folder);
                     Some((path, folder, drive))
                 })
@@ -482,6 +498,7 @@ impl RemoveJob {
             m.set_phase(Phase::Copying);
             let mut done = Totals::default();
             let mut index = 0;
+            let mut out = false;
             while let Some(it) = items.get(index) {
                 // A Cancel, or a pause, waits for the steps that belong together.
                 let amid = matches!(it, Removal::Undo(step) if step.amid);
@@ -497,9 +514,22 @@ impl RemoveJob {
                 }
                 m.set_at(index);
                 m.set_current(it.name());
-                let r = progress::metered(&m, || it.run(bins.as_ref(), holds.as_mut(), &m));
+                let place = places[index].as_ref().map(|(path, folder, _)| (&**path, &**folder));
+                let unplugged = || it.unplugged(place?);
+                let r = match unplugged() {
+                    Some(e) => Err(e),
+                    None => progress::metered(&m, || it.run(bins.as_ref(), holds.as_mut(), &m)),
+                };
+                // FAT and exFAT report success on a drive that is out.
+                let away = unplugged();
+                let r = r.and_then(|removed| match away {
+                    Some(_) => Err(io::ErrorKind::NotConnected.into()),
+                    None => Ok(removed),
+                });
                 let stop = r.is_err() && !matches!(it, Removal::Empty(_));
+                out |= away.is_some();
                 let cause = match (&r, &places[index]) {
+                    _ if away.is_some() => Cause::Gone,
                     (Err(e), Some((path, folder, drive))) => Cause::at(e, path, folder, *drive),
                     (Err(e), None) => Cause::of(e),
                     (Ok(_), _) => Cause::Item,
@@ -510,7 +540,8 @@ impl RemoveJob {
                     Err(e) if m.cancelled() && e.kind() != io::ErrorKind::TimedOut => break,
                     Err(e) => {
                         let error = match &places[index] {
-                            Some((path, folder, _)) => crate::places::drive_away(folder)
+                            Some((path, folder, _)) => away
+                                .or_else(|| crate::places::drive_away(folder))
                                 .unwrap_or_else(|| crate::netshare::met_among(&[folder, path], e)),
                             None => e,
                         };
@@ -536,7 +567,8 @@ impl RemoveJob {
                 m.settle(done);
                 index += 1;
             }
-            finish(holds);
+            // What a bin lets go for its limit is a removal too.
+            finish(holds.filter(|_| !out));
         });
         RemoveJob { events, meter, finished: false, settled, filled }
     }
@@ -656,6 +688,79 @@ mod tests {
             };
             assert_eq!(error.to_string(), "the drive STICK is not connected");
         }
+    }
+
+    #[test]
+    fn a_delete_does_not_go_on_once_its_drive_without_a_journal_was_unplugged() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let stick = crate::testfs::stick();
+        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
+        // One that is out says so before its mount goes.
+        for (fs, out, told) in [(fat, false, 3), (fat, true, 4), (None, false, 0)] {
+            let goes_on = fs.is_none();
+            crate::testfs::sh("rm -rf /run/stick/*");
+            let t = tempfile::tempdir().unwrap();
+            let [a, b, c] = ["a", "b", "c"].map(|n| stick.file(n, n));
+            let items = vec![
+                Removal::Erase { path: a, asked: None },
+                erase(&b),
+                Removal::Trash { path: c, known: None },
+            ];
+            let bins = Bins::new(t.path().join("Trash"), Vec::new());
+            let (wake, woke) = waker();
+            crate::ops::FS_TYPE.set(fs);
+            crate::places::PULLED.set(out.then(|| stick.clone()));
+            let mut job = RemoveJob::start_asking(items, Some(bins), SharedUndo::default(), wake);
+            crate::places::PULLED.set(None);
+            crate::ops::FS_TYPE.set(None);
+            let mut said = Vec::new();
+            while !job.is_finished() {
+                woke.recv_timeout(CEILING).expect("a wake");
+                for ev in job.poll() {
+                    let RemoveEvent::Failed { error, .. } = ev else { continue };
+                    if said.is_empty() {
+                        crate::testfs::replug();
+                        job.meter().decide(Decision::Retry);
+                    } else {
+                        job.meter().decide(Decision::Skip);
+                    }
+                    said.push(error.to_string());
+                }
+            }
+            let unplugged = said.iter().filter(|e| e.starts_with("the drive STICK was unplugged"));
+            assert_eq!(unplugged.count(), told, "{said:?}");
+            assert_eq!(b.exists(), !goes_on, "{said:?}");
+            assert_eq!(job.filled().is_some(), goes_on);
+        }
+    }
+
+    #[test]
+    fn a_delete_that_succeeds_on_a_drive_that_went_out_meanwhile_is_told() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let stick = crate::testfs::stick();
+        let (first, folder) = (stick.file("first", "1"), stick.folder("folder"));
+        folder.file("inside", "2");
+        let (tx, woke) = channel();
+        let out = stick.clone();
+        // The job's thread wakes the host.
+        let wake = move || {
+            let out = out.clone();
+            crate::ops::LISTED.set(Some(Box::new(move |_| {
+                crate::places::PULLED.set(Some(out.clone()));
+            })));
+            let _ = tx.send(());
+        };
+        crate::ops::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+        let events = run(RemoveJob::start(vec![erase(&first), erase(&folder)], None, wake), woke);
+        crate::ops::FS_TYPE.set(None);
+        assert!(!folder.exists(), "the drive took the removal");
+        assert!(matches!(&events[0], RemoveEvent::Done { index: 0, .. }));
+        let RemoveEvent::Failed { index: 1, error } = &events[1] else { panic!("no failure") };
+        assert!(error.to_string().starts_with("the drive STICK was unplugged"), "{error}");
     }
 
     #[test]
