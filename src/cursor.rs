@@ -3,15 +3,22 @@
 //! [`WAIT`]; a read that lands later is drawn then ([`wake_on_loop`]).
 
 use reprisebus::mutex::lock;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use reprisekit::cursortheme::{self, Image, Theme};
+use reprisekit::icon::IconSource;
 use reprisexdg::worker::{WAIT, Worker};
 use smithay::{
-    backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            element::{Id, memory::MemoryRenderBuffer},
+            utils::CommitCounter,
+        },
+    },
     reexports::calloop::{RegistrationToken, ping::Ping},
     utils::{Logical, Point, Transform},
 };
@@ -76,6 +83,7 @@ pub struct Cursors {
     started: Instant,
     /// When the animated pointer last drawn has its next picture, until [`arm_next`] takes it.
     due: Option<Instant>,
+    resized: VecDeque<Resized>,
     timer: Option<RegistrationToken>,
     late: Arc<Mutex<Late>>,
     reads: &'static Worker,
@@ -83,6 +91,15 @@ pub struct Cursors {
     under_home: fn(&Path) -> bool,
     /// The image a running drag shows instead: drag cursors have xcursor names no `CursorIcon` has.
     pub drag: Option<&'static str>,
+}
+
+/// How many are kept: more than the screens that mirror one another at scales of their own.
+const RESIZED: usize = 4;
+
+struct Resized {
+    of: (Id, CommitCounter),
+    size: (i32, i32),
+    buffer: MemoryRenderBuffer,
 }
 
 /// A file under home that did not answer in time.
@@ -146,6 +163,7 @@ impl Cursors {
             still: false,
             started: Instant::now(),
             due: None,
+            resized: VecDeque::new(),
             timer: None,
             late: Default::default(),
             reads,
@@ -199,6 +217,26 @@ impl Cursors {
             self.due = Some(now + left);
         }
         &pictures[shown]
+    }
+
+    /// The pointer image `of`, which `read` gives, at `size` in device pixels. The same buffer
+    /// again while neither changes, so its plane only moves.
+    pub fn resized(
+        &mut self,
+        of: (Id, CommitCounter),
+        size: (i32, i32),
+        read: impl FnOnce() -> Option<IconSource>,
+    ) -> Option<MemoryRenderBuffer> {
+        if let Some(kept) = self.resized.iter().find(|r| r.of == of && r.size == size) {
+            return Some(kept.buffer.clone());
+        }
+        let pixels = stretched(&read()?, size);
+        let argb = Fourcc::Argb8888;
+        let buffer =
+            MemoryRenderBuffer::from_slice(&pixels, argb, size, 1, Transform::Normal, None);
+        self.resized.truncate(RESIZED - 1);
+        self.resized.push_front(Resized { of, size, buffer: buffer.clone() });
+        Some(buffer)
     }
 
     /// What `of` makes of the theme's arrow at scale 1.
@@ -319,6 +357,30 @@ fn to_cursor(image: &Image<'_>, base: u32) -> CursorImage {
     let (x, y) = image.hotspot;
     let hotspot = (x as i32 / scale, y as i32 / scale).into();
     CursorImage { buffer, hotspot, delay_ms: image.delay.max(MIN_DELAY_MS) }
+}
+
+/// `Argb8888` of `size`, each pixel mixed from the four nearest, as the GPU draws it.
+fn stretched(image: &IconSource, size: (i32, i32)) -> Vec<u8> {
+    let place = |i: i32, from: u32, to: i32| {
+        let at = (f64::from(i) + 0.5) * f64::from(from) / f64::from(to) - 0.5;
+        let inside = |v: f64| v.clamp(0.0, f64::from(from - 1)) as usize;
+        (inside(at.floor()), inside(at.floor() + 1.0), at - at.floor())
+    };
+    let mut out = Vec::with_capacity(size.0 as usize * size.1 as usize * 4);
+    for y in 0..size.1 {
+        let (top, bottom, down) = place(y, image.height, size.1);
+        for x in 0..size.0 {
+            let (left, right, along) = place(x, image.width, size.0);
+            for shift in [0, 8, 16, 24] {
+                let of = |x: usize, y: usize| {
+                    f64::from(image.pixels[y * image.width as usize + x] >> shift & 0xff)
+                };
+                let row = |y| of(left, y) * (1.0 - along) + of(right, y) * along;
+                out.push((row(top) * (1.0 - down) + row(bottom) * down).round() as u8);
+            }
+        }
+    }
+    out
 }
 
 fn buffer_scale(image_size: u32, base: u32) -> i32 {
@@ -508,6 +570,73 @@ mod tests {
         let hotspot = (10, 20);
         let big = Image { size: 48, width: 48, height: 48, hotspot, delay: 0, pixels: &pixels };
         assert_eq!(to_cursor(&big, 24).hotspot, (5, 10).into());
+    }
+
+    #[test]
+    fn gl_a_pointer_is_no_scaled_element_and_looks_as_the_gpu_scales_its_image() {
+        use crate::offscreen::Target;
+        use crate::render::OutputElement;
+        use reprisebus::testsession::TestDir as _;
+        use smithay::backend::renderer::element::{
+            Element as _, Kind, memory::MemoryRenderBufferRenderElement,
+        };
+        static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("cursor test"));
+        let root = crate::harness::scratch().join("cursor-drawn");
+        let mut renderer = reprisefx::headless::renderer();
+        let mut h = crate::harness::Harness::new();
+        for (size, scale) in [(24, 1.0), (24, 1.5), (48, 1.25), (48, 1.5), (48, 1.75), (48, 2.0)] {
+            let pixels: Vec<u8> = (0..size * size)
+                .flat_map(|i| {
+                    let (x, y) = (i % size, i / size);
+                    let alpha = if x > y { 0 } else { 255 - 3 * x };
+                    [alpha * (x % 3) / 2, alpha * (y % 2), alpha / 2, alpha].map(|c| c as u8)
+                })
+                .collect();
+            let hotspot = (size / 3, size / 6);
+            let image =
+                Image { size, width: size, height: size, hotspot, delay: 0, pixels: &pixels };
+            root.file("mine/cursors/default", cursortheme::file_of(&[image]));
+            let (roots, wait) = ([root.clone()], reprisebus::testbus::CEILING);
+            h.state.cursors = Cursors::load_at(("mine".into(), 24), &roots, &READS, wait, in_home);
+            let s = &mut h.state;
+            let parts = crate::render::Parts {
+                scene: &s.scene,
+                cursor: &s.cursor,
+                cursors: &mut s.cursors,
+                pointer: Default::default(),
+                scanout: false,
+            };
+            let (elements, spot) = crate::render::cursor_image(&mut renderer, parts, scale.into());
+            let [drawn] = <[_; 1]>::try_from(elements).ok().expect("one element");
+            let side = (24.0 * scale) as i32;
+            assert_eq!(drawn.geometry(scale.into()).size, (side, side).into(), "{size} at {scale}");
+            assert_eq!(drawn.src().size, (f64::from(side), f64::from(side)).into());
+            assert_eq!(spot, Point::from((8.0, 4.0)).to_physical(scale).to_i32_round());
+
+            let side = size as i32;
+            let of = (Fourcc::Argb8888, (side, side), side / 24, Transform::Normal);
+            let buffer = MemoryRenderBuffer::from_slice(&pixels, of.0, of.1, of.2, of.3, None);
+            let at = Point::from((0.0, 0.0));
+            let scaled = MemoryRenderBufferRenderElement::from_buffer(
+                &mut renderer,
+                at,
+                &buffer,
+                None,
+                None,
+                None,
+                Kind::Cursor,
+            );
+            let [drawn, scaled] =
+                [drawn, OutputElement::Memory(scaled.expect("upload"))].map(|e| {
+                    let mut target = Target::new(&mut renderer, (48, 48).into(), scale).unwrap();
+                    target.render(&mut renderer, &[e]).unwrap();
+                    target.read(&mut renderer).unwrap().pixels
+                });
+            let far = (drawn.iter().zip(scaled.iter())).position(|(a, b)| {
+                (a.to_le_bytes().iter().zip(b.to_le_bytes())).any(|(a, b)| a.abs_diff(b) > 3)
+            });
+            assert_eq!(far, None, "a pixel of {size} at {scale} differs");
+        }
     }
 
     #[test]
