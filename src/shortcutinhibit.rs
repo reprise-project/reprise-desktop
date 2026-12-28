@@ -325,7 +325,12 @@ impl State {
     }
 
     fn tell_shortcuts_taken(&mut self, surface: &WlSurface) {
-        let name = (self.window_for_surface(surface).and_then(|w| self.win(w)))
+        let window = self.window_for_surface(surface);
+        let pid = window.and_then(|w| self.prompt_pid(w));
+        if pid.is_some_and(crate::mapfocus::records_shortcuts) {
+            return;
+        }
+        let name = (window.and_then(|w| self.win(w)))
             .map(|w| [w.title(), w.app_id()])
             .and_then(|names| names.into_iter().find(|n| !n.is_empty()))
             .unwrap_or_else(|| tr!("misc-shortcuts-taken-someone"));
@@ -374,6 +379,7 @@ mod tests {
     use crate::harness::keys::*;
     use super::grab_holds;
     use crate::harness::{Harness, TestClient, Toplevel};
+    use crate::mapfocus::TEST_SETTINGS_PID;
     use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
     use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1;
 
@@ -427,6 +433,23 @@ mod tests {
         assert!(!h.state.key_input.inhibit.active(), "the chord takes them back");
         press_chord(&mut h, &[KEY_A]);
         Released { h, a, game, inhibitor, b, other }
+    }
+
+    #[test]
+    fn only_the_installed_settings_takes_the_shortcuts_without_a_balloon() {
+        let told = |connect: fn(&mut Harness) -> TestClient| {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = connect(&mut h);
+            let t = h.map_toplevel(&mut c, "reprise-settings", 300, 200);
+            let _inhibitor = c.inhibit_shortcuts(t);
+            h.roundtrip(&mut c);
+            assert!(h.state.key_input.inhibit.active());
+            balloon_up(&h)
+        };
+        assert!(!told(|h| h.connect_as(TEST_SETTINGS_PID)));
+        assert!(told(|h| h.connect_as(OTHER_PID)), "another program under its app id");
+        assert!(told(|h| h.connect_sandboxed_as(TEST_SETTINGS_PID)), "its path in a sandbox");
     }
 
     #[test]

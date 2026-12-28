@@ -594,6 +594,11 @@ pub fn arms_on_enter(pid: i32, device_prompt: bool, dialog: bool) -> bool {
         || dialog && PROMPT_DIALOGS.iter().any(|p| runs_installed(pid, p))
 }
 
+/// Whether process `pid` is Settings, whose box for a new shortcut takes them all to hear one.
+pub fn records_shortcuts(pid: i32) -> bool {
+    runs_installed(pid, "reprise-settings")
+}
+
 /// The Secret Service's system prompter, which draws the keyring's unlock prompt, at its
 /// install path on Arch and on Debian.
 const KEYRING_PROMPTERS: &[&str] = &["/usr/lib/gcr-prompter", "/usr/libexec/gcr-prompter"];
@@ -774,6 +779,7 @@ fn runs_installed(pid: i32, program: &str) -> bool {
         TEST_NETWORK_PID | TEST_ASKED_NETWORK_PID => return program == "reprise-network",
         TEST_DRIVES_PID => return program == "reprise-drives",
         TEST_NETAGENT_PID => return program == "reprise-netagent",
+        TEST_SETTINGS_PID => return program == "reprise-settings",
         _ => {}
     }
     crate::inputproto::runs_installed(pid, program)
@@ -795,6 +801,8 @@ pub const TEST_ASKED_NETWORK_PID: i32 = i32::MAX - 43;
 pub const TEST_DRIVES_PID: i32 = i32::MAX - 9;
 #[cfg(test)]
 pub const TEST_NETAGENT_PID: i32 = i32::MAX - 6;
+#[cfg(test)]
+pub const TEST_SETTINGS_PID: i32 = i32::MAX - 45;
 #[cfg(test)]
 pub const TEST_PROMPTER_PID: i32 = i32::MAX - 5;
 /// In tests, the pid taken for gvfs's volume monitor.
