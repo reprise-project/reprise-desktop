@@ -546,11 +546,8 @@ impl State {
         crate::state::run_in_order(move || {
             let saved = repriseconf::edit_or_reset(&path, |old| {
                 let mut l = Layouts::parse(old);
-                if l.outputs_seen != expected {
-                    l.list.clear();
-                }
+                l.saved_under(&expected, &now);
                 l.list.retain(|layout| !layout.monitors.iter().map(|(id, _)| id).eq(set.iter()));
-                l.outputs_seen = now;
                 Ok::<_, std::convert::Infallible>(l.render())
             });
             if let Err(e) = saved {
