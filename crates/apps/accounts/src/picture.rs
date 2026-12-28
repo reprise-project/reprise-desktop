@@ -1,8 +1,12 @@
 //! Account pictures: loaded for the list and the sheet, saved as the PNG AccountsService copies in.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::SystemTime;
 
 use repriseapp::decode::{Budget, Decoders};
+use reprisebus::mutex::lock;
 use reprisekit::art::userpic::{self, Picture};
 use reprisekit::controls::userpicture::PREVIEW_PX;
 use reprisekit::interface::Interface;
@@ -92,6 +96,22 @@ pub fn own(u: &User, interface: Interface, px: u32) -> (Canvas, Option<Picture>)
     (of_user(u, interface, px), u.face.as_ref().and_then(userpic::saved_stock))
 }
 
+type Kept = HashMap<PathBuf, ((SystemTime, u64), Canvas)>;
+
+/// By path, with the time and size of the file: each read of the accounts asks for every picture.
+static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
+
+fn load_kept(path: &Path) -> Option<Canvas> {
+    let meta = std::fs::metadata(path).ok()?;
+    let stamp = (meta.modified().ok()?, meta.len());
+    if let Some((_, c)) = lock(&KEPT).get(path).filter(|(was, _)| *was == stamp) {
+        return Some(c.clone());
+    }
+    let c = load_file(path)?;
+    lock(&KEPT).insert(path.to_path_buf(), (stamp, c.clone()));
+    Some(c)
+}
+
 /// For [`User::face`]: your `~/.face` first, as the Start panel reads it, then AccountsService's
 /// file. Decodes, so not for an event loop.
 pub fn file_of(u: &User) -> Option<Canvas> {
@@ -100,7 +120,7 @@ pub fn file_of(u: &User) -> Option<Canvas> {
     face.iter()
         .map(PathBuf::as_path)
         .chain((!u.icon.is_empty()).then(|| Path::new(&u.icon)))
-        .find_map(load_file)
+        .find_map(load_kept)
 }
 
 #[cfg(test)]
@@ -162,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_stock_picture_reads_back_square() {
+    fn a_saved_stock_picture_reads_back_square_and_again_only_once_it_changed() {
         let path = save(&Source::Stock(Picture::Planet)).unwrap();
         assert!(path.starts_with(std::env::var_os("XDG_RUNTIME_DIR").unwrap()));
         let mut u = User { icon: path.to_string_lossy().into_owned(), ..User::default() };
@@ -176,5 +196,14 @@ mod tests {
             "the dark sky survives the round trip"
         );
         assert!(load_file(Path::new("/nonexistent/picture.png")).is_none());
+
+        // No picture any more, so only one that is not decoded again still shows.
+        let meta = std::fs::metadata(&path).unwrap();
+        std::fs::write(&path, vec![0; meta.len() as usize]).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(meta.modified().unwrap()).unwrap();
+        assert_eq!(file_of(&u), u.face);
+        file.set_modified(meta.modified().unwrap() + std::time::Duration::from_nanos(1)).unwrap();
+        assert_eq!(file_of(&u), None);
     }
 }
