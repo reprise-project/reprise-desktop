@@ -426,12 +426,14 @@ impl ArchiveJob {
                     note.map(|text| ArchiveEvent::Failed { index: 0, text, why: None }),
                 ),
                 Err(Unwritten::Cancelled) => (None, None),
-                Err(Unwritten::Unkept(no_undo)) => (Some(ArchiveEvent::Unkept { no_undo }), None),
+                Err(Unwritten::Unkept(no_undo)) if crate::places::drive_away(&zip).is_none() => {
+                    (Some(ArchiveEvent::Unkept { no_undo }), None)
+                }
                 Err(Unwritten::Changed(now)) => (Some(ArchiveEvent::Changed { now }), None),
-                Err(e) => (
-                    Some(ArchiveEvent::Failed { index: 0, text: fail(&zip, &e.why()), why: None }),
-                    None,
-                ),
+                Err(e) => {
+                    let text = fail(&zip, &extract::unless_pulled(e.why(), [&*zip]));
+                    (Some(ArchiveEvent::Failed { index: 0, text, why: None }), None)
+                }
             };
             for ev in ev.into_iter().chain(then) {
                 if !send(ev) {

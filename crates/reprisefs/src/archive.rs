@@ -2119,7 +2119,9 @@ pub fn copy_job(
                 }
             }
             Err(_) if m.cancelled() => {}
-            Err(text) => {
+            Err(why) => {
+                let paths = [Some(&*archive), dest.as_deref()];
+                let text = extract::unless_pulled(why, paths.into_iter().flatten());
                 send(ArchiveEvent::Failed { index: 0, text, why: None });
             }
         }
