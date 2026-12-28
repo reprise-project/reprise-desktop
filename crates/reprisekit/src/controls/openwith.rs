@@ -333,6 +333,20 @@ impl OpenWith {
         self.list.select(last, self.rows.get());
     }
 
+    /// Whether the list has no recommended program for a file or a link.
+    fn unknown(&self) -> bool {
+        let first = self.list.rows.first();
+        self.target != Target::Startup
+            && !matches!(first, Some(Row::Group(g)) if *g == recommended())
+    }
+
+    fn prompt(&self) -> String {
+        match self.unknown() {
+            true => tr!("openwith-prompt-unknown", target = self.target.name()),
+            false => prompt(self.target),
+        }
+    }
+
     /// A program for log on has no kind of file to keep.
     fn shows_always(&self) -> bool {
         self.target != Target::Startup
@@ -697,15 +711,14 @@ impl OpenWith {
                 ic,
             );
         }
-        text.draw(
-            c,
-            lay.prompt.scaled(s),
-            &prompt(self.target),
-            false,
-            cs.button_text,
-            Align::Left,
-            px,
-        );
+        let prompt = match self.unknown() {
+            true => wrap_capped(text, &self.prompt(), lay.prompt.width * s, px, false, 2),
+            false => vec![self.prompt()],
+        };
+        for (i, words) in prompt.iter().enumerate() {
+            let r = Rect { y: lay.prompt.y + i as i32 * p.text.len(LINE_H), ..lay.prompt };
+            text.draw(c, r.scaled(s), words, false, cs.button_text, Align::Left, px);
+        }
         if !self.file.is_empty() {
             let line = Rect { height: p.text.len(LINE_H), ..lay.file };
             text.draw(
@@ -808,12 +821,12 @@ impl OpenWith {
     pub fn access(&self, tree: &mut Tree, lay: &Layout) -> NodeId {
         let root = access::ROOT;
         let (words, at) = match self.file.is_empty() {
-            true => (prompt(self.target), lay.prompt),
+            true => (self.prompt(), lay.prompt),
             false => (
                 tr!(
                     "openwith-file-line",
                     target = self.target.name(),
-                    prompt = prompt(self.target).as_str(),
+                    prompt = self.prompt().as_str(),
                     file = self.file.as_str()
                 ),
                 lay.prompt.union(&lay.file),
@@ -976,6 +989,30 @@ mod tests {
             tree.nodes().any(|(_, n)| n.value() == Some(prompt(Target::File).as_str())),
             "the reader hears the prompt alone"
         );
+    }
+
+    #[test]
+    fn a_list_without_a_recommended_program_says_that_none_is_known_in_whole_lines() {
+        let ink = Theme::default().colors.button_text.argb();
+        for (target, recommended, known) in [
+            (Target::File, true, true),
+            (Target::File, false, false),
+            (Target::Untyped, false, false),
+            (Target::Link, false, false),
+        ] {
+            let what = format!("{target:?} {recommended}");
+            let all = vec![p("a", "A")];
+            let (rec, oth) = if recommended { (all, vec![]) } else { (vec![], all) };
+            let mut o = OpenWith::new("f", rec, oth);
+            o.target = target;
+            o.add_program(p("/b", "b"));
+            let (c, l) = shot(&o, true, Cues::NONE);
+            let second = Rect { y: l.prompt.y + LINE_H, ..l.prompt };
+            assert_eq!(any_in(&c, second, ink), !known, "{what}");
+            assert_eq!(o.prompt() == prompt(target), known, "{what}");
+            let lines = wrap_capped(&text(), &o.prompt(), l.prompt.width, 11, false, 3);
+            assert!(lines.len() <= 2, "{what}: {lines:?}");
+        }
     }
 
     #[test]

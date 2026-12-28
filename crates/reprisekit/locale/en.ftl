@@ -768,6 +768,11 @@ openwith-prompt = { $target ->
         [startup] Choose the program you want to start when you log on:
        *[file] Choose the program you want to use to open this file:
     }
+# In place of openwith-prompt over a list without recommended programs. Two lines in all.
+openwith-prompt-unknown = { $target ->
+        [link] No installed program is known to open this kind of link. Install one, or choose one here:
+       *[file] No installed program is known to open this kind of file. Install one, or choose one here:
+    }
 openwith-recommended = Recommended Programs:
 openwith-others = Other Programs:
 # A program whose name another program shares, told apart by $tell: its maker (GNOME, Reprise),
