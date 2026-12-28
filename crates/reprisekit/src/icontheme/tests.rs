@@ -1472,7 +1472,7 @@ fn an_icon_installed_or_removed_after_a_lookup_shows_once_reloaded() {
     fs::write(apps.join("t.png"), b"").unwrap();
     fs::remove_file(apps.join("b.svg")).unwrap();
     assert_eq!(t.lookup("fresh", 16, 1), None, "read once until reloaded");
-    icons.reload();
+    icons.set_theme(t.reload());
     let t = icons.theme();
     assert_eq!(t.lookup("fresh", 16, 1), Some(apps.join("fresh.png")));
     assert_eq!(t.lookup("t", 16, 1), Some(apps.join("t.png")));

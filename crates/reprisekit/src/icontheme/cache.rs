@@ -138,12 +138,6 @@ impl IconCache {
         }
     }
 
-    /// Takes the current theme read afresh ([`IconTheme::reload`]).
-    pub fn reload(&mut self) {
-        let theme = self.theme.reload();
-        self.set_theme(theme);
-    }
-
     /// Later `get`s return canvases at `scale`: a `px` icon loads at `px * scale` device px.
     pub fn set_scale(&mut self, scale: i32) {
         self.scale = scale.max(1);
