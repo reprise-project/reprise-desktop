@@ -451,7 +451,8 @@ savedkeys-removing = Removing the network's keys...
 savedkeys-none = Your keyring keeps no network keys.
 savedkeys-locked = Your keyring is locked, so the keys it keeps can't be shown. Open Saved Network Keys again in a moment to unlock it.
 savedkeys-partly-locked = Some keys are in a keyring that stayed locked, so they aren't listed.
-savedkeys-no-keyring = No keyring is running, so no network keys are kept in one.
+# "Forget this network" is chooser-forget.
+savedkeys-no-keyring = No keyring is running, so a key is kept in its network's settings: Forget this network in the wireless list removes both.
 savedkeys-failed = Your keyring could not be read: { $why }
 savedkeys-not-removed = Some of this network's keys are still in your keyring.
 # The name of a row whose connection was deleted while its key stayed in the keyring.
