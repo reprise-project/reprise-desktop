@@ -244,11 +244,14 @@ mod tests {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             let mut locked = SavedKeys::new();
             locked.show(Err(KeysWhy::Locked), None);
+            let mut none = SavedKeys::new();
+            none.show(Err(KeysWhy::NoKeyring), None);
             let mut failed = SavedKeys::new();
             failed.show(Ok(listed()), Some(tr!("savedkeys-not-removed").to_string()));
             vec![
                 ("reading".into(), SavedKeys::new().form),
                 ("locked".into(), locked.form),
+                ("no keyring".into(), none.form),
                 ("failed".into(), failed.form),
             ]
         });
