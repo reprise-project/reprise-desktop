@@ -364,8 +364,9 @@ impl PutJob {
                 return;
             };
             m.set_phase(Phase::Copying);
-            let flush_dir = open_for_flush(&dir);
-            let drive = drive_of(&dir);
+            let mut flush_dir = open_for_flush(&dir);
+            let mut drive = drive_of(&dir);
+            let mut any_landed = false;
             let mut folders: std::collections::HashMap<Option<&str>, Folder> = Default::default();
             let mut done = Totals::default();
             let mut wrote = false;
@@ -529,6 +530,7 @@ impl PutJob {
                     }
                 };
                 let failed = matches!(ev, PutEvent::Failed { .. });
+                any_landed |= !matches!(ev, PutEvent::Failed { merged: false, .. });
                 let sent = match failed {
                     true => failures.send(ev, why, &m),
                     false => tx.send(ev).is_ok(),
@@ -549,6 +551,12 @@ impl PutJob {
                     match m.decision() {
                         Decision::Retry => {
                             m.settle(done);
+                            // The drive may be back under a new mount, and what the lost try could
+                            // not write is not kept.
+                            if !any_landed {
+                                m.flush_error();
+                                (flush_dir, drive) = (open_for_flush(&dir), drive_of(&dir));
+                            }
                             continue;
                         }
                         Decision::Skip => {
@@ -1572,6 +1580,7 @@ mod tests {
         );
         let got = run_deciding(job, woke, |job| {
             std::fs::write(&late, "now").unwrap();
+            job.meter().flushed(Err(std::io::Error::from_raw_os_error(libc::EIO)));
             job.meter().decide(Decision::Retry);
         });
         assert!(
