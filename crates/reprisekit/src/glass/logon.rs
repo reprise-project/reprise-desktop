@@ -20,7 +20,7 @@ use crate::shape::{
 use crate::style::{Part as StylePart, State};
 use crate::text::{Align, Contrast, TextRenderer, split_mnemonic};
 use crate::textedit::{Caret, edit_first_visible};
-use crate::theme::{Color, ColorScheme, Theme};
+use crate::theme::{Color, ColorScheme, TextUnits, Theme};
 use std::ops::Range;
 
 /// Design px. Text rows, fields, buttons and tile cells grow with the text size; the rest do not.
@@ -318,11 +318,9 @@ fn geometry(m: &Logon, theme: &Theme, output: Rect, laid: Laid) -> Geometry {
     }
 
     let bottom = output.bottom() - EDGE;
-    let power =
-        Rect::new(output.right() - EDGE - POWER_W - MENU_W, bottom - POWER_H, POWER_W, POWER_H);
     if m.offers_power() {
-        g.parts.push((Part::Power, power));
-        g.parts.push((Part::PowerMenu, Rect::new(power.right(), power.y, MENU_W, POWER_H)));
+        let [power, menu] = power_rects(output);
+        g.parts.extend([(Part::Power, power), (Part::PowerMenu, menu)]);
     }
     let mut left = output.x + EDGE;
     if m.offers_ease_of_access() {
@@ -334,8 +332,7 @@ fn geometry(m: &Logon, theme: &Theme, output: Rect, laid: Laid) -> Geometry {
         let badge = Rect::new(left, bottom - POWER_H, BADGE_W, POWER_H);
         g.parts.push((Part::Layout, badge));
     }
-    let mark_h = u.len(MARK);
-    g.mark = Rect::new(output.x, bottom - mark_h, output.width, mark_h);
+    g.mark = mark_rect(output, u);
     if m.media.is_some() {
         let (w, h) = media::size(u);
         let pad = u.len(media::PAD);
@@ -345,6 +342,17 @@ fn geometry(m: &Logon, theme: &Theme, output: Rect, laid: Laid) -> Geometry {
         g.media = Some(frame);
     }
     g
+}
+
+/// The power button and its arrow.
+fn power_rects(output: Rect) -> [Rect; 2] {
+    let (x, y) = (output.right() - EDGE - MENU_W, output.bottom() - EDGE - POWER_H);
+    [Rect::new(x - POWER_W, y, POWER_W, POWER_H), Rect::new(x, y, MENU_W, POWER_H)]
+}
+
+fn mark_rect(output: Rect, u: TextUnits) -> Rect {
+    let h = u.len(MARK);
+    Rect::new(output.x, output.bottom() - EDGE - h, output.width, h)
 }
 
 fn password_row(g: &mut Geometry, field: Rect) {
@@ -494,7 +502,7 @@ pub fn draw_shown(
 }
 
 fn contrast(theme: &Theme) -> Option<&ColorScheme> {
-    security::in_contrast(theme).then_some(&theme.colors)
+    is_high_contrast(&theme.colors).then_some(&theme.colors)
 }
 
 fn pen(cs: Option<&ColorScheme>, glass: Color) -> Ink {

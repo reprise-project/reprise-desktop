@@ -2,9 +2,9 @@
 //! desktop colour and `interfaces::security` draws Cancel as the look's push button.
 
 use super::{
-    BUTTON_H, BUTTON_MIN_W, BUTTON_PAD, BUTTON_R, EDGE, Face, INK, Ink, LIFT, MARK, MARK_PX,
-    MENU_W, POWER_H, POWER_W, SWITCH_GAP, contrast_power_button, glass_box, keyed_label, label,
-    lit_cell, plain, power_button, ui_px, wordmark,
+    BUTTON_H, BUTTON_MIN_W, BUTTON_PAD, BUTTON_R, Face, INK, Ink, LIFT, MARK_PX, SWITCH_GAP,
+    contrast_power_button, glass_box, keyed_label, label, lit_cell, mark_rect, plain, power_button,
+    power_rects, ui_px, wordmark,
 };
 use crate::raster::{Canvas, Rect};
 use crate::schemes::is_high_contrast;
@@ -46,23 +46,13 @@ pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) ->
         .collect();
     let cancel_y = top + n * item_h + (n - 1) * gap + u.len(SWITCH_GAP);
     parts.push((Part::Cancel, centred(button_w, cancel_y, button_h)));
-    let power = Rect::new(
-        output.right() - EDGE - POWER_W - MENU_W,
-        output.bottom() - EDGE - POWER_H,
-        POWER_W,
-        POWER_H,
-    );
-    let arrow = Rect::new(power.right(), power.y, MENU_W, POWER_H);
+    let [power, arrow] = power_rects(output);
     parts.extend([(Part::Power, power), (Part::PowerMenu, arrow)]);
     SecurityLayout { output, dialog: None, parts }
 }
 
 fn face(m: &Security, part: Part) -> Face {
     super::face_of(m.lit, part, m.focus)
-}
-
-pub fn in_contrast(theme: &Theme) -> bool {
-    is_high_contrast(&theme.colors)
 }
 
 /// `c` covers `l.output` at scale `s` and starts clear: the host lays it over the wallpaper. Under
@@ -79,7 +69,7 @@ pub fn draw(
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
     let ui = ui_px(theme) * s as u32;
     let item_px = theme.text.px(ITEM_PX) * s as u32;
-    let contrast = in_contrast(theme).then_some(&theme.colors);
+    let contrast = is_high_contrast(&theme.colors).then_some(&theme.colors);
     if let Some(cs) = contrast {
         c.fill_rect(c.bounds(), cs.background);
     }
@@ -116,10 +106,8 @@ pub fn draw(
         }
     }
     let u = theme.text;
-    let mark_h = u.len(MARK);
-    let mark = Rect::new(o.x, o.bottom() - EDGE - mark_h, o.width, mark_h);
     let flat = contrast.map(|cs| cs.window_text);
-    wordmark(c, text, at(mark), u.px(MARK_PX) * s as u32, flat, s);
+    wordmark(c, text, at(mark_rect(o, u)), u.px(MARK_PX) * s as u32, flat, s);
 }
 
 fn ink_of(cs: &ColorScheme, live: bool, f: Face) -> Option<Color> {

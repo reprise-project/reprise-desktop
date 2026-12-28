@@ -4,6 +4,7 @@ use crate::look::Paint;
 use crate::look::widgets::{draw_button, draw_media_button};
 use crate::pointer::lit_of;
 use crate::raster::{Canvas, Rect};
+use crate::schemes::is_high_contrast;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 use crate::{blue, classic, glass};
@@ -67,7 +68,7 @@ pub(crate) fn draw_contrast_buttons(
     text: &TextRenderer,
     s: i32,
 ) {
-    if m.interface != Interface::Glass || !glass::logon::security::in_contrast(theme) {
+    if m.interface != Interface::Glass || !is_high_contrast(&theme.colors) {
         return;
     }
     let o = l.output;

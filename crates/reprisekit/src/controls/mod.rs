@@ -108,7 +108,7 @@ pub mod scrollbar;
 pub mod scrollview;
 pub mod searchfield;
 pub mod searchterms;
-mod shellgrid;
+pub(crate) mod shellgrid;
 pub mod shellview;
 pub mod sizehandles;
 pub mod snapassist;

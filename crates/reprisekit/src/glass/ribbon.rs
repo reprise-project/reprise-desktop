@@ -1,9 +1,10 @@
 //! Glass's ribbon ([`Part::RibbonBar`] and the rest). Dark mode remaps all but the application
 //! button, which stays blue.
 
-use super::{Mode, commandbar, doctab};
+use super::commandbar::{self, BoxInks, between};
+use super::{Mode, doctab};
 use crate::raster::Insets;
-use crate::shape::{CLEAR, Px, Stops, centre, draw, opaque, premul, rounded, rounded4, shares};
+use crate::shape::{CLEAR, Stops, centre, draw, opaque, premul, rounded, rounded4, shares};
 use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
@@ -40,25 +41,12 @@ const SEPARATOR_LIGHT: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const GROUP_LIT_ALPHA: u8 = 0x48;
 const GROUP_RIM_ALPHA: u8 = 0xA0;
 
-/// At 100% text, with the fixed rows and the row where the face steps to its deeper half.
+/// At 100% text, with the rows that keep their height.
 const BOX_H: i32 = 22;
-const BOX_END: i32 = 3;
-const BOX_W: i32 = 2 * BOX_END + 1;
 const BOX_TOP: i32 = 11;
 const BOX_BOTTOM: i32 = 3;
-const BOX_RADIUS: f64 = 2.5;
-const BOX_STEP: f64 = 11.0;
 pub const BOX_STATES: [State; 5] =
     [State::Normal, State::Hot, State::Pressed, State::Checked, State::CheckedHot];
-
-/// Pairs are top and bottom; without `inner` the face runs to the outline.
-struct BoxInks {
-    outline: [Color; 2],
-    inner: Option<[Color; 2]>,
-    shade: &'static [Color],
-    upper: [Color; 2],
-    lower: [Color; 2],
-}
 
 const HOT: BoxInks = BoxInks {
     outline: [Color::rgb(0xA9, 0xC4, 0xE8), Color::rgb(0x94, 0xB4, 0xDE)],
@@ -137,10 +125,6 @@ const TIP_GREYED_INK: Color = Color::rgb(0x8D, 0x8D, 0x8D);
 const INK: Color = commandbar::INK;
 const GROUP_INK: Color = Color::rgb(0x3E, 0x5F, 0x8C);
 const GREYED_INK: Color = commandbar::GREYED_INK;
-
-fn between(pair: [Color; 2], t: f64) -> Px {
-    Stops(&[(0.0, opaque(pair[0])), (1.0, opaque(pair[1]))]).at(t)
-}
 
 pub(super) fn parts(mode: Mode, d: i32) -> Vec<(Part, PartImage)> {
     vec![
@@ -248,35 +232,7 @@ fn box_inks(state: State) -> Option<&'static BoxInks> {
 }
 
 fn boxes(d: i32) -> PartImage {
-    let k = f64::from(d);
-    let fh = BOX_H * d;
-    let (w, h) = (f64::from(BOX_W) * k, f64::from(BOX_H) * k);
-    let n = BOX_STATES.len() as i32;
-    let atlas = draw(BOX_W, BOX_H * n, d, |x, y| {
-        let i = (y as i32 / fh) as usize;
-        let Some(ink) = box_inks(BOX_STATES[i]) else {
-            return CLEAR;
-        };
-        let y = y - f64::from(i as i32 * fh);
-        let row = centre(y as i32, d);
-        let t = row / f64::from(BOX_H - 1);
-        let outer = rounded(x, y, w, h, BOX_RADIUS * k);
-        let inner = rounded(x - k, y - k, w - 2.0 * k, h - 2.0 * k, (BOX_RADIUS - 1.0) * k);
-        let body = rounded(x - 2.0 * k, y - 2.0 * k, w - 4.0 * k, h - 4.0 * k, 0.0);
-        let face = if row < BOX_STEP - 0.5 {
-            between(ink.upper, (row - 2.0) / (BOX_STEP - 3.0))
-        } else {
-            between(ink.lower, (row - BOX_STEP) / (f64::from(BOX_H) - 3.0 - BOX_STEP))
-        };
-        let shaded = (row.round() as i32 - 1).try_into().ok();
-        let face = match shaded.and_then(|i: usize| ink.shade.get(i)) {
-            Some(&shade) => opaque(shade),
-            None => face,
-        };
-        let inner_ink = ink.inner.map_or(face, |pair| between(pair, t));
-        shares(&[(between(ink.outline, t), outer - inner), (inner_ink, inner - body), (face, body)])
-    });
-    PartImage::new(atlas, &BOX_STATES, d).sizing(Insets::new(BOX_END, BOX_TOP, BOX_END, BOX_BOTTOM))
+    commandbar::box_part(&BOX_STATES, box_inks, (BOX_H, BOX_TOP, BOX_BOTTOM), d)
 }
 
 fn app(d: i32) -> PartImage {

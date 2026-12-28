@@ -3,6 +3,7 @@ use crate::look::Paint;
 use crate::look::widgets::draw_button;
 use crate::pointer::lit_of;
 use crate::raster::{Canvas, Rect};
+use crate::schemes::is_high_contrast;
 use crate::security::{Part, Security, SecurityLayout};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
@@ -39,7 +40,7 @@ pub fn draw_security(
         }
         Interface::Glass => {
             glass::logon::security::draw(c, m, l, theme, text, s);
-            if glass::logon::security::in_contrast(theme) {
+            if is_high_contrast(&theme.colors) {
                 draw_cancel(c, m, l, theme, text, s);
             }
         }
