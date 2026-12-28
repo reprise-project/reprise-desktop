@@ -2263,7 +2263,7 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
     answer_yes(&mut h, &mut dlg);
     let (title, text) = asked(&mut h, &mut dlg, &mut icons);
     assert_eq!(title, "Error Deleting File or Folder");
-    assert!(text.starts_with("Cannot delete 'b.txt': another item took this name"), "{text}");
+    assert!(text.starts_with("Cannot delete 'b.txt': it was changed or replaced"), "{text}");
     assert_eq!(std::fs::read_to_string(dir.join("b.txt")).unwrap(), "newer");
 }
 
