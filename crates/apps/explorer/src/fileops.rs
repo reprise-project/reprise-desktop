@@ -677,24 +677,31 @@ impl Explorer {
         })
     }
 
-    /// View as a slide show: the Image Viewer's slideshow walking the folder in this window's sort
-    /// ([`Explorer::sort_arg`]) from the first picture shown; without one (grouped), by name from
-    /// the first picture by name.
+    /// View as a slide show, in the Image Viewer: the pictures picked when there are several, else
+    /// what the search found, else the folder. Without a sort (grouped) the viewer walks by name.
     pub(crate) fn slide_show(&self) -> Reply {
-        let mut pictures =
-            (self.items.iter()).filter(|it| !it.is_dir && repriseapp::decode::is_image(&it.path));
+        let is_picture =
+            |it: &&reprisefs::listing::Item| !it.is_dir && repriseapp::decode::is_image(&it.path);
+        let mut pictures = self.items.iter().filter(is_picture);
+        let picked = self.picked().map(|(_, it)| it).filter(is_picture);
+        let picked: Vec<&Path> = picked.map(|it| it.path.as_path()).collect();
         let sort = self.sort_arg();
-        let first = match sort {
-            Some(_) => pictures.next(),
-            None => pictures.min_by_key(|it| reprisekit::names::natural_key(&it.name)),
+        let first = match (&picked[..], &sort) {
+            ([first, _, ..], _) => Some(*first),
+            (_, Some(_)) => pictures.next().map(|it| it.path.as_path()),
+            (_, None) => pictures
+                .min_by_key(|it| reprisekit::names::natural_key(&it.name))
+                .map(|it| it.path.as_path()),
         };
         let Some(first) = first else {
             return Reply::none();
         };
         let mut argv: Vec<std::ffi::OsString> =
-            vec![Self::SORTED_VIEWER.into(), "--slideshow".into()];
-        argv.extend(sort.map(Into::into));
-        argv.push(first.path.clone().into());
+            vec![Self::SORTED_VIEWER.into(), "--slideshow".into(), first.into()];
+        argv.extend(self.viewer_order(match picked.len() {
+            0 | 1 => self.found_around(first),
+            _ => Self::around(&picked, 0),
+        }));
         Reply {
             spawn: vec![argv],
             spawn_app: Some(apps::AppId::from_static(Self::SORTED_VIEWER)),

@@ -1116,6 +1116,7 @@ fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
     pictures.sort();
     assert_eq!(found[0], "--found");
     assert_eq!(pictures, [photo.clone().into_os_string(), deep.into()]);
+    assert!(ex.slide_show().spawn[0].iter().any(|a| a == "--found"));
     ex.end_search(&mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
         ex.search.shown().is_none() && ex.items.iter().any(|it| it.path == photo)

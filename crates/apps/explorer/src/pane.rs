@@ -984,15 +984,18 @@ mod tests {
         };
         let first = dir.path().join("a.png");
         assert_eq!(argv(&ex)[..2], ["reprise-imageviewer", "--slideshow"]);
-        assert_eq!(argv(&ex).last().map(String::as_str), first.to_str());
-
         let (a, b) = (at(&ex, "a.png"), at(&ex, "b.gif"));
+        let picked = [first.display().to_string(), dir.path().join("b.gif").display().to_string()];
+        assert_eq!(argv(&ex)[2..], [&*picked[0], "--found", &*picked[0], &*picked[1]]);
+        ex.sv.selection.set_only(Some(b));
+        assert_eq!(argv(&ex)[2], picked[0]);
+        assert!(argv(&ex)[3].starts_with("--sort"), "one picked: the folder from its first");
+
         ex.items.swap(a, b);
         ex.sv.sort = None;
         let unsorted = argv(&ex);
         assert_eq!(
-            unsorted.last().map(String::as_str),
-            first.to_str(),
+            unsorted[2], picked[0],
             "without a sort the viewer walks by name, from the first by name"
         );
         assert!(!unsorted.iter().any(|a| a.starts_with("--sort")));

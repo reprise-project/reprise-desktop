@@ -672,18 +672,25 @@ impl Explorer {
         if !entry || !program {
             return;
         }
-        let found = self.found_around(path);
-        if !found.is_empty() {
-            open.argv.push("--found".into());
-            open.argv.extend(found);
-        } else if let Some(sort) = self.sort_arg() {
-            open.argv.push(sort.into());
-        }
+        open.argv.extend(self.viewer_order(self.found_around(path)));
     }
 
-    /// The pictures of the search shown, in the list's order, as many round the one at `path` as
-    /// [`Explorer::FOUND_BYTES`] holds; empty without a search or that picture.
-    fn found_around(&self, path: &Path) -> Vec<std::ffi::OsString> {
+    /// The Image Viewer's arguments to step through `pictures`, or without any through the folder
+    /// ([`Explorer::sort_arg`]).
+    pub(crate) fn viewer_order(
+        &self,
+        mut pictures: Vec<std::ffi::OsString>,
+    ) -> Vec<std::ffi::OsString> {
+        if pictures.is_empty() {
+            return self.sort_arg().into_iter().map(Into::into).collect();
+        }
+        pictures.insert(0, "--found".into());
+        pictures
+    }
+
+    /// The pictures of the search shown, in the list's order, round the one at `path`
+    /// ([`Explorer::around`]); empty without a search or that picture.
+    pub(crate) fn found_around(&self, path: &Path) -> Vec<std::ffi::OsString> {
         if self.search.shown().is_none() {
             return Vec::new();
         }
@@ -691,9 +698,12 @@ impl Explorer {
             .filter(|it| !it.is_dir && repriseapp::decode::is_viewable(&it.path))
             .map(|it| it.path.as_path())
             .collect();
-        let Some(at) = pictures.iter().position(|p| *p == path) else {
-            return Vec::new();
-        };
+        let at = pictures.iter().position(|p| *p == path);
+        at.map_or_else(Vec::new, |at| Self::around(&pictures, at))
+    }
+
+    /// As many of `pictures` round the one at `at` as [`Explorer::FOUND_BYTES`] holds.
+    pub(crate) fn around(pictures: &[&Path], at: usize) -> Vec<std::ffi::OsString> {
         let fits = || {
             let mut room = Self::FOUND_BYTES;
             move |p: &&&Path| {

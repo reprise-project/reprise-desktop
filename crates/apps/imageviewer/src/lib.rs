@@ -98,8 +98,8 @@ struct Viewer {
     folder: Folder,
     /// The order the folder goes in: the launch's, until another picture is opened.
     order: folder::Order,
-    /// The pictures are the ones a search found, handed over at the launch, and the shown
-    /// picture's folder is not listed.
+    /// The pictures are the ones handed over at the launch ([`FOUND`]), and the shown picture's
+    /// folder is not listed.
     found: bool,
     /// The compressed folder's pictures, when the viewer was opened on a copy out of one.
     walk: Option<walk::Walk>,
@@ -1053,7 +1053,8 @@ const DESKTOP: &str = "reprise-imageviewer.desktop";
 
 const SLIDESHOW: &str = "--slideshow";
 
-/// Precedes the pictures a search found, stepped through in its order in place of the folder's.
+/// Precedes the pictures that a search found or a slide show was asked of, stepped through in this
+/// order in place of the folder's.
 const FOUND: &str = "--found";
 
 #[derive(Debug, PartialEq)]
