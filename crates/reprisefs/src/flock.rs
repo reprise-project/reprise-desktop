@@ -205,6 +205,8 @@ pub(crate) mod tests {
         /// Lists each file with this number while its folder's times are at the epoch: an SMB share
         /// after a swap on the server itself, until something in the folder changes from here.
         Stale(u64),
+        /// No share: a CD, DVD or .iso.
+        Disc,
     }
 
     /// The folders that act as on a share.
@@ -277,7 +279,7 @@ pub(crate) mod tests {
     pub(crate) fn listed(path: &Path) -> Option<u64> {
         use std::os::unix::fs::MetadataExt;
         match share_of(path)? {
-            Share::Numbered | Share::Nocase | Share::Looked => None,
+            Share::Numbered | Share::Nocase | Share::Looked | Share::Disc => None,
             Share::Unnumbered => Some(remembered(path)?.ok()?.metadata().ok()?.ino()),
             Share::Silent => Some(0xffff_ffff),
             Share::Stale(old) => (path.parent()?.metadata().ok()?.mtime() == 0).then_some(old),
@@ -289,6 +291,7 @@ pub(crate) mod tests {
         let path = path_of(file)?;
         let errno = match share_of(&path).or_else(|| share_of(&path.join("entry")))? {
             Share::Silent => libc::EOPNOTSUPP,
+            Share::Disc => return Some(Ok(libc::ISOFS_SUPER_MAGIC as u64)),
             _ if path.exists() => return Some(Ok(crate::ops::unfit::SERVED[0])),
             _ => libc::ENOENT,
         };
