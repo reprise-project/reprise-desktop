@@ -604,6 +604,7 @@ impl Explorer {
                     let why = Reason::Extract(text.clone());
                     ex.skipped.failed((title, text), "", why);
                 }
+                ArchiveEvent::Unfinished { paths } => ex.skipped.unfinished(&paths),
                 ArchiveEvent::Unread { text } => unread = Some(text),
                 ArchiveEvent::Unkept { no_undo } => ex.unkept = Some(no_undo),
                 // Explorer saves into no zip.
@@ -638,9 +639,10 @@ impl Explorer {
                 ctx,
             ));
         }
-        let last = (ask.clone()).or_else(|| ex.skipped.last_failed().map(String::from));
+        let ask = ask.map(|text| (extract::failure_title(), text));
+        let last = (ask.clone()).or_else(|| ex.skipped.last_failed().cloned());
         let skipped = (finished.then(|| std::mem::take(&mut ex.skipped))).and_then(Told::into_box);
-        let titled = |text: Message| match (zipping, copying) {
+        let titled = |title: String, text: Message| match (zipping, copying) {
             (true, _) => match &ex.title {
                 Some(title) => (title.clone(), text),
                 None => (compress::failure_title(), text),
@@ -651,10 +653,12 @@ impl Explorer {
                     text.within(|why| tr!("archive-copy-out-failed", name = name, why = why));
                 (tr!("archive-open-failed-title"), text)
             }
-            _ => (extract::failure_title(), text),
+            _ => (title, text),
         };
-        let (asked, last) =
-            (ask.map(|text| titled(text.into())), last.map(|text| titled(text.into())));
+        let (asked, last) = (
+            ask.map(|(title, text)| titled(title, text.into())),
+            last.map(|(title, text)| titled(title, text.into())),
+        );
         let failed = match (asked, skipped) {
             (Some((title, text)), Some((_, skipped))) => Some((title, text.then(skipped))),
             (asked, skipped) => asked.or(skipped),
