@@ -1644,8 +1644,12 @@ fn same_item(path: &Path, id: Option<ItemId>) -> io::Result<std::fs::Metadata> {
 /// [`same_item`], where the item that `id` names is `named`: [`Is::Known`] for one about to go with
 /// nothing else that tells it from a newer one.
 fn same_item_as(path: &Path, id: Option<ItemId>, named: Is) -> io::Result<std::fs::Metadata> {
-    let is_it = |now: &std::fs::Metadata| match id.is_none_or(|id| id.still(&ItemId::of(now), path))
-    {
+    // ext4 and NTFS give the number of a deleted file to the next one, which its birth tells. A
+    // Samba that keeps no births tells another after an edit, so only an item about to go is asked.
+    let still = |id: ItemId, now: ItemId| {
+        id.still(&now, path) && !(named == Is::Known && id.born_apart(&now))
+    };
+    let is_it = |now: &std::fs::Metadata| match id.is_none_or(|id| still(id, ItemId::of(now))) {
         true => named,
         false => Is::Another,
     };
@@ -1964,8 +1968,8 @@ pub(crate) fn file_id(path: &Path) -> Option<FileId> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemId {
     pub file: FileId,
-    /// Its birth in nanoseconds: what tells a file from one made anew at its path where numbers
-    /// change. 0 for a folder, as exFAT gives one another birth with each item renamed into it.
+    /// Its birth in nanoseconds: what tells a file from one made anew at its path, also on the same
+    /// number. 0 for a folder, as exFAT gives one another birth with each item renamed into it.
     born: Option<u64>,
 }
 
@@ -1982,9 +1986,11 @@ impl ItemId {
     /// Whether it is the item that `path` holds as `now`.
     pub(crate) fn still(&self, now: &ItemId, path: &Path) -> bool {
         self.file == now.file
-            || self.file.0 == now.file.0
-                && (self.born.is_none() || self.born == now.born)
-                && renumbers(path)
+            || self.file.0 == now.file.0 && !self.born_apart(now) && renumbers(path)
+    }
+
+    fn born_apart(&self, now: &ItemId) -> bool {
+        self.born.is_some() && self.born != now.born
     }
 }
 
@@ -3634,23 +3640,29 @@ mod tests {
 
     #[test]
     fn undo_of_new_refuses_a_different_file_that_took_its_path() {
-        let t = tempfile::tempdir().unwrap();
-        let root = t.path().join("Trash");
-        let file = t.file("New Text Document.txt", "");
-        let mut u = UndoStack::default();
-        u.push(Undoable::New(file.clone(), item_id(&file)));
-        fs::rename(&file, t.path().join("Notes.txt")).unwrap();
-        fs::write(&file, "saved by another program").unwrap();
+        // ext4 and NTFS give the number of a deleted file to the next one.
+        for number_again in [false, true] {
+            let t = tempfile::tempdir().unwrap();
+            let root = t.path().join("Trash");
+            let file = t.file("New Text Document.txt", "");
+            let mut id = item_id(&file).unwrap();
+            if number_again {
+                id.born = id.born.map(|born| born - 1);
+            } else {
+                fs::rename(&file, t.path().join("Notes.txt")).unwrap();
+            }
+            let mut u = UndoStack::default();
+            u.push(Undoable::New(file.clone(), Some(id)));
+            fs::write(&file, "saved by another program").unwrap();
 
-        let err = u
-            .undo_in(Some(&trash::Bins::new(root.clone(), Vec::new())), false)
-            .unwrap()
-            .unwrap_err();
+            let bins = trash::Bins::new(root.clone(), Vec::new());
+            let err = u.undo_in(Some(&bins), false).unwrap().unwrap_err();
 
-        assert_eq!(err.kind(), io::ErrorKind::NotFound);
-        assert_eq!(fs::read_to_string(&file).unwrap(), "saved by another program");
-        assert!(!root.join("files").exists());
-        assert_eq!(u.label(), None);
+            assert_eq!(err.kind(), io::ErrorKind::NotFound, "{number_again}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), "saved by another program");
+            assert!(!root.join("files").exists());
+            assert_eq!(u.label(), None);
+        }
     }
 
     #[test]
