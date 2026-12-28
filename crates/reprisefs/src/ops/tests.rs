@@ -202,6 +202,9 @@ fn an_smb_share_lists_the_file_that_another_computer_put_behind_one_open_here() 
             let there = stat_there(path).unwrap().unwrap();
             let case = format!("{share:?} {open_here} {saved} {locked} {}", path.display());
             assert_eq!(listed_other(path, &there), told.then_some(theirs), "{case}");
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+            let read = super::read_there(path, Some(&there), 9);
+            assert_eq!(matches!(read, Ok(None)), told, "{case}: {read:?}");
         }
         mode(0o755);
     }
