@@ -9,7 +9,7 @@ A Linux desktop for people who miss grey buttons and would like the computer to 
 
 https://github.com/user-attachments/assets/6f922da8-0d56-4336-bf03-13dbfcfdbfab
 
-Reprise is a Wayland desktop with three interfaces, in the style of Windows 95, XP and 7. Switch between them without logging out.
+Reprise is a Wayland desktop with three interfaces, in the style of Windows 98, XP and 7. Switch between them without logging out.
 
 - Reprise Classic: grey bevels, navy title bars and 32 colour schemes, including dark ones.
 - Reprise Blue: glossy caption buttons, a rounded Start button, a gradient taskbar, ten schemes, each with a dark twin.
