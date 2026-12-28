@@ -188,8 +188,8 @@ impl ListingIcons {
     }
 }
 
-/// With `unread`, blank while `name` is not ready, which `waiting` notes. With `own`, a name the
-/// cache has no icon for wears Reprise's own picture.
+/// With `unread`, [`IconCache::stand_in`] while `name` is not ready, which `waiting` notes. With
+/// `own`, a name the cache has no icon for wears Reprise's own picture.
 fn one(
     cache: &mut IconCache,
     unread: bool,
@@ -205,8 +205,7 @@ fn one(
             Some(icon) => icon.map(Arc::unwrap_or_clone),
             None => {
                 waiting.insert(name.to_string());
-                let s = cache.scale();
-                return Some(Rc::new(Canvas::new((px * s) as u32, (px * s) as u32).at_scale(s)));
+                return Some(Rc::new(Arc::unwrap_or_clone(cache.stand_in(name, px))));
             }
         }
     };

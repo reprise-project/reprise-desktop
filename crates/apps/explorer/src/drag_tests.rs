@@ -1076,6 +1076,10 @@ fn the_drag_image_draws_again_at_another_scale() {
         &[themes.path().to_path_buf()],
     ));
     let (mut ctx, _dir, mut ex) = explorer(ctx);
+    crate::live::tests::land_until(&mut ex, &mut ctx, |ex| {
+        let icon = ex.sv.entries[index_of(ex, "Box")].icon32.as_ref();
+        icon.is_some_and(|c| c.get(16, 16) == SMALL)
+    });
     select(&mut ex, &["Box"]);
     let c = cell(&ex, &ctx, index_of(&ex, "Box"));
     let at = centre(&ex, &ctx, index_of(&ex, "Box"));

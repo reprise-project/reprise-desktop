@@ -124,7 +124,7 @@ struct Icons {
     scale: i32,
     theme: Option<Arc<IconTheme>>,
     text: TextUnits,
-    /// How many are blank stand-ins until they decoded ([`crate::iconjobs`]).
+    /// How many are stand-ins until they decoded ([`crate::iconjobs`]).
     waiting: usize,
 }
 
@@ -142,8 +142,7 @@ impl Icons {
             Some(icon) => icon.map(|c| icontheme::grown_icon(Arc::unwrap_or_clone(c), px, u)),
             None => {
                 waiting += 1;
-                let side = (px * scale) as u32;
-                Some(Canvas::new(side, side).at_scale(scale))
+                Some(Arc::unwrap_or_clone(icons.stand_in(name, px)))
             }
         };
         let (tile, row) = (u.len(placesbar::ICON_PX), u.len(TOOLBAR_PX));

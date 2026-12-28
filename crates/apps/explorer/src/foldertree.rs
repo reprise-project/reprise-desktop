@@ -271,11 +271,9 @@ fn wear(places: &mut Places, place: &Place, own: &Own, icons: &mut IconCache) ->
             worn
         }
         Err(on) => {
+            let stand_in = Arc::unwrap_or_clone(icons.stand_in(&on, places.px));
             places.waiting.insert(place.clone(), (names.to_vec(), on));
-            let s = icons.scale();
-            let px = places.px;
-            let blank = Canvas::new((px * s) as u32, (px * s) as u32).at_scale(s);
-            (Some(blank.clone()), Some(blank))
+            (Some(stand_in.clone()), Some(stand_in))
         }
     }
 }
@@ -1236,6 +1234,9 @@ mod tests {
             (16, 1),
             &specials,
         );
+        while repriseapp::iconjobs::decode_now(&mut icons) {
+            land_icons(&mut tree, &mut places, &mut icons);
+        }
         let worn = |tree: &TreeView, i: usize| {
             let n = &tree.roots[0].children[i];
             n.icon.as_ref().map(|c| c.get(8, 8))
