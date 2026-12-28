@@ -302,6 +302,8 @@ fn split(items: Vec<Dropped>, target: &DropTarget) -> (Vec<DragSource>, Vec<Drop
     let mut files = Vec::new();
     let mut links = Vec::new();
     for item in items {
+        // Each item resolves two paths: a step for the drop's time limit.
+        reprisefs::progress::go_on();
         match item {
             Dropped::File(path) if matches!(target, DropTarget::Folder(d) if same_path(d, &path)) =>
                 {}
@@ -703,6 +705,8 @@ impl State {
         // A copy out of a compressed folder writes its files while the drop waits for them.
         let staged = is_staged(source);
         let dir = self.drop_dir(&target);
+        let steps = reprisefs::progress::Steps::default();
+        let watched = steps.clone();
         let wait = if staged { dropdata::STAGED_WAIT } else { READ_TIMEOUT };
         let work = move || -> crate::fsjobs::OnLoop {
             let bytes = match read {
@@ -713,7 +717,7 @@ impl State {
                 Ok(items) if pictured && dropdata::web_only(&items) => {
                     return Box::new(move |state| state.receive_picture(id, items));
                 }
-                got => got.map(|items| sort(items, &target, dir.as_deref())),
+                got => got.map(|items| steps.over(|| sort(items, &target, dir.as_deref()))),
             };
             Box::new(move |state| state.drop_received(id, got))
         };
@@ -726,7 +730,7 @@ impl State {
             self.spawn_fs_job(work);
             self.fsjobs.deadline()
         };
-        crate::timers::once(&self.handle, deadline, move |state| state.drop_gave_up(id));
+        self.give_up_after(deadline, watched, move |state| state.drop_gave_up(id));
     }
 
     fn drop_dir(&self, target: &DropTarget) -> Option<std::path::PathBuf> {

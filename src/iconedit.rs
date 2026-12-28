@@ -253,11 +253,9 @@ impl State {
         let dir = self.desktop.as_ref().map(|v| v.dir.clone());
         let target = target.clone();
         // A clipboard file may sit on a mount that never answers.
-        self.spawn_fs_action(Action::reads(tr!("desk-paste")), move |_| {
-            let found = match &dir {
-                Some(dir) => crate::dragview::in_folder(clip.paths.clone(), dir),
-                None => Default::default(),
-            };
+        self.spawn_fs_action(Action::reads(tr!("desk-paste")), move |gate| {
+            let looked = |dir: &PathBuf| crate::dragview::in_folder(clip.paths.clone(), dir);
+            let found = gate.steps.over(|| dir.as_ref().map(looked)).unwrap_or_default();
             Box::new(move |state: &mut State| {
                 state.paste_found(clip.paths, clip.cut, &found, &target, shortcut, keep_here)
             })

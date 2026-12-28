@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use reprisefs::apps::AppEntry;
+use reprisefs::progress::go_on;
 use reprisefs::undo::{SharedUndo, Undoable, item_id};
 use reprisekit::taskbar::{TaskbarHit, TaskbarLayout};
 use reprisescene::{BufferId, Input, TreeId};
@@ -232,7 +233,8 @@ pub(crate) struct Found {
 /// `files` read against folder `dir` ([`Found`]). Resolves each file's folder and reads the bin
 /// items' records, so a host runs it off its event loop.
 pub(crate) fn in_folder(files: Vec<PathBuf>, dir: &Path) -> Found {
-    let binned = (files.iter())
+    let steps = |_: &&PathBuf| go_on();
+    let binned = (files.iter().take_while(steps))
         .filter(|p| reprisefs::trash::names_bin_entry(p))
         .map(|p| {
             let record = reprisefs::trash::trashed(p).ok();
@@ -240,11 +242,14 @@ pub(crate) fn in_folder(files: Vec<PathBuf>, dir: &Path) -> Found {
             (p.clone(), name)
         })
         .collect();
-    let folders = (files.iter())
+    let folders = (files.iter().take_while(steps))
         .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
         .cloned()
         .collect();
-    let here = files.into_iter().filter(|p| reprisefs::ops::same_folder(p, dir)).collect();
+    let here = (files.iter().take_while(steps))
+        .filter(|p| reprisefs::ops::same_folder(p, dir))
+        .cloned()
+        .collect();
     Found { here, binned, folders }
 }
 
@@ -880,8 +885,8 @@ impl State {
                 // mount that never answers holds.
                 let dir = view.dir.clone();
                 let (sources, target) = (sources.to_vec(), target.clone());
-                self.spawn_fs_action(Action::reads(op.failure_title()), move |_| {
-                    let found = in_folder(files, &dir);
+                self.spawn_fs_action(Action::reads(op.failure_title()), move |gate| {
+                    let found = gate.steps.over(|| in_folder(files, &dir));
                     Box::new(move |state: &mut State| state.put_all(&sources, &target, op, &found))
                 });
             }
@@ -1317,7 +1322,10 @@ mod tests {
         }
         std::fs::remove_file(bin.join("info/a.txt.trashinfo")).unwrap();
         let plain = desk.file("b.txt", "b");
-        let found = in_folder(vec![put[0].clone(), put[1].clone(), plain.clone()], &desk);
+        let steps = reprisefs::progress::Steps::default();
+        let files = vec![put[0].clone(), put[1].clone(), plain.clone()];
+        let found = steps.over(|| in_folder(files, &desk));
+        assert_eq!(steps.taken(), 9, "each look at a file is a step");
         assert_ne!(put[1].file_name(), Some("a.txt".as_ref()));
         assert_eq!(
             found.binned,

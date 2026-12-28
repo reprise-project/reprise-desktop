@@ -2209,10 +2209,12 @@ impl Explorer {
                 let now = Arrival::of(&it.path, it.record.as_ref());
                 (it, now)
             };
-            let bin = picked.map(|items| items.into_iter().map(asked).collect());
+            let bin = picked.map(|items| {
+                items.into_iter().take_while(|_| progress::go_on()).map(asked).collect()
+            });
             (read_mode(&read, erase), bin)
         };
-        let action = Action::reads(delete_title());
+        let action = Action::looks(delete_title());
         self.act(ctx, action, work, move |ex, (read, bin), ctx| {
             let (mode, others) = match read {
                 Ok(read) => read,
@@ -2257,7 +2259,7 @@ impl Explorer {
     ) -> Reply {
         let read = vec![path.clone()];
         let work = move |_: &Gate| read_mode(&read, erase);
-        let action = Action::reads(delete_title());
+        let action = Action::looks(delete_title());
         self.act(ctx, action, work, move |ex, read, ctx| {
             let (mode, others) = match read {
                 Ok(read) => read,
@@ -2415,7 +2417,7 @@ impl Explorer {
             };
             (read_mode(&read, erase), one)
         };
-        self.act(ctx, Action::reads(delete_title()), work, move |ex, (read, one), ctx| {
+        self.act(ctx, Action::looks(delete_title()), work, move |ex, (read, one), ctx| {
             let (mode, others) = match read {
                 Ok(read) => read,
                 Err(why) => return ex.message_box(&delete_title(), why, ctx),

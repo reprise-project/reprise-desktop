@@ -799,6 +799,20 @@ pub fn go_on() -> bool {
     !current().is_some_and(|m| m.cancelled())
 }
 
+/// The steps ([`go_on`]) of a read, for a host whose own timer gives it up.
+#[derive(Clone, Default)]
+pub struct Steps(Arc<Meter>);
+
+impl Steps {
+    pub fn over<T>(&self, read: impl FnOnce() -> T) -> T {
+        metered(&self.0, read)
+    }
+
+    pub fn taken(&self) -> u64 {
+        self.0.stirring().0
+    }
+}
+
 /// A read on a thread of the host's that goes through a tree, given up once its steps
 /// ([`go_on`]) stand still, as [`watch`] gives up on a job. Dropping it stops the read.
 #[derive(Default)]
