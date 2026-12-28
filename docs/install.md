@@ -179,6 +179,8 @@ If the lock screen still refuses your password, log in on a text console (Ctrl+A
 
 ## Use the login manager
 
+Reprise's login screen, `reprise-login`, starts only Reprise. If you use another desktop too, keep the login manager that you have, as you cannot reach that desktop through Reprise's.
+
 The package installs `reprise-login` disabled. On Ubuntu and Debian, first write it into the file that GDM's updates follow, or the next one takes the login screen back:
 
     echo /usr/bin/reprise-login | sudo tee /etc/X11/default-display-manager
@@ -195,7 +197,7 @@ To switch back (for example, to SDDM), run this and reboot:
 
 On Ubuntu and Debian, switch back this way instead, and reboot:
 
-- **GDM:** `echo /usr/sbin/gdm3 | sudo tee /etc/X11/default-display-manager`, then `sudo dpkg-reconfigure gdm3`.
+- **GDM:** `echo /usr/sbin/gdm3 | sudo tee /etc/X11/default-display-manager`, then `sudo dpkg-reconfigure gdm3`. Two lines about a failed reload are normal, as GDM starts only with the reboot.
 - **SDDM or LightDM:** `echo /usr/bin/sddm | sudo tee /etc/X11/default-display-manager` (LightDM: `/usr/sbin/lightdm`), then `sudo apt-mark unhold sddm` and `sudo apt install --reinstall sddm`.
 
 Before you switch back, turn off remote logins or run `sudo systemctl disable --now reprise-login-rdp.socket` to free the Remote Desktop port.

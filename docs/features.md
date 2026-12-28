@@ -1,6 +1,6 @@
 # Features
 
-Start > Help and Support opens this page. See [programs.md](programs.md) for the programs, [interfaces.md](interfaces.md) for Classic, Blue and Glass, [install.md](install.md) for optional packages and [configuration.md](configuration.md) for the settings file.
+Start > Help and Support opens this page. See [programs.md](programs.md) for the programs, [interfaces.md](interfaces.md) for Classic, Blue and Glass, [install.md](install.md) for optional packages and [Reprise's login screen](install.md#use-the-login-manager), and [configuration.md](configuration.md) for the settings file.
 
 Settings > Shortcuts changes the shortcuts below. Fixed are a tap on `Super`, `Super+Shift+Esc`, `Super+Alt+H`, the keys that switch to a text login, and the key gestures under [Accessibility](#accessibility), which can be turned off. Hold `Super` for one second to see all shortcuts.
 
