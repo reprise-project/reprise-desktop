@@ -644,9 +644,11 @@ fn text_and_links<'a>(
     let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
     let mut items = vec![Item::lines_at(id, body.x, body.y, body.width, &refs)];
     let mut y = body.y + LINE_H * lines.len() as i32 + 16;
+    let links: Vec<&Link> = links.into_iter().collect();
+    let (px, u) = (forms.fonts.size_px, forms.text);
+    let w = links.iter().fold(LINK_W, |w, l| form::button_width(text, &l.label, w, px, u));
     for link in links {
-        let (x, w) = (body.x, LINK_W);
-        items.push(Item::button_at(link.id, x, y, w, &link.label, true));
+        items.push(Item::button_at(link.id, body.x, y, w, &link.label, true));
         y += BUTTON_H + 6;
     }
     items

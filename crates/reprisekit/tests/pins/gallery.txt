@@ -50,7 +50,7 @@ ribbon a4739b24f08578b6 b6643254947b4832
 picture-strip c9a264b73e5cab8a 1883c42d0eaa06a4
 rename fc73a4bc6475f80c 3c28f58ee662038d
 netconnect 06fd019e2529b970 8ca85aad50278ef1
-welcome a7890e5d7c7d9913 08ffa05e5f6c7b70
+welcome 78f1d916db58134b c185b9ad9df6516c
 remote-password e49ac1a0571008c9 3550c07f8bdca36c
 fingerprints d8aea385609aff65 f47d5e7dfc09961a
 checksums 623aaea3a4d85ae6 d44d656d0dc1df69
