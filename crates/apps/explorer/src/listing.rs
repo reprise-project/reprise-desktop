@@ -1144,7 +1144,7 @@ impl Explorer {
                 }),
                 NoteAct::SearchAgain,
             ),
-            (true, true) if searched => (Some(note(tr!("search-no-results"))), NoteAct::None),
+            (true, true) if searched => (Some(note(self.search.none_found())), NoteAct::None),
             (true, true) => {
                 let text = unread.unwrap_or_else(|| match self.hidden_count {
                     0 => tr!("folder-empty"),

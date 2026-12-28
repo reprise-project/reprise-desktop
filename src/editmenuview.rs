@@ -175,7 +175,7 @@ mod tests {
                     s.toggle_launcher();
                     s.launcher_paste("foot");
                     let v = s.launcher.as_mut().expect("the launcher is up");
-                    v.search.set(0, vec![crate::search::Found::Note(reprisefs::search::no_tool())]);
+                    v.search.set(0, vec![crate::search::Found::Note("foot".into())]);
                     s.show_launcher_found();
                     s.redraw_launcher();
                 },
