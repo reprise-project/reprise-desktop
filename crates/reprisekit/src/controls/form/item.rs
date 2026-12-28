@@ -294,7 +294,7 @@ impl Item {
         Item::new(id, rect, Control::Rule)
     }
 
-    /// A bitmap with no frame; `None` draws the magenta placeholder.
+    /// A bitmap with no frame; `None` leaves its place empty.
     pub fn picture(id: &'static str, rect: Rect, canvas: Option<Canvas>) -> Item {
         let control = Control::Picture { canvas, frame: 0, sharp: None };
         Item::new(id, rect, control)
