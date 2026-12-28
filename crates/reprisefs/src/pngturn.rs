@@ -51,6 +51,21 @@ pub struct Losses {
     pub animated: bool,
 }
 
+impl Losses {
+    /// The key of each part lost, for a message's selector.
+    pub fn keys(self) -> impl Iterator<Item = &'static str> {
+        let Losses { deep, profile, exif, details, animated } = self;
+        let parts = [
+            (deep, "deep"),
+            (profile, "profile"),
+            (exif, "exif"),
+            (details, "details"),
+            (animated, "animated"),
+        ];
+        parts.into_iter().filter_map(|(lost, key)| lost.then_some(key))
+    }
+}
+
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// The offset of IHDR's color type in a PNG.
 const COLOR_TYPE: usize = 25;

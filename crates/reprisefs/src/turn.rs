@@ -60,7 +60,11 @@ impl std::fmt::Display for NotTurned {
             NotTurned::Exif(Stuck::Unreadable) => "exif",
             NotTurned::Exif(Stuck::Full) => "exif-full",
             NotTurned::Exif(Stuck::Conflict) => "exif-conflict",
-            NotTurned::Png(pngturn::Stuck::Loses(_)) => "png-loses",
+            NotTurned::Png(pngturn::Stuck::Loses(lost)) => {
+                let whys = lost.keys().map(|lost| tr!("not-turned-loses", lost = lost));
+                let whys = whys.reduce(|why, more| tr!("not-turned-also", why = why, more = more));
+                return f.write_str(&whys.unwrap_or_default());
+            }
             NotTurned::Png(pngturn::Stuck::Coding(e)) => return f.write_str(e),
             NotTurned::Png(pngturn::Stuck::NotWhole) => "png-changes",
             NotTurned::Png(pngturn::Stuck::Never | pngturn::Stuck::Unreadable) => "png",
@@ -709,7 +713,8 @@ mod tests {
         let png = png.into_inner();
         std::fs::write(&a, &png).unwrap();
         let note = pngturn::chunk(*b"tEXt", b"Comment\0hello").unwrap();
-        let noted = pngturn::with_chunks(&png, &[note]).unwrap();
+        let moves = pngturn::chunk(*b"acTL", &[0; 8]).unwrap();
+        let noted = pngturn::with_chunks(&png, &[note, moves]).unwrap();
         std::fs::write(&text, &noted).unwrap();
         let undos = SharedUndo::at(t.path().join("undo"));
         let turned = turn_all(&[a.clone(), text.clone()], true);
@@ -722,7 +727,8 @@ mod tests {
         let (_, said) = left_box(&turned.left).unwrap();
         assert_eq!(
             said,
-            "1 picture was not rotated:\n\ntext.png: Rotating would lose details this PNG holds"
+            "1 picture was not rotated:\n\ntext.png: Rotating would lose details of this PNG such \
+             as text. Rotating would keep only one frame of this PNG"
         );
     }
 
