@@ -322,9 +322,13 @@ pub(crate) fn draw_thumb(
             iconview::draw_shortcut_arrow(c, ix, iy + img.height as i32, s);
         }
     }
-    let Some(label) = label else {
+    let Some(mut label) = label else {
         return;
     };
+    if p.look.style().is_none() {
+        label.x -= iconview::LABEL_PAD * s;
+        label.width += 2 * iconview::LABEL_PAD * s;
+    }
     let fg = match lit {
         Some((fill, ink)) => {
             c.fill_rect(label, fill);

@@ -47,6 +47,8 @@ pub struct Cell {
 }
 
 const LABEL_GAP: i32 = 4;
+/// How far the fill of a selection reaches past both ends of the label.
+pub(crate) const LABEL_PAD: i32 = 2;
 /// [`Cell::cut_gap`] in a folder view, at every text size.
 const FOLDER_CUT_GAP: i32 = 8;
 
@@ -1060,9 +1062,9 @@ pub fn label_layout(
     let x0 = lines.iter().map(|l| l.x).min().unwrap_or(size / 2);
     let x1 = lines.iter().map(|l| l.x + l.width).max().unwrap_or(size / 2);
     let rect = Rect::new(
-        x0 - 2 * s,
+        x0 - LABEL_PAD * s,
         cell.label_top() * s,
-        x1 - x0 + 4 * s,
+        x1 - x0 + 2 * LABEL_PAD * s,
         lines.len() as i32 * step + 2 * s,
     );
     LabelLayout { rect, step, lines }
