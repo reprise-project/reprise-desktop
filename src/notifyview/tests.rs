@@ -2438,7 +2438,8 @@ fn a_droplets_warm_up_that_alone_asks_a_cold_icon_warms_again_once_it_lands() {
     crate::icon::land(&mut h);
     h.dispatch();
     assert!(!shown_icon(&mut h).1);
-    // A theme read again drops its icons and leaves the drawn sheets as they are.
+    // A theme read again asks for its icons again and leaves the drawn sheets as they are.
+    crate::icon::turn_blue(&root, "dialog-information");
     h.state.icons.set_theme(IconTheme::load("test", std::slice::from_ref(&root)));
     let waits = h.state.icons.waits();
     paint(&mut h.state);
@@ -2464,7 +2465,7 @@ fn a_droplets_warm_up_that_alone_asks_a_cold_icon_warms_again_once_it_lands() {
     let waits = h.state.icons.waits();
     let (icon, _) = sheet_icons(&mut h.state.icons, b, &open, Interface::Glass);
     assert_eq!(h.state.icons.waits(), waits);
-    assert!(icon.is_some_and(|c| crate::icon::red(&c)));
+    assert!(icon.is_some_and(|c| !crate::icon::red(&c)), "the new icon");
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -2473,8 +2474,7 @@ fn a_toast_open_across_an_icon_theme_change_shows_the_new_themes_icon() {
     for config in ["", GLASS_STILL] {
         let red = crate::icon::svg_theme(&["dialog-information"], &[]);
         let blue = crate::icon::svg_theme(&["dialog-information"], &[]);
-        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#00f"/></svg>"##;
-        std::fs::write(blue.join("test/scalable/apps/dialog-information.svg"), svg).unwrap();
+        crate::icon::turn_blue(&blue, "dialog-information");
         let mut h = shown_with_icons(config, &red);
         crate::icon::land(&mut h);
         assert!(shown_icon(&mut h).0.is_some_and(|c| crate::icon::red(&c)));

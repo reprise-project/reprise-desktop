@@ -151,8 +151,7 @@ impl State {
         let key = icon_key(&v.dialog, scale);
         if v.icons.as_ref().map(|(k, _)| k) != Some(&key) {
             let mut get = |n: &Option<String>, px: i32| {
-                let art = cache.get_unread(n.as_deref()?, px).flatten();
-                art.map(std::sync::Arc::unwrap_or_clone)
+                crate::icon::unread(cache, n.as_deref()?, px).map(std::sync::Arc::unwrap_or_clone)
             };
             let icons = DialogIcons {
                 icon: get(&key.icon, px),

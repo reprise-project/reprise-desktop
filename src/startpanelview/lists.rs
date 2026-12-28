@@ -62,24 +62,6 @@ pub(super) fn unread(
     crate::icon::unread(icons, name, px).map(std::sync::Arc::unwrap_or_clone)
 }
 
-/// Whether `icon` is a stand-in for one still decoding.
-fn blank(icon: &Option<Canvas>) -> bool {
-    icon.as_ref().is_some_and(|c| c.pixels.iter().all(|&p| p == 0))
-}
-
-fn shows_stand_in(m: &StartPanel) -> bool {
-    let tree = m.tree.iter().map(|r| match r {
-        TreeRow::Folder { icon, .. } | TreeRow::App { icon, .. } => icon,
-    });
-    let results = m.results.iter().flat_map(|g| &g.rows).map(|r| &r.icon);
-    (m.pinned.iter().chain(&m.frequent).map(|r| &r.icon))
-        .chain(m.places.iter().map(|r| &r.picture))
-        .chain(m.jump.iter().flat_map(|g| &g.rows).map(|r| &r.icon))
-        .chain(tree)
-        .chain(results)
-        .any(blank)
-}
-
 pub(super) fn place_px(m: &StartPanel, scale: i32) -> i32 {
     match m.shape {
         Shape::Glass | Shape::Onyx => PICTURE * scale,
@@ -340,25 +322,20 @@ impl State {
         v.tree_apps = map;
     }
 
-    /// A stand-in or a landed file looks every icon up again. `repick`: a theme name turned out
-    /// not to decode, so file rows pick their names again.
-    pub(crate) fn start_panel_icons_landed(&mut self, keys: &[&str], repick: bool) {
+    pub(crate) fn start_panel_icons_landed(&mut self) {
         let Some(scale) = self.start_panel_scale() else {
             return;
         };
-        let file = repick || keys.iter().any(|k| k.starts_with('/'));
-        if !file && !(self.start_panel.as_ref()).is_some_and(|v| shows_stand_in(&v.model)) {
-            return;
-        }
         let before = self.start_panel.as_ref().map(|v| v.model.clone());
-        self.refill_start_icons(scale, file);
+        self.refill_start_icons(scale);
         if self.start_panel.as_ref().map(|v| &v.model) != before.as_ref() {
             self.redraw_start_panel();
         }
     }
 
-    /// `file` also lists the search results again, so their file rows pick their icon names again.
-    pub(super) fn refill_start_icons(&mut self, scale: i32, file: bool) {
+    /// Also lists the search results again: a file row picks another name for one that did not
+    /// decode.
+    pub(super) fn refill_start_icons(&mut self, scale: i32) {
         let State { start_panel, app_index, icons, .. } = self;
         let Some(v) = start_panel.as_mut() else {
             return;
@@ -397,8 +374,7 @@ impl State {
             return;
         };
         v.model.user_picture = picture;
-        let mut results = (v.model.results.iter()).flat_map(|g| &g.rows);
-        if v.model.mode() == Mode::Search && (file || results.any(|r| blank(&r.icon))) {
+        if v.model.mode() == Mode::Search {
             self.start_panel_show_results();
         }
     }

@@ -122,13 +122,12 @@ pub fn unread_first<'a>(
 }
 
 /// While `name` is not ready: [`STAND_IN`] for an icon file, which may sit on a mount that never
-/// answers; nothing for a theme icon, due within frames.
+/// answers; for a theme icon, due within frames, [`IconCache::stand_in`].
 pub fn stand_in(icons: &mut IconCache, name: &str, px: i32) -> Option<Arc<Canvas>> {
-    let blank = || Some(Arc::new(Canvas::new(px.max(1) as u32, px.max(1) as u32)));
     if !name.starts_with('/') {
-        return blank();
+        return Some(icons.stand_in(name, px));
     }
-    icons.get_unread(STAND_IN, px).unwrap_or_else(blank)
+    icons.get_unread(STAND_IN, px).unwrap_or_else(|| Some(icons.stand_in(STAND_IN, px)))
 }
 
 /// As [`crate::taskbarview::app_icon`] finds it; `key` is an icon file or a theme name.
@@ -388,7 +387,7 @@ impl State {
         if keys.iter().any(|k| quick_wears(&self.quicklaunch, k)) {
             self.redraw_taskbars();
         }
-        self.start_panel_icons_landed(&keys, !refused.is_empty());
+        self.start_panel_icons_landed();
         self.launcher_icons_landed();
         self.desktop_files_landed(&keys);
         crate::tray::customize_refresh(self);
@@ -490,6 +489,13 @@ pub(crate) fn svg_theme(names: &[&str], broken: &[&str]) -> std::path::PathBuf {
         std::fs::write(apps.join(format!("{name}.svg")), "<svg").unwrap();
     }
     root
+}
+
+/// Draws `name` of a [`svg_theme`] in blue from its next read on.
+#[cfg(test)]
+pub(crate) fn turn_blue(root: &std::path::Path, name: &str) {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#00f"/></svg>"##;
+    std::fs::write(root.join(format!("test/scalable/apps/{name}.svg")), svg).unwrap();
 }
 
 /// Theme icons come from `root`, and file jobs run on threads.
@@ -719,6 +725,13 @@ pub(crate) mod tests {
         land(&mut h);
         assert!(home(&h).is_some_and(|c| red(&c)));
         assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
+
+        turn_blue(&root, "user-home");
+        let fresh = h.state.icons.theme().reload();
+        crate::iconwatch::apply(&mut h.state, fresh);
+        assert!(home(&h).is_some_and(|c| red(&c)), "the last icon until the new one lands");
+        land(&mut h);
+        assert!(home(&h).is_some_and(|c| c.get(8, 8) == 0xFF00_00FF));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

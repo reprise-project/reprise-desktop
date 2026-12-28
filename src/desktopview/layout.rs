@@ -384,7 +384,7 @@ impl State {
                     view.drawn[i] = None;
                     waiting = true;
                 }
-                got.flatten()
+                got.unwrap_or_else(|| crate::icon::stand_in(&mut self.icons, &e.icon, px))
             };
             if e.broken
                 && let Some(ic) = icon.as_mut()

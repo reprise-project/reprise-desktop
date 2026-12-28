@@ -603,8 +603,7 @@ fn put(root: &Path, rel: &str, bytes: &[u8]) {
 }
 
 #[test]
-fn get_unread_leaves_an_svg_theme_icon_to_a_job_and_takes_what_it_puts() {
-    // Wanted once however often it is asked. A small PNG still loads in place.
+fn get_unread_leaves_a_theme_icon_to_a_job_and_takes_what_it_puts() {
     let root = fixture("test", INDEX, &["32x32/apps/small.png"]);
     put(&root, "test/scalable/apps/drawn.svg", RED_SVG.as_bytes());
     write_png(&root.join("test/32x32/apps/small.png"), 1, 1, &[0, 0, 255, 255]);
@@ -615,14 +614,15 @@ fn get_unread_leaves_an_svg_theme_icon_to_a_job_and_takes_what_it_puts() {
     assert_eq!(cache.waits(), waits + 2, "each pending answer counts");
     assert_eq!(cache.take_wanted(), [("drawn".to_string(), 32)]);
     assert!(cache.cache.is_empty(), "nothing decoded");
-    let small = cache.get_unread("small", 32).flatten();
-    assert_eq!(small.map(|c| c.get(16, 16)), Some(0xFF00_00FF));
-    assert_eq!(cache.waits(), waits + 2, "a ready answer does not count");
+    assert_eq!(cache.get_unread("small", 32), None, "nor is a small PNG read");
+    assert_eq!(cache.take_wanted(), [("small".to_string(), 32)]);
     let theme = cache.theme();
     let art = load_icon(&theme, "drawn", 32, cache.scale());
     assert_eq!(art.as_ref().map(|c| c.get(16, 16)), Some(0xFFFF_0000));
     cache.put_icons(&theme, vec![("drawn".into(), 32, art.clone())]);
+    let waits = cache.waits();
     assert_eq!(cache.get_unread("drawn", 32).flatten().as_deref(), art.as_ref());
+    assert_eq!(cache.waits(), waits, "a ready answer does not count");
     assert!(cache.take_wanted().is_empty());
     assert_eq!(cache.get_unread("drawn", 16), None, "another size is its own job");
     fs::remove_dir_all(&root).unwrap();
@@ -643,23 +643,6 @@ fn an_icon_loaded_for_a_scale_the_cache_left_answers_at_that_scale() {
     assert_eq!(cache.take_wanted(), [("drawn".to_string(), 32)]);
     cache.set_scale(1);
     assert_eq!(cache.get_unread("drawn", 32).flatten().as_deref(), art.as_ref());
-    fs::remove_dir_all(&root).unwrap();
-}
-
-#[test]
-fn get_unread_leaves_a_large_png_to_a_job_and_get_shared_still_decodes() {
-    let root = fixture("test", INDEX, &[]);
-    let big = root.join("test/32x32/apps/big.png");
-    fs::create_dir_all(big.parent().unwrap()).unwrap();
-    write_png(&big, 1, 1, &[0, 255, 0, 255]);
-    let mut bytes = fs::read(&big).unwrap();
-    bytes.resize(bytes.len() + (80 << 10), 0);
-    fs::write(&big, bytes).unwrap();
-    put(&root, "test/scalable/apps/drawn.svg", RED_SVG.as_bytes());
-    let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
-    assert_eq!(cache.get_unread("big", 32), None);
-    assert!(cache.get_shared("big", 32).is_some());
-    assert!(cache.get_shared("drawn", 32).is_some());
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -716,6 +699,16 @@ fn a_new_theme_wants_its_pending_names_again() {
     cache.put_icons(&old, vec![("drawn".into(), 32, Some(Canvas::new(32, 32)))]);
     assert_eq!(cache.get_unread("drawn", 32), None);
     assert_eq!(cache.take_wanted(), [("drawn".to_string(), 32)]);
+    let mut art = Canvas::new(32, 32);
+    art.pixels.fill(0xFFFF_0000);
+    cache.put_icons(&cache.theme(), vec![("drawn".into(), 32, Some(art.clone()))]);
+    for change in 1..=2 {
+        cache.set_theme(theme());
+        assert_eq!(cache.get_unread("drawn", 32), None);
+        assert_eq!(*cache.stand_in("drawn", 32), art, "change {change}");
+    }
+    cache.put_icons(&cache.theme(), vec![("drawn".into(), 32, None)]);
+    assert_eq!(*cache.stand_in("drawn", 32), Canvas::new(32, 32), "the new theme's answer stands");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -2074,7 +2067,6 @@ fn a_go_arrow_or_program_icon_smaller_than_its_slot_is_reprises_drawing() {
 
 #[test]
 fn a_go_arrow_png_over_three_quarters_of_the_slot_keeps_its_place() {
-    // A deferring loop leaves a drawing past 64 device px to a job.
     use crate::art::goarrow::{self, Arrow};
     let root = fixture("test", INDEX, &[]);
     let small = root.join("test/16x16/apps");
@@ -2089,9 +2081,7 @@ fn a_go_arrow_png_over_three_quarters_of_the_slot_keeps_its_place() {
         Some(goarrow::draw(Arrow::Back, 30)),
         "22 px is under three quarters of a 30 px slot"
     );
-    let drawn = |px| Some(std::sync::Arc::new(goarrow::draw(Arrow::Back, px)));
-    assert_eq!(cache.get_unread("go-previous", 48), Some(drawn(48)));
-    assert_eq!(cache.get_unread("go-previous", 96), None, "drawn off the loop");
+    assert_eq!(cache.get_unread("go-previous", 96), None);
     assert_eq!(cache.take_wanted(), vec![("go-previous".to_string(), 96)]);
     assert_eq!(
         load_icon(&cache.theme(), "go-previous", 96, 1),

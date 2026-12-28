@@ -47,7 +47,7 @@ fn relook(state: &mut State) {
     for depth in 0..state.menus.len() {
         state.redraw_menu(depth);
     }
-    state.start_panel_icons_landed(&[], true);
+    state.start_panel_icons_landed();
     state.launcher_icons_landed();
     crate::trayflyout::redraw(state);
     crate::notifycenter::refresh(state);
@@ -106,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn a_small_icon_under_a_home_that_stopped_is_left_to_a_job() {
+    fn an_icon_under_a_home_that_stopped_holds_only_itself() {
         use reprisekit::icontheme::IconTheme;
         if !reprisebus::testsession::alone_with_mounts() {
             return;
@@ -123,22 +123,17 @@ mod tests {
         let system = crate::harness::scratch().join("system-icons");
         theme(&icons, "web-app");
         theme(&system, "tool");
-        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>"##;
-        std::fs::write(system.join("test/16x16/apps/drawing.svg"), svg).expect("write");
         let loaded = IconTheme::load("test", &[icons.clone(), system]);
         loaded.warm();
         let mut h = Harness::new();
         crate::fsjobs::setup(&mut h.state);
         h.state.icons.set_theme(loaded);
         let stopped = StoppedMount::over(&icons);
-        assert!(h.state.icons.get_unread("tool", 16).flatten().is_some());
         assert_eq!(h.state.icons.get_unread("web-app", 16), None);
-        assert_eq!(h.state.icons.get_unread("drawing", 16), None);
+        assert_eq!(h.state.icons.get_unread("tool", 16), None);
         h.state.decode_wanted_icons();
         assert_eq!(h.state.icon_jobs.decoding.len(), 2);
-        h.until("the drawing beside the silent icon", |s| {
-            s.icon_jobs.decoding.keys().eq(["web-app"])
-        });
+        h.until("the icon beside the silent one", |s| s.icon_jobs.decoding.keys().eq(["web-app"]));
         drop(stopped);
     }
 }

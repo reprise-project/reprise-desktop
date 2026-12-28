@@ -913,6 +913,14 @@ fn view(h: &mut Host, dlg: &mut FileDlg, mode: Mode) {
 /// Takes thumbnails and icon files until some are in.
 fn settle_thumbs(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache) {
     testbus::until("a thumbnail or an icon arrives", || h.take_thumbs(dlg, icons));
+    land_icons(h, dlg, icons);
+}
+
+/// The dialog's turns until no theme icon it asked for is still to come.
+fn land_icons(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache) {
+    while crate::iconjobs::decode_now(icons) {
+        h.icons_landed(dlg, icons);
+    }
 }
 
 fn thumbs_without_cache(h: &mut Host) {
@@ -931,6 +939,7 @@ fn a_listing_gives_entries_their_icons_at_every_size_and_tiles_lines() {
     let mut h = host_in(&t.path().join("list"));
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
+    land_icons(&mut h, &mut dlg, &mut icons);
     let sizes = |e: &Entry| [&e.icon, &e.icon32, &e.icon48].map(colour);
     let folder = entry(&dlg, "sub");
     assert_eq!(sizes(folder), [Some((16, FOLDER)), Some((32, FOLDER)), Some((48, FOLDER))]);
@@ -956,6 +965,7 @@ fn with_exec_icon_every_file_with_an_execute_bit_wears_the_program_icon() {
         h.exec_icon = exec_icon;
         let mut dlg = open_dlg(&mut h);
         h.ensure_listed(&mut dlg, &mut icons, &|_| true);
+        land_icons(&mut h, &mut dlg, &mut icons);
         let want = if exec_icon { PROGRAM } else { TEXT };
         assert_eq!(colour(&entry(&dlg, "notes.txt").icon), Some((16, want)));
         assert_eq!(colour(&entry(&dlg, "sub").icon), Some((16, FOLDER)));
@@ -1069,6 +1079,7 @@ fn a_new_icon_theme_gives_the_listed_entries_its_icons() {
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
     let wake = crate::waker();
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
+    land_icons(&mut h, &mut dlg, &mut icons);
     let sizes = |dlg: &FileDlg, name: &str| {
         let e = entry(dlg, name);
         [&e.icon, &e.icon32, &e.icon48].map(colour)
@@ -1282,6 +1293,7 @@ fn the_look_in_field_wears_a_folder_icon() {
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
+    land_icons(&mut h, &mut dlg, &mut icons);
     let folder = h.icons.folder.as_ref().map(|c| (c.width, c.get(8, 8)));
     assert_eq!(folder, Some((16, FOLDER)));
     assert!(worn(&h, &dlg), "listed before the first draw");
@@ -1291,6 +1303,7 @@ fn the_look_in_field_wears_a_folder_icon() {
 
     dlg.set_text(TextUnits::new(22, 11));
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
+    land_icons(&mut h, &mut dlg, &mut icons);
     assert_eq!(h.icons.folder.as_ref().map(|c| c.width), Some(32));
     assert!(worn(&h, &dlg), "grown at 200%");
 }
@@ -1326,6 +1339,7 @@ fn a_new_icon_theme_gives_the_places_and_toolbar_its_icons() {
 
     let mut icons = png_icons(t.path(), "dark", &[("computer", TEXT)]);
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
+    land_icons(&mut h, &mut dlg, &mut icons);
 
     let mut fresh = Host { icons: Icons::fetch(&mut icons, TextUnits::ONE), ..Host::default() };
     let computer = fresh.icons.places[5].as_ref().expect("the dark Computer");
@@ -1365,6 +1379,7 @@ fn a_new_draw_scale_swaps_the_list_icons_without_listing_again() {
     let mut h = host_in(&dir);
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
+    land_icons(&mut h, &mut dlg, &mut icons);
     let listing = h.pictures.generation;
     let wake = crate::waker();
     assert_eq!(
@@ -1374,6 +1389,7 @@ fn a_new_draw_scale_swaps_the_list_icons_without_listing_again() {
 
     icons.set_scale(2);
     h.follow_scale(&mut dlg, 2, &mut icons, &wake);
+    land_icons(&mut h, &mut dlg, &mut icons);
     assert_eq!(
         icon_sizes(entry(&dlg, "notes.txt")),
         [Some((2, 32, TEXT)), Some((2, 64, TEXT)), Some((2, 96, TEXT))]
@@ -1418,6 +1434,7 @@ fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
     let wake = crate::waker();
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
+    land_icons(&mut h, &mut dlg, &mut icons);
     let listing = h.pictures.generation;
     let list = |dlg: &FileDlg, name: &str| icon_sizes(entry(dlg, name))[0];
     assert_eq!(list(&dlg, "notes.txt"), Some((1, 16, TEXT)));
@@ -1425,6 +1442,7 @@ fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
     for (u, side, grid) in [(TextUnits::new(14, 11), 20, 41), (TextUnits::new(17, 11), 25, 49)] {
         dlg.set_text(u);
         h.follow_scale(&mut dlg, 1, &mut icons, &wake);
+        land_icons(&mut h, &mut dlg, &mut icons);
         assert_eq!(list(&dlg, "notes.txt"), Some((1, side, TEXT)));
         settle_thumbs(&mut h, &mut dlg, &mut icons);
         assert_eq!(list(&dlg, "sub"), Some((1, side, OWN)), "the icon file");
@@ -1698,6 +1716,7 @@ fn the_dialog_draws_tiles_icons_and_thumbnails_pictures() {
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
     view(&mut h, &mut dlg, Mode::Tiles);
+    land_icons(&mut h, &mut dlg, &mut icons);
     let tiles = drawn(&dlg);
     for argb in [FOLDER, TEXT, PICTURE] {
         let r = found(&tiles, argb).expect("a 48 px icon");

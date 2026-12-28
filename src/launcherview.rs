@@ -746,6 +746,38 @@ mod tests {
     }
 
     #[test]
+    fn typing_never_waits_for_a_programs_icon_file() {
+        use reprisebus::testsession::{StoppedMount, TestDir as _};
+        use reprisekit::icontheme::IconTheme;
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let root = crate::harness::scratch().join("launcher-icons");
+        let index = "[Icon Theme]\nName=Test\nDirectories=16x16/apps\n\n[16x16/apps]\nSize=16\n";
+        root.file("test/index.theme", index);
+        let art = crate::raster::to_png(&crate::raster::Canvas::new(16, 16));
+        root.file("test/16x16/apps/chess-test.png", art);
+        let theme = IconTheme::load("test", std::slice::from_ref(&root));
+        theme.warm();
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.output("TEST-1", 1024, 768);
+        h.state.icons.set_theme(theme);
+        h.state.app_index = vec![reprisefs::apps::AppEntry {
+            icon: Some("chess-test".into()),
+            ..crate::harness::app("Chess.desktop", "Chess", "chess")
+        }];
+        let stopped = StoppedMount::over(&root);
+        h.state.toggle_launcher();
+        typed(&mut h, "chess");
+        h.dispatch();
+        let v = h.state.launcher.as_ref().expect("the launcher");
+        assert_eq!(v.model.picked(), Some(Pick::App(0)));
+        assert!(h.state.icon_jobs.decoding.contains_key("chess-test"));
+        drop(stopped);
+    }
+
+    #[test]
     fn at_200_percent_text_a_program_rows_icon_is_32_px_in_every_look() {
         use reprisekit::icontheme::{IconCache, IconTheme};
         let root = crate::icon::svg_theme(&["chess-test"], &[]);
