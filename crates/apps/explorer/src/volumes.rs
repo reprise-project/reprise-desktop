@@ -235,6 +235,7 @@ impl Explorer {
                     Err(e) if !force && e.may_be_in_use() => {
                         let title = tr!("volumes-eject-device-title", name = d.name.as_str());
                         let text = tr!("volumes-eject-device-in-use", name = d.name.as_str());
+                        ex.wear_error_icon(ctx);
                         ex.raise(Dialog::Question {
                             title,
                             text,
@@ -254,19 +255,27 @@ impl Explorer {
 
     /// Mount `v`, then go into where it landed; a locked `v` raises Unlock Drive instead. A refusal raises a box titled after the volume; a dismissed prompt raises nothing.
     pub(crate) fn mount_and_open(&mut self, v: Volume, ctx: &mut Ctx) -> Reply {
+        if v.locked() && self.udisks.is_some() {
+            let name = v.name(self.volumes.disk_of(&v));
+            let u = Unlock::open(v.path, &name, ctx);
+            return self.raise(Dialog::Unlock(Box::new(u), Unlocks::Drive(None)));
+        }
+        self.mount_and_enter(v, false, ctx)
+    }
+
+    pub(crate) fn mount_and_enter(&mut self, v: Volume, read_only: bool, ctx: &mut Ctx) -> Reply {
         let Some(udisks) = self.udisks.clone() else {
             return Reply::none();
         };
         let name = v.name(self.volumes.disk_of(&v));
-        if v.locked() {
-            let u = Unlock::open(v.path, &name, ctx);
-            return self.raise(Dialog::Unlock(Box::new(u), Unlocks::Drive(None)));
-        }
         self.drive_job(vec![v.path.clone().into()], Some(name.clone()), ctx, move || {
-            let mounted = udisks.mount(&v.path);
+            let mounted = match read_only {
+                true => udisks.mount_read_only(&v.path),
+                false => udisks.mount(&v.path),
+            };
             Box::new(move |ex, from, ctx| match mounted {
                 Ok(at) => ex.mounted_here(from, at, ctx),
-                Err(e) => ex.not_opened(&v, &name, &e, ctx),
+                Err(e) => ex.not_opened(v, &name, &e, !read_only, ctx),
             })
         })
     }
@@ -313,7 +322,7 @@ impl Explorer {
                 let Err(e) = mounted else {
                     return Reply::none();
                 };
-                ex.not_opened(&v, &name, &e, ctx)
+                ex.not_opened(v, &name, &e, true, ctx)
             })
         });
         Reply::none()
@@ -842,10 +851,29 @@ impl Explorer {
         Reply::redraw_all()
     }
 
-    /// [`Explorer::udisks_failed`] for the drive `v`, shown as `name`, that was not mounted.
-    fn not_opened(&mut self, v: &Volume, name: &str, e: &Error, ctx: &mut Ctx) -> Reply {
+    /// [`Explorer::udisks_failed`] for the drive `v`, shown as `name`, that was not mounted. With
+    /// `offers`, a drive that opens read-only is offered that instead.
+    fn not_opened(
+        &mut self,
+        v: Volume,
+        name: &str,
+        e: &Error,
+        offers: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
         let title = reprisekit::kit_tr!("could-not-open", name = name);
-        self.udisks_failed(&title, Mounting::of(v), e, ctx)
+        if !(offers && udisks::opens_read_only(&v, e)) {
+            return self.udisks_failed(&title, Mounting::of(&v), e, ctx);
+        }
+        log::info!("mounting failed: {e}");
+        self.wear_warning_icon(ctx);
+        self.raise(Dialog::Question {
+            title,
+            text: tr!("volumes-offer-read-only"),
+            choices: vec![tr!("volumes-open-read-only"), reprisekit::kit_tr!("cancel")],
+            about: Asking::ReadOnly(Box::new(v)),
+            focus: None,
+        })
     }
 
     /// A box titled `title` over a failed UDisks2 call; nothing for a dismissed prompt.

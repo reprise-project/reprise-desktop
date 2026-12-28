@@ -91,6 +91,8 @@ pub enum Asking {
     Discard(Box<crate::props_host::SheetRead>),
     /// Whether to open these many items.
     OpenMany(Vec<Item>, crate::Follow),
+    /// Whether to open this drive, which does not mount for writing, read-only.
+    ReadOnly(Box<reprisefs::udisks::Volume>),
 }
 
 impl Asking {
@@ -341,6 +343,7 @@ impl Explorer {
                 (Some(0), Asking::Eject(d)) => self.eject_device(d, true, ctx),
                 (Some(0), Asking::Discard(read)) => self.due_sheet(*read, None, ctx),
                 (Some(0), Asking::OpenMany(items, to)) => self.open_items(items, to, ctx),
+                (Some(0), Asking::ReadOnly(v)) => self.mount_and_enter(*v, true, ctx),
                 (choice, Asking::NewEnding(typed, name)) => {
                     self.new_ending_answered(choice == Some(0), typed, name, ctx)
                 }
@@ -445,6 +448,7 @@ impl Explorer {
                 shelve(self);
                 // A message box holds three buttons.
                 q.choices.truncate(3);
+                self.wear_error_icon(ctx);
                 self.raise(Dialog::Question {
                     title: sharelogin::title(&host),
                     text: q.message,
@@ -545,6 +549,7 @@ impl Explorer {
                     Err(e) if !force && e.may_be_in_use() => {
                         let title = tr!("shares-disconnect-title", name = share.name.as_str());
                         let text = tr!("shares-disconnect-busy", name = share.name.as_str());
+                        ex.wear_error_icon(ctx);
                         ex.raise(Dialog::Question {
                             title,
                             text,

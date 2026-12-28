@@ -4,6 +4,7 @@ use crate::commands::{Command, Menu};
 use crate::foldertree;
 use crate::icons::chrome_icon_unread;
 use crate::place::{Place, drive_mounts};
+use crate::space::Room;
 use crate::window::{self, Popup};
 use crate::{Explorer, FOLDERS_ITEM};
 use repriseapp::iconjobs::IconWaits;
@@ -283,13 +284,16 @@ impl Explorer {
         );
         if chosen.is_empty()
             && self.search.shown().is_none()
-            && let Some(free) = (self.place.path()).and_then(|d| self.folder_free.of(&d))
+            && let Some(room) = (self.place.path()).and_then(|d| self.folder_free.of(&d))
         {
-            self.status.panels[0].text = tr!(
-                "status-objects-free",
-                objects = self.items.len(),
-                free = reprisefs::props::short_size_floor(free)
-            );
+            let objects = self.items.len();
+            self.status.panels[0].text = match room {
+                Room::Free(free) => {
+                    let free = reprisefs::props::short_size_floor(free);
+                    tr!("status-objects-free", objects = objects, free = free)
+                }
+                Room::ReadOnly => tr!("status-objects-read-only", objects = objects),
+            };
         }
         if let Place::Archive(file, inner) = &self.place
             && chosen.is_empty()

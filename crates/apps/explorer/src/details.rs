@@ -3,6 +3,7 @@
 
 use crate::Explorer;
 use crate::place::Place;
+use crate::space::Room;
 use reprisefs::listing::Item;
 use reprisefs::props::{short_size, short_size_floor};
 use reprisekit::controls::detailspane::{self, Facts};
@@ -71,9 +72,12 @@ impl Explorer {
             .find_map(|n| icons.get_unread(n, px).map_or(Some(None), |ic| ic.map(Some)))
             .flatten();
         let mut rows = Vec::new();
-        let free = (self.place.path()).and_then(|dir| self.folder_free.of(&dir));
-        if let Some(free) = free.filter(|_| self.place != Place::RecycleBin) {
-            rows.push((tr!("details-pane-space-free"), short_size_floor(free)));
+        let room = (self.place.path()).and_then(|dir| self.folder_free.of(&dir));
+        if let Some(room) = room.filter(|_| self.place != Place::RecycleBin) {
+            rows.push(match room {
+                Room::Free(free) => (tr!("details-pane-space-free"), short_size_floor(free)),
+                Room::ReadOnly => (tr!("details-pane-drive"), tr!("details-pane-read-only")),
+            });
         }
         Facts {
             icon: icon.map(|ic| (*ic).clone()),
