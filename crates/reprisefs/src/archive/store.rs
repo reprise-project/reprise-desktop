@@ -525,7 +525,8 @@ mod tests {
         let copy = dir.join("a.txt");
         rewriting(&copy, || {
             fs::write(dir.join("new"), "saved")?;
-            fs::rename(dir.join("new"), &copy)
+            let new = fs::metadata(dir.join("new"))?;
+            fs::rename(dir.join("new"), &copy).map(|()| Some(new))
         })
         .unwrap();
         assert_eq!(fs::read_to_string(&copy).unwrap(), "saved");

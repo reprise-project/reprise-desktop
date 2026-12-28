@@ -221,17 +221,22 @@ fn unsealed<T>(dir: &Path, act: impl FnOnce() -> io::Result<T>) -> io::Result<T>
     done
 }
 
-/// Runs `write`, which writes the copy `copy` again, in its scratch folder, a sealed one opened for
-/// that. The record of a folder in memory takes the copy as it is then for Reprise's own.
-pub(crate) fn rewriting(copy: &Path, write: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+/// `write` replaces `copy` and gives the new file's `stat` from before it had the name. The record
+/// takes it as Reprise's own unless a program changed or replaced it since.
+pub(crate) fn rewriting(
+    copy: &Path,
+    write: impl FnOnce() -> io::Result<Option<Metadata>>,
+) -> io::Result<()> {
     let dir = copy.parent().ok_or(io::ErrorKind::NotFound)?;
-    if !super::store::in_memory(dir) {
-        return write();
-    }
-    unsealed(dir, write)?;
-    let mut wrote = Wrote::of(dir).unwrap_or_default();
     let name = copy.file_name().ok_or(io::ErrorKind::NotFound)?;
-    (wrote.0).insert(name.into(), stamp(&std::fs::symlink_metadata(copy)?));
+    let ours = unsealed(dir, write)?.as_ref().and_then(stamp);
+    let now = stamp(&std::fs::symlink_metadata(copy)?);
+    // The rename to its name changed the ctime.
+    if !ours.zip(now).is_some_and(|(ours, now)| ours[..4] == now[..4]) {
+        return Ok(());
+    }
+    let mut wrote = Wrote::of(dir).unwrap_or_default();
+    wrote.0.insert(name.into(), now);
     std::fs::write(record_of(dir), wrote.bytes())
 }
 
@@ -798,6 +803,56 @@ mod tests {
                     assert_eq!(left, 0, "{row}: the folder and its record go");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_copy_that_reprise_writes_again_is_erased_unless_a_program_wrote_there_meanwhile() {
+        type Meanwhile = fn(&Path);
+        let table: [(&str, Meanwhile, &str, Fate); 3] = [
+            ("nothing", |_| {}, "again", Erased),
+            (
+                "a program wrote to it",
+                |copy| {
+                    fs::set_permissions(copy, fs::Permissions::from_mode(0o600)).unwrap();
+                    fs::write(copy, "mine!").unwrap();
+                },
+                "mine!",
+                Binned,
+            ),
+            (
+                "a program saved another file there",
+                |copy| {
+                    let other = copy.with_file_name("other");
+                    fs::write(&other, "mine!").unwrap();
+                    fs::rename(other, copy).unwrap();
+                },
+                "mine!",
+                Binned,
+            ),
+        ];
+        for (since, meanwhile, says, two_days_on) in table {
+            let t = tempfile::tempdir().unwrap();
+            let _bin = TempBin::at(t.path());
+            let base = t.path().join("archives");
+            make_base(&base).unwrap();
+            let dir = make_scratch(&base, "XXXXXX", &Store::Cache).unwrap();
+            let at = Path::new("a.txt");
+            fill(&dir, at, Holds::Copy, Mark::Recorded);
+            let copy = dir.join(at);
+            rewriting(&copy, || {
+                let new = dir.file("new", "again");
+                let stat = fs::metadata(&new)?;
+                settled_clock();
+                fs::rename(new, &copy)?;
+                meanwhile(&copy);
+                Ok(Some(stat))
+            })
+            .unwrap();
+            sweep_at(&base, DAY, later(HOUR)).unwrap();
+            assert_eq!(fate(t.path(), &dir, at, says), Stays, "{since}");
+            sweep_at(&base, DAY, later(2 * DAY)).unwrap();
+            assert_eq!(fate(t.path(), &dir, at, says), two_days_on, "{since}, two days on");
         }
     }
 
