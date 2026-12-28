@@ -393,6 +393,16 @@ fn is_uninstall(query: &str) -> bool {
     uninstall_words().contains(&plain_words(query))
 }
 
+/// None unless `entry` is [`UNINSTALL`] and `query` names a program after a word for it.
+fn uninstall_argv(query: &str, entry: &AppEntry) -> Option<[String; 4]> {
+    if entry.id != UNINSTALL || word_starts(query, &entry.name) {
+        return None;
+    }
+    let q = plain_words(query);
+    let name = uninstall_words().iter().find_map(|w| q.strip_prefix(w)?.strip_prefix(' '))?;
+    Some(["reprise-updates", "--uninstall", "--find", name].map(String::from))
+}
+
 fn plain_words(query: &str) -> String {
     fold(&query.split_whitespace().collect::<Vec<_>>().join(" "))
 }
@@ -681,7 +691,7 @@ impl State {
         match picked {
             Picked::Copy(answer) => self.clip_copy(&answer),
             Picked::App(entry) => self.launch_app(&entry),
-            Picked::Setting(s) => self.open_setting(s),
+            Picked::Setting(s) => self.open_setting(s, query),
             Picked::File(facts) => self.open_found(&facts),
             Picked::Result(p, m) => self.open_provider(&p, providers::Open::Result(m), query),
             Picked::Window(w) => self.bring_up(w),
@@ -906,13 +916,17 @@ impl State {
         }
     }
 
-    pub fn open_setting(&mut self, s: Setting) {
+    fn open_setting(&mut self, s: Setting, query: &str) {
         match s {
             Setting::Page(p) => self.spawn_argv_activated(&page_argv(p, None)),
             Setting::Control(p, id) => self.spawn_argv_activated(&page_argv(p, Some(id))),
             Setting::App(i) => {
-                if let Some(entry) = self.app_index.get(i).cloned() {
-                    self.launch_app(&entry);
+                let Some(entry) = self.app_index.get(i).cloned() else {
+                    return;
+                };
+                match uninstall_argv(query, &entry) {
+                    Some(argv) => self.spawn_app_activated(&argv, &entry.id.app_id(), None),
+                    None => self.launch_app(&entry),
                 }
             }
             Setting::Act(a) => self.run_act(a),
@@ -1567,8 +1581,28 @@ mod tests {
         assert_eq!(programs("uni"), [1]);
         assert_eq!(rank("uninstall"), [Setting::App(1)]);
         assert_eq!(rank("firmware"), [Setting::App(0)]);
+        let list = |q: &str| uninstall_argv(q, &apps[1]);
+        for (q, name) in [("Uninstall  Firefox", "firefox"), ("remove programs k3b", "k3b")] {
+            assert_eq!(list(q).unwrap(), ["reprise-updates", "--uninstall", "--find", name]);
+        }
+        for q in ["uninstall", "Uninstall a Program", "installed programs", "unin"] {
+            assert_eq!(list(q), None, "{q}");
+        }
         let detail = Setting::App(1).detail("uninstall", &apps);
         assert_eq!(detail.unwrap(), "Lists what is installed");
+    }
+
+    #[test]
+    fn a_program_named_after_uninstall_goes_to_the_list_with_the_start() {
+        crate::spawn::record();
+        let mut h = crate::harness::Harness::new();
+        let entry =
+            AppEntry { exec_line: "plain-start".into(), ..installed(UNINSTALL, "Uninstall") };
+        h.state.app_index = [entry].into();
+        for q in ["programs", "uninstall k3b"] {
+            h.state.run_search_pick(Picked::Setting(Setting::App(0)), q);
+        }
+        assert_eq!(crate::spawn::recorded(), ["plain-start", "reprise-updates"]);
     }
 
     #[test]

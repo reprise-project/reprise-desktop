@@ -605,12 +605,14 @@ impl UpdatesApp {
 
 const PROGRAM_LIST: [&str; 2] = ["reprise-updates", "--uninstall"];
 
-/// `--install FILE` and `--uninstall FILE` open the install sheet, `--uninstall` alone the list of
-/// what can be uninstalled. `--install` without a file (a session restoring the sheet) does
-/// nothing.
+/// `--install` without a file, from a session that restores the sheet, does nothing.
 pub fn main(args: Vec<std::ffi::OsString>) {
-    if args.len() == 1 && args[0] == "--uninstall" {
-        return programlist::main();
+    match &args[..] {
+        [flag] if flag == "--uninstall" => return programlist::main(None),
+        [flag, find, name] if flag == "--uninstall" && find == "--find" => {
+            return programlist::main(Some(name.to_string_lossy().into_owned()));
+        }
+        _ => {}
     }
     if installer::asks_for_sheet(&args) {
         if let Some(target) = installer::target(&args) {

@@ -11,9 +11,11 @@ use repriseapp::detailslist::{list_input, wheel};
 use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::oneshot;
 use repriseapp::{
-    App, BTN_RIGHT, Caption, Ctx, DropForm, Event, MAIN, PointerInput, ReaderForm, Reply, WinId,
+    App, BTN_LEFT, BTN_RIGHT, Caption, Ctx, DropForm, Event, MAIN, PointerInput, ReaderForm, Reply,
+    WinId,
 };
 use reprisebus::instance::{self, Claim};
+use repriseconf::search::word_starts;
 use reprisefs::apps::AppId;
 use reprisefs::software::Installation;
 use reprisekit::access::{ROOT, Tree};
@@ -32,6 +34,8 @@ use crate::installer::RAISE_WAIT;
 use crate::programs::{self, Kind, Listed, Program, Source};
 
 const BUS_NAME: &str = "org.reprise.Uninstall";
+/// Hands an open list the name a later start was given.
+const FIND_ACTION: &str = "find";
 const CLIENT: (i32, i32) = (500, 400);
 const MARGIN: i32 = 12;
 const COL_W: i32 = CLIENT.0 - 2 * MARGIN;
@@ -130,6 +134,8 @@ struct ProgramList {
     opened: bool,
     /// Uninstall... for the selected program.
     menu: Option<Popup<()>>,
+    /// A program's name from Start's search, until the list is read.
+    find: Option<String>,
     /// Later starts, each of which brings this window forward.
     again: Option<instance::Requests>,
 }
@@ -157,6 +163,7 @@ impl ProgramList {
             waker: None,
             opened: false,
             menu: None,
+            find: None,
             again: None,
         }
     }
@@ -204,6 +211,14 @@ impl ProgramList {
         let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
         self.list.clamp_top(self.list.slots().saturating_sub(1));
         self.list.select(at, &lay);
+    }
+
+    /// Selects none where no name fits, as nobody chose the first.
+    fn select_found(&mut self, name: &str, cm: &ControlMetrics) {
+        let at = self.all.iter().position(|p| word_starts(name, &p.name));
+        let lay = listview::layout(&self.list, self.list_rect(), cm);
+        self.list.select(at, &lay);
+        self.focus_list(true);
     }
 
     fn focus_list(&mut self, on: bool) {
@@ -280,8 +295,19 @@ impl ProgramList {
                     self.unread = found.unread;
                     self.fill(found.programs, ctx);
                 }
-                let raised = self.again.as_ref().and_then(instance::Requests::last);
-                return Reply { activate: raised.map(|h| (MAIN, h)), ..Reply::redraw() };
+                let mut raised = None;
+                while let Some(r) = self.again.as_ref().and_then(instance::Requests::next) {
+                    raised = Some((MAIN, r.handoff));
+                    if let Some((_, name)) = r.action {
+                        self.find = name.into_iter().next();
+                    }
+                }
+                if self.found.is_none()
+                    && let Some(name) = self.find.take()
+                {
+                    self.select_found(&name, &ctx.theme.controls());
+                }
+                return Reply { activate: raised, ..Reply::redraw() };
             }
             Event::Focus(true) if self.opened => {
                 self.read();
@@ -315,7 +341,18 @@ impl ProgramList {
         {
             return wheel(&mut self.list, rows, r, &ctx.theme.controls());
         }
+        let twice = match ev {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. }) => {
+                let lay = listview::layout(&self.list, r, &ctx.theme.controls());
+                let hit = self.list.hit(&lay, x, y);
+                self.list.activated(hit, ctx.theme.metrics.click(x, y, time)).is_some()
+            }
+            _ => false,
+        };
         if let Some(took) = self.list_input(&ev, ctx) {
+            if twice {
+                return self.uninstall();
+            }
             return match took {
                 Took::Same => Reply::none(),
                 _ => Reply::redraw(),
@@ -463,25 +500,25 @@ impl repriseapp::Extended for ProgramList {
 }
 
 /// None when an open list came forward in its place.
-fn opened() -> Option<ProgramList> {
-    let again = match instance::claim_live(BUS_NAME, None, RAISE_WAIT) {
+fn opened(find: Option<String>) -> Option<ProgramList> {
+    let action = find.clone().map(|name| (FIND_ACTION.to_string(), vec![name]));
+    let again = match instance::claim_live(BUS_NAME, action, RAISE_WAIT) {
         Claim::First(r) => Some(r),
         Claim::Handed => return None,
         Claim::Alone => None,
     };
-    Some(ProgramList { again, ..ProgramList::new() })
+    Some(ProgramList { again, find, ..ProgramList::new() })
 }
 
-pub fn main() {
+pub fn main(find: Option<String>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    if let Some(list) = opened() {
+    if let Some(list) = opened(find) {
         repriseapp::run(Box::new(list)).unwrap_or_else(|e| e.exit());
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use repriseapp::BTN_LEFT;
     use reprisekit::interface::Interface;
     use reprisekit::textedit::keysym;
     use reprisekit::theme::Theme;
@@ -496,19 +533,26 @@ mod tests {
         let bus = reprisebus::testbus::bus_with_no_services();
         // SAFETY: this process runs this test alone, and no other thread reads the environment.
         unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", &bus.1) };
-        let mut list = opened().expect("the first start opens it");
-        let second = async {
+        let mut ctx = ctx(Theme::default(), 100);
+        let mut list = opened(Some("hex".into())).expect("the first start opens it");
+        came(&mut list, some(), &mut ctx);
+        assert_eq!(chosen(&list), Some("hexyl"));
+        let second = async |name: &str| {
             let conn = reprisebus::testbus::connect(&bus.1).await;
             let token = ("activation-token", zbus::Variant::from("t"));
             let data = std::collections::HashMap::from([token]);
             let app = Some("org.freedesktop.Application");
-            conn.call_method(Some(BUS_NAME), "/org/reprise/Uninstall", app, "Activate", &(data,))
+            let find = (FIND_ACTION, vec![zbus::Variant::from(name)], data);
+            conn.call_method(Some(BUS_NAME), "/org/reprise/Uninstall", app, "ActivateAction", &find)
                 .await
         };
-        zbus::block_on(second).unwrap();
-        let reply = list.event(MAIN, Event::Wake, &mut ctx(Theme::default(), 100));
-        let (win, handoff) = reply.activate.expect("the window comes forward");
-        assert_eq!((win, handoff.token.as_deref()), (MAIN, Some("t")));
+        for (name, found) in [("putty", Some("PuTTY")), ("gimp", None)] {
+            zbus::block_on(second(name)).unwrap();
+            let reply = list.event(MAIN, Event::Wake, &mut ctx);
+            let (win, handoff) = reply.activate.expect("the window comes forward");
+            assert_eq!((win, handoff.token.as_deref()), (MAIN, Some("t")));
+            assert_eq!(chosen(&list), found);
+        }
     }
 
     /// `theme` at the text size `pct`, as the host hands it to a program.
@@ -527,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_s_menu_uninstalls_it() {
+    fn a_program_s_menu_and_a_double_click_uninstall_it() {
         let mut ctx = ctx(Theme::default(), 100);
         let mut app = ProgramList::new();
         came(&mut app, some(), &mut ctx);
@@ -543,6 +587,11 @@ mod tests {
         assert_eq!(reply.spawn, [["reprise-updates", "--uninstall", "--package", "hexyl"]]);
         app.event(repriseapp::MAIN, key(keysym::MENU), &mut ctx);
         assert!(app.menu.is_some());
+        app.event(repriseapp::MAIN, key(keysym::ESCAPE), &mut ctx);
+        let editor = (lay.body.x + 9, lay.body.y + 2);
+        assert!(press(&mut app, BTN_LEFT, editor, &mut ctx).spawn.is_empty());
+        let reply = press(&mut app, BTN_LEFT, editor, &mut ctx);
+        assert_eq!(reply.spawn, [["reprise-updates", "--uninstall", "--package", "Editor"]]);
     }
 
     fn came(app: &mut ProgramList, all: Vec<Program>, ctx: &mut Ctx) {
@@ -550,9 +599,9 @@ mod tests {
         app.event(repriseapp::MAIN, Event::Wake, ctx);
     }
 
-    fn press(app: &mut ProgramList, button: u32, (x, y): (i32, i32), ctx: &mut Ctx) {
+    fn press(app: &mut ProgramList, button: u32, (x, y): (i32, i32), ctx: &mut Ctx) -> Reply {
         let press = PointerInput::Press { x, y, button, time: 0, mods: Default::default() };
-        app.event(repriseapp::MAIN, Event::Pointer(press), ctx);
+        app.event(repriseapp::MAIN, Event::Pointer(press), ctx)
     }
 
     fn title(app: &ProgramList, i: usize, ctx: &Ctx) -> (i32, i32) {
