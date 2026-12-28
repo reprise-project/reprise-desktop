@@ -1,5 +1,7 @@
-use crate::listing::{Item, LINK_WAIT, follow_links};
+use crate::listing::{self, Item, LINK_WAIT, follow_links};
 use crate::mimetree::MimeTree;
+use reprisekit::icontheme::{decode_file_with, read_icon};
+use reprisekit::raster::Canvas;
 use std::path::{Path, PathBuf};
 
 pub fn icon_for_file(path: &Path) -> &'static str {
@@ -126,6 +128,16 @@ pub fn own_look(it: &Item) -> (Option<String>, Option<PathBuf>) {
         true => follow_links(vec![it.path.clone()], read, LINK_WAIT, None).remove(0),
         false => read(&it.path),
     }
+}
+
+/// Icon file `file` of the item `worn_by` at each of `sizes`, in logical px. Its share has
+/// [`LINK_WAIT`] to answer; once it does, the item's folder goes to each [`listing::Relist`].
+pub fn file_art(file: &Path, worn_by: &Path, sizes: &[i32], scale: i32) -> Vec<Option<Canvas>> {
+    decode_file_with(file, sizes, scale, |file| {
+        let (files, folder) = ([file.to_path_buf()], listing::folder_of(worn_by));
+        let network = listing::network_now();
+        listing::read_paths(&files, &folder, read_icon, LINK_WAIT, &network).remove(0)
+    })
 }
 
 fn reads_own_look(it: &Item) -> bool {

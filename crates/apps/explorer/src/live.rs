@@ -2191,6 +2191,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_folder_wears_its_icon_file_once_the_share_that_holds_it_answers() {
+        const OWN: u32 = 0xff80_60a0;
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let (dir, share) = (crate::tests::shown_dir(), tempfile::tempdir().expect("a temp dir"));
+        let sub = dir.folder("sub");
+        own_icon(&share.path().join("own.png"), &sub, OWN);
+        let stopped = reprisebus::testsession::StoppedMount::over(share.path());
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        let worn = |ex: &Explorer| {
+            let node = ex.tree.node(&ex.tree_path_of(&Place::Folder(sub.clone()))?)?;
+            let entry = &ex.sv.entries[index_of(ex, "sub")];
+            Some([entry.icon48.as_deref()?, node.icon.as_ref()?].map(|c| c.get(8, 8) == OWN))
+        };
+        assert_eq!(worn(&ex), Some([false; 2]), "both wear the plain folder");
+        ex.open_properties(&sub, "sub", "sub", &mut ctx);
+        assert!(ex.props.is_some(), "so does its sheet");
+        drop(stopped);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| worn(ex) == Some([true; 2]));
+    }
+
+    #[test]
     fn a_text_size_change_fetches_the_icons_of_list_and_tree_at_the_grown_column() {
         const OWN: u32 = 0xff20_80a0;
         let dir = crate::tests::shown_dir();

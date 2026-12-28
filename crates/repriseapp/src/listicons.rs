@@ -1,5 +1,6 @@
 //! The icons a folder listing wears.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -67,7 +68,7 @@ fn spawn_decode(
 /// mount point that never answers, and an icon file may be anywhere.
 #[derive(Debug, Default)]
 pub struct ReadIcons {
-    /// Row `i`'s own icon, for `reprisefs::icons::item_icon_with`.
+    /// Row `i`'s own icon, for `reprisefs::icons::item_icon_with`. None for a file not decoded.
     pub own: Vec<Option<String>>,
     /// Row `i`'s picture, which Thumbnails view draws on a folder.
     pub pictures: Vec<Option<std::path::PathBuf>>,
@@ -82,8 +83,9 @@ impl ReadIcons {
         sizes: [i32; 4],
         scale: i32,
     ) -> ReadIcons {
-        let mut files: Vec<String> = Vec::new();
-        let (own, pictures) = items
+        // Each file with a row that wears it.
+        let mut files: BTreeMap<String, &Path> = BTreeMap::new();
+        let (mut own, pictures): (Vec<Option<String>>, _) = items
             .into_iter()
             .map(|it| {
                 let (own, picture) = reprisefs::icons::own_look(it);
@@ -91,13 +93,25 @@ impl ReadIcons {
                     Some(sc) => Some(sc.icon()),
                     None => own.as_deref(),
                 };
-                files.extend(named.filter(|n| n.starts_with('/')).map(str::to_string));
+                files.extend(
+                    named.filter(|n| n.starts_with('/')).map(|n| (n.to_string(), &*it.path)),
+                );
                 (own, picture)
             })
             .unzip();
-        files.sort_unstable();
-        files.dedup();
-        let art = decode_art(files, &sizes, scale, None);
+        let art: Art = (files.into_iter())
+            .map(|(file, row)| {
+                let drawn = reprisefs::icons::file_art(Path::new(&file), row, &sizes, scale);
+                (file, sizes.into_iter().zip(drawn).collect())
+            })
+            .collect();
+        let undrawn = |name: &mut String| {
+            let at = art.binary_search_by(|(file, _)| file.cmp(name));
+            at.is_ok_and(|i| art[i].1.iter().all(|(_, c)| c.is_none()))
+        };
+        for own in &mut own {
+            own.take_if(undrawn);
+        }
         ReadIcons { own, pictures, art, scale }
     }
 

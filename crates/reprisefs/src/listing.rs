@@ -146,7 +146,7 @@ struct Stuck {
     capped: BTreeSet<PathBuf>,
 }
 
-fn folder_of(link: &Path) -> PathBuf {
+pub(crate) fn folder_of(link: &Path) -> PathBuf {
     link.parent().unwrap_or(Path::new("/")).to_path_buf()
 }
 
