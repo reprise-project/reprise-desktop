@@ -539,6 +539,23 @@ fn a_link_a_tar_and_too_much_are_refused_and_left_alone() {
 }
 
 #[test]
+fn a_zip_that_bsdtar_reads_without_its_directory_is_refused_and_left_alone() {
+    let dir = fresh(&[("a.txt", b"old"), ("n.txt", b"new")]);
+    let zip = zip_of(&dir, &["a.txt"]);
+    let whole = std::fs::read(&zip).expect("read");
+    let cut = whole[..whole.len() - 30].to_vec();
+    // bsdtar looks for the end record in the last 16 KiB.
+    let padded = [&whole[..], &[0; 20_000]].concat();
+    for (bytes, why) in [(cut, "it is cut off"), (padded, "it was left as it was")] {
+        std::fs::write(&zip, &bytes).expect("write");
+        let said = rewrite(&zip, &add(&dir.join("src"), &["n.txt"])).unwrap_err();
+        assert!(said.contains(why), "{said}");
+        assert_eq!(std::fs::read(&zip).expect("read"), bytes, "{why}");
+        assert!(temps(&zip).is_empty());
+    }
+}
+
+#[test]
 fn an_encrypted_zip_is_refused() {
     let dir = fresh(&[("secret.txt", b"secret")]);
     let zip = dir.join("locked.zip");
