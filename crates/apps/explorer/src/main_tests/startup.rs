@@ -128,6 +128,26 @@ fn a_start_folder_that_answers_opens_there_and_selects_its_entry() {
 }
 
 #[test]
+fn a_start_folder_on_a_share_not_connected_connects_and_a_restored_window_opens_computer() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let bell = dir.path().join("gvfs/smb-share:server=nas,share=office/Bell");
+    let mut ctx = test_ctx();
+    let mut open = |arg: String| {
+        let mut ex =
+            Explorer::open(parse_args([arg.into()]), |d| d.is_dir(), test_explorer, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.checking.is_none());
+        ex
+    };
+    let ex = open(bell.display().to_string());
+    assert_eq!(ex.place, Place::Computer);
+    let Some(Dialog::Connect(b)) = ex.dialog() else { panic!("it connects") };
+    let address = b.form.edit_text(reprisekit::controls::netconnect::ADDRESS);
+    assert_eq!(address, "smb://nas/office/Bell");
+    let ex = open(format!("--tabs=0;details:{}", bell.display()));
+    assert_eq!((&ex.place, ex.dialog().is_some()), (&Place::Computer, false));
+}
+
+#[test]
 fn search_opens_its_folder_with_the_keyboard_in_the_search_field() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let start =

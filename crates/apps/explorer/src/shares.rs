@@ -544,7 +544,8 @@ impl Explorer {
                     Ok(m) => m.is_dir(),
                     Err(e) => !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
                 };
-                let look = self.check_place(Place::Folder(at.clone()), at.clone(), there, ctx);
+                let place = Place::Folder(at.clone());
+                let look = self.check_place(place, at.clone(), there, Place::Network, ctx);
                 if let Some(c) = &mut self.connection {
                     c.look = Some((at, look));
                 }
@@ -568,7 +569,7 @@ impl Explorer {
 
     /// Opens what was `found` at `at`, where the address leads, or says that nothing is there.
     fn address_found(&mut self, at: PathBuf, found: Found, ctx: &mut Ctx) -> Reply {
-        if let Found::Missing | Found::NotHeld(_) = found {
+        if let Found::Missing | Found::NotHeld(_) | Found::Place(Place::Network(_)) = found {
             let shown = netshare::shown_path(&at);
             return self.connection_failed(repriseapp::navrow::panel::not_found(&shown), ctx);
         }

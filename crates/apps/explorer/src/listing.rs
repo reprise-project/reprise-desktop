@@ -97,7 +97,7 @@ impl Explorer {
         let Some(dir) = dir else {
             return self.go(place, ctx);
         };
-        let job = self.check_place(place.clone(), dir, is_dir, ctx);
+        let job = self.check_place(place.clone(), dir, is_dir, Place::Network, ctx);
         match job.wait(repriseapp::listjob::WAIT) {
             Some(found) => self.checked(Some(typed), place, found, ctx),
             None => {
@@ -126,6 +126,10 @@ impl Explorer {
             (Some(typed), Found::File(it)) => self.open_typed(typed, *it, ctx),
             (Some(typed), _) => self.not_found(typed, ctx),
             (None, Found::Place(found)) if found == place => Reply::none(),
+            (None, Found::Place(found)) if found.connects() => {
+                self.history = History::new(Place::Computer);
+                self.show(Place::Computer, ctx).and(self.go(found, ctx))
+            }
             (None, Found::Place(found)) => {
                 self.history = History::new(found.clone());
                 self.show(found, ctx)
@@ -142,14 +146,14 @@ impl Explorer {
         }
     }
 
-    /// Checks on a listing thread that the folder `dir` typed for `place` is there, through
-    /// `is_dir`, or else that it names a folder of a compressed folder ([`archive_place`]) or a
-    /// file.
+    /// What the folder `dir` typed for `place` is, read on a listing thread. On a share that is not
+    /// connected it is what `away` makes of the address.
     pub(crate) fn check_place(
         &mut self,
         place: Place,
         dir: PathBuf,
         is_dir: impl FnOnce(&Path) -> bool + Send + 'static,
+        away: fn(String) -> Place,
         ctx: &Ctx,
     ) -> Job<Found> {
         // Only an archive on the path asks the programs, whether one opens it instead.
@@ -162,14 +166,19 @@ impl Explorer {
         }
         let (globs, apps) = (self.globs.clone(), self.app_index.clone());
         let archives = self.archives.clone();
-        Job::spawn(Some(&ctx.wake), move || match is_dir(&dir) {
-            true => Found::Place(place),
-            false => match archive_place(&dir, &globs, &apps, &archives) {
+        Job::spawn(Some(&ctx.wake), move || {
+            if is_dir(&dir) {
+                return Found::Place(place);
+            }
+            if let Some(uri) = reprisefs::netshare::not_connected(&dir) {
+                return Found::Place(away(uri));
+            }
+            match archive_place(&dir, &globs, &apps, &archives) {
                 Found::Missing if dir.is_file() => {
                     Found::File(Box::new(reprisefs::listing::item_at(&dir, &globs)))
                 }
                 found => found,
-            },
+            }
         })
     }
 
@@ -199,7 +208,12 @@ impl Explorer {
     ) -> Explorer {
         let Start { place, dir, select, connect, alone, search, tabs } = start;
         let mut ex = build(place.clone(), ctx);
-        let check = dir.map(|d| ex.check_place(place.clone(), d, is_dir, ctx));
+        // A restored window connects to nothing, as a log on could then ask for a password.
+        let away: fn(String) -> Place = match &tabs {
+            Some(_) => |_| Place::Computer,
+            None => Place::Network,
+        };
+        let check = dir.map(|d| ex.check_place(place.clone(), d, is_dir, away, ctx));
         if let Some(tabs) = tabs {
             ex.restore_tabs(tabs, ctx);
         }

@@ -1926,7 +1926,7 @@ fn an_appimage_of_the_menu_takes_files_dropped_on_its_icon() {
 }
 
 #[test]
-fn a_shortcut_to_a_file_that_is_gone_says_so() {
+fn a_shortcut_to_a_file_that_is_gone_says_so_and_one_on_a_share_connects() {
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1940,6 +1940,10 @@ fn a_shortcut_to_a_file_that_is_gone_says_so() {
         h.state.dismiss_dialog();
     }
     assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
+    let file = crate::harness::scratch().join("gvfs/smb-share:server=nas,share=office/gone.txt");
+    h.state.open_document(&file, None, Confirm::Ask, false);
+    assert_eq!(h.state.dialogs.views.len(), 0);
+    assert!(matches!(&crate::spawn::recorded()[..], [one] if one.ends_with("reprise-explorer")));
 }
 
 #[test]

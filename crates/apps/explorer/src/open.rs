@@ -537,9 +537,13 @@ impl Explorer {
         use reprisefs::program::{Asked, Question};
         move |doc: reprisefs::apps::Document, how: Confirm| {
             let path = doc.file.clone();
-            if exec && path.is_dir() {
+            let folder = match path.is_dir() {
+                true => Some(path.clone()),
+                false => reprisefs::netshare::not_connected(&path).map(PathBuf::from),
+            };
+            if let Some(folder) = folder.filter(|_| exec) {
                 return Opened::Open(Ok(reprisefs::props::Opening {
-                    argv: reprisefs::apps::open_folder_argv(&path),
+                    argv: reprisefs::apps::open_folder_argv(&folder),
                     app: None,
                     dir: None,
                 }));
