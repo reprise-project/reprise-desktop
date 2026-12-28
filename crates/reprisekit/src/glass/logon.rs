@@ -73,6 +73,8 @@ const MARK_PX: u32 = 24;
 const MARK_GAP: i32 = 8;
 /// The block's middle above the screen's.
 const LIFT: i32 = 24;
+/// Between a message and the edges of its box.
+const MESSAGE_PAD: i32 = 12;
 /// The now-playing strip's gap over the mark.
 const MEDIA_GAP: i32 = 16;
 /// The product's name, never translated.
@@ -127,7 +129,8 @@ const SHEEN: [(f64, Px); 4] =
 const CELL_FOCUS: LightBox = cell(150, (Color::rgb(0xFF, 0xFF, 0xFF), 60));
 const CELL_HOT: LightBox = cell(90, (Color::rgb(0xFF, 0xFF, 0xFF), 34));
 const CELL_PRESSED: LightBox = cell(150, (Color::rgb(0x33, 0x59, 0x8C), 40));
-const MEDIA_BOX: LightBox = cell(90, (Color::rgb(0x00, 0x00, 0x00), 80));
+/// Under the now-playing strip and a message, which read on any wallpaper there.
+const TEXT_BOX: LightBox = cell(90, (Color::rgb(0x00, 0x00, 0x00), 80));
 
 const RIM: Px = grey(230.0);
 const RIM_FOCUS: Px = grey(255.0);
@@ -452,7 +455,7 @@ pub fn draw_shown(
     if let (Some(np), Some(frame), true) = (&m.media, l.media, show != Show::Chrome) {
         let box_at = at(frame);
         if cs.is_none() && c.reaches(box_at) {
-            let b = panel::light_box(&MEDIA_BOX, frame.width, frame.height, s);
+            let b = panel::light_box(&TEXT_BOX, frame.width, frame.height, s);
             c.blit_over(box_at.x, box_at.y, &b);
         }
         let strip = frame.inset(theme.text.len(media::PAD));
@@ -948,11 +951,16 @@ fn draw_block(
     }
     if let Some(r) = g.message {
         let r = at(r);
-        let room = r.width - (ICON + ICON_GAP) * s;
+        let pad = MESSAGE_PAD * s;
+        let room = r.width - (ICON + ICON_GAP) * s - 2 * pad;
         let msg = m.message.clone().unwrap_or_default();
         let lines = message_lines(text, &msg, room, ui, 2);
         let widest = (lines.iter()).map(|l| text.measure(l, false, ui)).max();
-        let x = r.x + (room - widest.unwrap_or(0)) / 2;
+        let x = r.x + pad + (room - widest.unwrap_or(0)) / 2;
+        if cs.is_none() {
+            let w = (r.right() + r.x - 2 * (x - pad)) / s;
+            c.blit_over(x - pad, r.y, &panel::light_box(&TEXT_BOX, w, r.height / s, s));
+        }
         error_icon(c, x, r.y + (r.height - ICON * s) / 2, s);
         let line_h = r.height / 2;
         let left = x + (ICON + ICON_GAP) * s;
