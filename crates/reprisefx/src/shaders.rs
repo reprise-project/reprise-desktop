@@ -120,6 +120,8 @@ uniform vec4 keep;
 uniform float keep_reach;
 // Framebuffer pixels per texel of the backdrop texture.
 uniform vec2 texel;
+// How much of glass in the same shape shows over this one.
+uniform float under;
 
 float sd_lens(vec2 p) {
     vec2 h = lens_box.zw * 0.5;
@@ -206,7 +208,8 @@ void main() {
     vec3 hue = b / max(max(b.r, max(b.g, b.b)), 1e-3);
     vec3 hl = clamp(light, 0.0, 1.0) * mix(vec3(1.0), hue, SPEC_TINT);
     c = 1.0 - (1.0 - c) * (1.0 - hl);
-    gl_FragColor = vec4(c, 1.0) * cover * alpha;
+    float a = cover * alpha;
+    gl_FragColor = vec4(c, 1.0) * a * (1.0 - under) / (1.0 - a * under);
 }
 "#;
 
@@ -569,6 +572,7 @@ impl Programs {
                 UniformName::new("keep", UniformType::_4f),
                 UniformName::new("keep_reach", UniformType::_1f),
                 UniformName::new("texel", UniformType::_2f),
+                UniformName::new("under", UniformType::_1f),
             ],
         )?;
         let streak = renderer.compile_custom_texture_shader(

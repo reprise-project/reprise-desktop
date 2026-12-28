@@ -169,6 +169,9 @@ pub struct GlassFrame<'a> {
     pub screen: u64,
     pub scale: f64,
     pub alpha: f32,
+    /// How much of glass in the same shapes shows over this: at their soft edges this gives way to
+    /// it, and the two cover them once.
+    pub under: f32,
     pub quality: Quality,
     /// The output's blurred backdrop to draw from (`Picture::source`); None copies and blurs the frame.
     /// With one the shapes must be output-local.
@@ -273,6 +276,7 @@ impl Glass {
             output: f.output,
             scale: f.scale,
             alpha: f.alpha,
+            under: f.under,
             source: f.source.cloned(),
         })
     }
@@ -413,6 +417,7 @@ pub struct GlassElement {
     output: Size<i32, Physical>,
     scale: f64,
     alpha: f32,
+    under: f32,
     source: Option<Source>,
 }
 
@@ -624,6 +629,7 @@ impl RenderElement<GlesRenderer> for GlassElement {
                 Uniform::new("keep", keep.map_or([0.0; 4], |h| local(h, b))),
                 Uniform::new("keep_reach", keep.map_or(0.0, |_| keep_reach as f32)),
                 Uniform::new("texel", [(1.0 / kx) as f32, (1.0 / ky) as f32]),
+                Uniform::new("under", self.under),
             ];
             frame.render_texture_from_to(
                 picture,

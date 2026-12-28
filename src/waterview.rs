@@ -786,6 +786,10 @@ impl State {
     pub fn water_configured(&mut self) {
         self.water.set_rate(self.config.wallpaper.water_rate);
         let style = self.config.wallpaper.water;
+        // Glass fades only with a wallpaper that is without water from start to end.
+        if self.water.pane_keys().is_empty() != (style == Water::Off) {
+            self.finish_fade();
+        }
         if self.water.style().fluid() != style.fluid() {
             self.ignore_stirring_fingers();
             if self.interaction == Interaction::Stir {

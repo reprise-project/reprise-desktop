@@ -149,6 +149,7 @@ impl Rig {
             screen: 0,
             scale: 1.0,
             alpha: 1.0,
+            under: 0.0,
             quality: Quality::Full,
             source: None,
             downscale: 1,
@@ -700,6 +701,28 @@ fn glass_over_a_source_cut_to_a_crop_draws_there_what_it_draws_whole() {
 }
 
 #[test]
+fn glass_over_glass_in_the_same_shape_covers_a_soft_corner_once() {
+    let mut r = rig(160, 120);
+    let black = r.backdrop(|_, _| [0; 3]);
+    let s = plain(Material::Frosted);
+    let white = half_backdrop(&mut r, |_, _| [255; 3]);
+    let src = blur_into(&mut r, &mut Picture::new(), &white, &[], &s, Quality::Full, false);
+    let shapes = [Shape { rect: rect(20, 20, 100, 60), radii: [12.0; 4] }];
+    let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &[], &s) };
+    let mut drawn = |frames: &[GlassFrame<'_>]| {
+        r.frames = 0;
+        let els = frames.iter().map(|f| Glass::new().element(&r.fx, f).unwrap()).collect();
+        r.render(els, &black).0
+    };
+    let once = drawn(&[f]);
+    for t in [0.1, 0.5, 0.9] {
+        let (off, x, y) =
+            worst(&drawn(&[GlassFrame { alpha: t, ..f }, GlassFrame { under: t, ..f }]), &once);
+        assert!(off <= 2, "at {t}: {off} levels at ({x}, {y})");
+    }
+}
+
+#[test]
 fn a_picture_redrawn_where_it_changed_is_the_picture_drawn_whole() {
     let mut r = rig(240, 160);
     let s = Settings { blur: 3, ..Settings::default() };
@@ -728,6 +751,7 @@ fn a_picture_redrawn_where_it_changed_is_the_picture_drawn_whole() {
             screen: 0,
             scale: 1.0,
             alpha: 1.0,
+            under: 0.0,
             quality,
             source: Some(src),
             downscale: 1,
@@ -1063,6 +1087,7 @@ fn turned_glass(
                 screen: 0,
                 scale: 1.0,
                 alpha: 1.0,
+                under: 0.0,
                 quality: Quality::Full,
                 source: None,
                 downscale: 1,

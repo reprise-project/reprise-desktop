@@ -402,6 +402,12 @@ impl<R: Renderer, D> Scene<R, D> {
         self.set_if(node.into(), |n| n.opacity == opacity, |n| n.opacity = opacity);
     }
 
+    /// Glass blurs the node at full opacity, whatever its own: a picture that fades in would change
+    /// the blur with every frame.
+    pub fn set_whole_under_glass(&mut self, node: impl Into<NodeId>) {
+        self.set_if(node.into(), |n| n.whole_under_glass, |n| n.whole_under_glass = true);
+    }
+
     pub fn opacity(&self, node: impl Into<NodeId>) -> Option<f32> {
         self.node(node.into()).map(|n| n.opacity)
     }
