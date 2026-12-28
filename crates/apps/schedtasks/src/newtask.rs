@@ -4,6 +4,7 @@ use crate::datepick::Date;
 use crate::foldercopy::Job;
 use crate::model;
 use crate::units::{self, NewTask, Problem, Schedule, WEEKDAYS};
+use repriseapp::listjob;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::calendar::days_in_month;
 use reprisekit::controls::combo::COMBO_H;
@@ -90,6 +91,10 @@ impl Kind {
     }
 }
 
+/// How long a key waits for the program's folder.
+const LOOK_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(2) } else { listjob::WAIT };
+
 /// (year, month, day, hour, minute).
 pub type Local = (i32, u32, u32, u32, u32);
 
@@ -122,6 +127,8 @@ pub struct NewTaskBox {
     taken: Vec<String>,
     /// `reprise-schedtasks` ([`units::notifier`]), which an at-startup task needs.
     helper: Option<PathBuf>,
+    /// The look into a folder that has not answered, which holds one thread however much is typed.
+    look: Option<(PathBuf, listjob::Job<Option<PathBuf>>)>,
 }
 
 fn field(id: &'static str, y: i32, w: i32) -> Item {
@@ -220,6 +227,7 @@ impl NewTaskBox {
             month_day: 0,
             taken: Vec::new(),
             helper: units::notifier(),
+            look: None,
         };
         b.form.set_combo(KIND, kind_row(Kind::Daily));
         b.form.show_edit_text(DATE, &date_text((y, mo, d)));
@@ -332,42 +340,61 @@ impl NewTaskBox {
         })
     }
 
-    pub fn task(&self) -> Result<NewTask, String> {
-        let name = self.form.edit_text(NAME).trim();
+    pub fn task(&mut self) -> Result<NewTask, String> {
+        let name = self.form.edit_text(NAME).trim().to_string();
         if name.is_empty() {
             return Err(tr!("new-no-name"));
         }
-        let same = |t: &str| units::same_name(t, name);
+        let same = |t: &str| units::same_name(t, &name);
         let own = self.editing.as_ref().is_some_and(|(_, t)| same(&t.name));
         if !own && self.taken.iter().any(|t| same(t)) {
             return Err(tr!("new-name-taken"));
         }
-        let typed = self.form.edit_text(PROGRAM).trim();
-        if typed.is_empty() {
-            return Err(tr!("new-no-program"));
-        }
-        let path = std::env::var_os("PATH");
-        let program = units::find_program(typed, path.as_deref())
-            .ok_or_else(|| tr!("new-no-such-program", program = typed))?;
+        let program = self.look_up()?;
         let args = units::split_args(self.form.edit_text(ARGS)).map_err(problem)?;
         if let Some(why) = (self.copy_of(&program, &args)).and_then(|job| job.refused()) {
             return Err(why);
         }
         let schedule = self.schedule()?;
         let ticked = self.form.checked(MISSED) == Some(true);
-        let task = NewTask {
-            name: name.to_string(),
-            program,
-            args,
-            schedule,
-            run_missed: ticked && schedule.catches_up(),
-        };
+        let task =
+            NewTask { name, program, args, schedule, run_missed: ticked && schedule.catches_up() };
         units::check(&task, self.helper.as_deref()).map_err(problem)?;
         Ok(task)
     }
 
     fn copy_of(&self, program: &Path, args: &[String]) -> Option<Job> {
         (self.helper.as_deref() == Some(program)).then(|| Job::wanted(args)).flatten()
+    }
+
+    /// [`units::find_program`] of the one typed, off the loop: it may lie on a share that does not
+    /// answer.
+    fn look_up(&mut self) -> Result<PathBuf, String> {
+        let typed = self.form.edit_text(PROGRAM).trim().to_string();
+        if typed.is_empty() {
+            return Err(tr!("new-no-program"));
+        }
+        let folder = Path::new(&typed).parent().map(Path::to_path_buf).unwrap_or_default();
+        self.look.take_if(|(at, job)| *at != folder || job.take().is_some());
+        if self.look.is_none() {
+            let (name, path) = (typed.clone(), std::env::var_os("PATH"));
+            let look = move || units::find_program(&name, path.as_deref());
+            let job = listjob::Job::spawn(Some(&repriseapp::waker()), look);
+            match job.wait(LOOK_WAIT) {
+                Some(found) => {
+                    return found.ok_or_else(|| tr!("new-no-such-program", program = typed));
+                }
+                None => self.look = Some((folder, job)),
+            }
+        }
+        Err(reprisefs::deadline::not_responding(false, false))
+    }
+
+    /// On a wake: the folder of the program typed may have answered.
+    pub fn woke(&mut self) {
+        if self.look.is_some() {
+            self.sync();
+        }
     }
 
     fn sync(&mut self) {
