@@ -520,6 +520,25 @@ fn an_svg_icon_drawn_only_in_text_is_no_icon() {
 }
 
 #[test]
+fn an_svg_that_lacks_its_text_gives_way_to_another_file_of_its_theme_alone() {
+    let root = fixture("test", INDEX, &[]);
+    for (name, text, png, red) in [
+        ("lettered", "<text x='2'><tspan y='9'>?</tspan></text>", "test", false),
+        ("blank", "<text x='2'><tspan y='9'/> </text>", "test", true),
+        ("alone", "<text>?</text>", "hicolor", true),
+    ] {
+        let svg = RED_SVG.replace("</svg>", &format!("{text}</svg>"));
+        put(&root, &format!("test/scalable/apps/{name}.svg"), svg.as_bytes());
+        solid_png(&root.join(png).join(format!("32x32/apps/{name}.png")), 32, BLUE);
+        fs::write(root.join(png).join("index.theme"), INDEX).unwrap();
+        let theme = IconTheme::load("test", std::slice::from_ref(&root));
+        let icon = load_icon(&theme, name, 24, 1).unwrap();
+        assert_eq!(!is_blue(&icon), red, "{name}");
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn icons_put_in_from_the_caches_theme_answer_without_a_lookup() {
     let root = fixture("test", INDEX, &[]);
     let png = root.join("test/32x32/apps/app.png");

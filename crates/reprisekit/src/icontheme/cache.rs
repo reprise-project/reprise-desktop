@@ -1,5 +1,5 @@
 use super::IconTheme;
-use super::decode::{decode, held_count, held_misses_over};
+use super::decode::{decode, decode_lettered, held_count, held_misses_over};
 use super::own::{self, Badged, Own, Sharp};
 use crate::raster::Canvas;
 use std::cell::{Cell, RefCell};
@@ -396,10 +396,10 @@ impl IconCache {
         let names = sharp.as_ref().map_or(std::slice::from_ref(&name), |s| s.names);
         let found = (names.iter()).find_map(|n| {
             let load = |p: PathBuf| take(&p, PROBE_PX, defer);
-            (self.theme).find_colour_first(n, PROBE_PX, 1, &[], load, glyph(n, true))
+            (self.theme).find_colour_first(n, PROBE_PX, 1, &[], load, gives_way(n, true))
         });
         let costly = matches!(found, Some(Found::Costly));
-        let found = costly || matches!(found, Some(Found::Art(_)));
+        let found = costly || matches!(found, Some(Found::Art(_) | Found::Wordless(_)));
         let mut known = self.known.borrow_mut();
         // Peer-driven names: bounded like the cache's misses.
         if known.len() >= HIT_CAP {
@@ -456,7 +456,7 @@ impl IconCache {
                 self.pending.insert(wanted, held_count());
                 return None;
             }
-            Some(Found::Art(art)) => Some(Arc::new(art)),
+            Some(Found::Art(art) | Found::Wordless(art)) => Some(Arc::new(art)),
             Some(Found::Held) | None => None,
         };
         self.insert(key, canvas.clone());
@@ -469,6 +469,8 @@ impl IconCache {
 /// file would stand in for good.
 enum Found {
     Art(Canvas),
+    /// Drawn without the text that its SVG holds.
+    Wordless(Canvas),
     Costly,
     Held,
 }
@@ -514,17 +516,23 @@ fn take(path: &Path, dpx: i32, defer: bool) -> Option<Found> {
         return Some(Found::Costly);
     }
     let held = held_count();
-    match decode(path, dpx as u32) {
-        Some(art) => Some(Found::Art(art)),
+    match decode_lettered(path, dpx as u32) {
+        Some((art, true)) => Some(Found::Wordless(art)),
+        Some((art, false)) => Some(Found::Art(art)),
         None if held_count() != held => Some(Found::Held),
         None => None,
     }
 }
 
-/// Whether a glyph gives way to a colour file of its theme; never for a `-symbolic` name.
-fn glyph(name: &str, colour_first: bool) -> impl Fn(&Found) -> bool {
+/// Whether another file of its theme is better: any for one that lacks its text, a colour file for
+/// a glyph, but never for a `-symbolic` name.
+fn gives_way(name: &str, colour_first: bool) -> impl Fn(&Found) -> bool {
     let keep = !colour_first || name.ends_with("-symbolic");
-    move |f| !keep && matches!(f, Found::Art(art) if crate::icon::is_symbolic(art))
+    move |f| match f {
+        Found::Wordless(_) => true,
+        Found::Art(art) => !keep && crate::icon::is_symbolic(art),
+        Found::Costly | Found::Held => false,
+    }
 }
 
 /// `icon`, fetched for `want` logical px with text grown by `u`, grown when the theme had it only
@@ -543,7 +551,7 @@ pub fn load_icon(theme: &IconTheme, name: &str, px: i32, scale: i32) -> Option<C
         .then(|| load_with_extra(theme, name, px, scale, &[], false, true))
         .flatten()
         .and_then(|found| match found {
-            Found::Art(art) => Some(art),
+            Found::Art(art) | Found::Wordless(art) => Some(art),
             Found::Costly | Found::Held => None,
         })
 }
@@ -604,8 +612,8 @@ fn load_with_extra(
                         false => take(&p, dpx, defer),
                     }
                 };
-                let glyph = glyph(bare, colour_first);
-                let theirs = theme.find_named(bare, dpx, 1, extra, true, &mut distinct, &glyph);
+                let gives_way = gives_way(bare, colour_first);
+                let theirs = theme.find_named(bare, dpx, 1, extra, true, &mut distinct, &gives_way);
                 if theirs.is_none() {
                     // Colour first even for the tray: the badge never goes on a glyph
                     // (`Badged::draw`). It is sized in logical px, so it goes on after the scale.
@@ -625,9 +633,9 @@ fn load_with_extra(
                         false => take(&p, dpx, defer).map(Some),
                     };
                 let found = (sharp.names.iter()).find_map(|n| {
-                    let glyph = glyph(n, colour_first);
-                    let glyph = |f: &Option<Found>| f.as_ref().is_some_and(&glyph);
-                    theme.find_colour_first(n, dpx, 1, extra, &mut theirs, glyph)
+                    let gives_way = gives_way(n, colour_first);
+                    let gives_way = |f: &Option<Found>| f.as_ref().is_some_and(&gives_way);
+                    theme.find_colour_first(n, dpx, 1, extra, &mut theirs, gives_way)
                 });
                 found.map(|f| match f {
                     Some(f) => f,
@@ -650,15 +658,21 @@ fn load_with_extra(
                         extra,
                         true,
                         &mut not_generic,
-                        &glyph(n, colour_first),
+                        &gives_way(n, colour_first),
                     )
                 });
                 theirs.or_else(|| Some(Found::Art(own.draw(dpx))))
             }
             (None, None) => {
                 let take = |p: PathBuf| take(&p, dpx, defer);
-                let found =
-                    theme.find_colour_first(bare, dpx, 1, extra, take, glyph(bare, colour_first));
+                let found = theme.find_colour_first(
+                    bare,
+                    dpx,
+                    1,
+                    extra,
+                    take,
+                    gives_way(bare, colour_first),
+                );
                 let found = found.or_else(|| own::last(bare).map(|draw| Found::Art(draw(dpx))));
                 if found.is_none() {
                     log::debug!("no icon named \"{bare}\" decodes at {dpx} px");
@@ -668,7 +682,7 @@ fn load_with_extra(
         }
     };
     match found? {
-        Found::Art(c) => Some(Found::Art(c.at_scale(scale))),
+        Found::Art(c) | Found::Wordless(c) => Some(Found::Art(c.at_scale(scale))),
         other => Some(other),
     }
 }

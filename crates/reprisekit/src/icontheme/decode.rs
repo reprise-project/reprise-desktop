@@ -329,23 +329,41 @@ fn fits(px: &u32) -> bool {
 
 /// [`decode`] at each of `sizes`, with the file read and decoded once.
 fn decode_at(path: &Path, sizes: &[u32]) -> Vec<Option<Canvas>> {
-    let none = || vec![None; sizes.len()];
+    match icon_bytes(path, sizes) {
+        Some(bytes) => decode_bytes_at(path, &bytes, sizes),
+        None => vec![None; sizes.len()],
+    }
+}
+
+/// [`decode`], with whether the file holds text, which the drawing lacks.
+pub(super) fn decode_lettered(path: &Path, px: u32) -> Option<(Canvas, bool)> {
+    let bytes = icon_bytes(path, &[px])?;
+    decode_bytes(path, &bytes, px).map(|c| (c, holds_text(&bytes)))
+}
+
+/// Of an SVG's `<text>`, blank ones aside. It looks for the tags, as only the SVG decoder parses a
+/// file that a peer may have chosen.
+fn holds_text(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes).is_ok_and(|svg| {
+        svg.split("<text").skip(1).any(|rest| {
+            let text = rest.split_once("</text>").map_or(rest, |(text, _)| text);
+            let mut tags = text.split('<').filter_map(|tag| tag.split_once('>'));
+            tags.any(|(_, words)| !words.trim().is_empty())
+        })
+    })
+}
+
+/// None when no size [`fits`] or the file is not to be read as an icon.
+fn icon_bytes(path: &Path, sizes: &[u32]) -> Option<Vec<u8>> {
     if !sizes.iter().any(fits) {
-        return none();
+        return None;
     }
     // Before opening: a client-supplied path like `/dev/zero` must not be read.
     if !is_icon_file(path) {
         log::debug!("icon {}: unsupported file type", path.display());
-        return none();
+        return None;
     }
-    let bytes = match read_icon_file(path) {
-        Ok(b) => b,
-        Err(e) => {
-            log::warn!("icon {}: {e}", path.display());
-            return none();
-        }
-    };
-    decode_bytes_at(path, &bytes, sizes)
+    read_icon_file(path).inspect_err(|e| log::warn!("icon {}: {e}", path.display())).ok()
 }
 
 pub fn is_icon_file(path: &Path) -> bool {
