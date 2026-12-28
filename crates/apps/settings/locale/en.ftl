@@ -686,6 +686,8 @@ regionpage-measures = Measures:
 regionpage-paper = Paper:
 regionpage-same-as-the-language = Same as the language
 regionpage-changes-take-effect-the-next-time = Changes take effect the next time you log on.
+# Under the note above, for a picked language that no translation of Reprise is in.
+regionpage-no-text = Reprise has no text in this language and stays in English.
 regionpage-applied-takes-effect-the-next-time = Changes, the clock's too, take effect when you next log on.
 # Names how to add a language or formats the lists do not offer.
 regionpage-add-a-locale = An administrator can add a language that is not listed. Help and Support says how.

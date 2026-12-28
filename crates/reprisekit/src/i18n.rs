@@ -783,5 +783,25 @@ pub fn locale_dirs() -> Vec<PathBuf> {
     env("REPRISE_LOCALE_DIR").map(PathBuf::from).into_iter().chain(xdg).collect()
 }
 
+/// The languages with a translation in some locale folder.
+#[derive(Clone, Debug, Default)]
+pub struct Translations(Vec<LanguageIdentifier>);
+
+impl Translations {
+    /// Of [`locale_dirs`]. One lies under home, so call it off a loop.
+    pub fn installed(dirs: &[PathBuf]) -> Translations {
+        let entries = dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten();
+        Translations(entries.filter_map(|e| langid(e.file_name().to_str()?)).collect())
+    }
+
+    /// Whether Reprise has text for `locale`, as it has for English.
+    pub fn serve(&self, locale: &str) -> bool {
+        let Some(id) = langid(locale).filter(|_| !is_posix(locale)) else {
+            return true;
+        };
+        id.language == english().language || !negotiate(&[id], |l| self.0.contains(l)).is_empty()
+    }
+}
+
 #[cfg(test)]
 mod tests;

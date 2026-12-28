@@ -224,6 +224,12 @@ fn installed_files_load_for_the_negotiated_language_user_dir_first() {
     assert_eq!(c.tr_args("cores", &[("n", 2.into())]), "2 Kerne");
     let c = Catalog::load_from("demo", EN, &[lang("fr")], &dirs, |_| None);
     assert_eq!(c.tr_args("file-menu", &[]), "&File", "fr has no demo.ftl");
+    let texts = Translations::installed(&dirs);
+    for (locale, has) in
+        [("de_AT.UTF-8", true), ("en_GB.UTF-8", true), ("C.UTF-8", true), ("hu_HU.UTF-8", false)]
+    {
+        assert_eq!(texts.serve(locale), has, "{locale}");
+    }
     std::fs::remove_dir_all(&root).unwrap();
 }
 
