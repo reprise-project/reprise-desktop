@@ -295,6 +295,7 @@ pub fn run_on(
         fine_pointer: None,
         wheel: Default::default(),
         pointer_in: None,
+        still_timed: false,
         loop_handle: loop_handle.clone(),
         qh: qh.clone(),
         app,
