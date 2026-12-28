@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 /// None in the process that ran it so.
 #[track_caller]
 fn dead_home() -> Option<PathBuf> {
-    if !reprisebus::testsession::alone(|c| _ = c.env_remove("XDG_CURRENT_DESKTOP")) {
+    if !reprisebus::testsession::alone(|_| ()) {
         return None;
     }
     let home = PathBuf::from(std::env::var_os("HOME").expect("a test home"));
