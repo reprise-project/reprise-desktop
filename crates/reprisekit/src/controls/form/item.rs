@@ -74,6 +74,32 @@ pub enum Indent {
     Px(i32),
 }
 
+impl Control {
+    /// None for a control with no greyed state, and for a note, which greys as another variant.
+    pub(super) fn enabled_mut(&mut self) -> Option<&mut bool> {
+        Some(match self {
+            Control::Label { enabled, .. }
+            | Control::Check { enabled, .. }
+            | Control::Radio { enabled, .. }
+            | Control::Edit { enabled, .. }
+            | Control::Button { enabled, .. }
+            | Control::Link { enabled, .. }
+            | Control::Group { enabled, .. } => enabled,
+            Control::Combo(c) => &mut c.enabled,
+            Control::UpDown(u) => &mut u.enabled,
+            Control::Color(b) => &mut b.enabled,
+            Control::TrackBar(t) => &mut t.enabled,
+            Control::Calendar(cal) => &mut cal.enabled,
+            Control::Time(tf) => &mut tf.enabled,
+            Control::HotKey(h) => &mut h.enabled,
+            Control::Memo(m) => &mut m.enabled,
+            Control::Arrange(a) => &mut a.enabled,
+            Control::ListBox { list, .. } => &mut list.enabled,
+            _ => return None,
+        })
+    }
+}
+
 impl Item {
     pub fn new(id: &'static str, rect: Rect, control: Control) -> Item {
         Item {
@@ -391,24 +417,11 @@ impl Item {
 
     /// A control with no greyed state is returned unchanged.
     pub fn enabled(mut self, on: bool) -> Item {
-        match &mut self.control {
-            Control::Label { enabled, .. }
-            | Control::Check { enabled, .. }
-            | Control::Radio { enabled, .. }
-            | Control::Edit { enabled, .. }
-            | Control::Button { enabled, .. }
-            | Control::Link { enabled, .. }
-            | Control::Group { enabled, .. } => *enabled = on,
-            Control::Combo(c) => c.enabled = on,
-            Control::HotKey(h) => h.enabled = on,
-            Control::Memo(m) => m.enabled = on,
-            Control::Arrange(a) => a.enabled = on,
-            Control::ListBox { list, .. } => list.enabled = on,
-            Control::Lines(l) | Control::GreyedLines(l) => {
-                let l = std::mem::take(l);
-                self.control = if on { Control::Lines(l) } else { Control::GreyedLines(l) };
-            }
-            _ => {}
+        if let Control::Lines(l) | Control::GreyedLines(l) = &mut self.control {
+            let l = std::mem::take(l);
+            self.control = if on { Control::Lines(l) } else { Control::GreyedLines(l) };
+        } else if let Some(enabled) = self.control.enabled_mut() {
+            *enabled = on;
         }
         self
     }
