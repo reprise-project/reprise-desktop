@@ -220,6 +220,26 @@ fn new_shortcut_to_a_command_that_is_not_there_says_so_and_stays_on_its_page() {
 }
 
 #[test]
+fn new_shortcut_to_a_file_on_a_share_that_does_not_answer_says_so_and_keeps_what_was_typed() {
+    if !reprisebus::testsession::alone_with_mounts() {
+        return;
+    }
+    let (dir, share) = (tempfile::tempdir().expect("a dir"), tempfile::tempdir().expect("a dir"));
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    let _stopped = reprisebus::testsession::StoppedMount::over(share.path());
+    ex.run(Command::NewShortcut, &mut ctx);
+    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up_mut() else { panic!("the wizard is up") };
+    let typed = share.path().join("plan.txt").to_string_lossy().into_owned();
+    w.wizard.set_location(&typed);
+    ex.new_shortcut_answered(form::Event::Pressed(wizard::NEXT), &mut ctx);
+    let Some(Dialog::NewShortcut(w)) = ex.dialogs.up() else { panic!("the wizard stays up") };
+    let form = &w.wizard.wizard.form;
+    let form::Control::Lines(problem) = form.control("problem").unwrap() else { panic!("a note") };
+    assert_eq!(problem.concat(), "The location is not responding.");
+    assert_eq!(form.edit_text("location"), typed);
+}
+
+#[test]
 fn new_shortcut_to_a_program_behind_a_link_goes_back_and_names_where_it_leads() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let real = dir.path().join("real-tool");

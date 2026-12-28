@@ -2590,8 +2590,8 @@ pub fn path_text(path: &Path) -> Result<String, String> {
     (path.to_str().map(str::to_string)).ok_or_else(|| tr!("file-dialog-not-utf8", path = shown()))
 }
 
-/// How long [`Host::resolve`] waits on a typed path's folders before it calls them dead.
-const RESOLVE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long a program waits on a path that a person gave it before it calls the path dead.
+pub const RESOLVE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A folder's subfolders: name and path.
 type Subfolders = Vec<(String, PathBuf)>;

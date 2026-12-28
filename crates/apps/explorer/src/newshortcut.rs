@@ -6,11 +6,12 @@ use reprisekit::tr;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use repriseapp::filedlg::Driven;
+use repriseapp::filedlg::{Driven, RESOLVE_WAIT};
 use repriseapp::iconjobs::IconWaits;
+use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::apps::AppEntry;
-use reprisefs::deadline::Gate;
+use reprisefs::deadline::{self, Gate};
 use reprisefs::newshortcut::{self, Target};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::form;
@@ -104,7 +105,12 @@ impl Explorer {
                         Some(app) => Ok(Target::App(Box::new(app.clone()))),
                         None => return Reply::none(),
                     },
-                    Some(Picked::Typed(text)) => newshortcut::read_typed(text, home.as_deref()),
+                    Some(Picked::Typed(text)) => {
+                        let text = text.to_string();
+                        let read = move || newshortcut::read_typed(&text, home.as_deref());
+                        (Job::spawn(None, read).wait(RESOLVE_WAIT))
+                            .unwrap_or_else(|| Err(deadline::not_responding(false, false)))
+                    }
                     None => return Reply::none(),
                 };
                 match read {
