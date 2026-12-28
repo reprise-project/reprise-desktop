@@ -7,6 +7,7 @@
 //! exists, before it is filled. A sweep removes only a part recorded on this machine, as the entry
 //! and under the mount it is now: any other stays, its record goes, as does one still empty. Only a
 //! folder's nightly copy goes by the name alone, a day later ([`clear_old`]).
+//! A file that was replaced and waits under a part's name has a note beside them ([`Outgoing`]).
 
 use super::mounts::{mounted, out_since};
 use crate::undo::FileId;
@@ -14,7 +15,7 @@ use reprisebus::mutex::lock;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::ffi::{CStr, CString, OsStr, OsString};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -25,6 +26,8 @@ use std::time::{Duration, SystemTime};
 
 const PREFIX: &str = ".reprise-";
 const SUFFIX: &str = ".part";
+/// Ends the name of an [`Outgoing`] note, which is else that of its part's record.
+const OLD: &str = "old";
 /// Above the 10 ms to which FAT and exFAT keep the time a file was made.
 const SAME_TIME: Duration = Duration::from_millis(20);
 
@@ -59,9 +62,14 @@ fn record_of(pid: u32, start: u64, path: &Path) -> Option<PathBuf> {
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
     let folder = std::fs::metadata(dir.unwrap_or(Path::new("."))).ok()?;
     let key = format!("{} {}/", folder.dev(), folder.ino());
-    let bytes = key.as_bytes().iter().chain(path.file_name()?.as_bytes());
+    named_by(pid, start, &[key.as_bytes(), path.file_name()?.as_bytes()].concat())
+}
+
+/// The name in [`records`] of what `(pid, start)` tells by `key`.
+fn named_by(pid: u32, start: u64, key: &[u8]) -> Option<PathBuf> {
     // FNV-1a, which a later build hashes the same.
-    let hash = bytes
+    let hash = key
+        .iter()
         .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
     Some(records()?.join(format!("{}-{pid}-{start}-{hash:016x}", machine()?)))
 }
@@ -491,6 +499,159 @@ fn new_record(record: &Path) -> std::io::Result<bool> {
     }
 }
 
+/// The note of a replaced file that waits at the part name `at`, as another took its own. If it
+/// still waits when this is dropped, or its program was killed, it is [`finish_replaced`]'s.
+pub(super) struct Outgoing {
+    note: PathBuf,
+    /// The inode number of its folder. That of the drive can be another after a restart.
+    within: u64,
+    ino: u64,
+    /// False when its question said that it is gone for good.
+    bin: bool,
+    /// The [`mounted`] of its folder.
+    mount: Option<String>,
+    at: PathBuf,
+    /// Where the bin puts it back, in the folder of `at`.
+    from: PathBuf,
+}
+
+/// The name of `note` once `(pid, start)` has it. The hash, which tells it from others, stays.
+fn passed_to(note: &Path, pid: u32, start: u64) -> Option<PathBuf> {
+    let (_, hash) = note.file_name()?.to_str()?.rsplit_once('-')?;
+    Some(note.with_file_name(format!("{}-{pid}-{start}-{hash}", machine()?)))
+}
+
+/// The inode number of the folder `dir`.
+fn number_of(dir: &Path) -> Option<u64> {
+    std::fs::metadata(dir).ok().map(|m| m.ino())
+}
+
+impl Outgoing {
+    /// Notes that file `ino`, known as `from`, goes to the `bin` or for good once it has the name
+    /// of `part`. None where that cannot be noted.
+    pub(super) fn note(part: &Part, ino: u64, from: &Path, bin: bool) -> Option<Outgoing> {
+        let (at, mount, from) = (&part.path, &part.mount, std::path::absolute(from).ok()?);
+        let within = number_of(at.parent()?)?;
+        let on = mount.as_deref().unwrap_or("-");
+        let mut says = OsString::from(format!("{within}/{ino}/{bin}/{on}/"));
+        says.extend([at.file_name()?, from.as_os_str()]);
+        let note = named_by(std::process::id(), own_start()?, says.as_bytes())?.with_extension(OLD);
+        // A link is on the disk with its text no later than the swap after it, unlike a file.
+        if let Err(e) = std::os::unix::fs::symlink(says, &note) {
+            log::warn!("reprisefs: cannot record {}: {e}", note.display());
+            return None;
+        }
+        #[cfg(test)]
+        crate::testfs::dead::at("noted", at);
+        Some(Outgoing { note, within, ino, bin, mount: mount.clone(), at: at.clone(), from })
+    }
+
+    /// Takes over `note` when its program is gone and its file is on a drive of this computer, or
+    /// in `folder`: `named` by its path, else by the numbers alone, as after a new name.
+    fn take(note: &Path, folder: Option<&Path>, named: bool) -> Option<Outgoing> {
+        let says = std::fs::read_link(note).ok()?;
+        let mut says = says.iter();
+        let mut number = || says.next()?.to_str()?.parse().ok();
+        let (within, ino) = (number()?, number()?);
+        let bin = says.next()? == "true";
+        let mount = says.next()?.to_str().filter(|m| *m != "-").map(str::to_string);
+        let (part, from) = (says.next()?, Path::new("/").join(says.as_path()));
+        let mut by = note.file_stem()?.to_str()?.rsplitn(4, '-').skip(1);
+        let (start, pid) = (by.next()?.parse().ok()?, by.next()?.parse().ok()?);
+        let was = from.parent()?;
+        let at = folder.unwrap_or(was).join(part);
+        // The drive of another folder may not answer, so its path is only compared.
+        let asked = match folder {
+            None => !named && on_own_drive(&from),
+            Some(dir) if number_of(dir) != Some(within) || (was == dir) != named => false,
+            Some(_) => named || std::fs::symlink_metadata(&at).is_ok_and(|m| m.ino() == ino),
+        };
+        if !asked || by.next() != machine() || alive(pid, start) {
+            return None;
+        }
+        // Whoever renames it first goes on. Where `rename_free` links and unlinks, two could.
+        let own = passed_to(note, std::process::id(), own_start()?)?;
+        std::fs::rename(note, &own).ok()?;
+        let from = at.with_file_name(from.file_name()?);
+        Some(Outgoing { note: own, within, ino, bin, mount, at, from })
+    }
+
+    /// Whether the folder of `at` has the number it had.
+    fn fits(&self) -> bool {
+        self.at.parent().and_then(number_of) == Some(self.within)
+    }
+
+    /// The file while it waits, an error while its drive is away. Without a journal it waits only
+    /// until that drive goes.
+    fn waits(&self) -> io::Result<Option<FileId>> {
+        let now = match std::fs::symlink_metadata(&self.at) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound && self.fits() => return Ok(None),
+            now => now?,
+        };
+        let same = (now.ino(), now.uid()) == (self.ino, super::fileio::euid())
+            && self.at.parent().and_then(mounted) == self.mount;
+        Ok(same.then(|| (now.dev(), now.ino())))
+    }
+
+    /// Sends the file where its question said.
+    fn finish(&self) -> io::Result<()> {
+        // Open before the look at its mount, so that it is on that one.
+        let (dir, name) = super::erase::parent_and_name(&self.at)?;
+        let id = self.waits()?.ok_or_else(|| io::Error::other("it does not wait there"))?;
+        // Then this is a second link to it, from before another took its name.
+        let twice = std::fs::symlink_metadata(&self.from).is_ok_and(|m| (m.dev(), m.ino()) == id);
+        if self.bin && !twice {
+            let bins = crate::trash::Bins::system().ok_or_else(crate::trash::no_trash)?;
+            return bins.trash_as((dir.as_fd(), &name), &self.from, id).map(drop);
+        }
+        if !twice && !self.fits() {
+            return Err(io::Error::other("its folder is another one"));
+        }
+        match super::cut::clear(dir.as_fd(), &name, Some(id)) {
+            super::cut::Cleared::Stays(e) => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Drop for Outgoing {
+    fn drop(&mut self) {
+        #[cfg(test)]
+        crate::testfs::dead::at("ended", &self.from);
+        let _ = match (self.waits(), passed_to(&self.note, 0, 0)) {
+            // No process has the number 0, so that this one can take it again too.
+            (Ok(Some(_)) | Err(_), Some(free)) => crate::trash::rename_free(&self.note, &free),
+            _ => std::fs::remove_file(&self.note),
+        };
+    }
+}
+
+/// Whether `path` lies on no share and no automount point, by the mount table alone.
+fn on_own_drive(path: &Path) -> bool {
+    let table = crate::places::mount_table(&crate::trash::read_mount_table());
+    let on = table.iter().filter(|(at, ..)| path.starts_with(at));
+    let on = on.max_by_key(|(at, ..)| at.components().count());
+    on.is_none_or(|(_, device, fs)| !crate::places::unlisted_mount(device, fs))
+}
+
+/// Ends what programs that are gone left waiting ([`Outgoing`]) in `folder`, or on all drives of
+/// this computer.
+pub(crate) fn finish_replaced(folder: Option<&Path>) {
+    let notes = records().and_then(|dir| std::fs::read_dir(dir).ok());
+    let notes = notes.into_iter().flatten().flatten().map(|note| note.path());
+    let notes: Vec<_> = notes.filter(|n| n.extension().is_some_and(|e| e == OLD)).collect();
+    // Another drive can have the same numbers, so what has the path of `folder` ends first.
+    for named in [true, false] {
+        for note in &notes {
+            let Some(left) = Outgoing::take(note, folder, named) else { continue };
+            if let Err(e) = left.finish() {
+                let (at, from) = (left.at.display(), left.from.display());
+                log::warn!("reprisefs: {at}, which was replaced at {from}, is left alone: {e}");
+            }
+        }
+    }
+}
+
 /// The start time of `pid` in clock ticks since boot (`/proc/<pid>/stat` field 22), which tells a
 /// reused pid from the one that made a part. `Err` when the process is gone or cannot be read.
 fn start_of(pid: &str) -> std::io::Result<Option<u64>> {
@@ -500,9 +661,10 @@ fn start_of(pid: &str) -> std::io::Result<Option<u64>> {
     Ok(after.split_whitespace().nth(19).and_then(|s| s.parse().ok()))
 }
 
+static START: OnceLock<Option<u64>> = OnceLock::new();
+
 /// This process's start time, None when `/proc` cannot tell it.
 fn own_start() -> Option<u64> {
-    static START: OnceLock<Option<u64>> = OnceLock::new();
     *START.get_or_init(|| start_of("self").ok().flatten())
 }
 
@@ -575,6 +737,8 @@ pub(super) fn sweep(dir: &Path) {
         false => Some(dir.to_path_buf()),
     };
     if let Some(folder) = &folder {
+        // At every put: this program can have swept the folder before another was killed.
+        finish_replaced(Some(folder));
         clear_kept(folder);
         if !(swept().get_or_insert_default()).insert(folder.clone()) {
             return;
@@ -634,6 +798,8 @@ pub(super) fn sweep(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops::DropOp;
+    use crate::trash::TempBin;
     use reprisebus::testbus::until;
     use reprisebus::testsession::TestDir as _;
     use std::fs;
@@ -832,6 +998,338 @@ mod tests {
             moved.is_dir() && !moved.join("keep.txt").exists(),
             "the walk empties the folder it opened, wherever it went"
         );
+    }
+
+    /// Puts `src/a.txt` in `dir` over `dest/a.txt`, if that is there, which goes to the `bin` or
+    /// for good; whether it did.
+    fn put_over(dir: &Path, op: DropOp, bin: bool) -> bool {
+        let (src, dest) = (dir.join("src/a.txt"), dir.join("dest"));
+        let over = crate::replace::Seen::of(&dest.join("a.txt")).map(|seen| {
+            let over = crate::replace::Replacing { seen, ..Default::default() };
+            if bin { over } else { over.for_good() }
+        });
+        let (bins, stop) = (crate::trash::Bins::system(), AtomicBool::new(false));
+        let (over, bins) = (over.as_ref(), bins.as_ref());
+        let put = super::super::put_in_until;
+        put(&src, "a.txt", false, None, &dest, op, &[], &|_| None, over, bins, None, &stop).is_ok()
+    }
+
+    /// Runs `f` on a `drive` that lacks swaps (`link`), links (`no link`) or both (`bare`), or has
+    /// symbolic ones, on one of ntfs-3g, FAT or exFAT, or among the files of another person.
+    fn on_drive<T>(drive: &str, f: impl FnOnce() -> T) -> T {
+        use super::super::{EUID, FS_TYPE, NO_EXCHANGE, put::NO_LINK, put::SOFT_LINK};
+        EUID.set((drive == "another's").then_some(u32::MAX));
+        SOFT_LINK.set(drive == "soft link");
+        NO_EXCHANGE.set(["link", "bare", "exFAT"].contains(&drive));
+        NO_LINK.set(["no link", "bare", "FAT", "exFAT"].contains(&drive));
+        let done = match drive {
+            "ntfs-3g" => crate::testfs::by_name(libc::ENOENT, f),
+            _ => {
+                let fats = [("FAT", 0x4d44), ("exFAT", 0x2011_bab0)];
+                FS_TYPE.set(fats.into_iter().find_map(|(name, fs)| (name == drive).then_some(fs)));
+                f()
+            }
+        };
+        FS_TYPE.set(None);
+        NO_EXCHANGE.set(false);
+        NO_LINK.set(false);
+        SOFT_LINK.set(false);
+        EUID.set(None);
+        done
+    }
+
+    /// Kills a process at `step` of [`put_over`] in `t`. Forks: only for a test that runs alone.
+    fn killed(t: &Path, step: &'static str, drive: &str, op: DropOp, bin: bool) {
+        fn die() {
+            // SAFETY: both calls end this process and nothing else.
+            unsafe { libc::kill(libc::getpid(), libc::SIGKILL) };
+        }
+        // SAFETY: no other thread runs that could hold a lock which the child takes.
+        let child = unsafe { libc::fork() };
+        if child == 0 {
+            // SAFETY: no other thread runs yet. The parent may have read its own time into it.
+            unsafe { (&raw const START).cast_mut().write(OnceLock::new()) };
+            let (dest, own) = (t.join("dest"), own().into_string().unwrap());
+            let (step, name) = match step {
+                "noted" => (step, own),
+                "aside noted" => ("noted", own.replace(SUFFIX, " (2).part")),
+                _ => (step, "a.txt".into()),
+            };
+            crate::testfs::dead::during(step, &dest.join(name), die);
+            super::super::AFTER_BINNING.set((step == "binned").then_some(|_, _| die()));
+            on_drive(drive, || put_over(t, op, bin));
+            // SAFETY: the call ends this process and nothing else.
+            unsafe { libc::_exit(0) };
+        }
+        let mut status = 0;
+        // SAFETY: `child` is this process's own, not yet reaped.
+        assert_eq!(unsafe { libc::waitpid(child, &mut status, 0) }, child);
+        assert!(libc::WIFSIGNALED(status), "{step} {drive} {op:?} {bin}: never got there");
+    }
+
+    /// The files in `src`, `dest` and the bin of `t`, and the text of each note.
+    fn left_in(t: &Path) -> Vec<String> {
+        let list = |d: PathBuf| fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path());
+        let files = ["src", "dest", "Trash/files"].into_iter().flat_map(|d| list(t.join(d)));
+        let mut out: Vec<_> = files
+            .filter(|path| path.is_file())
+            .map(|path| {
+                let from = crate::trash::trashed(&path).map(|t| t.original);
+                let at = from.as_ref().unwrap_or(&path).strip_prefix(t).unwrap();
+                let bin = if from.is_ok() { "bin " } else { "" };
+                format!("{bin}{}: {}", at.display(), fs::read_to_string(&path).unwrap())
+            })
+            .collect();
+        let notes = list(records().unwrap()).filter_map(|note| fs::read_link(note).ok());
+        out.extend(notes.map(|says| says.display().to_string()));
+        out.sort();
+        out
+    }
+
+    /// What the source and the destination hold once a killed put is cleaned up.
+    type End = (&'static str, &'static str);
+    const BEFORE: End = ("new", "old");
+    const BOTH: End = ("new", "new");
+    const EMPTIED: End = ("new", "");
+    const MOVED: End = ("", "new");
+
+    /// The steps at which a put on `drive` is killed, each with its end.
+    fn steps(drive: &str, op: DropOp, bin: bool) -> &'static [(&'static str, End)] {
+        match (drive, op, bin) {
+            ("another's", DropOp::Copy, _) => &[],
+            ("soft link", ..) => &[("noted", BEFORE)],
+            ("swap", ..) | ("no link", DropOp::Copy, _) | ("FAT", DropOp::Copy, false) => {
+                &[("noted", BEFORE), ("exchange", BOTH), ("ended", BOTH)]
+            }
+            ("link" | "ntfs-3g", ..) => {
+                &[("exchange", BEFORE), ("aside noted", BEFORE), ("rename", BOTH), ("ended", BOTH)]
+            }
+            ("bare", DropOp::Copy, false) => &[("exchange", BEFORE), ("rename", BOTH)],
+            ("bare" | "no link" | "another's", _, false) => {
+                &[("exchange", BEFORE), ("rename", MOVED)]
+            }
+            _ => &[("exchange", BEFORE), ("binned", EMPTIED)],
+        }
+    }
+
+    #[test]
+    fn a_killed_replacement_never_happened_or_its_old_file_goes_where_its_question_said() {
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        let bad = ["bare", "no link", "soft link", "another's", "FAT", "exFAT"];
+        for drive in ["swap", "link", "ntfs-3g"].into_iter().chain(bad) {
+            for (op, bin) in
+                [true, false].map(|bin| [(DropOp::Copy, bin), (DropOp::Move, bin)]).concat()
+            {
+                for &(step, end) in steps(drive, op, bin) {
+                    kill_and_end((drive, step, end), (op, bin), "a put");
+                    if end == BOTH {
+                        kill_and_end((drive, step, end), (op, bin), "a start");
+                    }
+                    if op == DropOp::Move && end != MOVED {
+                        kill_and_end((drive, step, end), (op, bin), "a second try");
+                    }
+                }
+            }
+        }
+    }
+
+    fn kill_and_end(
+        (drive, step, end): (&str, &'static str, End),
+        (op, bin): (DropOp, bool),
+        then: &str,
+    ) {
+        let row = format!("{drive} {op:?} bin {bin}, {step}, {then}");
+        let t = tempfile::tempdir().unwrap();
+        let (_bin, t) = (TempBin::at(t.path()), t.path());
+        let _ = fs::remove_dir_all(records().unwrap());
+        t.file("src/a.txt", "new");
+        t.file("dest/a.txt", "old");
+        let put = || {
+            copy_into(t, &t.join("dest"));
+            fs::remove_dir_all(t.join("dest/Photos")).unwrap();
+        };
+        if (then, end) == ("a second try", BOTH) {
+            put();
+        }
+        killed(t, step, drive, op, bin);
+        assert_eq!(fs::read_to_string(t.join("src/a.txt")).unwrap_or_default(), end.0, "{row}");
+        let (src, dest) = on_drive(drive, || match then {
+            "a put" => {
+                put();
+                end
+            }
+            "a start" => {
+                // A bin that refuses it for now.
+                crate::trash::set_home_trash(Some("/dev/null/Trash".into()));
+                finish_replaced(None);
+                crate::trash::set_home_trash(Some(t.join("Trash")));
+                finish_replaced(None);
+                end
+            }
+            _ => {
+                assert_eq!(put_over(t, op, bin), end != BOTH, "{row}");
+                put();
+                if end == BOTH { BOTH } else { MOVED }
+            }
+        });
+        let old = if bin && dest != "old" { "old" } else { "" };
+        let ends = [("bin dest", old), ("dest", dest), ("src", src)];
+        let ends = ends.into_iter().filter(|(_, text)| !text.is_empty());
+        let ends: Vec<_> = ends.map(|(at, text)| format!("{at}/a.txt: {text}")).collect();
+        assert_eq!(left_in(t), ends, "{row}");
+    }
+
+    #[test]
+    fn a_replaced_file_whose_drive_was_out_ends_once_it_is_back_but_not_without_a_journal() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let out = || crate::testfs::sh("umount -l /run/media/u/STICK");
+        let (stick, other) = (crate::testfs::stick(), tempfile::tempdir().unwrap());
+        let _bin = TempBin::at(&stick);
+        let watched = OnceLock::new();
+        for (drive, step, bin, lives) in [
+            ("FAT", "exchange", false, false),
+            ("ntfs-3g", "rename", false, false),
+            ("ntfs-3g", "rename", true, false),
+            ("swap", "exchange", false, false),
+            ("swap", "exchange", true, false),
+            ("swap", "exchange", false, true),
+            ("swap", "exchange", true, true),
+        ] {
+            crate::testfs::sh("rm -rf /run/stick/* /run/stick/.reprise*");
+            stick.file("src/a.txt", "new");
+            let at = stick.file("dest/a.txt", "old");
+            if lives {
+                let out = crate::testfs::dead::during(step, &at, out);
+                put_over(&stick, DropOp::Copy, bin);
+                out.join().unwrap();
+            } else {
+                killed(&stick, step, drive, DropOp::Copy, bin);
+                out();
+            }
+            let silent = reprisebus::testsession::StoppedMount::over(&stick);
+            let dir = other.path().to_path_buf();
+            crate::testfs::within(move || sweep(&dir));
+            drop(silent);
+            finish_replaced(None);
+            if lives {
+                watched.get_or_init(|| crate::archive::sweep_at_unmounts(|| ()));
+            }
+            crate::testfs::sh(crate::testfs::PLUG_IN);
+            if !lives {
+                on_drive(drive, || finish_replaced(None));
+            }
+            let now = || {
+                let is_hidden = |f: &String| f.contains(PREFIX);
+                let (hidden, seen): (Vec<_>, _) = left_in(&stick).into_iter().partition(is_hidden);
+                (hidden.len(), seen)
+            };
+            let mut seen = vec!["dest/a.txt: new".to_string(), "src/a.txt: new".into()];
+            if bin && drive == "swap" {
+                seen.insert(0, "bin dest/a.txt: old".into());
+            }
+            let ends = (usize::from(drive != "swap"), seen);
+            if lives {
+                until("the drive's file ends", || now() == ends);
+            }
+            assert_eq!(now(), ends, "{drive} bin {bin}, the program lives {lives}");
+        }
+    }
+
+    #[test]
+    fn a_file_waits_only_as_the_one_that_a_gone_program_of_this_computer_noted() {
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        for (since, bin, goes) in [
+            ("nothing", false, true),
+            ("another folder", false, false),
+            ("another folder", true, true),
+            ("another number", false, false),
+            ("another number", true, false),
+            ("another owner", true, false),
+            ("another name of the folder", false, true),
+            ("another name of the folder", true, true),
+            ("another computer", true, false),
+            ("an automount", true, false),
+            ("a put elsewhere", true, false),
+            ("its program runs", true, false),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let _bin = TempBin::at(t.path());
+            let at = t.file("dest/a.txt", "new");
+            let mut part = t.file("dest/.reprise-1-2.part", "old");
+            fs::create_dir_all(records().unwrap()).unwrap();
+            let named = Part::at(part.clone(), None);
+            let noted = Outgoing::note(&named, id_of(&part).1, &at, bin).unwrap();
+            let note = passed_to(&noted.note, 0, 0).unwrap();
+            let _runs = (since == "its program runs").then_some(noted);
+            match since {
+                "another folder" => {
+                    fs::rename(at.parent().unwrap(), t.path().join("was")).unwrap();
+                    t.folder("dest");
+                    fs::rename(t.path().join("was/.reprise-1-2.part"), &part).unwrap();
+                }
+                "another number" => crate::testfs::renumber(&part),
+                "another owner" => super::super::EUID.set(Some(u32::MAX)),
+                "another name of the folder" => {
+                    fs::rename(at.parent().unwrap(), t.path().join("was")).unwrap();
+                    part = t.path().join("was/.reprise-1-2.part");
+                }
+                "another computer" => {
+                    fs::rename(&note, note.with_file_name("elsewhere-0-0-1.old")).unwrap();
+                }
+                "an automount" => {
+                    let table = format!("systemd-1 {} autofs rw 0 0\n", t.path().display());
+                    crate::trash::set_mount_table(Some(t.file("table", table)));
+                }
+                _ => {}
+            }
+            match since {
+                "a put elsewhere" => sweep(&t.folder("other")),
+                "another name of the folder" => {
+                    sweep(&t.path().join("was"));
+                    assert_eq!(left_in(t.path()).contains(&"bin was/a.txt: old".into()), bin);
+                }
+                _ => finish_replaced(None),
+            }
+            super::super::EUID.set(None);
+            assert_eq!(!part.exists(), goes, "{since}, bin {bin}");
+        }
+    }
+
+    #[test]
+    fn a_note_leads_to_the_file_of_its_own_drive_whatever_number_the_drives_have() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let drives = ["one", "two"].map(|name| t.folder(name));
+        // A second mount over the first is the same drive with another number.
+        let plug_in = || {
+            drives.each_ref().map(|drive| {
+                crate::testfs::mount_tmpfs(drive);
+                drive.file("dest/a.txt", "new");
+                drive.file("dest/.reprise-1-2.part", "old")
+            })
+        };
+        let parts = plug_in();
+        assert_eq!(id_of(&parts[0]).1, id_of(&parts[1]).1);
+        fs::create_dir_all(records().unwrap()).unwrap();
+        for (part, bin) in parts.iter().zip([false, true]) {
+            let (named, at) = (Part::at(part.clone(), None), part.with_file_name("a.txt"));
+            drop(Outgoing::note(&named, id_of(part).1, &at, bin).unwrap());
+        }
+        plug_in();
+        let _bin = TempBin::at(&drives[1]);
+        sweep(&drives[1].join("dest"));
+        assert!(parts[0].exists());
+        finish_replaced(None);
+        let ends = [&["dest/a.txt: new"][..], &["bin dest/a.txt: old", "dest/a.txt: new"]];
+        assert_eq!(drives.map(|drive| left_in(&drive)), ends);
     }
 
     #[test]

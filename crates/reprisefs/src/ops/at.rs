@@ -87,7 +87,9 @@ pub(crate) fn rename_free_by(
         Err(e) if super::unsupported(&e) => {
             // Elsewhere the look tells nothing: sshfs numbers each name, and NFS remembers. It asks
             // the drive, so it comes before all that has to follow each other fast.
-            let looks = !own && !super::parts::is_part(from) && fuse_block(&proc_path(from_dir));
+            let dir = proc_path(from_dir);
+            let program = || super::put::fs_type(&dir).is_some_and(|fs| fuse_block(&dir, fs));
+            let looks = !own && !super::parts::is_part(from) && program();
             // NFS links the file it remembers here, and unlinks the one that has the name by now.
             let link = !own && !stat_at_now(from_dir, from)?.is_dir();
             // SAFETY: both names are NUL-terminated and both folders are open.

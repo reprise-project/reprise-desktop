@@ -1757,11 +1757,13 @@ fn sweep_locked() -> bool {
     store::left_behind(&base)
 }
 
-/// Runs [`sweep_locked`] now, and both it and `then` at each change of the mount table, on a
-/// thread that lives as long as the program. Any mount shows there, also one UDisks2 does not know.
+/// Runs [`sweep_locked`] and ends killed replacements now, and both and `then` at each change of
+/// the mount table, off this thread. Any mount shows there, also one UDisks2 does not know.
 pub fn sweep_at_unmounts(then: impl Fn() + Send + 'static) {
     let mut started = false;
     let sweep = move || {
+        // On a thread of its own, as a drive may not answer.
+        reprisebus::thread::start("replaced-files", || crate::ops::finish_replaced(None));
         let left = sweep_locked();
         if std::mem::replace(&mut started, true) {
             then();

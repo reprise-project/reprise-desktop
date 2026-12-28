@@ -167,6 +167,7 @@ const RULES: &[Rule] = &[
             // What moves is a person's file or folder, a link, or a file set aside.
             ("crates/reprisefs/src/archive.rs", "fs::rename(&self.path"),
             ("crates/reprisefs/src/launcher.rs", "fs::rename(&tmp, link)"),
+            ("crates/reprisefs/src/ops/parts.rs", "fs::rename(note"),
             ("crates/reprisefs/src/ops/put.rs", "fs::rename(new"),
             ("crates/reprisefs/src/ops/put.rs", "fs::rename(aside"),
             ("src/startread.rs", "fs::rename(path"),
