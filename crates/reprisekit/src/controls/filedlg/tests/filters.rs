@@ -441,43 +441,62 @@ fn a_pasted_or_dropped_name_in_save_picks_its_type() {
     assert_eq!(d.filter(), 2, "dropped text picks Bitmap");
 }
 
+/// Types `name` into File name, over a folder that holds `names` (folders end in `/`).
+fn type_over(d: &mut FileDlg, name: &str, names: &[&str]) {
+    use crate::controls::pathcomplete::Entry;
+    d.focus = Focus::FileName;
+    for c in name.chars() {
+        d.key(R, form::Key::Edit(EditKey::Insert(c.into())), None, Mods::default());
+    }
+    let (pc, field) = d.completion();
+    let want = pc.take_want().expect("it asks for the folder");
+    let entry = |n: &&str| Entry { name: n.trim_end_matches('/').into(), dir: n.ends_with('/') };
+    pc.set_listing(field, &want, names.iter().map(entry).collect());
+}
+
 #[test]
 fn only_a_completion_that_was_taken_counts_as_typed() {
-    use crate::controls::pathcomplete;
     use form::Key;
     let edit = |ek| Key::Edit(ek);
     let right = edit(EditKey::Right { word: false, select: false });
-    let steps: [(&str, &[Key], &str, usize); 7] = [
-        ("phot", &[], "phot", 0),
-        ("phot", &[Key::Escape], "phot", 0),
-        ("phot", &[right], "photo.jpg", 1),
-        ("phot", &[Key::Tab { back: false }], "photo.jpg", 1),
-        ("phot", &[Key::Down, Key::Enter], "photo.jpg", 1),
-        // What Save takes picks its type.
-        ("phot", &[Key::Enter], "phot", 1),
+    let steps: [(&str, &[Key], &str); 6] = [
+        ("phot", &[], "phot"),
+        ("phot", &[Key::Escape], "phot"),
+        ("phot", &[right], "photo.jpg"),
+        ("phot", &[Key::Tab { back: false }], "photo.jpg"),
+        ("phot", &[Key::Down, Key::Enter], "photo.jpg"),
         // The folder's own name, which its entering takes out of the field.
-        ("ol", &[Key::Escape, edit(EditKey::Insert("d".into()))], "", 0),
+        ("ol", &[Key::Escape, edit(EditKey::Insert("d".into()))], ""),
     ];
-    for (name, keys, after, filter) in steps {
-        let mut d = pictures_save();
-        d.set_listing(folder(1, None, vec![dir("old"), file("photo.jpg")]));
-        d.focus = Focus::FileName;
-        let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
-        for c in name.chars() {
-            key(&mut d, edit(EditKey::Insert(c.into())));
-        }
-        let (pc, field) = d.completion();
-        let want = pc.take_want().expect("it asks for the folder");
-        let entry = |name: &str, dir| pathcomplete::Entry { name: name.into(), dir };
-        pc.set_listing(field, &want, vec![entry("old", true), entry("photo.jpg", false)]);
+    for (name, keys, after) in steps {
+        let mut d = multi(DlgMode::Open, false);
+        type_over(&mut d, name, &["old/", "photo.jpg"]);
         assert_ne!(d.file_name(), name, "a tail shows");
         for k in keys {
-            key(&mut d, k.clone());
+            d.key(R, k.clone(), None, Mods::default());
         }
-        assert_eq!(d.filter(), filter, "{name}, {keys:?}");
-        d.focus = Focus::Shell;
-        d.shell.selection.set_only(Some(0));
-        assert!(matches!(key(&mut d, Key::Enter), Event::NeedListing(900)));
+        d.enter(900, "old");
         assert_eq!(d.file_name(), after, "{name}, {keys:?}");
+    }
+}
+
+#[test]
+fn a_name_to_save_is_the_typed_one_beside_files_that_start_with_it() {
+    let there = ["Letter to Mum 2.jpg", "Letter to Mum.pdf"];
+    for (filter, offered, name) in [
+        (0, &[][..], "Letter to Mum.png"),
+        (1, &there[..1], "Letter to Mum.jpg"),
+        (3, &there, "Letter to Mum"),
+    ] {
+        let mut d = pictures_save();
+        d.set_file_name("");
+        d.set_filter(filter);
+        type_over(&mut d, "Letter to Mum", &there);
+        assert_eq!(d.completion().0.list.rows(), offered, "filter {filter}");
+        match d.key(R, form::Key::Enter, None, Mods::default()) {
+            Event::Accept(names) => assert_eq!(names, ["Letter to Mum"]),
+            e => panic!("expected Accept, got {e:?}"),
+        }
+        assert_eq!(d.with_type_ext("Letter to Mum".into()), std::path::Path::new(name));
     }
 }
