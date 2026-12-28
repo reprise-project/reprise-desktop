@@ -6,7 +6,7 @@
 //! ([`Udisks::mount_image`]) and stands in for a drive.
 
 use crate::names::{Who, said_name};
-use crate::places::DriveKind;
+use crate::places::{self, DriveKind};
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -221,6 +221,11 @@ impl Volume {
         self.encrypted && self.cleartext.is_none()
     }
 
+    /// Whether `device` is it, as `/proc/mounts` names it: `/dev/sdb1`, `/dev/mapper/luks-...`.
+    fn is_device(&self, device: &str) -> bool {
+        self.device == device || self.preferred == device
+    }
+
     fn on_loop(&self, loop_path: &str) -> bool {
         self.image.as_ref().is_some_and(|i| i.loop_path == loop_path)
     }
@@ -299,9 +304,8 @@ impl Snapshot {
         self.volumes.iter().find(|v| v.path == path)
     }
 
-    /// The volume behind `/dev/sdb1` or `/dev/mapper/luks-...`, as `/proc/mounts` names it.
     pub fn volume_by_device(&self, device: &str) -> Option<&Volume> {
-        self.volumes.iter().find(|v| v.device == device || v.preferred == device)
+        self.volumes.iter().find(|v| v.is_device(device))
     }
 
     /// Whether the device `/proc/mounts` names is a removable volume (a cleartext one included).
@@ -977,12 +981,8 @@ impl Udisks {
             .map_err(|e| unsure(e, tr!("no-answer")))
     }
 
-    /// Make removable drive `disk` safe to pull out: unmount its file systems (cleartext first)
-    /// and lock its containers, stopping at the first refusal, then eject an optical drive's disc
-    /// or power any other drive off. A drive that is fixed or unknown, holds a volume the system
-    /// needs, or has a volume in use as swap or under a device stacked on it (LVM, RAID) is
-    /// refused before any call. A refused eject or power-off is an error too: UDisks2 refuses
-    /// when something this snapshot does not show still holds the drive.
+    /// Make drive `disk` safe to pull out. What is seen to stand in the way is refused before any
+    /// call; with the volumes off, UDisks2 still refuses to stop a drive that something else holds.
     pub fn safely_remove(&self, snap: &Snapshot, disk: &str) -> Result<(), Error> {
         let refused = |message: &str| Error { message: message.into(), ..bare(ErrorKind::Other) };
         let Some(d) = snap.disk(disk).filter(|d| d.removable) else {
@@ -1001,6 +1001,10 @@ impl Udisks {
         });
         if held {
             return Err(refused(&tr!("eject-held")));
+        }
+        let programs = keeping(&self.slice, &on);
+        if !programs.is_empty() {
+            return Err(Error { programs, ..bare(ErrorKind::Busy) });
         }
         let its_own = on.iter().filter(|v| v.backing.is_none());
         let blocks: Vec<_> = its_own.filter_map(|v| name(v)).collect();
@@ -1038,12 +1042,9 @@ impl Udisks {
         off.map(|_| true).map_err(|e| {
             log::info!("{} stayed in after its volumes came off: {e}", d.path);
             match e.kind {
-                ErrorKind::Other => Error {
-                    message: format!("{} {}", tr!("eject-not-stopped"), e.message)
-                        .trim_end()
-                        .into(),
-                    ..bare(ErrorKind::Other)
-                },
+                ErrorKind::Other => {
+                    Error { message: tr!("eject-not-stopped"), ..bare(ErrorKind::Other) }
+                }
                 ErrorKind::TimedOut => {
                     Error { message: tr!("eject-not-stopped-late"), ..bare(ErrorKind::Other) }
                 }
@@ -1070,13 +1071,31 @@ fn programs_on(slice: &Path, mounts: &[PathBuf]) -> Vec<String> {
     let on = |link: PathBuf| {
         std::fs::read_link(link).is_ok_and(|at| mounts.iter().any(|m| at.starts_with(m)))
     };
-    let holds = |pid: i32| {
+    programs(slice, |pid| {
         let dir = PathBuf::from(format!("/proc/{pid}"));
         let open = std::fs::read_dir(dir.join("fd")).into_iter().flatten().flatten();
         on(dir.join("exe")) || on(dir.join("cwd")) || open.map(|e| e.path()).any(on)
+    })
+}
+
+/// The names of the programs under `slice` whose sandbox has one of `volumes` mounted for itself.
+/// One mounted there on the same file system as here is ours, and goes with our unmount.
+fn keeping(slice: &Path, volumes: &[&Volume]) -> Vec<String> {
+    let mounted_on = |process: &str| -> Vec<u64> {
+        let table = std::fs::read(format!("/proc/{process}/mountinfo")).unwrap_or_default();
+        (places::mountinfo(&table))
+            .filter(|m| m.source().to_str().is_some_and(|s| volumes.iter().any(|v| v.is_device(s))))
+            .filter_map(|m| Some(places::mount_by_id(&table, m.parent)?.dev))
+            .collect()
     };
+    let here = mounted_on("self");
+    programs(slice, |pid| mounted_on(&pid.to_string()).iter().any(|dev| !here.contains(dev)))
+}
+
+/// The names of the programs under `slice` with a process that `holds`.
+fn programs(slice: &Path, holds: impl Fn(i32) -> bool) -> Vec<String> {
     let apps = appslice::running(slice, |unit, app| {
-        appslice::pids(slice, unit)?.into_iter().any(holds).then(|| app.to_string())
+        appslice::pids(slice, unit)?.into_iter().any(&holds).then(|| app.to_string())
     });
     if apps.is_empty() {
         return Vec::new();
@@ -2858,7 +2877,7 @@ pub(crate) mod tests {
             assert_eq!(
                 e.message,
                 "Its volumes were unmounted, but the drive could not be stopped and may still be \
-                 in use. Error opening /dev/sdb: Device or resource busy"
+                 in use."
             );
             assert_eq!(f.calls(), ["Unmount sdb1", "Unmount sdb2"]);
         }
@@ -2868,8 +2887,7 @@ pub(crate) mod tests {
             const CUT: &str = "The drive was removed while data was still being written to it. \
                                Files on it may be incomplete or damaged.";
             const REFUSED: &str = "Its volumes were unmounted, but the drive could not be stopped \
-                                   and may still be in use. Error opening /dev/sdb: Device or \
-                                   resource busy";
+                                   and may still be in use.";
             for (inflight, goes, says) in [
                 ("0 2", Goes::UnderItsWrites, Some(CUT)),
                 ("3 0", Goes::UnderItsWrites, Some(REFUSED)),
@@ -2974,6 +2992,49 @@ pub(crate) mod tests {
                 assert!(said.starts_with(&start), "{units:?} on {}: {said}", on.display());
             }
             std::fs::remove_file(entry).unwrap();
+        }
+
+        #[test]
+        fn a_stick_that_a_sandbox_has_mounted_for_itself_is_refused_before_any_call() {
+            use std::io::BufRead;
+            use std::process::{Command, Stdio};
+            let table = std::fs::read("/proc/self/mountinfo").unwrap();
+            let root = places::mountinfo(&table).find(|m| m.point() == Path::new("/")).unwrap();
+            let own = ["--tmpfs", "/run", "--ro-bind", "/", "/run/stick"];
+            let sandbox = |args: &[&str]| {
+                let mut c = Command::new("bwrap");
+                c.args(["--unshare-user", "--dev-bind", "/", "/"]).args(args);
+                c
+            };
+            if !sandbox(&own).arg("true").status().expect("bubblewrap").success() {
+                return reprisebus::testbus::skipped("bubblewrap does not run here");
+            }
+            let mut f = fake(State::default());
+            let slice = running(&["calc-1"]);
+            f.udisks.slice = slice.path().to_path_buf();
+            let mut snap = f.udisks.snapshot().unwrap();
+            let sdb2 = format!("{BD}/sdb2");
+            let stick = snap.volumes.iter_mut().find(|v| v.path == sdb2).unwrap();
+            stick.device = root.source().into_string().unwrap();
+            let held = "'Kingston' is in use: calc is using a file on it. Close any program or \
+                        window using it, and then try again.";
+            for (args, says) in [(&own[..], Some(held)), (&[], None)] {
+                let mut child = sandbox(args)
+                    .args(["sh", "-c", "echo $$; exec cat"])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let mut pid = String::new();
+                std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut pid).unwrap();
+                slice.file("app-reprise-calc-1.scope/cgroup.procs", &pid);
+                let removed = f.udisks.safely_remove(&snap, &format!("{DR}/Stick"));
+                drop(child.stdin.take());
+                child.wait().unwrap();
+                let said = removed.err().and_then(|e| eject_failed_text("Kingston", &e));
+                assert_eq!(said.as_deref(), says, "{args:?}");
+                assert_eq!(f.calls().is_empty(), says.is_some(), "{args:?}");
+            }
         }
     }
 }
