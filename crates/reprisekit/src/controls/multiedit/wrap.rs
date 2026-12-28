@@ -34,10 +34,27 @@ impl Row {
     }
 }
 
+/// The advances of the ASCII characters met so far, by code, in one font, size and weight: a glyph
+/// lookup for each character of a large text takes most of its wrap.
+pub type Advances = [Option<i32>; 128];
+
+fn ascii_advance(text: &TextRenderer, m: &Metrics, ascii: &mut Advances, b: u8) -> i32 {
+    *ascii[usize::from(b)].get_or_insert_with(|| text.advance(char::from(b), m.bold, m.font_px))
+}
+
 /// Where `line`'s rows after the first start at `width` px: before a word crossing the edge, or
 /// inside one wider than a row. Spaces ending a row hang past it; tabs stop from the row's start.
-pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<usize> {
+pub fn breaks(
+    text: &TextRenderer,
+    m: &Metrics,
+    ascii: &mut Advances,
+    line: &str,
+    width: i32,
+) -> Vec<usize> {
     WRAPPED.with(|c| c.set(c.get() + line.len()));
+    if line.is_ascii() {
+        return ascii_breaks(text, m, ascii, line, width);
+    }
     let text = text.lang_of(line);
     let tab_cols = m.tab_cols.max(1);
     let space = text.advance(' ', m.bold, m.font_px);
@@ -84,6 +101,8 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
             (n as i32 * space, n)
         } else if joined.is_some() {
             (at(i + g.len()) - at(i), g.chars().count())
+        } else if let [b] = *g.as_bytes() {
+            (ascii_advance(text, m, ascii, b), 1)
         } else {
             (text.measure(g, m.bold, m.font_px), g.chars().count())
         };
@@ -127,6 +146,42 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
     }
     if cut {
         refit(row, line.len(), last, &mut out);
+    }
+    out
+}
+
+/// [`breaks`] of a line whose bytes are its clusters. A new row reads its first word again, from
+/// the row's start.
+fn ascii_breaks(
+    text: &TextRenderer,
+    m: &Metrics,
+    ascii: &mut Advances,
+    line: &str,
+    width: i32,
+) -> Vec<usize> {
+    let mut advance = |b: u8| ascii_advance(text, m, ascii, b);
+    let tab_cols = m.tab_cols.max(1);
+    let mut out = Vec::new();
+    let (mut row, mut x, mut col, mut word, mut i) = (0, 0, 0, 0, 0);
+    while let Some(&b) = line.as_bytes().get(i) {
+        let (adv, cols) = match b {
+            b'\t' => {
+                let n = tab_cols - col % tab_cols;
+                (n as i32 * advance(b' '), n)
+            }
+            _ => (advance(b), 1),
+        };
+        if char::from(b).is_whitespace() {
+            word = i + 1;
+        } else if x + adv > width && i > row {
+            row = if word > row { word } else { i };
+            out.push(row);
+            (x, col, i) = (0, 0, row);
+            continue;
+        }
+        x += adv;
+        col += cols;
+        i += 1;
     }
     out
 }
@@ -195,10 +250,10 @@ impl MultiEdit {
         let slot = &mut w.slots[i];
         let first = slot.first.get_or_insert_with(|| {
             let mut first = Vec::with_capacity(n + 1);
-            let mut at = 0;
+            let (mut at, mut ascii) = (0, [None; 128]);
             for (b, line) in slot.breaks.iter_mut().zip(&self.lines) {
                 first.push(at);
-                at += 1 + b.get_or_insert_with(|| breaks(text, m, line, width)).len();
+                at += 1 + b.get_or_insert_with(|| breaks(text, m, &mut ascii, line, width)).len();
             }
             first.push(at);
             first

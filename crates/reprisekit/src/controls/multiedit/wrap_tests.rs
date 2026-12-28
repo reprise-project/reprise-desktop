@@ -17,6 +17,10 @@ fn box_for(text: &TextRenderer, m: &Metrics, fits: &str, height: i32) -> Rect {
     Rect::new(0, 0, text.measure(fits, false, m.font_px) + 3, height)
 }
 
+fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<usize> {
+    super::breaks(text, m, &mut [None; 128], line, width)
+}
+
 fn press(t: &mut MultiEdit, text: &TextRenderer, m: &Metrics, key: MultiKey) {
     t.key(key, text, m);
 }
@@ -379,4 +383,62 @@ fn the_kept_rows_are_the_breaks_of_each_line_and_a_second_read_wraps_nothing() {
     let other = font();
     t.row(&other, &m, Some(w), 0);
     assert!(take_wrapped() > 0, "another face wraps the lines again");
+}
+
+/// xorshift32 below `n`.
+fn draw_below(seed: &mut u32, n: usize) -> usize {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 17;
+    *seed ^= *seed << 5;
+    *seed as usize % n
+}
+
+fn words(seed: &mut u32, from: &[&str]) -> String {
+    (0..draw_below(seed, 24)).map(|_| from[draw_below(seed, from.len())]).collect()
+}
+
+#[test]
+fn a_plain_line_breaks_as_it_does_with_an_accent_behind_it() {
+    let (text, m, mut seed) = (font(), wrapping(), 0x2545_f491);
+    let mut broke = 0;
+    for _ in 0..2000 {
+        let line = words(&mut seed, &["i", "W", "xx", "x-ray,", " ", "  ", "\t"]);
+        let width = draw_below(&mut seed, 60) as i32;
+        let mut accented = breaks(&text, &m, &format!("{line} \u{e9}"), width);
+        accented.retain(|&b| b < line.len());
+        let plain = breaks(&text, &m, &line, width);
+        broke += plain.len();
+        assert_eq!(plain, accented, "{line:?} at {width} px");
+    }
+    assert!(broke > 2000);
+}
+
+#[test]
+fn after_any_widths_and_edits_the_rows_are_those_of_a_fresh_wrap() {
+    let (text, m, mut seed) = (font(), wrapping(), 0x9e37_79b9);
+    let mut t = MultiEdit::new("xx xx xx\n\nyy yy");
+    for step in 0..1500 {
+        let line = draw_below(&mut seed, t.lines.len());
+        let col = draw_below(&mut seed, t.lines[line].len() + 1);
+        match draw_below(&mut seed, 6) {
+            0 => {
+                t.place(p(line, col), draw_below(&mut seed, 2) == 0);
+                t.paste(&words(&mut seed, &["i", "W", "xx", " ", "\t", "\n", "\u{e9}"]));
+            }
+            1 => {
+                t.place(p(line, col), true);
+                t.edit_key(EditKey::Backspace { word: false });
+            }
+            2 => press(&mut t, &text, &m, MultiKey::Edit(EditKey::Undo)),
+            3 => press(&mut t, &text, &m, MultiKey::Edit(EditKey::Redo)),
+            _ => {}
+        }
+        let r = Rect::new(0, 0, 20 + draw_below(&mut seed, 8) as i32 * 9, 100);
+        let fresh = MultiEdit::new(&t.text());
+        let rows = |t: &MultiEdit| {
+            let lay = layout(&text, &m, t, r, 1);
+            (lay, (0..lay.total).map(|i| t.row(&text, &m, lay.wrap, i)).collect::<Vec<_>>())
+        };
+        assert_eq!(rows(&t), rows(&fresh), "step {step}");
+    }
 }
