@@ -1,9 +1,11 @@
 use super::at::{Is, open_at, open_dir, path_in, proc_path, stat_at, stat_fd, still_there};
 use super::copy::{Ident, Made, in_tree};
 use super::left::{LeftOut, Stayed, Why};
-use super::unfit::renumbers;
+use super::put::fs_type;
+use super::unfit::{fuse_block, renumbers};
 use super::{refuse_holding_mount, refuse_mount_point};
 use crate::progress::Meter;
+use crate::props::FUSE;
 use crate::undo::{FileId, ItemId};
 use std::ffi::{CStr, CString};
 use std::fs::Metadata;
@@ -38,6 +40,7 @@ pub struct Marked {
     id: ItemId,
     /// ext4 gives the number of an item just deleted to the next one made.
     born: Option<SystemTime>,
+    dir: bool,
     /// Its size and time.
     written: (u64, Option<SystemTime>),
 }
@@ -49,19 +52,29 @@ impl Marked {
 
     pub(crate) fn of(m: &Metadata) -> Marked {
         let written = (m.len(), m.modified().ok());
-        Marked { id: ItemId::of(m), born: m.created().ok(), written }
+        Marked { id: ItemId::of(m), born: m.created().ok(), dir: m.is_dir(), written }
     }
 
     fn is(&self, now: &Metadata, path: &Path) -> Is {
         let now_is = Marked::of(now);
         // exFAT gives a folder another birth with each item renamed into it.
-        let same_birth = self.born == now_is.born || now.is_dir() && renumbers(path);
+        let same_birth = self.born == now_is.born || self.dir && renumbers(path);
+        // sshfs numbers names and tells no births. A folder's time changes with what is put into it.
+        let told = || self.born.is_some() || self.dir || !numbers_names(path);
         match self.id.still(&now_is.id, path) {
             true if self.written == now_is.written => Is::Unchanged,
-            true if same_birth => Is::Known,
+            true if self.dir == now_is.dir && same_birth && told() => Is::Known,
             _ => Is::Another,
         }
     }
+}
+
+/// Whether a file that takes the name `path` over may get the number of the one before it, as on
+/// what a FUSE program mounts from no device.
+fn numbers_names(path: &Path) -> bool {
+    let program =
+        |dir: &Path| fs_type(dir).is_none_or(|fs| fs == FUSE as u64 && !fuse_block(dir, fs));
+    path.parent().is_none_or(program)
 }
 
 /// Refuses `path`, which holds `now`, unless that is `asked`, what a question about it saw there.
@@ -733,17 +746,34 @@ mod tests {
     #[test]
     fn an_item_made_on_the_number_that_a_deleted_one_freed_is_another() {
         let t = tempfile::tempdir().unwrap();
-        for path in [t.file("a.txt", "a"), t.folder("out")] {
+        // What /proc holds has no birth.
+        let [version, sys] = ["/proc/version", "/proc/sys"].map(PathBuf::from);
+        let [fuse, f2fs] = [FUSE, libc::F2FS_SUPER_MAGIC].map(|fs| Some(fs as u64));
+        for (path, fs, edited) in [
+            (t.file("a.txt", "a"), None, Is::Known),
+            (t.folder("out"), None, Is::Known),
+            (version.clone(), fuse, Is::Another),
+            (version, f2fs, Is::Known),
+            (sys, fuse, Is::Known),
+        ] {
+            crate::ops::FS_TYPE.set(fs);
             let now = std::fs::symlink_metadata(&path).unwrap();
             let asked = Marked::of(&now);
             let earlier = |at: Option<SystemTime>| Some(at? - std::time::Duration::from_secs(1));
             let (born, written) =
                 (earlier(asked.born), (asked.written.0, earlier(asked.written.1)));
             let is = |marked: Marked| marked.is(&now, &path);
-            assert!(is(asked) == Is::Unchanged);
-            assert!(is(Marked { written, ..asked }) == Is::Known, "{}", path.display());
-            assert!(is(Marked { born, written, ..asked }) == Is::Another, "{}", path.display());
-            assert!(is(Marked { born, ..asked }) == Is::Unchanged, "a share that keeps no births");
+            let row = format!("{} {fs:?}", path.display());
+            assert!(is(asked) == Is::Unchanged, "{row}");
+            assert!(is(Marked { written, ..asked }) == edited, "{row}");
+            assert!(is(Marked { dir: !asked.dir, written, ..asked }) == Is::Another, "{row}");
+            if born.is_some() {
+                assert!(is(Marked { born, written, ..asked }) == Is::Another, "{row}");
+                assert!(
+                    is(Marked { born, ..asked }) == Is::Unchanged,
+                    "a share that keeps no births"
+                );
+            }
         }
     }
 }

@@ -380,8 +380,8 @@ fn a_late_yes_leaves_a_file_that_was_saved_over_the_name_and_says_so() {
     let said = ex.answer_failed(reprisefs::progress::Decision::Abort, &mut ctx);
     assert_eq!(
         said.expect("a box").1,
-        "Cannot delete 'draft.txt': another item took this name after you were asked, and was not \
-         deleted. To delete that one too, delete it again."
+        "Cannot delete 'draft.txt': it was changed or replaced after you were asked, and was not \
+         deleted. To delete it as it is now, delete it again."
     );
     assert_eq!(std::fs::read_to_string(&draft).expect("it stays"), "newer");
 }

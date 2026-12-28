@@ -928,7 +928,7 @@ mod tests {
                 let [RemoveEvent::Failed { error, .. }, RemoveEvent::Finished] = &got[..] else {
                     panic!("{share:?}: {got:?}")
                 };
-                assert!(error.to_string().starts_with("another item took this name"), "{error}");
+                assert!(error.to_string().starts_with("it was changed or replaced"), "{error}");
             }
         }
     }

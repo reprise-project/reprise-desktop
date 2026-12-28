@@ -618,7 +618,7 @@ undo-unread = { $since ->
 }
 delete-failed = Cannot delete '{ $name }': { $why }.
 # Why a Delete for good left an item, after "Cannot delete NAME: ".
-delete-item-replaced = another item took this name after you were asked, and was not deleted. To delete that one too, delete it again
+delete-item-replaced = it was changed or replaced after you were asked, and was not deleted. To delete it as it is now, delete it again
 # Why a Delete, or a Restore when $what is restore, does not go on, after "Cannot delete NAME: ".
 delete-unplugged = the drive { $drive } was unplugged. { $what ->
     [restore] Look at what is left on it, and restore that again
