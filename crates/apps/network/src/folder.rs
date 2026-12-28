@@ -876,6 +876,9 @@ impl Folder {
 
     fn activate(&self, i: usize, s: &nm::Snapshot) -> Outcome {
         match self.rows.get(i) {
+            Some(Row::Device(path)) if s.devices.iter().any(|d| &d.path == path && !d.managed) => {
+                Outcome::Enable(path.clone())
+            }
             Some(Row::Device(path)) => Outcome::OpenStatus(path.clone()),
             Some(Row::Vpn(conn)) => {
                 let active =
@@ -1346,6 +1349,8 @@ mod tests {
         assert_eq!(f.list.view.selection.single(), Some(0));
         assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::OpenStatus("/dev/1".into()));
         assert_eq!(f.key(&key(keysym::DELETE), &s, &ctx), Outcome::None);
+        s.devices[0].managed = false;
+        assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Enable("/dev/1".into()));
     }
 
     #[test]
