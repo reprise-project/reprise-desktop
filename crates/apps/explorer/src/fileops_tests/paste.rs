@@ -1382,22 +1382,30 @@ fn a_look_for_taken_names_given_up_shows_the_box_and_ends() {
 }
 
 #[test]
-fn a_paste_or_delete_whose_files_answer_late_has_its_progress_window_up_from_the_look_on() {
-    use crate::copydlg::{COPY, REMOVE};
+fn what_looks_at_files_that_answer_late_has_its_progress_window_up_from_the_look_on() {
+    use crate::copydlg::{COPY, EXTRACT, REMOVE};
     use repriseapp::Event;
     use reprisekit::controls::copyprogress::{Phase, SHOW_AFTER};
-    for (win, cancels) in [(COPY, false), (COPY, true), (REMOVE, false), (REMOVE, true)] {
+    for (win, cancels) in [COPY, EXTRACT, REMOVE].into_iter().flat_map(|w| [(w, false), (w, true)])
+    {
         let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[("b.txt", "b")]);
+        let zip = dest.join("a.zip");
+        std::fs::write(&zip, reprisefs::zipwrite::EMPTY_ZIP).expect("write");
         let (mut ctx, mut ex) = folder_window(&dest);
         ex.select_paths(&[dest.join("b.txt")]);
+        // One listing of a zip would end the other.
+        ex.archives.entries(&zip).expect("the zip lists");
         let held = Held::reads(&mut ex);
         for _ in 0..2 {
+            let from = vec![src.join("a.txt")];
             if win == REMOVE {
                 ex.confirm_delete(true, &mut ctx);
-                continue;
+            } else if win == EXTRACT {
+                ex.put_in_zip(&from, (&zip, Path::new("")), None, &mut ctx);
+            } else {
+                ex.run(Command::Paste, &mut ctx);
+                ex.pasted(FileClip { cut: false, paths: from }, &mut ctx);
             }
-            ex.run(Command::Paste, &mut ctx);
-            ex.pasted(FileClip { cut: false, paths: vec![src.join("a.txt")] }, &mut ctx);
         }
         let up = |ex: &Explorer| ex.children().iter().any(|c| c.id == win);
         assert!(!up(&ex));
@@ -1409,10 +1417,7 @@ fn a_paste_or_delete_whose_files_answer_late_has_its_progress_window_up_from_the
         ex.wake(&mut ctx);
         assert!(up(&ex), "{win:?}");
         ex.event(win, Event::Tick, &mut ctx);
-        let look = match win {
-            COPY => &ex.clashing[0].progress,
-            _ => ex.acting[0].progress.as_ref().expect("a Delete's look"),
-        };
+        let look = ex.progress(win).expect("the look");
         let shown = &look.shown.as_ref().expect("up").cp.status;
         assert_eq!((shown.phase, shown.waiting), (Phase::Preparing, 1), "the second shows too");
 
@@ -1425,7 +1430,7 @@ fn a_paste_or_delete_whose_files_answer_late_has_its_progress_window_up_from_the
             assert!(!ex.busy() && !up(&ex));
             until("the look ends", || !meter.parked());
             ex.wake(&mut ctx);
-            assert!(ex.dialog().is_none() && ex.put.is_none());
+            assert!(ex.dialog().is_none() && ex.put.is_none() && ex.extracting.is_none());
             assert!(!dest.join("a.txt").exists());
             continue;
         }
@@ -1436,7 +1441,13 @@ fn a_paste_or_delete_whose_files_answer_late_has_its_progress_window_up_from_the
             assert!(ex.by_itself(ex.dialog_win()), "a key typed for another box is no Yes");
             continue;
         }
-        assert!(up(&ex), "the copy goes on in the same window");
+        assert!(up(&ex), "{win:?}: the job goes on in the same window");
+        if win == EXTRACT {
+            ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+            assert_eq!(super::into_zip::zip_holds(&zip), [("a.txt".into(), "a".into())]);
+            assert!(!up(&ex));
+            continue;
+        }
         ex.finish_puts(&mut ctx);
         assert!(!up(&ex) && dest.join("a.txt").exists());
     }

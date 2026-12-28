@@ -51,6 +51,14 @@ pub(crate) struct Progress {
 
 pub(crate) use repriseapp::jobbox::status;
 
+/// The window of the look before a job of `kind`, in which the job goes on.
+pub(crate) fn look_win(kind: Kind) -> WinId {
+    match kind {
+        Kind::Compress => EXTRACT,
+        _ => REMOVE,
+    }
+}
+
 #[cfg(test)]
 thread_local! {
     /// The last [`balloon`] of this thread.
@@ -163,12 +171,18 @@ impl Explorer {
         match win {
             COPY => (self.put.as_ref().map(|p| &p.progress))
                 .or_else(|| self.clashing.front().map(|c| &c.progress)),
-            REMOVE => (self.removing.as_ref().map(|r| &r.progress))
-                .or_else(|| self.acting.iter().find_map(|a| a.progress.as_ref())),
+            REMOVE => self.removing.as_ref().map(|r| &r.progress),
             EXTRACT => self.extracting.as_ref().map(|e| &e.progress),
             OPEN => self.opening.iter().find_map(|o| o.progress.as_ref()),
             _ => None,
         }
+        .or_else(|| self.looks(win).next())
+    }
+
+    /// The looks before a job of the window `win`.
+    fn looks(&self, win: WinId) -> impl Iterator<Item = &Progress> {
+        (self.acting.iter().filter_map(|a| a.progress.as_ref()))
+            .filter(move |p| look_win(p.kind) == win)
     }
 
     pub(crate) fn progress_mut(&mut self, win: WinId) -> Option<&mut Progress> {
@@ -183,12 +197,15 @@ impl Explorer {
         let progress = match win {
             COPY => (self.put.as_mut().map(|p| &mut p.progress))
                 .or_else(|| self.clashing.front_mut().map(|c| &mut c.progress)),
-            REMOVE => (self.removing.as_mut().map(|r| &mut r.progress))
-                .or_else(|| self.acting.iter_mut().find_map(|a| a.progress.as_mut())),
+            REMOVE => self.removing.as_mut().map(|r| &mut r.progress),
             EXTRACT => self.extracting.as_mut().map(|e| &mut e.progress),
             OPEN => self.opening.iter_mut().find_map(|o| o.progress.as_mut()),
             _ => None,
-        };
+        }
+        .or_else(|| {
+            (self.acting.iter_mut().filter_map(|a| a.progress.as_mut()))
+                .find(|p| look_win(p.kind) == win)
+        });
         (progress, &self.forms)
     }
 
@@ -213,13 +230,11 @@ impl Explorer {
     /// The jobs behind the one `win` shows, with those still at the look before them.
     fn waiting(&self, win: WinId) -> usize {
         let behind = |runs: bool, looks: usize| (usize::from(runs) + looks).saturating_sub(1);
+        let looks = self.looks(win).count();
         match win {
             COPY => self.put_queue.len() + behind(self.put.is_some(), self.clashing.len()),
-            EXTRACT => self.extract_queue.len(),
-            REMOVE => {
-                let looks = self.acting.iter().filter(|a| a.progress.is_some()).count();
-                self.remove_queue.len() + behind(self.removing.is_some(), looks)
-            }
+            EXTRACT => self.extract_queue.len() + behind(self.extracting.is_some(), looks),
+            REMOVE => self.remove_queue.len() + behind(self.removing.is_some(), looks),
             _ => 0,
         }
     }
@@ -339,6 +354,8 @@ impl Explorer {
             }
             Outcome::Cancel => {
                 let mut reply = Reply::redraw();
+                self.acting
+                    .retain(|a| !a.progress.as_ref().is_some_and(|p| look_win(p.kind) == win));
                 match win {
                     COPY => self.cancel_puts(),
                     EXTRACT => self.cancel_extracts(),

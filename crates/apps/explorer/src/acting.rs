@@ -5,7 +5,7 @@
 //! One that goes through a tree ([`Action::looks`]) has the deadline for each of its steps.
 
 use crate::Explorer;
-use crate::copydlg::Progress;
+use crate::copydlg::{Progress, look_win};
 use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Reply};
 use reprisefs::deadline::{Gate, Landing};
@@ -26,8 +26,8 @@ pub(crate) struct Action {
     pub sheet: Option<crate::dialogs::SheetId>,
     /// The work runs under its [`Look`], which its steps keep going.
     pub steps: bool,
-    /// The job whose progress window is up meanwhile, and the title of the folder it takes from.
-    pub shows: Option<(Kind, String)>,
+    /// The job whose progress window is up meanwhile, and what it takes from and goes to.
+    pub shows: Option<(Kind, String, String)>,
 }
 
 impl Action {
@@ -102,9 +102,9 @@ impl Explorer {
             Err(job) => job,
         };
         look.give_up_after(self.action_deadline, ctx.wake.waking());
-        let progress = action.shows.take().map(|(kind, from)| {
+        let progress = action.shows.take().map(|(kind, from, to)| {
             crate::fileops::wake_to_show(ctx);
-            Progress::new(look.meter().clone(), kind, from, String::new())
+            Progress::new(look.meter().clone(), kind, from, to)
         });
         let take = taker(job, then);
         self.acting.push(Acting { gate, action, look, progress, told: false, take });
@@ -140,10 +140,18 @@ impl Explorer {
         let mut reply: Option<Reply> = None;
         let mut keep = Vec::new();
         for mut a in std::mem::take(&mut self.acting) {
+            let freed = (a.progress.as_ref().map(|p| look_win(p.kind)))
+                .filter(|&win| self.progress(win).is_none());
             self.late = a.told;
             let answered = (a.take)(self, ctx);
             self.late = false;
             if let Some(r) = answered {
+                let job = freed.and_then(|win| self.progress_mut(win));
+                if let Some((look, job)) = a.progress.zip(job)
+                    && look.kind == job.kind
+                {
+                    job.shown = look.shown;
+                }
                 reply = Some(and(reply, r));
                 continue;
             }
