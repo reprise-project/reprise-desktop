@@ -58,7 +58,7 @@ Homepage: https://github.com/reprise-project/reprise-desktop
 Depends: $shlibs, systemd (>= 257), libpam-systemd, libpam-modules, dbus (>= 1.15), dbus-user-session, pipewire (>= 1.4), xwayland (>= 2:23.1), libegl1, libegl-mesa0, libgl1-mesa-dri, xkb-data
 Recommends: wireplumber, pipewire-pulse, xdg-desktop-portal, xdg-utils, shared-mime-info, fonts-dejavu-core, fonts-noto-core, fonts-noto-color-emoji, fonts-wine, adwaita-icon-theme-legacy, plocate, fd-find, accountsservice, dconf-cli, qt6-xdgdesktopportal-platformtheme, libarchive-tools, xz-utils, zstd, bzip2, network-manager, udisks2, upower, polkitd (>= 125), pkexec, gnome-keyring, libpam-gnome-keyring, libglib2.0-bin
 Suggests: libde265-0, fonts-noto-cjk, xfonts-wqy, bubblewrap, papers, ffmpegthumbnailer, squashfs-tools, ffmpeg, mpv, gnome-font-viewer, libgsf-bin, power-profiles-daemon, xdg-desktop-portal-gtk, gnome-themes-extra, qt5-xdgdesktopportal-platformtheme, qt6ct, qt5ct, sound-theme-freedesktop, dnsmasq-base, network-manager-openvpn, bluez, bluez-obexd, kdeconnect, gvfs-backends, gvfs-fuse, bolt, iio-sensor-proxy, colord, packagekit, flatpak, snapd, fwupd, curl, cups, cups-filters, cups-pk-helper, sane-utils, sane-airscan, avahi-daemon, libpam-kwallet5, fprintd, libpam-fprintd, ddcutil, fcitx5, ibus, squeekboard, at-spi2-core, orca, libx11-data, localsearch, hwdata, geoclue-2.0, tzdata, intel-media-va-driver, evolution-data-server
-Description: Retro Wayland desktop in the style of Windows 95, XP and 7
+Description: Retro Wayland desktop in the style of Windows 98, XP and 7
  Reprise is a Wayland desktop with a classic retro look, with Notepad,
  Explorer and a settings sheet.
 EOF
