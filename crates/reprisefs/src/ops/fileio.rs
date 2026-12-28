@@ -710,12 +710,19 @@ impl std::fmt::Display for LeftUnder {
 
 impl std::error::Error for LeftUnder {}
 
-/// [`crate::netshare::met`] and [`super::unfit::met`] of a save's error; [`LeftUnder`] already says
-/// it.
+/// Whether a save that failed with `e` left the file damaged or under another name. Any other
+/// failure leaves it as it was.
+pub fn damaged(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<LeftUnder>())
+}
+
+/// [`crate::places::drive_away`], [`crate::netshare::met`] and [`super::unfit::met`] of a save's
+/// error; [`LeftUnder`] already says it.
 pub(super) fn save_error(path: &Path, e: io::Error) -> io::Error {
     match (path.file_name(), path.parent()) {
-        _ if e.get_ref().is_some_and(|inner| inner.is::<LeftUnder>()) => e,
-        (Some(name), Some(dir)) => crate::netshare::met(path, super::unfit::met(e, name, dir)),
+        _ if damaged(&e) => e,
+        (Some(name), Some(dir)) => crate::places::drive_away(dir)
+            .unwrap_or_else(|| crate::netshare::met(path, super::unfit::met(e, name, dir))),
         _ => crate::netshare::met(path, e),
     }
 }

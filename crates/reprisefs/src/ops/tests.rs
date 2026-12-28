@@ -3415,6 +3415,11 @@ fn a_failed_save_says_why_without_the_errno() {
     let unfit = said("a:b.txt", libc::EINVAL);
     FS_TYPE.set(None);
     assert_eq!(unfit, "This drive cannot hold a name with the character ':'.");
+    let stick = dir.folder("STICK");
+    crate::places::PULLED.set(Some(stick));
+    let pulled = said("STICK/a.txt", libc::ENOENT);
+    crate::places::PULLED.set(None);
+    assert_eq!(pulled, "the drive STICK is not connected.");
 }
 
 #[test]
@@ -3950,6 +3955,7 @@ fn a_save_whose_rename_fails_leaves_the_old_file_whole() {
     super::fileio::RENAME_FAILS.set(&[(libc::EIO, false)]);
     let failed = write_document(&doc, b"new").expect_err("the drive failed");
     assert_eq!(failed.raw_os_error(), Some(libc::EIO));
+    assert!(!super::fileio::damaged(&failed));
     assert_eq!(texts(tmp.path()), [("doc.txt".into(), "old".into())].into());
 }
 
@@ -3969,7 +3975,7 @@ fn a_save_whose_drive_went_away_between_its_two_steps_names_the_file_with_the_ne
             "The drive cannot be read or written. The new version is in the hidden file {name} in the same folder"
         )
     );
-    assert_eq!(failed.kind(), io::ErrorKind::NotConnected);
+    assert!(super::fileio::damaged(&failed));
 }
 
 #[test]
