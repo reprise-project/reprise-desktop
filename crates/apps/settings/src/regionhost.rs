@@ -7,6 +7,7 @@ use crate::{Reply, SettingsApp};
 use repriseapp::listjob::landed;
 use reprisebus::polkit::{self, Told};
 use reprisefs::region::{self, Choice};
+use reprisekit::i18n::Translations;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -16,6 +17,7 @@ pub(crate) struct Region {
     pub(crate) loaded: Choice,
     pub(crate) want: Choice,
     pub(crate) system: System,
+    pub(crate) texts: Translations,
     /// An Apply to the System waits for localed.
     pub(crate) setting: bool,
     /// The page opened while localed's last read had no answer.
@@ -34,6 +36,7 @@ pub(crate) struct Reading {
     pub(crate) locales: Vec<(String, String)>,
     pub(crate) user: Choice,
     pub(crate) system: System,
+    pub(crate) texts: Translations,
 }
 
 /// The system's locale after, or what to tell; None for a dismissed prompt.
@@ -90,7 +93,8 @@ fn read(conf: PathBuf) -> Reading {
         also.push(&c.language);
         also.extend(c.formats.as_deref());
     }
-    Reading { locales: with_names(region::installed(), &also), user, system }
+    let texts = Translations::installed(&reprisekit::i18n::locale_dirs());
+    Reading { locales: with_names(region::installed(), &also), user, system, texts }
 }
 
 fn read_system() -> System {
@@ -175,6 +179,7 @@ impl SettingsApp {
             locales: Vec::new(),
             user: user_choice(&self.region_conf, |_| None),
             system: System::Unread,
+            texts: Translations::default(),
         };
         if let Some(r) = landed(&mut self.region_read, lost) {
             self.region = Some(Region {
@@ -182,6 +187,7 @@ impl SettingsApp {
                 loaded: r.user.clone(),
                 want: r.user,
                 system: r.system,
+                texts: r.texts,
                 setting: false,
                 reread: None,
                 written: false,
@@ -223,7 +229,7 @@ impl SettingsApp {
             regionpage::show_choice(page, &r.locales, &r.want, now());
         }
         regionpage::show_system(page, &r.system, &r.locales, Some(&r.want), r.setting);
-        regionpage::show_note(page, r.written);
+        regionpage::show_note(page, r.written, r.texts.serve(&r.want.language));
         self.sync_apply();
     }
 
