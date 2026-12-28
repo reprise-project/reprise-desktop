@@ -7,6 +7,7 @@
 //! Explorer (`filejobs`); the launchers a drop makes of what is no file are written here.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use reprisefs::apps::AppEntry;
@@ -226,15 +227,16 @@ pub(crate) struct Found {
     /// The Recycle Bin items, each with the name its record restores it under (None when the
     /// record is missing or unreadable).
     pub binned: HashMap<PathBuf, Option<String>>,
-    /// The folders, a link to one not among them.
+    /// Those whose name a folder holds in the target folder: only a taken name is numbered, and
+    /// nearly always one of its own kind took it.
     pub folders: HashSet<PathBuf>,
 }
 
-/// `files` read against folder `dir` ([`Found`]). Resolves each file's folder and reads the bin
-/// items' records, so a host runs it off its event loop.
+/// `files` read against folder `dir` ([`Found`]), off the event loop. It reads no file itself: a
+/// slow server takes seconds over some hundred, and only Explorer's own look has a window up.
 pub(crate) fn in_folder(files: Vec<PathBuf>, dir: &Path) -> Found {
     let steps = |_: &&PathBuf| go_on();
-    let binned = (files.iter().take_while(steps))
+    let binned: HashMap<PathBuf, Option<String>> = (files.iter().take_while(steps))
         .filter(|p| reprisefs::trash::names_bin_entry(p))
         .map(|p| {
             let record = reprisefs::trash::trashed(p).ok();
@@ -243,11 +245,18 @@ pub(crate) fn in_folder(files: Vec<PathBuf>, dir: &Path) -> Found {
         })
         .collect();
     let folders = (files.iter().take_while(steps))
-        .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
+        .filter(|p| {
+            let restored = binned.get(*p).and_then(|name| name.as_deref()).map(OsStr::new);
+            let name = restored.or(p.file_name()).unwrap_or_default();
+            std::fs::symlink_metadata(dir.join(name)).is_ok_and(|m| m.is_dir())
+        })
         .cloned()
         .collect();
+    let mut parents: HashMap<Option<&Path>, bool> = HashMap::new();
     let here = (files.iter().take_while(steps))
-        .filter(|p| reprisefs::ops::same_folder(p, dir))
+        .filter(|p| {
+            *parents.entry(p.parent()).or_insert_with(|| reprisefs::ops::same_folder(p, dir))
+        })
         .cloned()
         .collect();
     Found { here, binned, folders }
