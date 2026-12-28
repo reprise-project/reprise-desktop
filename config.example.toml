@@ -477,7 +477,7 @@ suspend_after = 1200
 #                            # polkit allowing org.freedesktop.timedate1.set-timezone without a password
 
 # [drives]
-# on_insert = "ask"          # a plugged-in drive: "ask" shows a balloon with Mount and Open and Mount buttons,
+# on_insert = "ask"          # a plugged-in drive: "ask" shows a balloon with Open and Mount buttons,
 #                            # "mount" mounts it, "open" also opens a window, "nothing" leaves it in Computer, a phone
 #                            # or camera too
 
