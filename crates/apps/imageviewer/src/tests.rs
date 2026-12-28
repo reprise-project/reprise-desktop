@@ -6,6 +6,7 @@ use repriseapp::{KeyInput, Mods, PointerInput};
 use reprisebus::testbus::until;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::imageview::Zoom;
+use reprisekit::controls::statusbar;
 use reprisekit::interface::Interface;
 use reprisekit::pins::fnv;
 use reprisekit::text::TextRenderer;
@@ -152,14 +153,14 @@ fn zoom_keys_step_fit_and_show_actual_size() {
     let lay = v.view_layout(&ctx);
     let fitted = lay.scale;
     assert!(fitted < 0.2 && fitted > 0.15, "{fitted}");
-    assert_eq!(v.status_texts(&ctx)[4], format!("{}%", (fitted * 100.0).round()));
+    assert_eq!(v.status_texts(&ctx)[5], format!("{}%", (fitted * 100.0).round()));
     press(&mut v, u32::from(b'+'), &mut ctx);
     assert_eq!(v.view.zoom, Zoom::Scale(0.2));
     press(&mut v, keysym::KP_SUBTRACT, &mut ctx);
     assert_eq!(v.view.zoom, Zoom::Scale(0.15));
     ctrl(&mut v, u32::from(b'0'), &mut ctx);
     assert_eq!(v.view.zoom, Zoom::Scale(1.0));
-    assert_eq!(v.status_texts(&ctx)[4], "100%");
+    assert_eq!(v.status_texts(&ctx)[5], "100%");
     let lay = v.view_layout(&ctx);
     assert!(lay.hscroll.is_some() && lay.vscroll.is_some());
     ctrl(&mut v, u32::from(b'1'), &mut ctx);
@@ -175,7 +176,7 @@ fn at_scale_1_5_actual_size_shows_each_picture_pixel_on_one_device_pixel() {
     v.follow_scale(MAIN, 2, &mut ctx);
     v.follow_fraction(MAIN, Some(1.5));
     ctrl(&mut v, u32::from(b'0'), &mut ctx);
-    assert_eq!(v.status_texts(&ctx)[4], "100%");
+    assert_eq!(v.status_texts(&ctx)[5], "100%");
     let mut c = Canvas::with_scale(640, 520, 2);
     ctx.at_scale(2, |ctx| v.draw(MAIN, &mut c, ctx));
     let lay = v.view_layout(&ctx);
@@ -841,6 +842,7 @@ fn picture_of(frames: Vec<(Arc<Canvas>, u32)>) -> Picture {
         stamp: None,
         title: None,
         animated_file: false,
+        pages: 0,
     }
 }
 
@@ -1486,7 +1488,6 @@ fn a_file_that_does_not_open_says_why_in_the_box() {
 
 #[test]
 fn the_status_bar_keeps_the_name_whole_at_200_percent_text() {
-    use reprisekit::controls::statusbar;
     let long = "small-picture-with-a-longer-name.bmp";
     let dir = folder(&[(long, 48, 48)]);
     let shown = opened(dir.path().join(long));
@@ -1514,6 +1515,29 @@ fn the_status_bar_keeps_the_name_whole_at_200_percent_text() {
 }
 
 #[test]
+fn a_tiff_of_three_pages_says_that_its_first_is_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let scan = include_bytes!("../../../reprisefs/src/tifftext/magick-3-pages.tif");
+    let file = dir.file("scan.tif", scan);
+    let mut v = opened(file);
+    let (bar, _) = v.status(&test_ctx()).unwrap();
+    assert_eq!(bar.panels[3].text, "Page 1 of 3");
+    v.picture.as_mut().unwrap().pages = 9999;
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for percent in [100, 200] {
+            let mut ctx = test_ctx().with_size((1440, 540));
+            ctx.theme = reprisekit::interfaces::theme_for(look).with_form_text(percent);
+            ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+            let (bar, r) = v.status(&ctx).unwrap();
+            let (page, u) = (&bar.panels[3], ctx.theme.text);
+            let room = statusbar::layout(&bar, r, u)[3].width - 2 * page.pad;
+            let shown = ctx.text.ellipsize(&page.text, room, false, ctx.theme.fonts.size_px);
+            assert_eq!(shown, "Page 1 of 9999", "{look:?} at {percent}%");
+        }
+    }
+}
+
+#[test]
 fn status_panels_left_out_for_a_long_name_are_still_read() {
     let long = "small-picture-with-a-longer-name.bmp";
     let dir = folder(&[(long, 48, 48)]);
@@ -1529,7 +1553,7 @@ fn status_panels_left_out_for_a_long_name_are_still_read() {
     v.access(MAIN, &mut tree, &ctx);
     let read: Vec<String> =
         (tree.nodes()).filter_map(|(_, n)| n.value().map(str::to_owned)).collect();
-    for text in &v.status_texts(&ctx)[1..] {
+    for text in v.status_texts(&ctx)[1..].iter().filter(|t| !t.is_empty()) {
         assert!(read.contains(text), "{text:?} is read");
     }
 }

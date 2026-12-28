@@ -51,6 +51,8 @@ pub struct Picture {
     pub title: Option<String>,
     /// The file holds more than one frame, also when only the first is shown.
     pub animated_file: bool,
+    /// Of a TIFF, whose first is shown; 0 for another file.
+    pub pages: usize,
 }
 
 /// A file's device, inode, size and time of change, which tell a later write.
@@ -296,7 +298,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget, stop: Stop) -> Result<Pictur
     let (frames, ahead, profile) = match frames(bytes, budget) {
         Some(a) => (a.frames, a.ahead, profile(bytes)),
         None => {
-            let still = Decoders::viewer_set_until(stop).decode_to_save(bytes, budget);
+            let still = Decoders::viewer_set_until(stop.clone()).decode_to_save(bytes, budget);
             let d = still.map_err(|e| match e {
                 Unread::TooLarge => too_large(),
                 Unread::Unreadable => cannot_open(),
@@ -321,6 +323,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget, stop: Stop) -> Result<Pictur
         stamp: None,
         title: None,
         animated_file: animated(bytes),
+        pages: reprisefs::tifftext::pages(bytes, &*stop),
     })
 }
 

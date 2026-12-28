@@ -10,8 +10,11 @@ use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::theme::Color;
 use std::hash::{Hash, Hasher};
 
-/// The status bar's panels after the name: position in the folder, dimensions, file size, zoom.
-const PANELS: [i32; 4] = [80, 110, 80, 60];
+/// The least widths of the status bar's panels after the name: position in the folder, dimensions,
+/// page, file size, zoom.
+const PANELS: [i32; 5] = [80, 110, 90, 80, 60];
+/// Shown only for a file of several pages.
+const PAGE_PANEL: usize = 2;
 pub(crate) const OPENING: (i32, i32) = (720, 540);
 /// The smallest client while the crop's bar is up, so some of the picture shows under it.
 pub(crate) const CROP_MIN: (i32, i32) = (240, 280);
@@ -269,8 +272,8 @@ impl Viewer {
         }
     }
 
-    /// Name and Title, position in the folder, dimensions, file size, zoom.
-    pub(crate) fn status_texts(&self, ctx: &Ctx) -> [String; 5] {
+    /// Name and Title, position in the folder, dimensions, page, file size, zoom.
+    pub(crate) fn status_texts(&self, ctx: &Ctx) -> [String; 6] {
         let name = self.status_name();
         let title = (self.picture.as_ref())
             .and_then(|p| p.title.as_ref())
@@ -284,7 +287,7 @@ impl Viewer {
             false => self.folder.position(),
         };
         let Some(p) = &self.picture else {
-            return [name, at, String::new(), String::new(), String::new()];
+            return [name, at, String::new(), String::new(), String::new(), String::new()];
         };
         let (w, h) = self.view.shown_size();
         let zoom = self.view_layout(ctx).scale * 100.0;
@@ -292,6 +295,10 @@ impl Viewer {
             name,
             at,
             tr!("dimensions", width = w.to_string(), height = h.to_string()),
+            match p.pages {
+                0 | 1 => String::new(),
+                pages => tr!("page", count = pages.to_string()),
+            },
             reprisefs::props::short_size(p.bytes),
             tr!("zoom", percent = zoom.round().to_string()),
         ]
@@ -310,7 +317,12 @@ impl Viewer {
         let panel =
             |text: String, width: i32| Panel { text, width, pad: statusbar::TEXT_PAD, icon: None };
         let mut panels = vec![panel(name, 0)];
-        panels.extend(rest.into_iter().zip(PANELS).map(|(t, w)| panel(t, w)));
+        for (i, (text, width)) in rest.into_iter().zip(PANELS).enumerate() {
+            if i != PAGE_PANEL || !text.is_empty() {
+                let width = width.max(fit(&text));
+                panels.push(panel(text, width));
+            }
+        }
         let strip = self.strip_h(ctx);
         let mut bar = StatusBar { panels, grip: !ctx.maximized && strip == 0, slider: None };
         let h = statusbar::height(&ctx.theme.controls());
@@ -319,7 +331,7 @@ impl Viewer {
         if cut(&bar) {
             bar.panels.retain(|p| p.width == 0 || !p.text.is_empty());
             for p in &mut bar.panels[1..] {
-                p.width = p.width.min(fit(&p.text));
+                p.width = fit(&p.text);
             }
             while bar.panels.len() > 1 && cut(&bar) {
                 bar.panels.pop();

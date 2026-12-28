@@ -129,7 +129,7 @@ Notes save themselves in `~/.local/share/reprise/notes/` and come back at login,
 
 ## Image Viewer
 
-Image Viewer opens PNG, JPEG, GIF, BMP, WebP, TIFF, ICO, QOI, PNM, HDR, OpenEXR, JPEG XL and AVIF files, and HEIC with `libde265` installed. It refuses pictures that need over one-eighth of the memory or 512 MiB.
+Image Viewer opens PNG, JPEG, GIF, BMP, WebP, TIFF, ICO, QOI, PNM, HDR, OpenEXR, JPEG XL and AVIF files, and HEIC with `libde265` installed. It refuses pictures that need over one-eighth of the memory or 512 MiB. A TIFF with several pages shows its first, and the status bar says how many there are.
 
 - **Step and zoom.** `Left` and `Right`, `Page Up` and `Page Down` or the wheel step through the folder; `Home` and `End` go to its first and last picture. `Ctrl++`, `Ctrl+-` and `Ctrl`+wheel zoom, `Ctrl+0` is 100% and `Ctrl+1` fits the window. `Ctrl+Left` and `Ctrl+Right` move a wide picture sideways.
 - **Turn and flip.** `Ctrl+R`, `Ctrl+L`, `Flip Horizontal` and `Flip Vertical` change a JPEG in its file without coding the picture again. Any other picture turns on screen, and the viewer asks whether to save it when you go on.

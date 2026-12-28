@@ -112,7 +112,7 @@ pub mod templates;
 pub mod thumbnailers;
 pub mod thumbnails;
 pub mod thumbpipe;
-pub(crate) mod tifftext;
+pub mod tifftext;
 pub mod trash;
 pub mod turn;
 pub mod udisks;

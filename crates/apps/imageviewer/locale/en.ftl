@@ -137,6 +137,8 @@ unread = Image Viewer can't read this picture: { $why }.
 position = { $at } of { $count }
 # Width and height in pixels, plain digits.
 dimensions = { $width } x { $height }
+# A TIFF of several pages, of which the first is shown. $count is plain digits.
+page = Page 1 of { $count }
 zoom = { $percent }%
 # The status bar's first panel: the file's name and the Title typed in its Properties.
 titled = { $name } - { $title }
