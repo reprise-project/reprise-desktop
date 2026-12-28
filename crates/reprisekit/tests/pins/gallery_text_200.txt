@@ -13,7 +13,7 @@ launcher-200 62aa50dd426ea632
 caption-tabs-200 698175371b8f565c
 popups-text-size-200 3753b91c380cbe17
 start-panel-200 af8cc63d3959a8dd
-blue-start-menu-200 824cf6cc1de2ed90
+blue-start-menu-200 5d06f35d64a3f4bd
 menu-icons-200 594985550a9de915
 menu-columns-200 2f4e174bada0c9fc
 menu-scroll-200 e294a837fdc74899
