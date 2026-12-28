@@ -1868,35 +1868,61 @@ fn a_shared_buffer_draws_the_same_canvas_under_its_own_id_and_a_set_replaces_the
 }
 
 #[test]
-fn at_a_fractional_scale_each_device_pixel_hits_the_leaf_drawn_there_at_a_point_inside_it() {
-    let mut s = TestScene::new();
-    let o = output("O", 0, 0, 150, 150, 1.5);
-    s.add_output(&o);
-    let root = s.root();
-    s.rect_create(root, (100, 100), RED);
-    let t = s.tree_create(root);
-    s.set_position(t, 11, 3);
-    s.set_clip(t, Some(rect(0, 0, 9, 20)));
-    let left = s.rect_create(t, (3, 20), RED);
-    let right = s.rect_create(t, (9, 20), RED);
-    s.set_position(right, 3, 0);
-    let view = View::of(&o);
-    let elements = s.render_elements(&mut TestRenderer, &view);
-    let leaves = s.leaves_in(view.area);
-    assert_eq!(leaves.len(), elements.len());
-    for k in 10..40 {
-        let drawn = (elements.iter().zip(&leaves))
-            .find(|(e, _)| e.geometry(view.scale).contains((k, 10)))
-            .map(|(_, &n)| n);
-        for f in [0.1, 0.5, 0.9] {
-            let p = Point::<f64, Physical>::from((f64::from(k) + f, 10.5)).to_logical(view.scale);
-            let h = s.node_at(root, p).unwrap();
-            assert_eq!(Some(h.node), drawn, "device pixel {k} + {f}");
-            let r = s.extents(h.node).unwrap();
-            assert!(r.to_f64().contains(h.at), "{:?} is inside the leaf's {r:?}", h.at);
+fn at_any_scale_each_device_pixel_hits_the_leaf_drawn_there_at_a_point_inside_it() {
+    let mut seed = 1u64;
+    let mut any = |from: i32, to: i32| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        from + ((seed >> 33) % (to - from + 1) as u64) as i32
+    };
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0].repeat(40) {
+        let mut s = TestScene::new();
+        let o = output("O", 0, 0, 40, 40, scale);
+        s.add_output(&o);
+        let root = s.root();
+        s.rect_create(root, (40, 40), RED);
+        let mut trees = vec![root];
+        for _ in 0..12 {
+            let parent = trees[any(0, trees.len() as i32 - 1) as usize];
+            let at = (any(-6, 24), any(-6, 24));
+            let size = (any(1, 12), any(1, 12));
+            match any(0, 2) {
+                0 => {
+                    let t = s.tree_create(parent);
+                    s.set_position(t, at.0, at.1);
+                    let clip = rect(any(-3, 3), any(-3, 3), size.0, size.1);
+                    s.set_clip(t, (any(0, 1) == 0).then_some(clip));
+                    trees.push(t);
+                }
+                // A rect rounds its size by itself, which can carry it a pixel into a clip it only
+                // touches; the renderer leaves it out there.
+                1 => {
+                    let r = s.rect_create(root, size, RED);
+                    s.set_position(r, at.0, at.1);
+                }
+                _ => {
+                    let b = s.buffer_create(parent);
+                    s.buffer_set_canvas(b, &vec![0; (size.0 * size.1) as usize], size.0, size.1);
+                    s.set_position(b, at.0, at.1);
+                }
+            }
+        }
+        let view = View::of(&o);
+        let elements = s.render_elements(&mut TestRenderer, &view);
+        let leaves = s.leaves_in(view.area);
+        assert_eq!(leaves.len(), elements.len());
+        for (x, y) in (0..40).flat_map(|y| (0..40).map(move |x| (x, y))) {
+            let drawn = (elements.iter().zip(&leaves))
+                .find(|(e, _)| e.geometry(view.scale).contains((x, y)))
+                .map(|(_, &n)| n);
+            for f in [0.01, 0.99] {
+                let p = Point::<f64, Physical>::from((f64::from(x) + f, f64::from(y) + f));
+                let h = s.node_at(root, p.to_logical(view.scale)).unwrap();
+                assert_eq!(Some(h.node), drawn, "device pixel {x}, {y} + {f} at {scale}");
+                let r = s.extents(h.node).unwrap();
+                assert!(r.to_f64().contains(h.at), "{:?} is inside the leaf's {r:?}", h.at);
+            }
         }
     }
-    assert!([left, right].iter().all(|r| leaves.contains(&r.node())));
 }
 
 #[test]
