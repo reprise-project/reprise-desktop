@@ -478,9 +478,13 @@ impl ArchiveJob {
         let failed = tx.clone();
         #[cfg(test)]
         let fs = crate::ops::FS_TYPE.get();
+        #[cfg(test)]
+        let pulled = crate::places::PULLED.with_borrow(Clone::clone);
         let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
             #[cfg(test)]
             crate::ops::FS_TYPE.set(fs);
+            #[cfg(test)]
+            crate::places::PULLED.set(pulled);
             crate::ops::collect_left();
             body(&m, &|ev| {
                 if matches!(ev, ArchiveEvent::Finished) {
@@ -665,10 +669,8 @@ fn run(
             Err(_) if m.cancelled() => break,
             Err(Failure::Locked) => None,
             Err(e) => {
-                let away = || [dir, &a.src].into_iter().find_map(crate::places::drive_away);
                 let e = match e {
-                    // To bsdtar an archive on a drive that was pulled out ends too early.
-                    Failure::Tool(_) if let Some(away) = away() => Failure::of(&away),
+                    Failure::Tool(why) => Failure::Tool(unless_pulled(why, [dir, &a.src])),
                     e => e,
                 };
                 Some(ArchiveEvent::Failed {
@@ -714,6 +716,13 @@ fn run(
         send(ArchiveEvent::Unfinished { paths });
     }
     send(ArchiveEvent::Finished);
+}
+
+/// `why` a job failed, or that a drive of `paths` was pulled out: to bsdtar an archive there ends
+/// too early.
+pub(crate) fn unless_pulled<'a>(why: String, paths: impl IntoIterator<Item = &'a Path>) -> String {
+    let away = paths.into_iter().find_map(crate::places::drive_away);
+    away.map_or(why, |e| reprisekit::ioerr::why(&e))
 }
 
 /// What `a`, listed as `l`, counts on the bar: a lone compressed file, whose size inside is not
@@ -2527,32 +2536,76 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_extraction_from_or_onto_a_drive_that_was_pulled_out_names_the_drive() {
+    fn a_job_from_or_onto_a_drive_that_was_pulled_out_names_the_drive() {
+        use crate::archive::{Scratch, copy_job};
+        use crate::zipwrite::Keep;
         let t = tempfile::tempdir().unwrap();
         let (stick, home) = (t.folder("STICK"), t.folder("home"));
         t.file("big.bin", vec![7; 1 << 20]);
         bsdtar(t.path(), &["-cf", "whole.tar", "big.bin"]);
+        bsdtar(&stick, &["-a", "-cf", "whole.zip", "-C", "..", "big.bin"]);
         let whole = std::fs::read(t.path().join("whole.tar")).unwrap();
-        for (from, to) in [(&stick, &home), (&home, &stick)] {
-            let src = from.file("a.tar", &whole[..whole.len() / 2]);
-            let said = |pulled: Option<&PathBuf>| {
-                crate::places::PULLED.set(pulled.cloned());
-                let got = std::cell::RefCell::new(None);
-                let send = |ev| {
-                    if let ArchiveEvent::Failed { why, .. } = ev {
-                        got.replace(why);
-                    }
-                    true
-                };
-                let archive = [Archive { src: src.clone(), here: false, to: Some(to.clone()) }];
-                let given = (&Listings::default(), &Given::default());
-                run(&archive, given, Limits::of, &Meter::default(), &send);
-                crate::places::PULLED.set(None);
-                got.into_inner().unwrap()
+        let cut = |dir: &Path| dir.file("a.tar", &whole[..whole.len() / 2]);
+        let zip = stick.file("a.zip", "cut");
+        let extract = |from: &Path, to: &Path| {
+            let archive = Archive { src: cut(from), here: false, to: Some(to.into()) };
+            ArchiveJob::extract(vec![archive], Listings::default(), || {})
+        };
+        let copy = |from: &Path, to: &Path| {
+            let to = (Scratch::beside(to).unwrap(), Some(to.to_path_buf()));
+            copy_job((cut(from), Listings::default()), vec!["big.bin".into()], to, None, || {})
+        };
+        let compress = || {
+            let c = crate::compress::Compress {
+                zip: stick.join("b.zip"),
+                paths: vec![stick.join("gone")],
             };
-            assert_eq!(said(None), tr!("archive-cut-off"));
-            assert_eq!(said(Some(&stick)), "the drive STICK is not connected");
+            ArchiveJob::compress(c, || {})
+        };
+        let rename =
+            || ArchiveJob::rename_in_zip(zip.clone(), "big.bin".into(), "new".into(), || {});
+        let delete = || {
+            let zip = stick.join("whole.zip");
+            let keep = Keep::Copy(crate::undo::SharedUndo::default());
+            ArchiveJob::delete_in_zip(zip, vec!["big.bin".into()], keep, || {})
+        };
+        let jobs: [(&str, &dyn Fn() -> ArchiveJob); 7] = [
+            ("extract from", &|| extract(&stick, &home)),
+            ("extract onto", &|| extract(&home, &stick)),
+            ("copy from", &|| copy(&stick, &home)),
+            ("copy onto", &|| copy(&home, &stick)),
+            ("compress", &compress),
+            ("rename", &rename),
+            ("delete", &delete),
+        ];
+        let away = "the drive STICK is not connected";
+        let mut wrong = Vec::new();
+        for (name, start) in jobs {
+            let said = [None, Some(stick.clone())].map(|pulled| {
+                crate::places::PULLED.set(pulled);
+                let mut job = start();
+                crate::places::PULLED.set(None);
+                let mut said = String::new();
+                reprisebus::testbus::until("the job ends", || {
+                    for ev in job.poll() {
+                        match ev {
+                            ArchiveEvent::Failed { text, .. } => {
+                                job.meter().decide(Decision::Abort);
+                                said += &text;
+                            }
+                            ArchiveEvent::Unkept { .. } => said += "a question",
+                            _ => {}
+                        }
+                    }
+                    job.is_finished()
+                });
+                said
+            });
+            if said[0].is_empty() || said.each_ref().map(|s| s.contains(away)) != [false, true] {
+                wrong.push((name, said));
+            }
         }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

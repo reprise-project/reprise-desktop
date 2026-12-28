@@ -143,6 +143,7 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
                 | Failure::Kept(why) => why,
                 e @ (Failure::Locked | Failure::WrongKey | Failure::Cancelled) => e.why(),
             };
+            let why = extract::unless_pulled(why, [folder]);
             Some(ArchiveEvent::Failed {
                 index: 0,
                 text: tr!("compress-not-made", name = name, why = ops::unstopped(&why)),
