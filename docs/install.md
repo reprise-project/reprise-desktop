@@ -272,7 +272,7 @@ The Arch package installs these, and Ubuntu's `.deb` recommends them. Reprise st
 - **UPower:** Battery icon, power alarms, battery idle timeouts, and charge limit (UPower 1.90 or later).
 - **AccountsService:** User Accounts, your picture on the login screen and in Start, and a language shared with other login managers.
 - **polkit:** 125 or later, with its `polkit-agent-helper.socket` started. Every task that asks for an administrator's password needs it: accounts, the login manager, printers, language, updates, other users' processes and drives. `50-reprise-timezone.rules` lets local administrators (`wheel`, `sudo` or `admin`) set the time zone without a password.
-- **plocate:** File search in the launcher and Explorer. It finds what its last `updatedb` saw.
+- **plocate** and **fd** (8.7 or later, `fd-find` on Ubuntu): File search in the launcher and Explorer. plocate finds what its last `updatedb` saw. fd also finds newer files, and files that `updatedb` leaves out, such as those in a `/home` that is a btrfs subvolume.
 
 ### Optional
 
@@ -341,7 +341,6 @@ Missing packages disable only their feature.
 - **Colour emoji font:** Noto Color Emoji (or similar) for colour emoji in text and the emoji picker.
 - **libarchive** (`libarchive-tools` on Ubuntu): `bsdtar`, for zip files and Extract. Ubuntu's `.deb` recommends it.
 - **gzip, xz, zstd and bzip2** (`xz-utils` for xz on Ubuntu): Extract on a lone `.gz`, `.xz`, `.zst` or `.bz2` file. Ubuntu's `.deb` recommends them.
-- **fd:** 8.7 or later. File search that also finds newer files and the drives that `updatedb` leaves out.
 - **localsearch:** Full-text search in the launcher and Start menu (enable in Settings > Search).
 - **evolution-data-server:** Calendar events under the clock from GNOME Calendar, Evolution, or GNOME Online Accounts.
 - **ffprobe (in `ffmpeg`):** Length, title, artist and album of songs and videos in Explorer. Needs `bubblewrap`.
