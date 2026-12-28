@@ -69,6 +69,10 @@ impl Address {
             Some(i) => rest.split_at(i),
             None => (rest, ""),
         };
+        // gvfs ends the server at one of these, and would connect to another than the one read here.
+        if authority.contains(['?', '#']) {
+            return None;
+        }
         let (userinfo, hostport) = match authority.rsplit_once('@') {
             Some((u, h)) => (Some(u), h),
             None => (None, authority),
@@ -484,6 +488,10 @@ pub fn address_of(path: &Path) -> Option<String> {
         folder.push(part.strip_prefix("/").unwrap_or(part));
     }
     folder.extend(path.strip_prefix(mount).ok()?);
+    // gvfs escapes these in the names it makes, and a forged one could lead to another server.
+    if ["domain", "user"].iter().filter_map(|k| get(k)).any(|v| v.contains(['@', ':'])) {
+        return None;
+    }
     let user = get("user").filter(|u| !u.to_ascii_lowercase().contains("%3a"));
     let user = match (get("domain"), user) {
         (Some(d), Some(u)) => format!("{d};{u}@"),
@@ -853,8 +861,15 @@ mod tests {
         }
         assert_eq!(address_of(Path::new("/run/user/1000/gvfs/mtp:host=Pixel")), None);
         assert_eq!(address_of(Path::new("/home/u/a:b/c")), None);
-        let other = share("sftp:host=nas%2Fx%40box").path;
-        assert_eq!(address_of(&other), None, "no host");
+        for forged in [
+            "sftp:host=nas%2Fx%40box",
+            "sftp:host=nas,user=ann@box#",
+            "sftp:host=nas,user=ann@box:22",
+            "smb-share:server=nas,share=public,domain=x@box:445,user=ann",
+            "sftp:host=box%23nas",
+        ] {
+            assert_eq!(address_of(&share(forged).path), None, "{forged}");
+        }
         for user in ["ann%3Asecret", "ann%3asecret"] {
             let typed = share(&format!("sftp:host=nas,user={user}")).path;
             let address = address_of(&typed);
@@ -970,6 +985,8 @@ mod tests {
             "smb://a b/",
             "sftp://-oProxyCommand=x/srv",
             "smb://u@-nas/share",
+            "sftp://ann@box#@nas/",
+            "sftp://box?@nas/",
             "Computer",
         ] {
             assert_eq!(Address::parse(text), None, "{text}");
