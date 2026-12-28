@@ -70,10 +70,12 @@ The `.deb` brings its own login stacks, `reprise-system-login` and `reprise-pass
 
 ### Remove the package
 
-If Reprise's login screen is on, [switch back](#use-the-login-manager) first. Otherwise the next start has only a text login.
+Open programs stay until you log off. If Reprise's login screen is on, GDM, SDDM, LightDM or Plasma's login screen takes over after a restart. Until then, a log off ends at a text login. If none of the four is installed, install one before you restart.
 
-- **Ubuntu:** `sudo apt remove reprise` closes the port of remote logins and keeps the settings. `sudo apt purge reprise` also deletes the login manager's settings, the Remote Desktop password hashes and the server's key.
+- **Ubuntu:** `sudo apt remove reprise` closes the port of remote logins and keeps the settings. `sudo apt purge reprise` also deletes the login manager's settings, the Remote Desktop password hashes and the server's key. `sudo apt autoremove` then removes the packages that only Reprise needed.
 - **Arch:** `sudo pacman -R reprise` closes the port too, but deletes none of these. Delete `/etc/reprise`, `/var/lib/reprise-login`, `/var/lib/reprise-login-rdp`, `/var/lib/reprise-greeter` and `/etc/systemd/system.control/reprise-login-rdp.socket.d` yourself.
+
+Each person's settings, notes and unsaved text stay in `~/.config/reprise`, `~/.local/share/reprise`, `~/.local/state/reprise` and `~/.cache/reprise`. The system users `reprise-greeter` and `reprise-login-rdp` and the group `reprise-remote` stay as well.
 
 `/var/lib/reprise-accounts` stays in both cases. It holds the highest user ID given out, so that a new account never gets the files of a deleted one.
 

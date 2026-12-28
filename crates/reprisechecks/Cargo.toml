@@ -12,3 +12,4 @@ workspace = true
 
 [dev-dependencies]
 reprisefs = { path = "../reprisefs" }
+tempfile.workspace = true

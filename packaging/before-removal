@@ -1,0 +1,27 @@
+#!/bin/sh
+# Runs before a removal of the package, not before an upgrade. The input names the packages of the
+# transaction: with both reprise and reprise-git in it one takes the other's place, and all stays.
+[ "$(wc -l)" -lt 2 ] || exit 0
+
+# A user manager that reloads without reprise-session.target stops graphical-session.target, and
+# with it the open programs. /run keeps the units until the next start.
+mkdir -p /run/systemd/user
+cp -a /usr/lib/systemd/user/*reprise* /run/systemd/user/
+
+link=/etc/systemd/system/display-manager.service
+case $(readlink "$link") in */reprise-login.service) ;; *) exit 0 ;; esac
+
+# On Debian and Ubuntu, debconf still knows the login screen before Reprise's.
+before=$(echo GET shared/default-x-display-manager | debconf-communicate 2>/dev/null | cut -d ' ' -f 2)
+for name in $before gdm3 gdm sddm lightdm plasmalogin; do
+  unit=/usr/lib/systemd/system/$name.service
+  [ -e "$unit" ] || continue
+  ln -sf "$unit" "$link"
+  # The display managers of Debian and Ubuntu set the link from this file at each update.
+  default=/etc/X11/default-display-manager
+  [ ! -e "$default" ] || command -v "$name" >"$default"
+  echo "The login screen is now $name. Restart the computer instead of logging off."
+  exit 0
+done
+echo "No other login screen is installed, so the next start has only a text login."
+echo "Before that, install SDDM and run: sudo systemctl enable --force sddm"

@@ -4,7 +4,9 @@
 //! file needs no line.
 
 use std::collections::BTreeSet;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
+use std::process::Command;
 
 fn root() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -246,6 +248,7 @@ fn a_removal_closes_the_remote_desktop_port_and_a_purge_deletes_the_login_state(
     let guard = r#"if [ "$1" = remove ] && [ -d /run/systemd/system ]; then"#;
     let (_, removal) = prerm.split_once(guard).expect("prerm acts on a removal alone");
     assert!(removal.lines().any(|l| l.trim() == format!("{close} || true")));
+    assert!(removal.lines().any(|l| l.trim() == format!("sh {BEFORE_REMOVAL} </dev/null || true")));
     let hook = script("packaging/arch/reprise.install");
     assert!(function(&hook, "pre_remove").lines().any(|l| l.trim() == close));
 
@@ -269,6 +272,69 @@ fn a_removal_closes_the_remote_desktop_port_and_a_purge_deletes_the_login_state(
     assert!(!state.is_empty());
     for folder in state {
         assert!(deleted.contains(&folder.as_str()), "a purge deletes {folder}");
+    }
+}
+
+const BEFORE_REMOVAL: &str = "/usr/lib/reprise/before-removal";
+
+#[test]
+fn a_removal_keeps_the_session_units_and_gives_the_login_screen_back() {
+    let hook = script("packaging/arch/reprise-removal.hook");
+    assert!(hook.lines().any(|l| l == format!("Exec = /bin/sh {BEFORE_REMOVAL}")));
+
+    let both = "reprise\nreprise-git\n";
+    // Installed login screens, debconf's answer, the one in use, the input; then the one in use.
+    for (installed, debconf, used, input, after) in [
+        (&["sddm"][..], "", "reprise-login", "reprise\n", "sddm"),
+        (&["sddm", "gdm3"], "0 sddm", "reprise-login", "", "sddm"),
+        (&["sddm", "gdm3"], "0 lightdm", "reprise-login", "", "gdm3"),
+        (&[], "", "reprise-login", "reprise\n", "reprise-login"),
+        (&["sddm", "lightdm"], "0 sddm", "lightdm", "", "lightdm"),
+        (&["sddm"], "0 sddm", "reprise-login", both, "reprise-login"),
+    ] {
+        let row = format!("{installed:?} {debconf:?} {used} {input:?}");
+        let dir = tempfile::tempdir().unwrap();
+        let at = |path: &str| dir.path().join(path);
+        for folder in ["bin", "system", "etc/X11", "etc/systemd/system", "run"] {
+            std::fs::create_dir_all(at(folder)).unwrap();
+        }
+        let write = |path: &str, text: &str| {
+            std::fs::write(at(path), text).unwrap();
+            std::fs::set_permissions(at(path), PermissionsExt::from_mode(0o755)).unwrap();
+        };
+        write("bin/debconf-communicate", &format!("#!/bin/sh\necho '{debconf}'\n"));
+        for name in installed {
+            write(&format!("bin/{name}"), "");
+            write(&format!("system/{name}.service"), "");
+        }
+        write("etc/X11/default-display-manager", used);
+        let link = at("etc/systemd/system/display-manager.service");
+        symlink(format!("/usr/lib/systemd/system/{used}.service"), &link).unwrap();
+        let mut c = Command::new("bwrap");
+        c.args(["--unshare-user", "--ro-bind", "/", "/", "--dev", "/dev"]);
+        c.args(["--tmpfs", "/usr/lib/systemd"]);
+        for (from, to) in [
+            (at("system"), "/usr/lib/systemd/system"),
+            (root().join("data/systemd/user"), "/usr/lib/systemd/user"),
+            (at("etc"), "/etc"),
+            (at("run"), "/run"),
+        ] {
+            c.arg("--bind").arg(from).arg(to);
+        }
+        c.args(["sh", "-c", "printf \"$1\" | sh \"$0\""]);
+        c.arg(root().join("packaging/before-removal")).arg(input);
+        c.env("PATH", format!("{}:/usr/bin", at("bin").display()));
+        let out = c.output().expect("bubblewrap runs");
+        assert!(out.status.success(), "{row}: {}", String::from_utf8_lossy(&out.stderr));
+
+        let unit = std::fs::read_link(&link).unwrap();
+        assert_eq!(unit.file_stem().unwrap(), after, "{row}");
+        let default = std::fs::read_to_string(at("etc/X11/default-display-manager")).unwrap();
+        assert!(default.trim().ends_with(after), "{row}: {default}");
+        let said = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(said.is_empty(), used == after && !installed.is_empty(), "{row}: {said}");
+        let kept = at("run/systemd/user/reprise-session.target").exists();
+        assert_eq!(kept, input != both, "{row}");
     }
 }
 
