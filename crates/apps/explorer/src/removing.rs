@@ -582,6 +582,7 @@ impl Explorer {
             }
         }
         self.waiting_undo = None;
+        self.acting.retain(|a| a.progress.is_none());
         if let Some(r) = &self.removing {
             r.progress.meter.cancel();
         }

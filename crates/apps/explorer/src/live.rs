@@ -352,6 +352,7 @@ impl Explorer {
         let opened = self.take_opened(ctx);
         let tipped = self.poll_tip_walk(ctx);
         let clashed = self.of_job(|ex| ex.take_clashes(ctx));
+        self.publish_task_progress();
         let (landed, picked, broken) = self.land_icons(ctx);
         let browsed = self.take_browse(ctx) | picked;
         let drag_copied = self.poll_drag_copies(ctx);

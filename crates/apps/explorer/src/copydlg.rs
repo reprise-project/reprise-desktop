@@ -158,8 +158,10 @@ impl Progress {
 impl Explorer {
     fn progress(&self, win: WinId) -> Option<&Progress> {
         match win {
-            COPY => self.put.as_ref().map(|p| &p.progress),
-            REMOVE => self.removing.as_ref().map(|r| &r.progress),
+            COPY => (self.put.as_ref().map(|p| &p.progress))
+                .or_else(|| self.clashing.front().map(|c| &c.progress)),
+            REMOVE => (self.removing.as_ref().map(|r| &r.progress))
+                .or_else(|| self.acting.iter().find_map(|a| a.progress.as_ref())),
             EXTRACT => self.extracting.as_ref().map(|e| &e.progress),
             OPEN => self.opening.iter().find_map(|o| o.progress.as_ref()),
             _ => None,
@@ -167,13 +169,24 @@ impl Explorer {
     }
 
     fn progress_mut(&mut self, win: WinId) -> Option<&mut Progress> {
-        match win {
-            COPY => self.put.as_mut().map(|p| &mut p.progress),
-            REMOVE => self.removing.as_mut().map(|r| &mut r.progress),
+        self.progress_and_forms(win).0
+    }
+
+    /// With what paints it, as it follows the look.
+    fn progress_and_forms(
+        &mut self,
+        win: WinId,
+    ) -> (Option<&mut Progress>, &reprisekit::theme::Theme) {
+        let progress = match win {
+            COPY => (self.put.as_mut().map(|p| &mut p.progress))
+                .or_else(|| self.clashing.front_mut().map(|c| &mut c.progress)),
+            REMOVE => (self.removing.as_mut().map(|r| &mut r.progress))
+                .or_else(|| self.acting.iter_mut().find_map(|a| a.progress.as_mut())),
             EXTRACT => self.extracting.as_mut().map(|e| &mut e.progress),
             OPEN => self.opening.iter_mut().find_map(|o| o.progress.as_mut()),
             _ => None,
-        }
+        };
+        (progress, &self.forms)
     }
 
     fn job_of(&self, asked: &Asked) -> Option<(WinId, &Progress)> {
@@ -194,11 +207,16 @@ impl Explorer {
         self.volumes.unmounted().into_iter().find(ours).cloned()
     }
 
+    /// The jobs behind the one `win` shows, with those still at the look before them.
     fn waiting(&self, win: WinId) -> usize {
+        let behind = |runs: bool, looks: usize| (usize::from(runs) + looks).saturating_sub(1);
         match win {
-            COPY => self.put_queue.len(),
+            COPY => self.put_queue.len() + behind(self.put.is_some(), self.clashing.len()),
             EXTRACT => self.extract_queue.len(),
-            REMOVE => self.remove_queue.len(),
+            REMOVE => {
+                let looks = self.acting.iter().filter(|a| a.progress.is_some()).count();
+                self.remove_queue.len() + behind(self.removing.is_some(), looks)
+            }
             _ => 0,
         }
     }
@@ -289,17 +307,11 @@ impl Explorer {
         {
             return self.key(k.clone(), ctx);
         }
-        let shown = match win {
-            COPY => self.put.as_mut().and_then(|p| p.progress.shown.as_mut()),
-            EXTRACT => (self.extracting.as_mut()).and_then(|e| e.progress.shown.as_mut()),
-            OPEN => (self.opening.iter_mut().find_map(|o| o.progress.as_mut()))
-                .and_then(|p| p.shown.as_mut()),
-            _ => self.removing.as_mut().and_then(|r| r.progress.shown.as_mut()),
-        };
-        let Some(shown) = shown else {
+        let (progress, forms) = self.progress_and_forms(win);
+        let Some(shown) = progress.and_then(|p| p.shown.as_mut()) else {
             return Reply::none();
         };
-        shown.cp.follow(&self.forms.paint());
+        shown.cp.follow(&forms.paint());
         let outcome = match &ev {
             Event::Tick | Event::Resized => {
                 return Reply {
@@ -323,6 +335,7 @@ impl Explorer {
                 Reply { tick: self.progress(win).is_some_and(Progress::ticks), ..Reply::redraw() }
             }
             Outcome::Cancel => {
+                let mut reply = Reply::redraw();
                 match win {
                     COPY => self.cancel_puts(),
                     EXTRACT => self.cancel_extracts(),
@@ -331,37 +344,35 @@ impl Explorer {
                             p.meter.cancel();
                         }
                     }
-                    _ => return self.cancel_removals(ctx),
+                    _ => reply = self.cancel_removals(ctx),
                 }
-                Reply::redraw()
+                self.publish_task_progress();
+                reply
             }
             Outcome::Redraw | Outcome::Resized => Reply::redraw(),
             Outcome::None => Reply::none(),
         }
     }
 
-    /// Cancel: the running put stops inside its file and the pastes queued behind it never start.
+    /// Cancel: the running put stops inside its file and the pastes looked at or queued behind it
+    /// never start.
     pub(crate) fn cancel_puts(&mut self) {
         self.put_queue.clear();
+        self.clashing.clear();
         if let Some(put) = &self.put {
             put.progress.meter.cancel();
         }
     }
 
     pub(crate) fn draw_progress(&mut self, win: WinId, c: &mut reprisekit::raster::Canvas) {
+        let (progress, forms) = self.progress_and_forms(win);
+        if let Some(shown) = progress.and_then(|p| p.shown.as_mut()) {
+            shown.cp.follow(&forms.paint());
+        }
         let p = Paint { s: 1, ..self.forms.paint() };
         let px = self.forms.fonts.size_px;
-        let text = &self.dialog_text;
-        let shown = match win {
-            COPY => self.put.as_mut().and_then(|p| p.progress.shown.as_mut()),
-            EXTRACT => (self.extracting.as_mut()).and_then(|e| e.progress.shown.as_mut()),
-            OPEN => (self.opening.iter_mut().find_map(|o| o.progress.as_mut()))
-                .and_then(|p| p.shown.as_mut()),
-            _ => self.removing.as_mut().and_then(|r| r.progress.shown.as_mut()),
-        };
-        if let Some(shown) = shown {
-            shown.cp.follow(&p);
-            shown.cp.draw(c, text, &p, px);
+        if let Some(shown) = self.progress(win).and_then(|p| p.shown.as_ref()) {
+            shown.cp.draw(c, &self.dialog_text, &p, px);
         }
     }
 

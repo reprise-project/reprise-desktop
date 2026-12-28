@@ -5,11 +5,13 @@
 //! One that goes through a tree ([`Action::looks`]) has the deadline for each of its steps.
 
 use crate::Explorer;
+use crate::copydlg::Progress;
 use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Reply};
 use reprisefs::deadline::{Gate, Landing};
 use reprisefs::progress::Look;
 use reprisefs::undo::Undoable;
+use reprisekit::controls::copyprogress::Kind;
 
 pub(crate) use reprisefs::deadline::ACTION_DEADLINE;
 
@@ -24,11 +26,13 @@ pub(crate) struct Action {
     pub sheet: Option<crate::dialogs::SheetId>,
     /// The work runs under its [`Look`], which its steps keep going.
     pub steps: bool,
+    /// The job whose progress window is up meanwhile, and the title of the folder it takes from.
+    pub shows: Option<(Kind, String)>,
 }
 
 impl Action {
     pub(crate) fn reads(title: impl Into<String>) -> Action {
-        Action { title: title.into(), changes: false, sheet: None, steps: false }
+        Action { title: title.into(), changes: false, sheet: None, steps: false, shows: None }
     }
 
     /// One that reads as it goes through a tree, given up once its steps
@@ -38,7 +42,7 @@ impl Action {
     }
 
     pub(crate) fn changes(title: impl Into<String>) -> Action {
-        Action { title: title.into(), changes: true, sheet: None, steps: false }
+        Action { changes: true, ..Action::reads(title) }
     }
 
     /// The action asked for by the sheet `sheet`.
@@ -57,6 +61,7 @@ pub(crate) struct Acting {
     gate: Gate,
     action: Action,
     look: Look,
+    pub(crate) progress: Option<Progress>,
     /// Its box said that it does not respond, and its change may still land.
     pub(crate) told: bool,
     /// Runs what follows the answer once it has come; None until then.
@@ -69,7 +74,7 @@ impl Explorer {
     pub(crate) fn act<T: Send + 'static>(
         &mut self,
         ctx: &mut Ctx,
-        action: Action,
+        mut action: Action,
         work: impl FnOnce(&Gate) -> T + Send + 'static,
         then: impl FnOnce(&mut Explorer, T, &mut Ctx) -> Reply + 'static,
     ) -> Reply {
@@ -97,8 +102,12 @@ impl Explorer {
             Err(job) => job,
         };
         look.give_up_after(self.action_deadline, ctx.wake.waking());
+        let progress = action.shows.take().map(|(kind, from)| {
+            crate::fileops::wake_to_show(ctx);
+            Progress::new(look.meter().clone(), kind, from, String::new())
+        });
         let take = taker(job, then);
-        self.acting.push(Acting { gate, action, look, told: false, take });
+        self.acting.push(Acting { gate, action, look, progress, told: false, take });
         Reply::none()
     }
 

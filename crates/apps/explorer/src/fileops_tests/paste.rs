@@ -1359,7 +1359,7 @@ fn a_look_for_taken_names_that_steps_past_the_deadline_brings_the_prompt_up() {
         }
         Box::new(move |ex, ctx| ex.put_all(&[from], &into, DropOp::Copy, None, ctx))
     };
-    ex.check_put(&dest, "Paste", check, &mut ctx);
+    ex.check_put((&src, DropOp::Copy, &dest), "Paste", check, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert!(matches!(ex.dialog(), Some(Dialog::Replace(_))));
 }
@@ -1387,7 +1387,7 @@ fn a_look_for_taken_names_given_up_shows_the_box_and_ends() {
         tell.send(reprisefs::replace::clashes([put], &into)).expect("the test waits");
         Box::new(|_, _| panic!("a look given up lands nothing"))
     };
-    ex.check_put(&dest, "Paste", check, &mut ctx);
+    ex.check_put((&src, DropOp::Copy, &dest), "Paste", check, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => {
@@ -1400,4 +1400,64 @@ fn a_look_for_taken_names_given_up_shows_the_box_and_ends() {
     let found = found.recv_timeout(std::time::Duration::from_secs(30));
     assert_eq!(found, Ok(vec![None]), "it looks at nothing more");
     ex.wake(&mut ctx);
+}
+
+#[test]
+fn a_paste_or_delete_whose_files_answer_late_has_its_progress_window_up_from_the_look_on() {
+    use crate::copydlg::{COPY, REMOVE};
+    use repriseapp::Event;
+    use reprisekit::controls::copyprogress::{Phase, SHOW_AFTER};
+    for (win, cancels) in [(COPY, false), (COPY, true), (REMOVE, false), (REMOVE, true)] {
+        let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[("b.txt", "b")]);
+        let (mut ctx, mut ex) = folder_window(&dest);
+        ex.select_paths(&[dest.join("b.txt")]);
+        let held = Held::reads(&mut ex);
+        for _ in 0..2 {
+            if win == REMOVE {
+                ex.confirm_delete(true, &mut ctx);
+                continue;
+            }
+            ex.run(Command::Paste, &mut ctx);
+            ex.pasted(FileClip { cut: false, paths: vec![src.join("a.txt")] }, &mut ctx);
+        }
+        let up = |ex: &Explorer| ex.children().iter().any(|c| c.id == win);
+        assert!(!up(&ex));
+        for p in (ex.clashing.iter_mut().map(|c| &mut c.progress))
+            .chain(ex.acting.iter_mut().filter_map(|a| a.progress.as_mut()))
+        {
+            p.started -= SHOW_AFTER;
+        }
+        ex.wake(&mut ctx);
+        assert!(up(&ex), "{win:?}");
+        ex.event(win, Event::Tick, &mut ctx);
+        let look = match win {
+            COPY => &ex.clashing[0].progress,
+            _ => ex.acting[0].progress.as_ref().expect("a Delete's look"),
+        };
+        let shown = &look.shown.as_ref().expect("up").cp.status;
+        assert_eq!((shown.phase, shown.waiting), (Phase::Preparing, 1), "the second shows too");
+
+        let meter = look.meter.clone();
+        ex.event(win, alt('p'), &mut ctx);
+        held.let_go(&mut ex);
+        until("Pause holds the look", || meter.parked());
+        if cancels {
+            ex.event(win, Event::CloseRequest, &mut ctx);
+            assert!(!ex.busy() && !up(&ex));
+            until("the look ends", || !meter.parked());
+            ex.wake(&mut ctx);
+            assert!(ex.dialog().is_none() && ex.put.is_none());
+            assert!(!dest.join("a.txt").exists());
+            continue;
+        }
+        ex.event(win, alt('r'), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty() && ex.acting.is_empty());
+        if win == REMOVE {
+            assert!(!up(&ex) && matches!(ex.dialog(), Some(Dialog::Confirm(_))));
+            continue;
+        }
+        assert!(up(&ex), "the copy goes on in the same window");
+        ex.finish_puts(&mut ctx);
+        assert!(!up(&ex) && dest.join("a.txt").exists());
+    }
 }

@@ -793,10 +793,10 @@ pub(crate) fn step() {
     });
 }
 
-/// One [`step`] of a [`Look`], and whether it goes on: false once it was given up or dropped.
+/// One [`step`] of a [`Look`], which waits out a pause, and whether it goes on: false once it was
+/// given up or dropped.
 pub fn go_on() -> bool {
-    step();
-    !current().is_some_and(|m| m.cancelled())
+    current().is_none_or(|m| m.hold().is_ok())
 }
 
 /// The steps ([`go_on`]) of a read, for a host whose own timer gives it up.
@@ -834,6 +834,10 @@ impl Look {
             let out = metered(&meter, read);
             (!ended.swap(true, Ordering::AcqRel)).then_some(out)
         }
+    }
+
+    pub fn meter(&self) -> &Arc<Meter> {
+        &self.meter
     }
 
     /// Gives it up, then runs `wake`, once it stands still for `deadline` from now on.
