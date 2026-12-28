@@ -1408,8 +1408,6 @@ pub struct RestoredOver {
     pub merged: Vec<Undoable>,
     /// It deleted a file for good: it has no Undo, and the history keeps nothing from before it.
     pub unrecorded: bool,
-    /// Another program's file has the name since: an Undo would act on that one.
-    pub overtaken: bool,
     /// [`crate::ops::Over::kept`].
     pub kept: Vec<(PathBuf, OsString)>,
 }
@@ -1539,14 +1537,13 @@ fn restore_replacing(
         Err(e) if gone => {
             let mut left = LeftOut::default();
             left.add(PathBuf::new(), Why::Failed(e.to_string()));
-            (None, left)
+            (name.to_owned(), left)
         }
         Err(e) => return Err(e.into_io()),
     };
     forget_restored(t);
     Ok(RestoredOver {
-        overtaken: landed.is_none(),
-        to: bindir::held_name(at, dir).join(landed.as_deref().unwrap_or(name)),
+        to: bindir::held_name(at, dir).join(landed),
         left,
         unrecorded: gone,
         kept: put.over.kept,
@@ -1855,7 +1852,7 @@ fn copy_then_remove(
         out.absorb(Path::new(""), left);
         return Ok(out);
     }
-    Ok(crate::ops::remove_moved(from, read.get()))
+    Ok(crate::ops::remove_moved(from, read.get(), None))
 }
 
 /// Never onto a taken name, which is `AlreadyExists`. A move to another drive copies, and fails

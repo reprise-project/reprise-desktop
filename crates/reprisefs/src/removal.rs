@@ -300,7 +300,7 @@ impl Removal {
                 };
                 let named = |steps| Undoable::Batch(Some(Label::Restore), steps);
                 let undo = match back.replaced.clone() {
-                    _ if back.unrecorded || back.overtaken => None,
+                    _ if back.unrecorded => None,
                     Some(old) if back.left.is_empty() => {
                         let at = back.to.clone();
                         Some(named(vec![Undoable::displaced(old, at), restored()]))
@@ -1324,15 +1324,17 @@ mod tests {
     }
 
     #[test]
-    fn a_restore_another_program_overtook_has_no_undo_and_names_the_kept_file() {
-        for taken in [false, true] {
+    fn a_stopped_restore_over_a_file_puts_that_back_or_names_where_it_is() {
+        // Another program removes what landed, and saves its own file there before the old one is.
+        for how in ["removed", "taken", "stuck"] {
             let t = tempfile::tempdir().unwrap();
             let x = t.file("x.txt", "old");
             let bins = Bins::new(t.path().join("Trash"), Vec::new());
             let put = bins.trash(&x, None).unwrap();
             std::fs::write(&x, "new").unwrap();
+            let files = put.files.clone();
             let restore = Removal::Restore {
-                files: put.files.clone(),
+                files: files.clone(),
                 record: Some(put),
                 over: Some(Box::new(Replacing {
                     seen: crate::replace::Seen::of(&x).unwrap(),
@@ -1342,7 +1344,7 @@ mod tests {
                 into: None,
             };
             let m = Arc::new(Meter::default());
-            let steps = [("rename", true), ("take back", taken)];
+            let steps = [("rename", true), ("take back", how == "taken")];
             for (step, _) in steps.iter().filter(|(_, held)| *held) {
                 dead::hold(step, &x);
             }
@@ -1350,34 +1352,40 @@ mod tests {
                 let m = m.clone();
                 std::thread::spawn(move || {
                     crate::ops::NO_EXCHANGE.with(|f| f.set(true));
+                    crate::ops::FAIL_PUT_BACK.set(how == "stuck");
                     restore.run(Some(&bins), None, &m)
                 })
             };
             dead::reached_soon("rename", &x);
-            std::fs::remove_file(&x).unwrap();
+            if how != "stuck" {
+                std::fs::remove_file(&x).unwrap();
+            }
             m.cancel.store(true, Ordering::Relaxed);
             dead::let_go("rename", &x);
-            if taken {
+            if how == "taken" {
                 dead::reached_soon("take back", &x);
                 std::fs::write(&x, "theirs").unwrap();
                 dead::let_go("take back", &x);
             }
-            let Ok(Removed::Restored { back, undo, .. }) = run.join().unwrap() else {
-                panic!("the restore landed");
-            };
-            assert!(undo.is_none() && !back.unrecorded, "taken {taken}");
-            let read = |p: &Path| std::fs::read_to_string(p).unwrap();
-            match taken {
-                false => {
-                    assert!(back.kept.is_empty());
-                    assert_eq!(read(&x), "new");
-                }
-                true => {
-                    assert_eq!(back.kept, [(x.clone(), "x (2).txt".into())]);
-                    assert_eq!(read(&x), "theirs");
-                    assert_eq!(read(&t.path().join("x (2).txt")), "new");
-                }
+            let done = run.join().unwrap();
+            let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+            let beside = t.path().join("x (2).txt");
+            let now = (read(&files), read(&x), read(&beside));
+            let now = (now.0.as_str(), now.1.as_str(), now.2.as_str());
+            match how {
+                "removed" => assert_eq!(now, ("old", "new", "")),
+                "taken" => assert_eq!(now, ("old", "theirs", "new")),
+                _ => assert_eq!(now, ("", "old", "new")),
             }
+            let kept = match done {
+                Ok(Removed::Restored { back, .. }) => Some(back.kept),
+                Ok(_) => panic!("{how}"),
+                Err(e) => {
+                    assert_eq!(e.kind(), std::io::ErrorKind::Interrupted, "{how}");
+                    None
+                }
+            };
+            assert_eq!(kept, (how == "stuck").then(|| vec![(x, "x (2).txt".into())]), "{how}");
         }
     }
 

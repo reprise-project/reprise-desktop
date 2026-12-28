@@ -88,8 +88,6 @@ pub enum PutEvent {
         /// None for a move, but for one whose source stayed whole ([`ops::Stayed::Whole`]).
         copied: Option<crate::undo::Landed>,
         replaced: bool,
-        /// Another client removed or saved over a moved item since: it has nothing to undo.
-        overtaken: bool,
         unlisted: bool,
         /// What a copy left out or a move left where it was.
         left: ops::LeftOut,
@@ -238,7 +236,7 @@ fn numbered_past(
     landing: &ops::Landing,
 ) -> Vec<(PathBuf, OsString)> {
     let name = Path::new(src.file_name().unwrap_or_default());
-    if !landing.replaced && !landing.overtaken && landing.name != name.as_os_str() {
+    if !landing.replaced && landing.name != name.as_os_str() {
         return vec![(name.into(), landing.name.clone())];
     }
     (landing.elsewhere.iter())
@@ -484,7 +482,6 @@ impl PutJob {
                     Ok(ops::Landing {
                         name: landed,
                         replaced,
-                        overtaken,
                         unlisted,
                         left,
                         relinked,
@@ -515,7 +512,6 @@ impl PutJob {
                                 None => landed,
                             },
                             replaced,
-                            overtaken,
                             unlisted,
                             left,
                             over,

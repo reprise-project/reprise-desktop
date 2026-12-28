@@ -1260,31 +1260,6 @@ fn a_plain_replace_whose_name_another_writer_took_after_the_give_up_leaves_their
 }
 
 #[test]
-fn a_moved_plain_replace_whose_name_another_writer_took_while_it_linked_back_leaves_theirs_overtaken()
- {
-    let t = tempfile::tempdir().unwrap();
-    let (a, b) = (t.path().join("a"), t.path().join("b"));
-    let x = b.join("x.txt");
-    dead::hold("link back", &x);
-    let saver = {
-        let (b, x) = (b.clone(), x.clone());
-        std::thread::spawn(move || {
-            dead::reached_soon("link back", &x);
-            b.file("theirs.tmp", "theirs");
-            fs::rename(b.join("theirs.tmp"), &x).unwrap();
-            dead::let_go("link back", &x);
-        })
-    };
-    let r = plain_replace(t.path(), true, true, true, || {});
-    saver.join().expect("the put back reached its link");
-    assert!(matches!(r, Ok(Swap::Overtaken)), "{:?}", r.err());
-    assert_eq!(fs::read_to_string(&x).unwrap(), "theirs");
-    assert_eq!(names_in(&b), ["x (2).txt", "x.txt"]);
-    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
-    assert!(names_in(&a).is_empty(), "their file is not linked into the source");
-}
-
-#[test]
 fn a_replaced_file_that_cannot_take_its_name_back_is_kept_under_a_visible_name() {
     for moving in [false, true] {
         let t = tempfile::tempdir().unwrap();
@@ -1301,24 +1276,8 @@ fn a_replaced_file_that_cannot_take_its_name_back_is_kept_under_a_visible_name()
         assert_eq!(names_in(&b), ["x (2).txt", "x.txt"], "moving {moving}: no part stays");
         assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
         assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
-        assert_eq!(
-            fs::read_to_string(a.join("x.txt")).unwrap(),
-            "new",
-            "moving {moving}: the source keeps its name"
-        );
-        let stayed = match moving {
-            true => Stayed::Whole,
-            false => Stayed::Nothing,
-        };
-        assert_eq!(left.stayed, stayed, "moving {moving}");
-        if moving {
-            assert_eq!(left.named[0].why, Why::LinkedBack);
-            assert_eq!(
-                left.text("x.txt", true),
-                "x.txt was moved, but it also stays where it was. Both are the same file, so a \
-                 change to one shows in the other."
-            );
-        }
+        assert_eq!(names_in(&a).is_empty(), moving);
+        assert!(left.is_empty(), "moving {moving}");
     }
 }
 
@@ -1406,40 +1365,6 @@ fn a_plain_replace_whose_answer_and_next_looks_are_lost_keeps_the_original_under
 }
 
 #[test]
-fn a_failed_put_back_keeps_the_original_while_the_name_holds_what_looks_like_the_moved_file() {
-    let t = tempfile::tempdir().unwrap();
-    let (a, b) = (t.path().join("a"), t.path().join("b"));
-    let x = b.join("x.txt");
-    dead::hold("put back", &x);
-    let saver = {
-        let (b, x) = (b.clone(), x.clone());
-        std::thread::spawn(move || {
-            let saved = std::panic::catch_unwind(|| {
-                dead::reached_soon("put back", &x);
-                let mtime = fs::metadata(&x).unwrap().modified().unwrap();
-                let tmp = b.file("same.tmp", fs::read(&x).unwrap());
-                fs::File::options().write(true).open(&tmp).unwrap().set_modified(mtime).unwrap();
-                fs::rename(&tmp, &x).unwrap();
-            });
-            dead::let_go("put back", &x);
-            saved.unwrap();
-        })
-    };
-    let seams = || FAIL_PUT_BACK.set(true);
-    let r = plain_replace_left(t.path(), true, true, true, seams, || {});
-    saver.join().expect("the put back reached its rename");
-    let Ok((Swap::Displaced(n), left)) = r else {
-        panic!("{:?}", r.err());
-    };
-    assert_eq!(n, "x (2).txt");
-    assert_eq!(left.stayed, Stayed::Whole);
-    assert_eq!(left.named[0].why, Why::LinkedBack);
-    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
-    assert_eq!(fs::read_to_string(&x).unwrap(), "new");
-    assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
-}
-
-#[test]
 fn a_put_back_onto_a_name_another_client_freed_puts_the_original_there() {
     for moving in [false, true] {
         let t = tempfile::tempdir().unwrap();
@@ -1472,45 +1397,6 @@ fn a_put_back_onto_a_name_another_client_freed_puts_the_original_there() {
     }
 }
 
-#[test]
-fn a_moved_plain_replace_whose_landing_another_client_removed_before_the_give_up_is_reported_overtaken()
- {
-    let t = tempfile::tempdir().unwrap();
-    let (a, b) = (t.path().join("a"), t.path().join("b"));
-    let r = plain_replace(t.path(), true, true, true, || {
-        fs::remove_file(b.join("x.txt")).unwrap();
-    });
-    assert!(matches!(r, Ok(Swap::Overtaken)), "{:?}", r.err());
-    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
-    assert_eq!(names_in(&b), ["x.txt"]);
-    assert!(names_in(&a).is_empty());
-}
-
-#[test]
-fn a_moved_plain_replace_whose_source_name_another_file_took_before_the_link_back_is_reported_overtaken()
- {
-    let t = tempfile::tempdir().unwrap();
-    let (a, b) = (t.path().join("a"), t.path().join("b"));
-    let r = plain_replace_left(
-        t.path(),
-        true,
-        true,
-        true,
-        || {},
-        || {
-            fs::remove_file(b.join("x.txt")).unwrap();
-            a.file("x.txt", "theirs");
-        },
-    );
-    let Ok((Swap::Overtaken, left)) = r else {
-        panic!("{:?}", r.err());
-    };
-    assert_eq!(left.stayed, Stayed::Nothing, "their file is no link back");
-    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
-    assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "theirs");
-    assert_eq!(names_in(&b), ["x.txt"]);
-}
-
 /// What another client does while [`other_client`] holds the put back at a step.
 #[derive(Clone, Copy, Debug)]
 enum Other {
@@ -1518,8 +1404,6 @@ enum Other {
     Removes,
     /// Saves its own file over `b/x.txt` by a rename.
     Saves,
-    /// Puts its own file at the source name, `a/x.txt`.
-    TakesSource,
     /// Writes `b/x.txt` in place, keeping its inode.
     Edits,
     /// The put's rename onto `b/x.txt`, whose answer was lost, shows.
@@ -1535,7 +1419,6 @@ impl Other {
                 b.file("theirs.tmp", "theirs");
                 fs::rename(b.join("theirs.tmp"), b.join("x.txt")).unwrap();
             }
-            Other::TakesSource => fs::write(t.join("a/x.txt"), "theirs").unwrap(),
             Other::Edits => fs::write(b.join("x.txt"), "edited").unwrap(),
             Other::Lands => {
                 let mut copies = names_in(&b).into_iter().map(|n| b.join(n));
@@ -1616,97 +1499,16 @@ fn every_name(t: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// How a put was reported: "stopped", "replaced", "overtaken" or "displaced to NAME".
+/// How a put was reported: "stopped", "replaced" or "displaced to NAME".
 fn told(r: &Result<(Swap, LeftOut), PutError>) -> String {
     match r {
         Ok((Swap::Replaced, _)) => "replaced".into(),
-        Ok((Swap::Overtaken, _)) => "overtaken".into(),
         Ok((Swap::Displaced(n) | Swap::Numbered(n), _)) => {
             format!("displaced to {}", n.to_string_lossy())
         }
         Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted => "stopped".into(),
         Err(e) => format!("failed: {e:?}"),
     }
-}
-
-#[test]
-fn a_moved_plain_replace_whose_landing_another_client_removed_while_it_linked_back_puts_the_original_back()
- {
-    let t = tempfile::tempdir().unwrap();
-    let other = other_client(t.path(), &[("link back", Other::Removes)]);
-    let r = plain_replace(t.path(), true, true, true, || {});
-    other.join().expect("the put back reached its link");
-    assert!(matches!(r, Ok(Swap::Overtaken)), "{:?}", r.err());
-    let (a, b) = (t.path().join("a"), t.path().join("b"));
-    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
-    assert_eq!(names_in(&b), ["x.txt"]);
-    assert!(names_in(&a).is_empty());
-}
-
-#[test]
-fn a_replacing_move_another_client_removed_before_the_link_back_lands_overtaken() {
-    let t = tempfile::tempdir().unwrap();
-    let (a, b) = (t.path().join("a"), t.path().join("b"));
-    fs::create_dir_all(&a).unwrap();
-    fs::create_dir_all(&b).unwrap();
-    a.file("x.txt", "new");
-    b.file("x.txt", "old");
-    let dest = b.join("x.txt");
-    let replacing = yes(Seen::of(&dest));
-    let other = other_client(t.path(), &[("link back", Other::Removes)]);
-    let stop = std::sync::Arc::new(AtomicBool::new(false));
-    dead::hold("rename", &dest);
-    let run = {
-        let (a, b, stop) = (a.clone(), b.clone(), stop.clone());
-        std::thread::spawn(move || {
-            NO_EXCHANGE.with(|f| f.set(true));
-            let sc = |_: &str| None;
-            let landing = put_in_until(
-                &a.join("x.txt"),
-                "x.txt",
-                false,
-                None,
-                &b,
-                DropOp::Move,
-                &[],
-                &sc,
-                replacing.as_ref(),
-                None,
-                &stop,
-            );
-            landing.map(|l| (l.name, l.replaced, l.overtaken))
-        })
-    };
-    dead::reached_soon("rename", &dest);
-    stop.store(true, std::sync::atomic::Ordering::Relaxed);
-    dead::let_go("rename", &dest);
-    let landed = run.join().unwrap();
-    other.join().expect("the put back reached its link");
-    assert_eq!(
-        landed.as_ref().ok(),
-        Some(&("x.txt".into(), false, true)),
-        "landed as x.txt, overtaken: {:?}",
-        landed.as_ref().err()
-    );
-    assert_eq!(fs::read_to_string(&dest).unwrap(), "old");
-}
-
-#[test]
-fn a_moved_plain_replace_that_cannot_link_back_keeps_the_original_beside_its_landing() {
-    let t = tempfile::tempdir().unwrap();
-    let other = other_client(t.path(), &[("link back", Other::TakesSource)]);
-    let r = plain_replace_left(t.path(), true, true, true, || {}, || {});
-    other.join().expect("the put back reached its link");
-    let Ok((Swap::Displaced(n), left)) = r else {
-        panic!("{:?}", r.err());
-    };
-    assert_eq!(n, "x (2).txt");
-    assert_eq!(left.stayed, Stayed::Nothing, "their file is no link back");
-    let (a, b) = (t.path().join("a"), t.path().join("b"));
-    assert_eq!(names_in(&b), ["x (2).txt", "x.txt"]);
-    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
-    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
-    assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "theirs");
 }
 
 #[test]
@@ -1735,7 +1537,7 @@ fn a_plain_replace_whose_landing_another_client_replaced_before_the_put_back_sto
 #[derive(Clone, Copy, Debug)]
 enum Put {
     Copy,
-    /// A move on one drive, which links the moved file back to its source.
+    /// A move on one drive, which gives the file a second name first.
     Move,
     /// A move to another drive, which copies and removes the source once the put is not stopped.
     Far,
@@ -1770,38 +1572,15 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
     const BACK: &[(&str, &str)] = &[("a/x.txt", "new"), ("b/x.txt", "old")];
     const BESIDE: &[(&str, &str)] =
         &[("a/x.txt", "new"), ("b/x (2).txt", "old"), ("b/x.txt", "theirs")];
+    const MOVED: &[(&str, &str)] = &[("b/x (2).txt", "old"), ("b/x.txt", "new")];
     const EDITED: &[(&str, &str)] = &[("b/x (2).txt", "old"), ("b/x.txt", "edited")];
     const EDITED_COPY: &[(&str, &str)] =
         &[("a/x.txt", "new"), ("b/x (2).txt", "old"), ("b/x.txt", "edited")];
+    const EDITED_BOTH: &[(&str, &str)] =
+        &[("a/x.txt", "edited"), ("b/x (2).txt", "old"), ("b/x.txt", "edited")];
     // The put, how the drive answers, what another client does at which step, the report, and
     // every name left.
     let mut rows: Vec<Row> = vec![
-        (
-            Move,
-            &[],
-            &[("link back", TakesSource)],
-            "displaced to x (2).txt",
-            &[("a/x.txt", "theirs"), ("b/x (2).txt", "old"), ("b/x.txt", "new")],
-        ),
-        // `dest` no longer holds the moved file, so the move is reported with nothing to undo.
-        (Move, &[], &[("link back", Removes)], "overtaken", &[("b/x.txt", "old")]),
-        // A share tells of a save on another computer once it is asked.
-        (Copy, &[], &[("ask", Saves)], "stopped", BESIDE),
-        (Move, &[], &[("ask", Saves)], "overtaken", &BESIDE[1..]),
-        (
-            Move,
-            &[],
-            &[("link back", Saves)],
-            "overtaken",
-            &[("b/x (2).txt", "old"), ("b/x.txt", "theirs")],
-        ),
-        (
-            Move,
-            &[],
-            &[("link back", Removes), ("take back", Saves)],
-            "overtaken",
-            &[("b/x (2).txt", "old"), ("b/x.txt", "theirs")],
-        ),
         (
             Copy,
             &[RenameBackFails],
@@ -1809,29 +1588,8 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
             "displaced to x (2).txt",
             &[("a/x.txt", "new"), ("b/x (2).txt", "old"), ("b/x.txt", "new")],
         ),
-        (
-            Move,
-            &[RenameBackFails],
-            &[],
-            "displaced to x (2).txt",
-            &[("a/x.txt", "new"), ("b/x (2).txt", "old"), ("b/x.txt", "new")],
-        ),
-        (
-            Far,
-            &[RenameBackFails],
-            &[],
-            "displaced to x (2).txt",
-            &[("b/x (2).txt", "old"), ("b/x.txt", "new")],
-        ),
-        (
-            Move,
-            &[RenameBackFails, LookFails],
-            &[("put back", Saves)],
-            "displaced to x (2).txt",
-            BESIDE,
-        ),
-        (Copy, &[RenameBackFails, LookFails], &[("put back", Saves)], "stopped", BESIDE),
-        (Far, &[RenameBackFails, LookFails], &[("put back", Saves)], "stopped", BESIDE),
+        (Move, &[RenameBackFails], &[], "displaced to x (2).txt", MOVED),
+        (Far, &[RenameBackFails], &[], "displaced to x (2).txt", MOVED),
         (Move, &[RenameBackFails], &[("put back", Edits)], "replaced", EDITED),
         (Copy, &[RenameBackFails], &[("put back", Edits)], "replaced", EDITED_COPY),
         (Far, &[RenameBackFails], &[("put back", Edits)], "replaced", EDITED),
@@ -1842,14 +1600,19 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
         [&[RenameBackFails, Fuse], &[RenameBackFails, Cifs], &[RenameBackFails, Reborn]];
     for drive in unsure {
         rows.extend::<[Row; 3]>([
-            (Move, drive, &[("put back", Edits)], "overtaken", EDITED),
+            // Its two names are of one file.
+            (Move, drive, &[("put back", Edits)], "stopped", EDITED_BOTH),
             (Copy, drive, &[("put back", Edits)], "stopped", EDITED_COPY),
             (Far, drive, &[("put back", Edits)], "stopped", EDITED_COPY),
         ]);
     }
     for put in [Copy, Move, Far] {
-        rows.extend::<[Row; 6]>([
+        rows.extend::<[Row; 9]>([
             (put, &[], &[], "stopped", BACK),
+            // A share tells of what another computer did once it is asked.
+            (put, &[], &[("ask", Saves)], "stopped", BESIDE),
+            (put, &[], &[("ask", Removes)], "stopped", BACK),
+            (put, &[RenameBackFails, LookFails], &[("put back", Saves)], "stopped", BESIDE),
             // The window `put_back` names: a save while the original is renamed back is replaced.
             (put, &[], &[("put back", Saves)], "stopped", BACK),
             (put, &[], &[("put back", Removes)], "stopped", BACK),
@@ -5901,10 +5664,84 @@ fn a_drive_of_no_known_type_swaps_nothing_and_a_move_to_a_fuse_drive_copies() {
     let (new, old) = (near.file("a.txt", "new"), far.file("a.txt", "old"));
     let swap = |over: &Path| super::exchange(&new, over).unwrap_err().raw_os_error();
     assert_eq!(swap(&near.path().join("gone/a.txt")), Some(libc::EINVAL));
+    let (from, there) = (fs::metadata(&new).unwrap(), fs::metadata(&old).unwrap());
     FS_TYPE.set(Some(crate::props::FUSE as u64));
-    let across = swap(&old);
+    let (expect, stop) = ((there.dev(), there.ino()), AtomicBool::new(false));
+    let moved = replace_file(&new, &old, &from, None, true, expect, &stop);
     FS_TYPE.set(None);
-    assert_eq!(across, Some(libc::EXDEV));
+    assert!(moved.is_ok_and(|(_, left)| left.is_empty()) && !new.exists());
+    assert_eq!(fs::read_to_string(old).unwrap(), "new");
+}
+
+#[test]
+fn a_move_that_takes_no_second_name_never_swaps_its_source_with_the_file_there() {
+    for gone in [false, true] {
+        let b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        let over = b.yes("a.txt", DropOp::Move);
+        let over = if gone { over.for_good() } else { over };
+        let src = b.p("src/a.txt");
+        let is_new = move || assert_eq!(fs::read_to_string(src).unwrap(), "new");
+        let looks = dead::during("exchange", &b.p("dest/a.txt"), is_new);
+        NO_LINK.set(true);
+        let landing = b.put_over("a.txt", DropOp::Move, &over, &AtomicBool::new(false));
+        NO_LINK.set(false);
+        looks.join().unwrap();
+        assert_eq!(landing.unwrap().over.gone, gone);
+        assert_eq!((b.read("src/a.txt"), b.read("dest/a.txt")), ("".into(), "new".into()));
+        assert_eq!(b.binned().len(), usize::from(!gone));
+    }
+}
+
+#[test]
+fn a_move_over_a_file_takes_what_is_written_to_its_source_and_leaves_another_file_there() {
+    for over_it in [false, true] {
+        let b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        let src = b.p("src/a.txt");
+        let write = move || {
+            let to = if over_it { src.with_file_name("tmp") } else { src.clone() };
+            fs::write(&to, "later").unwrap();
+            fs::rename(to, src).unwrap();
+        };
+        let wrote = dead::during("exchange", &b.p("dest/a.txt"), write);
+        let left = b.put("a.txt", DropOp::Move, &AtomicBool::new(false)).unwrap().left;
+        wrote.join().unwrap();
+        let (now, stays) = match over_it {
+            false => (("", "later"), None),
+            true => (("later", "new"), Some(&Why::Changed)),
+        };
+        assert_eq!((&*b.read("src/a.txt"), &*b.read("dest/a.txt")), now);
+        assert_eq!(left.named.first().map(|l| &l.why), stays);
+    }
+}
+
+#[test]
+fn a_move_out_of_a_read_only_folder_changes_nothing_or_tells_of_the_name_that_stays() {
+    let b = Binned::new();
+    b.write("src/a.txt", "new");
+    b.write("dest/a.txt", "old");
+    let src = b.p("src");
+    let lock = move || fs::set_permissions(&src, fs::Permissions::from_mode(0o555)).unwrap();
+    lock();
+    let before = b.tree();
+    let refused = b.put("a.txt", DropOp::Move, &AtomicBool::new(false)).unwrap_err().error;
+    assert_eq!(refused.to_string(), "Access is denied");
+    assert_eq!(b.tree(), before);
+
+    fs::set_permissions(b.p("src"), fs::Permissions::from_mode(0o755)).unwrap();
+    let locked = dead::during("exchange", &b.p("dest/a.txt"), lock);
+    let left = b.put("a.txt", DropOp::Move, &AtomicBool::new(false)).unwrap().left;
+    locked.join().unwrap();
+    fs::set_permissions(b.p("src"), fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        left.text("a.txt", true),
+        "a.txt was moved, but it also stays where it was. Both are the same file, so a change to \
+         one shows in the other."
+    );
+    assert_eq!((b.read("src/a.txt"), b.read("dest/a.txt")), ("new".into(), "new".into()));
 }
 
 #[test]
@@ -6095,8 +5932,8 @@ fn a_put_over_a_file_flushes_the_old_one_in_the_bin_and_then_the_new_one_where_i
 fn a_move_over_a_file_that_goes_for_good_has_the_new_name_on_the_disk_before_the_old_file_goes() {
     let landed = &["dest/a.txt", "dest", "", "src"][..];
     for (fs, swaps, order) in [
-        (0x4d44, true, &[landed, landed].concat()[..]),
-        // Its old file waits under another name, or it hides the new one.
+        // The old file waits under another name, or it hides the new one.
+        (0x4d44, true, &[&["dest/PART", "dest", ""], landed].concat()[..]),
         (0x2011_bab0, false, &[&["dest/PART", "dest", ""], landed].concat()),
         (0x7366_746e, false, landed),
         (0xef53, true, &[]),
@@ -6281,6 +6118,7 @@ fn a_name_always_holds_the_old_file_or_the_new_one() {
 
                 assert!(put(ends).is_err(), "{way} {op:?} {name}");
                 assert_eq!(b.read(&format!("dest/{file}")), "new", "{way} {op:?}");
+                assert_eq!(b.read(&format!("src/{file}")), "new", "{way} {op:?}");
                 // A later copy sweeps the folder.
                 b.write("src/later.txt", "later");
                 super::put_in(
@@ -6519,6 +6357,25 @@ fn a_put_that_ends_between_the_bin_and_its_name_loses_neither_file() {
         super::AFTER_BINNING.set(Some(taken));
         let landing = put();
         super::AFTER_BINNING.set(None);
+        for how in ["over it", "into it"].into_iter().filter(|_| gone) {
+            let b = Binned::new();
+            b.write("src/a.txt", "new");
+            b.write("dest/a.txt", "old");
+            // As if the save came right before the old file left its name.
+            let own = super::own_part().into_string().unwrap();
+            let second = own.replace(".part", " (2).part");
+            let part = b.p("dest").join(if op == DropOp::Move { own } else { second });
+            let saved = dead::during("rename", &part.clone(), move || {
+                let to = if how == "over it" { part.with_file_name("tmp") } else { part.clone() };
+                fs::write(&to, "saved").unwrap();
+                fs::rename(to, part).unwrap();
+            });
+            let over = b.yes("a.txt", op).for_good();
+            let landing = b.put_over("a.txt", op, &over, &AtomicBool::new(false)).unwrap();
+            saved.join().unwrap();
+            assert_eq!(names_in(&b.p("dest")), ["a (2).txt", "a.txt"], "{op:?} {how}");
+            assert_eq!((&*b.read("dest/a.txt"), landing.over.gone), ("saved", false));
+        }
         super::put::FS_TYPE.set(None);
         let landing = landing.unwrap();
         assert_eq!(landing.name, "a (2).txt", "{op:?}");
@@ -6677,4 +6534,46 @@ fn a_copy_out_of_a_folder_staged_beside_it_moves_the_bytes() {
         (fs::read_dir(&dest).unwrap().flatten()).map(|e| e.file_name()).collect();
     left.sort();
     assert_eq!(left, ["a.txt", "docs", "pics", "taken.txt"]);
+}
+
+#[test]
+fn a_moved_source_written_since_goes_only_with_the_number_of_its_second_name() {
+    for own in [true, false] {
+        let t = tempfile::tempdir().unwrap();
+        let src = t.file("a.txt", "new");
+        let from = fs::symlink_metadata(&src).unwrap();
+        fs::write(&src, "saved since").unwrap();
+        let number = if own { crate::undo::file_id(&src).unwrap() } else { (0, 0) };
+        let left = super::put::remove_moved(&src, Some(Ident::of(&from)), Some(number));
+        assert_eq!((left.is_empty(), src.exists()), (own, !own));
+    }
+}
+
+#[test]
+fn a_source_that_a_program_writes_on_still_gets_a_second_name() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, dest) = (t.file("src/a.txt", "new"), t.file("dest/a.txt", "old"));
+    let from = fs::symlink_metadata(&src).unwrap();
+    fs::write(&src, "new, and more").unwrap();
+    super::put::second_name(&src, &from, &dest).expect("a second name").give_up();
+}
+
+#[test]
+fn exfat_replaces_a_file_for_good_that_got_a_new_number_since_the_question() {
+    for op in [DropOp::Copy, DropOp::Move] {
+        let b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        let seen = Seen::of(&b.p("dest/a.txt")).unwrap().renumbered();
+        let over = Replacing { seen, ..Replacing::default() }.for_good();
+        FS_TYPE.set(Some(0x2011_bab0));
+        NO_EXCHANGE.set(true);
+        NO_LINK.set(true);
+        let put = b.put_over("a.txt", op, &over, &AtomicBool::new(false));
+        NO_LINK.set(false);
+        NO_EXCHANGE.set(false);
+        FS_TYPE.set(None);
+        assert!(put.is_ok(), "{op:?}");
+        assert_eq!(b.read("dest/a.txt"), "new", "{op:?}");
+    }
 }
