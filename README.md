@@ -32,8 +32,6 @@ Buttons had edges. Dialogs had OK, Cancel and Apply. Right-click opened a menu. 
 - **Modern Linux.** PipeWire, NetworkManager, BlueZ, UPower, systemd-logind and desktop portals. Runs GTK, Qt, Flatpak and X11 apps.
 - **About boxes.** Reports memory in kilobytes with thousands separators. You paid for all that RAM. You should get a long number.
 
-![About Reprise with 11,963,140 KB of memory](https://github.com/reprise-project/reprise-desktop/releases/download/screenshots/about.webp)
-
 Nothing installs, syncs or recommends itself without asking. There is no news feed in the Start menu.
 
 See [features](docs/features.md), [interfaces](docs/interfaces.md) and [programs](docs/programs.md).
