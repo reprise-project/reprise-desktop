@@ -263,7 +263,11 @@ impl Turn {
 pub(crate) fn turns(items: &[PutItem]) -> Vec<Turn> {
     let plain = |it: &PutItem| it.op != DropOp::Shortcut && !it.is_app;
     let says: Vec<Option<PathBuf>> = (items.iter())
-        .map(|it| plain(it).then(|| std::fs::read_link(&it.src).ok()).flatten())
+        .map(|it| {
+            #[cfg(test)]
+            crate::testfs::slow::crawl(&it.src);
+            (crate::progress::go_on() && plain(it)).then(|| std::fs::read_link(&it.src).ok())?
+        })
         .map(|says| says.filter(|s| s.is_relative()))
         .collect();
     let mut with: Vec<Option<(usize, PathBuf)>> = vec![None; items.len()];

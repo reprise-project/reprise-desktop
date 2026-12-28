@@ -370,7 +370,7 @@ impl PutJob {
             let mut folders: std::collections::HashMap<Option<&str>, Folder> = Default::default();
             let mut done = Totals::default();
             let mut wrote = false;
-            let turns = ops::links::turns(&items);
+            let turns = progress::metered(&m, || ops::links::turns(&items));
             let mut landed_as: std::collections::HashMap<usize, (OsString, _)> = Default::default();
             let needs_bins = |it: &PutItem| {
                 bins.is_some() && it.replace.is_some() || crate::trash::names_bin_entry(&it.src)
@@ -969,6 +969,22 @@ mod tests {
         );
         assert!(dest.join("a.txt").exists() && src.join("a.txt").exists());
         assert!(dest.join("b.txt").exists() && !src.join("b.txt").exists());
+    }
+
+    #[test]
+    fn the_look_for_links_steps_at_each_item() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        let names = ["a.txt", "b.txt", "c.txt"];
+        names.iter().for_each(|name| drop(src.file(name, "x")));
+        crate::testfs::slow::set(&src, Duration::ZERO);
+        let got = put(names.map(|name| item(src.join(name), DropOp::Copy)).into(), dest);
+        let stirs = crate::testfs::slow::clear(&src);
+        assert!(matches!(got.last(), Some(PutEvent::Finished)) && got.len() == 4, "{got:?}");
+        assert_eq!(stirs.len(), names.len());
+        assert!(crate::testfs::slow::each_stirred(&stirs), "{stirs:?}");
     }
 
     #[test]

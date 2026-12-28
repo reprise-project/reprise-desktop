@@ -686,6 +686,9 @@ fn walk_in(
     mount: &mut bool,
 ) -> Option<Totals> {
     use std::os::unix::fs::MetadataExt;
+    if m.cancelled() {
+        return None;
+    }
     let meta = if follow { std::fs::metadata(src) } else { std::fs::symlink_metadata(src) };
     let Ok(meta) = meta else {
         return Some(Totals::default());
@@ -700,9 +703,6 @@ fn walk_in(
     *mount |= parent_dev.is_some_and(|d| crate::ops::mount_root(meta.dev(), d));
     let mut sum = Totals::default();
     for entry in std::fs::read_dir(src).into_iter().flatten().flatten() {
-        if m.cancelled() {
-            return None;
-        }
         m.stir();
         sum = sum + walk_in(&entry.path(), false, Some(meta.dev()), m, mount)?;
     }
@@ -1045,7 +1045,7 @@ mod tests {
         assert_eq!(got, Totals { bytes: 1000, items: 3 });
         let cancelled = Meter::default();
         cancelled.cancel();
-        assert_eq!(walk(&d, true, &cancelled), None);
+        assert_eq!([&d, &d.join("a")].map(|p| walk(p, true, &cancelled)), [None; 2]);
     }
 
     #[test]

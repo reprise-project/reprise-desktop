@@ -1199,10 +1199,11 @@ impl Explorer {
         let (paths, into) = (paths.to_vec(), dir.to_path_buf());
         let apps_dirs = apps::default_dirs();
         let read = move || {
-            let puts: Vec<_> = paths
-                .into_iter()
+            // Looked for along the way: a slow server would answer a second pass as slowly.
+            let mut into_itself = None;
+            let puts: Vec<_> = (paths.into_iter().enumerate())
                 .take_while(|_| progress::go_on())
-                .map(|src| {
+                .map(|(i, src)| {
                     // A link put as a link is never read through (its target may be a dead mount),
                     // so any link counts as a folder and the tree refills either way.
                     let is_dir = match op {
@@ -1215,19 +1216,18 @@ impl Explorer {
                         .flatten();
                     let is_app = program.is_some();
                     let id = (program.as_deref()).and_then(|p| apps::program_id(&apps_dirs, p));
-                    CheckedPut {
-                        runs: op == DropOp::Shortcut
-                            && std::fs::metadata(&src)
-                                .is_ok_and(|m| reprisefs::program::is_program(&src, &m)),
-                        src: program.unwrap_or(src),
-                        is_dir,
-                        is_app,
-                        id,
+                    let runs = op == DropOp::Shortcut
+                        && std::fs::metadata(&src)
+                            .is_ok_and(|m| reprisefs::program::is_program(&src, &m));
+                    let src = program.unwrap_or(src);
+                    if into_itself.is_none()
+                        && reprisefs::ops::into_own_tree(&src, &into, op, is_app)
+                    {
+                        into_itself = Some(i);
                     }
+                    CheckedPut { runs, src, is_dir, is_app, id }
                 })
                 .collect();
-            let into_itself = (puts.iter())
-                .position(|p| reprisefs::ops::into_own_tree(&p.src, &into, op, p.is_app));
             let clashes =
                 replace::clashes(puts.iter().map(|p| (p.src.as_path(), op, p.is_app)), &into);
             let sources = puts.iter().map(|p| (p.src.as_path(), op));
