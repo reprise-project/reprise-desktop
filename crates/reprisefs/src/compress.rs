@@ -1,6 +1,6 @@
 //! Compressing items into a zip with `bsdtar`. The zip is written under a temp name beside it and
-//! renamed once whole, so a cancelled or failed run leaves no half zip, and the next run removes
-//! the one that a killed run left ([`clear_left`]).
+//! renamed once whole, so a cancelled or failed run leaves no half zip, unless its drive was
+//! unplugged, and the next run removes the one that a killed run left ([`clear_left`]).
 
 use crate::archive::{Scratch, Store, excluding};
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure};
@@ -283,11 +283,10 @@ fn zip(
     m.add_totals(total);
     m.set_phase(Phase::Copying);
     clear_left(folder);
+    let mount = ops::mounted(folder);
     let (file, tmp) = ops::create_temp_ending(&c.zip, None, TEMP_SUFFIX).map_err(io_err)?;
     let undo = |e: Failure| {
-        if let Err(err) = std::fs::remove_file(&tmp) {
-            log::warn!("reprisefs: cannot remove {}: {err}", tmp.display());
-        }
+        ops::remove_made(&tmp, mount.as_deref());
         e
     };
     let mut argv = compress_argv(&zipped, &tmp);
@@ -323,9 +322,12 @@ fn zip(
     Ok((Some(made), left))
 }
 
-/// Deletes for good the half zips that killed runs left in `folder`. One that stays is no reason to
-/// stop this run.
+/// Deletes for good the half zips that killed runs left in `folder`, but on a drive without a
+/// journal. One that stays is no reason to stop this run.
 fn clear_left(folder: &Path) {
+    if ops::unjournalled(folder) {
+        return;
+    }
     let wants = |of: &str| of.ends_with(".zip");
     for left in ops::left_temps(folder, TEMP_SUFFIX, wants, LEFT_AFTER).filter(|l| l.is_there()) {
         let shown = left.path.display();
@@ -956,12 +958,54 @@ pub(crate) mod tests {
         events(&c, &Meter::default(), None);
         ops::EUID.set(None);
         assert!(gone.exists(), "another person's");
+        ops::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+        events(&c, &Meter::default(), None);
+        ops::FS_TYPE.set(None);
+        assert!(gone.exists(), "on a drive without a journal");
 
         let got = events(&c, &Meter::default(), None);
         assert!(matches!(&got[0], ArchiveEvent::Landed { .. }), "{got:?}");
         assert!(!gone.exists());
         for path in stay {
             assert!(path.symlink_metadata().is_ok(), "{} stays", path.display());
+        }
+    }
+
+    #[test]
+    fn a_half_zip_stays_and_is_named_once_its_drive_without_a_journal_was_unplugged() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let stick = crate::testfs::stick();
+        let t = tempfile::tempdir().unwrap();
+        let c = Compress { paths: vec![t.file("a.txt", "a")], zip: stick.join("a.zip") };
+        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
+        for (fs, replug) in [(fat, true), (fat, false), (None, true)] {
+            crate::testfs::sh("rm -rf /run/stick/.a*");
+            let (at, plug) = (stick.display(), crate::testfs::PLUG_IN);
+            let then = if replug { format!("umount -l {at}; {plug}") } else { String::new() };
+            let (_bin, path) =
+                fake_bsdtar(&format!("{TARGET}\necho half > \"$f\"\n{then}\nexit 1"));
+            let c = c.clone();
+            ops::FS_TYPE.set(fs);
+            let body = move |m: &Meter, send: &dyn Fn(ArchiveEvent) -> bool| {
+                run(&c, m, Some(&path), send);
+            };
+            let mut job = ArchiveJob::on_thread("compress", Arc::default(), || {}, body);
+            ops::FS_TYPE.set(None);
+            let mut got = Vec::new();
+            until("the job ends", || {
+                got.extend(job.poll());
+                matches!(got.last(), Some(ArchiveEvent::Finished))
+            });
+            assert!(matches!(got[0], ArchiveEvent::Failed { .. }), "{got:?}");
+            let named = got.into_iter().find_map(|ev| match ev {
+                ArchiveEvent::Unfinished { paths } => Some(paths),
+                _ => None,
+            });
+            let left: Vec<_> = names_in(&stick).iter().map(|name| stick.join(name)).collect();
+            assert_eq!(left.is_empty(), fs.is_none() || !replug, "{fs:?} {replug}");
+            assert_eq!(named.unwrap_or_default(), left, "{fs:?} {replug}");
         }
     }
 
