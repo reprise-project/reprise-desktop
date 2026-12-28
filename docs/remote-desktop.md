@@ -57,6 +57,8 @@ A client logs in with TLS or NLA (Network Level Authentication). With TLS it sen
 
 When a client offers both, Reprise picks NLA if you have a Remote Desktop password, else TLS. In `xfreerdp3`, `/sec:nla` and `/sec:tls` force one.
 
+`mstsc` first sends only nine characters of the name you typed, `HOST\` included. If they fit another user who has a Remote Desktop password, you are offered NLA without having one. Leave out `HOST\`, or set a Remote Desktop password.
+
 ## What works on the client
 
 ### Screens and display
