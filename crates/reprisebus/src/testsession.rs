@@ -72,7 +72,8 @@ fn fixture_theme(theme: &Path) {
     }
 }
 
-const DROPPED: [&str; 9] = [
+const DROPPED: [&str; 10] = [
+    "XDG_CURRENT_DESKTOP",
     "REPRISE_CONFIG",
     "REPRISE_LOOK",
     "XCURSOR_PATH",
