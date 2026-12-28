@@ -460,8 +460,9 @@ impl SettingsApp {
                 let mut r = self.display_tick(&mut ctx.heads);
                 r.changed.extend(self.saver_tick(ctx));
                 if self.sheet.ticking() {
-                    r.redraw |=
-                        self.sheet.tick(std::time::Instant::now()) == propsheet::Event::Redraw;
+                    let px = self.sheet.open().units().px(ctx.base_px());
+                    let ev = self.sheet.tick(std::time::Instant::now(), &ctx.text, px);
+                    r.redraw |= ev == propsheet::Event::Redraw;
                     r.tick = true;
                 }
                 r.and(self.list_tick(ctx))

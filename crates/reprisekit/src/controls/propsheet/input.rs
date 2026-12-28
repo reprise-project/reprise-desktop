@@ -886,10 +886,10 @@ impl PropSheet {
             || matches!(&self.nav, Nav::List(list) if list.bar.ticking())
     }
 
-    /// A host tick at `now`: a held arrow steps once it repeats, while the pointer is on it.
-    pub fn tick(&mut self, now: std::time::Instant) -> Event {
+    /// [`Form::tick`] for the sheet: its own held arrows step too, while the pointer is on them.
+    pub fn tick(&mut self, now: std::time::Instant, text: &TextRenderer, px: u32) -> Event {
         let by = self.scroll.tick(&self.view_frame(), now);
-        let page = self.moved(by) | (self.open_mut().tick(now) == form::Event::Redraw);
+        let page = self.moved(by) | (self.open_mut().tick(now, text, px) == form::Event::Redraw);
         if self.on_list(|list, lay| list.bar_tick(now, lay)) || page {
             Event::Redraw
         } else {

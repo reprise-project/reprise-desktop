@@ -316,8 +316,10 @@ impl State {
             let Some(i) = state.dialog_index(id) else {
                 return TimeoutAction::Drop;
             };
-            let d = &mut state.dialogs.views[i].dialog;
-            let moved = d.tick(std::time::Instant::now());
+            let px = state.top_dialog_px();
+            let State { dialogs, text, .. } = &mut *state;
+            let d = &mut dialogs.views[i].dialog;
+            let moved = d.tick(std::time::Instant::now(), text, px);
             let ticking = d.ticking();
             if moved {
                 state.redraw_dialog(i);

@@ -151,7 +151,8 @@ fn a_memo_at_scale_two_lines_its_selection_and_clicks_up_with_its_text() {
 #[test]
 fn a_memo_takes_the_mouse_as_a_line_of_text_does() {
     let t = tr();
-    let text: Vec<String> = (0..12).map(|k| format!("line {k}")).collect();
+    let mut text: Vec<String> = (0..12).map(|k| format!("line {k}")).collect();
+    text[1] = "a long line ".repeat(20);
     let r = Rect::new(0, 0, 200, 80);
     let mut memo = Memo::new(&text.join("\n"), true);
     memo.edit.set_read_only(true);
@@ -163,6 +164,11 @@ fn a_memo_takes_the_mouse_as_a_line_of_text_does() {
             _ => unreachable!(),
         }
     };
+    let left = |f: &Form| match &f.items[0].control {
+        Control::Memo(m) => m.view.get().left,
+        _ => unreachable!(),
+    };
+    let now = std::time::Instant::now();
     let at = |time| crate::pointer::Click { x: 20, y: 8, time, double_ms: 500 };
     let from = f.hit(3, 8, &t, PX);
     f.press(from, at(0), false);
@@ -170,10 +176,30 @@ fn a_memo_takes_the_mouse_as_a_line_of_text_does() {
     assert_eq!(state(&f), ("line 0".into(), 0), "past the right edge");
     f.motion(3, 8 + LINE_H, f.hit(3, 8 + LINE_H, &t, PX));
     assert_eq!(state(&f), ("line 0\n".into(), 0));
+    assert!(!f.ticking());
     f.motion(3, 300, f.hit(3, 300, &t, PX));
-    assert_eq!(state(&f).1, 1, "past the bottom it scrolls a line");
+    let (to_bottom, top) = state(&f);
+    assert!(top == 0 && f.ticking(), "at rest past the bottom");
+    for lines in 1..=2 {
+        assert_eq!(f.tick(now, &t, PX), Event::Redraw);
+        let (selected, top) = state(&f);
+        assert_eq!((selected.lines().count(), top), (to_bottom.lines().count() + lines, lines));
+    }
     f.motion(3, -300, f.hit(3, -300, &t, PX));
+    for _ in 0..2 {
+        assert_eq!(f.tick(now, &t, PX), Event::Redraw);
+    }
     assert_eq!(state(&f), (String::new(), 0));
+    f.motion(500, 8 + LINE_H, f.hit(500, 8 + LINE_H, &t, PX));
+    let (short, _) = state(&f);
+    let was = left(&f);
+    assert_eq!(f.tick(now, &t, PX), Event::Redraw);
+    assert!(state(&f).0.len() > short.len() && left(&f) > was, "past the right edge");
+    f.release();
+    assert!(!f.ticking());
+    f.wheel(from, -9);
+    f.click(from);
+    state(&f);
     f.release();
     assert_eq!(f.motion(3, 40, f.hit(3, 40, &t, PX)), Event::None, "let go");
 

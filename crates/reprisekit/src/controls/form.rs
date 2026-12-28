@@ -699,6 +699,19 @@ impl Form {
         self.rendered.orbs.get()
     }
 
+    /// What a memo in `r` is hit with; `text` is the form's own font.
+    fn memo_at_1x(
+        &self,
+        memo: &Memo,
+        r: Rect,
+        text: &crate::text::TextRenderer,
+        px: u32,
+    ) -> (multiedit::Metrics, multiedit::Layout, multiedit::View) {
+        let m = memo.metrics(px, &self.controls(), self.units());
+        let lay = multiedit::layout(text, &m, &memo.edit, r, 1);
+        (m, lay, self.memo_view_1x(memo))
+    }
+
     /// A memo keeps its horizontal scroll in the device px of the last draw.
     fn memo_view_1x(&self, memo: &Memo) -> multiedit::View {
         let v = memo.view.get();
