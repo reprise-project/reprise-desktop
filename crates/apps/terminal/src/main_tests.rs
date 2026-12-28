@@ -1195,7 +1195,7 @@ fn middle_click_pastes_the_primary_selection() {
 }
 
 #[test]
-fn the_wheel_moves_the_scrollback() {
+fn the_wheel_and_shift_home_and_end_move_the_scrollback() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["sh", "-c", "seq 100; sleep 600"]);
     t.follow_scale(MAIN, 1, &mut ctx);
@@ -1212,6 +1212,10 @@ fn the_wheel_moves_the_scrollback() {
     assert_eq!(offset(&t), 3);
     pointer(&mut t, &mut ctx, PointerInput::Scroll { x, y, rows: 3 });
     assert_eq!(offset(&t), 0);
+    t.event(MAIN, key(0xff50, false, true), &mut ctx);
+    assert_eq!(row_text(&t, 0), "1", "Shift+Home");
+    t.event(MAIN, key(0xff57, false, true), &mut ctx);
+    assert_eq!(offset(&t), 0, "Shift+End");
     let px = t.px;
     ctx.ctrl_held = true;
     for (rows, size) in [(-3, px + 1), (-1, px + 1), (6, px - 1)] {
