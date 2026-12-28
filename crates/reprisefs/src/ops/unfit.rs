@@ -44,14 +44,17 @@ pub enum Picky {
     Lenient,
 }
 
-/// None when `dir` is on none of FAT, exFAT, NTFS (also through FUSE) and SMB. Asks the drive.
+/// None when `dir` is on none of FAT, exFAT, NTFS (also through FUSE) and SMB (also through gvfs).
+/// Asks the drive.
 pub fn picky(dir: &Path) -> Option<Picky> {
     let t = super::put::fs_type(dir)?;
     if FATS.contains(&t) {
         return Some(Picky::Strict);
     }
-    let lenient =
-        SERVED.contains(&t) || FIXED_MODES.iter().any(|&f| f as u64 == t) || fuse_block(dir);
+    let lenient = SERVED.contains(&t)
+        || FIXED_MODES.iter().any(|&f| f as u64 == t)
+        || fuse_block(dir)
+        || crate::netshare::address_of(dir).is_some_and(|uri| uri.starts_with("smb:"));
     lenient.then_some(Picky::Lenient)
 }
 
@@ -190,5 +193,13 @@ mod tests {
         assert_eq!(ntfs.map(how), [Some(Picky::Lenient); 2]);
         assert_eq!(SERVED.map(how), [Some(Picky::Lenient); 2]);
         assert_eq!(how(0xef53), None, "ext4");
+        let gvfs = |mount: &str| {
+            FS_TYPE.set(Some(FUSE as u64));
+            let how = picky(&Path::new("/run/user/1000/gvfs").join(mount).join("Letters"));
+            FS_TYPE.set(None);
+            how
+        };
+        assert_eq!(gvfs("smb-share:server=nas,share=public"), Some(Picky::Lenient));
+        assert_eq!(gvfs("sftp:host=nas"), None);
     }
 }
