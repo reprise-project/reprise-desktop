@@ -2469,7 +2469,6 @@ fn a_host_given_its_owners_pins_reads_and_edits_through_them() {
 /// A dialog on `t` with a name typed, whose last tile pins a folder of a share that is not
 /// connected.
 fn pinned_share(t: &Path) -> Program {
-    connect_shares(|_, _| Err(String::new()));
     let file = t.join("gtk-3.0/bookmarks");
     let pin = reprisefs::pins::Target::Uri("smb://nas/public/Letters".into());
     reprisefs::pins::edit_at(&file, |b| b.pin(&pin)).unwrap();

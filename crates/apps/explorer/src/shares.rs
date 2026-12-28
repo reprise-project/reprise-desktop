@@ -250,7 +250,9 @@ impl Explorer {
         let (poster, rx) = repriseapp::Poster::channel(ctx.wake.clone());
         // A test presses Connect without running gio.
         let conn = (!cfg!(test)).then(|| {
-            mount::connect(addr.clone(), crate::gio_mount::start, move |step| poster.post(step))
+            mount::connect(addr.clone(), repriseapp::gio_mount::start, move |step| {
+                poster.post(step)
+            })
         });
         self.connection =
             Some(Connection { conn, steps: rx, addr, then: b.then, connect: None, look: None });

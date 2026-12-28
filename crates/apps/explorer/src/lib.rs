@@ -29,7 +29,6 @@ mod filemanager;
 mod fileops;
 mod folder_opts;
 mod foldertree;
-pub mod gio_mount;
 mod groups;
 #[cfg(test)]
 mod i18n_tests;

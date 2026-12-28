@@ -106,7 +106,7 @@ Reprise cannot place a program that has exited, one in a pid namespace of its ow
 
 `[clipboard] history` stores the last 25 copies in memory only until session exit. Copies marked with `x-kde-passwordManagerHint` (password managers, `wl-copy --sensitive`, private browsing) are excluded and cleared when their app exits, unless the mark's value is `public`: an empty or unknown value counts as secret. Nothing is recorded while locked.
 
-No program can read the history directly. Compositor memory is not locked against swap or core dumps, nor is that of the other programs that take a password: `reprise-rdp`, `reprise-drives`, Explorer, Document Viewer, Network Connections and any program whose Open or Save box connects to a network share.
+No program can read the history directly. Compositor memory is not locked against swap or core dumps, nor is that of the other programs that take a password: `reprise-rdp`, `reprise-drives`, `reprise-portal`, Explorer, Document Viewer, Network Connections and any program whose Open or Save box connects to a network share.
 
 A crash leaves no core dump, and so no backtrace in `coredumpctl`, of the password check behind the lock screen and Remote Desktop, `reprise-polkit`, `reprise-netagent`, User Accounts, `reprise-login` and `reprise-login-rdp`. Accepted: a `core` line in `limits.conf` can bring the dump back.
 
@@ -469,6 +469,8 @@ While a prompt of another program has the keyboard, no other program's menu take
 - An app holds at most 32 requests to keep the computer awake or the session open, all apps together 256. A program without an app ID holds that many per connection.
 
 A program's box closes when the program leaves the bus. The Open With chooser and the box for a file no program opens stay, because their answer goes elsewhere. Each app keeps one of them, which counts toward the 8 but not the 2, and programs without an app ID share one. A newer one replaces it and counts as a closed request.
+
+The file chooser can ask for the password of a network share. When the program withdraws its request, exits or crashes while you type it, the rest of your keys go nowhere until you click or use a shortcut.
 
 **Screen sharing and remote control** (ScreenCast, RemoteDesktop). Each asks apart. Remember saves a permission that works only for the app ID it was given to. Remote control without Remember asks every time.
 

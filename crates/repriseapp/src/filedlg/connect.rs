@@ -4,7 +4,6 @@
 use std::sync::OnceLock;
 use std::sync::mpsc::Receiver;
 
-use reprisefs::netshare::Address;
 use reprisefs::netshare::mount::{self, Answer, Connecting, Failed};
 use reprisefs::places::DialogPlace;
 use reprisekit::controls::filedlg::FileDlg;
@@ -19,15 +18,8 @@ use crate::{Child, Ctx, Event, Reply};
 
 static MOUNT: OnceLock<mount::Start> = OnceLock::new();
 
-/// Without it the pin of a share that is not connected is grey, as in the portal: the program that
-/// asked for that dialog could close it under a half typed password, and get the rest of the keys.
-pub fn connect_shares(start: mount::Start) {
+pub fn connect_shares_for_tests(start: mount::Start) {
     MOUNT.get_or_init(|| start);
-}
-
-/// The share that a click on tile `p` connects.
-pub(super) fn connects_to(p: &DialogPlace) -> Option<(Address, mount::Start)> {
-    Some((p.unconnected()?, *MOUNT.get()?))
 }
 
 /// Dropping it ends the connection.
@@ -52,7 +44,7 @@ impl Host {
     /// Connects to the share that tile `i` pins a folder of.
     pub(super) fn connect(&mut self, dlg: &mut FileDlg, i: usize) -> Step {
         let tiles = self.tiles();
-        let Some((addr, start)) = tiles.get(i).and_then(connects_to) else {
+        let Some(addr) = tiles.get(i).and_then(DialogPlace::unconnected) else {
             return Step::None;
         };
         // The press lit the pin, whose folder is not the one shown yet.
@@ -62,8 +54,10 @@ impl Host {
             .buttons(vec![reprisekit::kit_tr!("cancel")], 0);
         self.ask.ask(msg, Pending::new(nc::CONNECT_ICON, Then::Connect));
         let (poster, steps) = crate::Poster::channel(crate::waker());
-        let conn =
-            (!cfg!(test)).then(|| mount::connect(addr, start, move |step| poster.post(step)));
+        let conn = (!cfg!(test)).then(|| {
+            let start = *MOUNT.get_or_init(|| crate::gio_mount::start);
+            mount::connect(addr, start, move |step| poster.post(step))
+        });
         self.connection = Some(Connection { conn, steps, host, login: None });
         Step::Redraw
     }

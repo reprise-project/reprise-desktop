@@ -1,7 +1,6 @@
 //! The [`mount::Start`] of Explorer and the file dialogs: one GLib thread, started on first use,
 //! runs `g_file_mount_enclosing_volume` with a `GMountOperation` whose requests are posted as
-//! [`Event`]s and answered through [`Operation::reply`]. The only module that touches GLib, so
-//! only the programs' binary links it.
+//! [`Event`]s and answered through [`Operation::reply`]. The only module that touches GLib.
 
 use std::cell::Cell;
 use std::rc::Rc;

@@ -1,6 +1,6 @@
 //! Connecting to a server: a mount on a thread of its own whose password requests and questions are
 //! posted as [`Step`]s. A password kept in the Secret Service is tried before asking. The mount
-//! itself is the caller's [`Start`], so only the program that connects links GIO.
+//! itself is the caller's [`Start`], so this crate links no GIO.
 
 use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;

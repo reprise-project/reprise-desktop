@@ -558,7 +558,8 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_the_pin_of_a_share_that_is_not_connected_connects_nothing() {
+    fn a_click_on_the_pin_of_a_share_that_is_not_connected_connects_it_and_answers_nothing() {
+        repriseapp::filedlg::connect_shares_for_tests(|_, _| Err(String::new()));
         let dir = tmp();
         let file = dir.path().join("bookmarks");
         let share = reprisefs::pins::Target::Uri("smb://nas/public/Letters".into());
@@ -573,10 +574,9 @@ mod tests {
         let pin = pick.dlg.places().len() - 1;
         assert!(pick.dlg.places()[pin].pinned);
         for ev in click_on(&pick, filedlg::Hit::Places(pin), &ctx) {
-            pick.event(MAIN, ev, &mut ctx);
+            assert!(!pick.event(MAIN, ev, &mut ctx).quit);
         }
-        assert!(pick.host.asking().is_none(), "no box says that it connects");
-        assert!(!pick.dlg.places()[pin].enabled);
+        assert!(pick.host.asking().is_some(), "a box says that it connects");
     }
 
     #[test]

@@ -33,6 +33,7 @@ mod focusreport;
 pub mod fontdlg;
 pub mod formscroll;
 mod framecheck;
+pub mod gio_mount;
 mod grip;
 mod hands;
 mod hangup;

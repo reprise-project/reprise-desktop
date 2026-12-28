@@ -524,7 +524,7 @@ mod tests {
             fn reply(&self, _: mount::Reply) {}
             fn cancel(&self) {}
         }
-        filedlg::connect_shares(|_, post| {
+        filedlg::connect_shares_for_tests(|_, post| {
             post(mount::Event::Password(mount::Ask {
                 message: "Password required for share public on nas".into(),
                 user: "alice".into(),
