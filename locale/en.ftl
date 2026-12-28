@@ -566,6 +566,7 @@ capture-cannot-write = Cannot write in { $path }: { $error }
 
 ## Screen recording
 recording-saved = Screen recording saved
+recording-saved-silent = Screen recording saved, without sound
 recording-not-finished = Screen recording not finished
 recording-cut-short = It was stopped while it closed the file and may be incomplete.
 recording-failed = Screen recording failed

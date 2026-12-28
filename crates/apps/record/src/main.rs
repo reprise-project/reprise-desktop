@@ -23,7 +23,7 @@ use fallback::{Ask, Backends, Step};
 use ffmpeg::Packet;
 use movie::{CodeError, Coding, Movie};
 use pace::{Pace, Pacer, Want};
-use repriseconf::recording::{AudioCodec, CLOSING, Probed, REASON, RateMode, Recording};
+use repriseconf::recording::{AudioCodec, CLOSING, Probed, REASON, RateMode, Recording, SILENT};
 use repriseconf::remote::EncoderChoice;
 use reprisekit::tr;
 use reprisevideo::encode::probe::{self, Backend};
@@ -215,8 +215,10 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
     // From here on the recorder only finishes the file: the compositor waits while it works.
     drop((stream, cast));
     let closed = file.finish();
-    let heard = file.sound.as_ref().is_some_and(Sound::heard_microphone);
-    if args.microphone && !heard && file.microphone_stopped.is_none() {
+    if !file.heard(Source::Played) {
+        let _ = writeln!(std::io::stderr(), "{SILENT}");
+    }
+    if args.microphone && !file.heard(Source::Microphone) && file.microphone_stopped.is_none() {
         log::info!("the microphone sent no sound; the recording has what plays only");
     }
     let lost = (file.sound_stopped.take(), file.microphone_stopped.take());
@@ -596,6 +598,10 @@ impl<'a> File<'a> {
                 self.microphone_stopped = Some(tr!("microphone-stopped"));
             }
         }
+    }
+
+    fn heard(&self, source: Source) -> bool {
+        self.sound.as_ref().is_some_and(|s| s.heard(source))
     }
 
     fn hears(&self, source: Source) -> bool {
@@ -1805,6 +1811,7 @@ mod tests {
                 let (pictures, sound) = played(&path);
                 assert_eq!(pictures.first(), Some(&0), "{what}");
                 assert!(!heard || sound.last() >= Some(&(end as i64 - 100)), "{what}: {sound:?}");
+                assert_eq!(file.heard(Source::Played), heard, "{what}");
             }
         }
     }

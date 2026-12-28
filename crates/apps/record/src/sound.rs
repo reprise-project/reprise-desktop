@@ -269,8 +269,12 @@ impl Sound {
         self
     }
 
-    pub fn heard_microphone(&self) -> bool {
-        self.mic.as_ref().is_some_and(|m| m.pts.is_some())
+    pub fn heard(&self, source: Source) -> bool {
+        let lane = match source {
+            Source::Played => Some(&self.played),
+            Source::Microphone => self.mic.as_ref(),
+        };
+        lane.is_some_and(|l| l.pts.is_some())
     }
 
     pub fn encoder(&self) -> &ffmpeg::encoder::audio::Encoder {
@@ -634,7 +638,7 @@ mod tests {
         let got = decoded(&sound, &out);
         assert_eq!(got.len(), 96_000);
         assert!(got.iter().all(|&v| v == 1000), "what plays as it played");
-        assert!(!sound.heard_microphone());
+        assert!(!sound.heard(Source::Microphone));
     }
 
     #[test]

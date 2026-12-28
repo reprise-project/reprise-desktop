@@ -19,7 +19,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 pub(crate) use reprisebus::pidfd::signal;
-use repriseconf::recording::{CLOSING, REASON};
+use repriseconf::recording::{CLOSING, REASON, SILENT};
 use reprisekit::tr;
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::TimeoutAction;
@@ -198,6 +198,8 @@ enum Ended {
         status: Option<i32>,
         /// The recorder's own words for the person.
         reason: Option<String>,
+        /// The recorder said that its file has no sound ([`SILENT`]).
+        silent: bool,
         /// Killed while it finished the file.
         killed: bool,
         held: Held,
@@ -429,8 +431,8 @@ impl State {
             Ended::Exited { made, ok: true, .. } if screen_changed => {
                 stopped_early_notice(self, &made.path, &tr!("recording-screen-changed"))
             }
-            Ended::Exited { made, ok: true, .. } => {
-                saved_notice(self, &tr!("recording-saved"), &made.path, None)
+            Ended::Exited { made, ok: true, silent, .. } => {
+                saved_notice(self, &saved_title(silent), &made.path, None)
             }
             Ended::Exited { made, status: Some(STOPPED_UNSTARTED), .. } => {
                 log::info!("screen recording stopped before a picture was written");
@@ -445,9 +447,15 @@ impl State {
                     Some(&tr!("recording-cut-short")),
                 );
             }
-            Ended::Exited { made, status: Some(SAVED_WITH_NOTE), reason: Some(note), .. } => {
+            Ended::Exited {
+                made,
+                status: Some(SAVED_WITH_NOTE),
+                reason: Some(note),
+                silent,
+                ..
+            } => {
                 log::warn!("screen recording saved without all of its sound: {note}");
-                saved_notice(self, &tr!("recording-saved"), &made.path, Some(&note));
+                saved_notice(self, &saved_title(silent), &made.path, Some(&note));
             }
             Ended::Exited { made, status, reason, held: Held::Pictures, .. } => {
                 let why = failed_why(status, reason);
@@ -638,8 +646,8 @@ fn finish_cap(written: u64) -> Duration {
     Duration::from_secs(120 + 60 * (written >> 30))
 }
 
-/// Forward the recorder's stderr to the log until it exits, keeping its [`REASON`] and setting
-/// `closing` at [`CLOSING`]. Blocking.
+/// Forward the recorder's stderr to the log until it exits, keeping its [`REASON`] and whether it
+/// said [`SILENT`], and setting `closing` at [`CLOSING`]. Blocking.
 fn wait(
     mut child: std::process::Child,
     made: Made,
@@ -650,12 +658,14 @@ fn wait(
     let path = made.path.clone();
     let (tell, flushed) = mpsc::channel();
     reprisebus::thread::start("recording-flush", move || tell.send(flush_until(&ended, &path)));
-    let mut reason = None;
+    let (mut reason, mut silent) = (None, false);
     if let Some(err) = child.stderr.take() {
         for line in std::io::BufReader::new(err).lines().map_while(Result::ok) {
             let line = line.trim();
             if line == CLOSING {
                 closing.store(true, Ordering::SeqCst);
+            } else if line == SILENT {
+                silent = true;
             } else if !line.is_empty() {
                 log::info!("{PROGRAM}: {line}");
                 reason = line.strip_prefix(REASON).map(str::to_string).or(reason);
@@ -675,6 +685,7 @@ fn wait(
                 ok: status == Some(0),
                 status,
                 reason,
+                silent,
                 killed: killed.load(Ordering::SeqCst),
             }
         }
@@ -738,6 +749,13 @@ fn remove_later(state: &mut State, made: Made) {
         made.remove();
         Box::new(|_: &mut State| {})
     });
+}
+
+fn saved_title(silent: bool) -> String {
+    match silent {
+        true => tr!("recording-saved-silent"),
+        false => tr!("recording-saved"),
+    }
 }
 
 /// [`file_notice`] under `summary`, with a `note` below the file's name.
@@ -1039,13 +1057,13 @@ mod tests {
     }
 
     #[test]
-    fn a_recorder_that_says_it_closes_its_file_has_the_reason_it_marked_and_no_line_of_its_log() {
+    fn a_recorder_that_says_it_closes_its_file_has_what_it_marked_and_no_line_of_its_log() {
         let dir = crate::harness::scratch_dir("record-says");
         let file = std::fs::File::create(dir.join("a.mp4")).unwrap();
         let log = "[2026-12-26T15:28:07Z INFO  reprisevideo::encode::probe] H.264: 3 encoders";
-        for (said, why) in [
-            (format!("{log}\n{REASON}why\n{CLOSING}\n{log}"), Some("why")),
-            (format!("{CLOSING}\n{log}"), None),
+        for (said, why, without_sound) in [
+            (format!("{log}\n{REASON}why\n{CLOSING}\n{log}"), Some("why"), false),
+            (format!("{CLOSING}\n{SILENT}\n{log}"), None, true),
         ] {
             let child = std::process::Command::new("sh")
                 .args(["-c", "printf '%s\\n' \"$0\" >&2", &said])
@@ -1054,10 +1072,10 @@ mod tests {
                 .unwrap();
             let (killed, closing) = (AtomicBool::new(false), AtomicBool::new(false));
             let made = Made::of(&file, dir.join("a.mp4")).unwrap();
-            let Ended::Exited { reason, .. } = wait(child, made, &killed, &closing) else {
+            let Ended::Exited { reason, silent, .. } = wait(child, made, &killed, &closing) else {
                 panic!("it ran");
             };
-            assert_eq!(reason.as_deref(), why);
+            assert_eq!((reason.as_deref(), silent), (why, without_sound));
             assert!(closing.load(Ordering::SeqCst));
         }
     }
@@ -1097,6 +1115,7 @@ mod tests {
             ok: false,
             status: None,
             reason: None,
+            silent: false,
             killed: true,
             held: Held::Pictures,
         };
@@ -1122,6 +1141,7 @@ mod tests {
             ok: false,
             status: Some(STOPPED_UNSTARTED),
             reason: None,
+            silent: false,
             killed: false,
             held: Held::Nothing,
         };
@@ -1167,6 +1187,7 @@ mod tests {
                     ok: false,
                     status,
                     reason: reason.map(str::to_string),
+                    silent: false,
                     killed: by_us,
                     held,
                 };
@@ -1188,31 +1209,44 @@ mod tests {
     }
 
     #[test]
-    fn a_recording_whose_sound_or_microphone_stopped_is_saved_and_says_why() {
+    fn a_saved_recording_says_whether_it_has_sound_and_why_its_sound_or_microphone_stopped() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let dir = crate::harness::scratch_dir("record-sound");
         let path = dir.join("Screencast.mp4");
-        for note in [
-            "The sound stopped: The sink went away.",
-            "The microphone was disconnected; the rest of the recording has only what played.",
-            "No microphone was found.",
+        let (saved, without) = ("Screen recording saved", "Screen recording saved, without sound");
+        for (note, silent, title) in [
+            (None, false, saved),
+            (None, true, without),
+            (Some("The sound stopped: No sound output was found."), true, without),
+            (Some("The sound stopped: The sink went away."), false, saved),
+            (
+                Some(
+                    "The microphone was disconnected; the rest of the recording has only what \
+                     played.",
+                ),
+                false,
+                saved,
+            ),
+            (Some("No microphone was found."), false, saved),
         ] {
             let file = std::fs::File::create(&path).unwrap();
             let made = Made::of(&file, path.clone()).unwrap();
             let ended = Ended::Exited {
                 made,
-                ok: false,
-                status: Some(SAVED_WITH_NOTE),
-                reason: Some(note.into()),
+                ok: note.is_none(),
+                status: Some(note.map_or(0, |_| SAVED_WITH_NOTE)),
+                reason: note.map(str::to_string),
+                silent,
                 killed: false,
                 held: Held::Pictures,
             };
             h.state.recording_ended(None, ended);
             assert!(path.exists(), "kept");
             let n = &h.state.notify.log.get(crate::notifyview::last_own(&h.state)).unwrap().n;
-            assert_eq!(n.summary, "Screen recording saved");
-            assert_eq!(n.body, format!("Screencast.mp4\n{note}"));
+            assert_eq!(n.summary, title);
+            let body = note.map_or(String::new(), |note| format!("\n{note}"));
+            assert_eq!(n.body, format!("Screencast.mp4{body}"));
             assert!(n.actions.iter().any(|(key, _)| key == "folder"));
         }
     }
