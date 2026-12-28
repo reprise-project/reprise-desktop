@@ -249,13 +249,15 @@ impl Undoable {
         }
     }
 
-    /// The copies, shortcuts, extracted folders and new zips that Undo sends to the Recycle Bin;
-    /// none for an entry Undo names otherwise, such as a Restore that put a file back.
+    /// What is still there of what Undo sends to the Recycle Bin, not what it only moves back. One
+    /// whose drive has another number since is left out: Undo refuses it ([`same_item`]).
     pub fn landed_copies(&self) -> Vec<&Path> {
         fn copies<'a>(u: &'a Undoable, out: &mut Vec<&'a Path>) {
             match u {
-                Undoable::Landed(p, _, Label::Copy | Label::Extract | Label::Compress) => {
-                    out.push(p)
+                Undoable::Landed(p, l, Label::Copy | Label::Extract | Label::Compress) => {
+                    use std::os::unix::fs::MetadataExt;
+                    let there = |m: std::fs::Metadata| l.is_none_or(|l| l.id.0 == m.dev());
+                    out.extend(p.symlink_metadata().is_ok_and(there).then_some(p.as_path()))
                 }
                 Undoable::Batch(_, items) => items.iter().for_each(|i| copies(i, out)),
                 _ => {}
@@ -3331,6 +3333,8 @@ mod tests {
             u.push(Undoable::Landed(copy.clone(), landed(&copy), Label::Copy));
             crate::testfs::sh(&since.replace("$1", copy.to_str().unwrap()));
             fs::write(&copy, "copied").unwrap();
+            let asks = u.entries.last().unwrap().1.landed_copies().len();
+            assert_eq!(asks, usize::from(since != back), "{since}");
             assert_eq!(u.undo().unwrap().unwrap_err().to_string(), why);
             assert!(copy.exists());
         }
