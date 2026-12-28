@@ -134,6 +134,7 @@ pub enum Command {
     ContextMenu,
     About,
     SystemInformation,
+    UninstallPrograms,
     Settings,
     NewTab,
     NewWindow,
@@ -408,6 +409,10 @@ impl Explorer {
             Command::About => self.about_box(ctx),
             Command::SystemInformation => {
                 Reply { spawn: vec![vec!["reprise-about".into()]], ..Default::default() }
+            }
+            Command::UninstallPrograms => {
+                let argv = ["reprise-updates", "--uninstall"].map(std::ffi::OsStr::new);
+                crate::spawn_in(&argv, "reprise-uninstall")
             }
             Command::Settings => {
                 crate::spawn_in(&["reprise-settings".as_ref()], "reprise-settings")
