@@ -851,16 +851,20 @@ impl Drive {
         }
     }
 
-    /// The label or kind, then the mount point. A drive mounted where drives a user plugs in or
-    /// opens are mounted goes by the label or kind alone, as the mount point repeats it; a
-    /// [`Drive::twin`] adds its mount folder's name when that differs.
+    /// A root on a server is no share: Computer lists it with the disks.
+    pub fn is_share(&self) -> bool {
+        self.kind() == DriveKind::Network && self.mount != Path::new("/")
+    }
+
+    /// The label or kind, then the mount point unless it is a share's or, as it repeats the label,
+    /// a plugged-in drive's. A [`Drive::twin`] adds its mount folder's name when that differs.
     pub fn name(&self) -> String {
         let label = self.short_name();
         let folder = self.mount.file_name().unwrap_or_default().to_string_lossy();
         let mount = match (self.plugged(), self.twin) {
             (true, true) if folder != label => folder,
             (true, _) => return label,
-            (false, _) if self.fs == GVFS_FS => return label,
+            (false, _) if self.is_share() => return label,
             (false, _) => self.mount.to_string_lossy(),
         };
         tr!("places-drive-name", label = label, mount = mount.into_owned())
@@ -1088,8 +1092,20 @@ pub fn drives_from(
 ) -> Vec<Drive> {
     let mounts = mounts.as_ref();
     let mut seen = HashSet::new();
-    let mut out = Vec::new();
+    let mut out: Vec<Drive> = Vec::new();
     for (device_raw, mount_raw, fs) in mount_lines(mounts) {
+        if matches!(fs.as_str(), "cifs" | "smb3" | "nfs" | "nfs4") {
+            let (device, mount) = (mount_device(device_raw), mount_path(mount_raw));
+            // Walking into a share mounts the server's next export or a DFS link's target in it.
+            let inner = out.iter().any(|d| d.is_share() && mount.starts_with(&d.mount));
+            let container = CONTAINERS.iter().any(|dir| mount.starts_with(dir));
+            if mount != Path::new("/") && !inner && !container && seen.insert(device.clone()) {
+                // No `stat`: a server that is gone would hold the other drives.
+                let label = Some(share_label(&device));
+                out.push(Drive { mount, device, fs, label, ..Drive::default() });
+            }
+            continue;
+        }
         if !device_raw.starts_with(b"/dev/") {
             continue;
         }
@@ -1143,6 +1159,21 @@ pub fn drives_from(
     }
     mark_twins(&mut out);
     out
+}
+
+/// Docker, Podman and Kubernetes mount their containers' volumes here, MicroK8s in the second.
+const CONTAINERS: [&str; 2] = ["/var/lib", "/var/snap"];
+
+/// A share by its last folder and server, as gvfs names one: `//nas/public` and `nas:/srv/public`.
+fn share_label(device: &str) -> String {
+    let (host, path) = match device.strip_prefix("//") {
+        Some(unc) => unc.split_once('/').unwrap_or((unc, "")),
+        None => device.split_once(":/").unwrap_or((device, "")),
+    };
+    match path.rsplit('/').find(|folder| !folder.is_empty()) {
+        Some(name) => tr!("share-on-host", name = name, host = host),
+        None => host.to_string(),
+    }
 }
 
 /// The last device and file system `mounts` gives `/`: the initramfs writes a `rootfs` line that the real root mounts over.
@@ -1616,6 +1647,34 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         let ds = drives_from(mounts, &|d| d == "sdb1", &|_| None, &|_| Space::default());
         let listed: Vec<_> = ds.iter().map(|d| (d.mount.as_path(), d.removable)).collect();
         assert_eq!(listed, [(Path::new("/"), false), (Path::new("/run/media/u/WIN"), true)]);
+    }
+
+    #[test]
+    fn drives_from_lists_the_shares_the_system_mounted_and_asks_no_server() {
+        let mounts = "/dev/sda1 / ext4 rw 0 0\n\
+             systemd-1 /mnt/office autofs rw 0 0\n\
+             //nas/public\\040files /mnt/office cifs rw 0 0\n\
+             //nas/public\\040files /srv/again cifs rw 0 0\n\
+             srv:/ /mnt/all nfs4 rw 0 0\n\
+             srv:/photos /mnt/all/photos nfs4 rw 0 0\n\
+             [fe80::1]:/srv/docs/ /media/docs nfs rw 0 0\n\
+             srv:/volume /var/lib/docker/volumes/v/_data nfs4 rw 0 0\n\
+             ann@srv:/ /home/u/srv fuse.sshfs rw 0 0\n";
+        let ds = drives_from(mounts, &|_| false, &|_| None, &|mount| {
+            assert_eq!(mount, Path::new("/"), "a server is asked");
+            Space::default()
+        });
+        let shown: Vec<_> = ds.iter().map(|d| (d.name(), d.mount.to_str().unwrap())).collect();
+        let shown: Vec<_> = shown.iter().map(|(name, mount)| (name.as_str(), *mount)).collect();
+        assert_eq!(
+            shown,
+            [
+                ("Local Disk (/)", "/"),
+                ("public files on nas", "/mnt/office"),
+                ("srv", "/mnt/all"),
+                ("docs on [fe80::1]", "/media/docs"),
+            ]
+        );
     }
 
     #[test]

@@ -1304,8 +1304,10 @@ fn build_computer(
         items.extend(opened.iter().map(opened_row));
     }
 
+    let (mounted_shares, disks): (Vec<&Drive>, Vec<&Drive>) =
+        drives.iter().partition(|d| d.is_share());
     let (hard, removable): (Vec<&Drive>, Vec<&Drive>) =
-        drives.iter().partition(|d| d.kind().fixed());
+        disks.into_iter().partition(|d| d.kind().fixed());
     if !hard.is_empty() {
         groups.push((tr!("place-build-computer-hard-disk-drives"), items.len()));
         items.extend(hard.into_iter().map(drive_item));
@@ -1332,11 +1334,12 @@ fn build_computer(
         }));
     }
     let shares: Vec<&Share> = shares.iter().filter(|s| !s.is_portable()).collect();
-    if !shares.is_empty() {
+    if !shares.is_empty() || !mounted_shares.is_empty() {
         groups.push((tr!("place-build-computer-network-locations"), items.len()));
         items.extend(
             (shares.iter()).map(|s| remote_item(&s.name, s.path.clone(), DriveKind::Network)),
         );
+        items.extend(mounted_shares.into_iter().map(drive_item));
     }
 
     Listed { items, groups, ..Listed::default() }
@@ -1790,6 +1793,7 @@ mod tests {
     #[test]
     fn build_computer_orders_documents_then_hard_disks_then_removable() {
         let mounts = "/dev/sda2 / ext4 rw 0 0\n\
+             //nas/office /mnt/office cifs rw 0 0\n\
              /dev/sr0 /run/media/u/DVD iso9660 ro 0 0\n\
              tmpfs /tmp tmpfs rw 0 0\n";
         let labels = |d: &str| (d == "/dev/sr0").then(|| "MYDVD".to_string());
@@ -1825,6 +1829,7 @@ mod tests {
         assert_eq!(listed.items[1].kind, "Local Disk");
         assert_eq!(listed.items[2].name, "MYDVD");
         assert_eq!(listed.items[2].kind, "CD Drive");
+        assert_eq!(listed.items[4].name, "office on nas");
         assert_eq!(listed.items[0].drive, None);
         assert_eq!(listed.items[2].drive, Some(DriveKind::Optical));
     }
