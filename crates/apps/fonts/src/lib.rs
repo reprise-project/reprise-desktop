@@ -8,6 +8,7 @@ mod install;
 
 use install::user_dir;
 use repriseapp::asks::{Answer, Asks};
+use repriseapp::filedlg::RESOLVE_WAIT;
 use repriseapp::listjob::Job;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
@@ -20,11 +21,15 @@ use reprisekit::text::TextRenderer;
 use reprisekit::text::fontfile::{self, FaceNames};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 reprisekit::strings!("fonts");
 
-/// How an Install, with the copy it made, or a Remove, with the installed files it took, ended.
+/// How the file's read, an Install, with the copy it made, or a Remove, with the installed files it
+/// took, ended.
 enum Done {
+    /// Empty for a file that is no font.
+    Read(std::io::Result<Vec<FaceNames>>),
     Installed(Result<PathBuf, String>),
     Removed(Result<Vec<PathBuf>, String>),
 }
@@ -49,21 +54,26 @@ struct Viewer {
 }
 
 impl Viewer {
+    /// Past [`RESOLVE_WAIT`] the window says that the file does not answer, until it does.
     fn new(path: PathBuf) -> Viewer {
-        let faces = fontfile::faces(&path).unwrap_or_default();
+        let file = path.clone();
+        let read = Job::spawn(Some(&repriseapp::waker()), move || {
+            let opened = std::fs::File::open(&file);
+            Done::Read(opened.map(|_| fontfile::faces(&file).unwrap_or_default()))
+        });
         let mut v = Viewer {
             path,
-            faces,
+            faces: Vec::new(),
             picked: 0,
-            install: Install::No,
+            install: Install::Failed(reprisefs::deadline::not_responding(false, false)),
             sample: None,
             form: None,
             added: None,
             removed: Vec::new(),
             asks: Asks::default(),
-            job: None,
+            job: Some(read),
         };
-        v.pick(0);
+        v.landed(RESOLVE_WAIT);
         v
     }
 
@@ -180,12 +190,18 @@ impl Viewer {
         }
     }
 
-    fn landed(&mut self) -> Reply {
-        let Some(done) = self.job.as_ref().and_then(Job::take) else {
+    fn landed(&mut self, wait: Duration) -> Reply {
+        let Some(done) = self.job.as_ref().and_then(|job| job.wait(wait)) else {
             return Reply::none();
         };
         self.job = None;
         self.install = match done {
+            Done::Read(Ok(faces)) => {
+                (self.faces, self.install, self.form) = (faces, Install::No, None);
+                self.pick(0);
+                return Reply::redraw();
+            }
+            Done::Read(Err(e)) => Install::Failed(reprisekit::ioerr::why_ended(&e)),
             Done::Installed(Ok(at)) => {
                 self.removed.retain(|f| *f != at);
                 self.added = Some(at);
@@ -228,7 +244,7 @@ impl Viewer {
     fn dispatch(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         match ev {
             Event::CloseRequest => Reply::quit(),
-            Event::Wake => self.landed(),
+            Event::Wake => self.landed(Duration::ZERO),
             ev => {
                 self.form(ctx);
                 let form = self.form.as_mut().expect("built above");
@@ -381,6 +397,22 @@ mod tests {
     }
 
     #[test]
+    fn a_font_on_a_share_that_does_not_answer_opens_a_window_that_says_so() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let share = tempfile::tempdir().unwrap();
+        let stopped = reprisebus::testsession::StoppedMount::over(share.path());
+        let mut v = Viewer::new(share.path().join("tahoma.ttf"));
+        let says = |v: &mut Viewer| v.form(&test_ctx()).label(fontview::NAME).map(String::from);
+        let silent = Some("The location is not responding.".to_string());
+        assert_eq!(says(&mut v), silent);
+        drop(stopped);
+        land(&mut v);
+        assert_eq!(says(&mut v), silent, "the read failed");
+    }
+
+    #[test]
     fn a_landed_install_turns_the_button_into_remove() {
         let mut v = Viewer::new(reprisekit::pins::fonts().join("tahoma.ttf"));
         v.install = Install::No;
@@ -418,7 +450,7 @@ mod tests {
         while v.job.is_some() {
             assert!(std::time::Instant::now() < until, "the job never ended");
             std::thread::sleep(std::time::Duration::from_millis(5));
-            v.landed();
+            v.landed(Duration::ZERO);
         }
     }
 
