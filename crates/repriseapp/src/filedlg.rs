@@ -49,6 +49,9 @@ use reprisekit::raster::Canvas;
 use reprisekit::theme::{Metrics, TextUnits, Theme};
 use reprisexdg::worker::StopOnDrop;
 
+mod connect;
+pub use connect::connect_shares;
+
 fn dialog_places(dirs: &UserDirs, pins: &[Pin], shares: &[Share]) -> Vec<DialogPlace> {
     let recent = repriseconf::current().recent_files;
     reprisefs::places::dialog_places_with(recent, dirs, pins, shares)
@@ -65,7 +68,7 @@ fn tiles(places: &[DialogPlace], icon: impl Fn(usize) -> Option<Canvas>) -> Vec<
         .iter()
         .enumerate()
         .map(|(i, p)| Place {
-            enabled: p.dir.is_some(),
+            enabled: p.dir.is_some() || connect::connects_to(p).is_some(),
             label: p.label.clone(),
             icon: icon(i),
             pinned: p.pin.is_some(),
@@ -647,6 +650,10 @@ enum Then {
         from: String,
         to: String,
     },
+    /// Any answer ends the connection.
+    Connect,
+    /// Goes to the server that asked.
+    Choose,
 }
 
 /// Starts a read of a folder with the last [`Host::list`]'s filter and sizes, listing hidden
@@ -731,6 +738,7 @@ pub struct Host {
     /// change.
     shares: Vec<Share>,
     share_changes: Option<Receiver<Snapshot>>,
+    connection: Option<connect::Connection>,
     /// The kind of each Look in row the shown folder's listing gave, for their icons.
     chain: Vec<LinkKind>,
     /// The subfolders of the folder a chevron opened on, read off the loop: a folder on a mount
@@ -859,6 +867,7 @@ impl Host {
         self.watched = None;
         (self.went, self.dropped_names) = (None, None);
         self.ask.drain();
+        self.connection = None;
         self.deleting = None;
         self.searching = None;
         self.reading = None;
@@ -982,6 +991,10 @@ impl Host {
         }
         if let Some(p) = &self.pins {
             self.shown_pins = p.current();
+        }
+        if shares {
+            // The folder shown may be on a share listed since, which names it.
+            self.refresh();
         }
         let tiles = self.tiles();
         let folders = self.place_folders(&tiles);
@@ -1633,7 +1646,7 @@ impl Host {
             E::GoTo(typed) => self.go_to(dlg, &typed),
             E::NeedPlace(i) => match self.place(i) {
                 Some(id) => Step::Out(E::NeedListing(id)),
-                None => Step::None,
+                None => self.connect(dlg, i),
             },
             E::Wildcard { dir, name } => match self.wildcard_folder(&dir) {
                 Some(id) => {
@@ -1895,12 +1908,15 @@ impl Host {
 
     /// The window of the box up.
     pub(crate) fn box_child(&self, ctx: &crate::Ctx) -> Option<crate::Child> {
-        self.ask.child(ctx)
+        self.login_child(ctx).or_else(|| self.ask.child(ctx))
     }
 
     /// Gives the box up its icon from `icons`, a blank stand-in while it decodes off the loop
     /// ([`crate::iconjobs`]) and the icon once it landed: true when the icon changed.
     pub(crate) fn prime_box(&mut self, icons: &mut IconCache) -> bool {
+        if let Some(b) = self.login() {
+            return b.land_icon(icons);
+        }
         let Some((msg, p)) = self.ask.iter_mut().next() else {
             return false;
         };
@@ -1963,6 +1979,8 @@ impl Host {
                 Some(0) => self.rename(dlg, path, from, to, true),
                 _ => _ = dlg.resume_rename(&from, &to),
             },
+            Then::Connect => self.end_connection(),
+            Then::Choose => self.chosen(button),
         }
     }
 

@@ -379,7 +379,7 @@ pub enum Dialog {
     Organize(Box<crate::favorites::Organize>),
     /// Connect to Server, typed into or showing a connection under way.
     Connect(Box<crate::shares::ConnectBox>),
-    Login(Box<crate::shares::LoginBox>),
+    Login(Box<repriseapp::sharelogin::LoginBox>),
     /// A question of `about`, one button per choice.
     Question {
         title: String,
@@ -502,7 +502,7 @@ impl Dialog {
             Dialog::ChooseDetails(_) => tr!("dialogs-title-choose-details"),
             Dialog::Organize(_) => favorites::organize_title().to_string(),
             Dialog::Connect(_) => reprisekit::controls::netconnect::connect_title().to_string(),
-            Dialog::Login(b) => crate::shares::login_title(&b.host),
+            Dialog::Login(b) => b.title(),
             Dialog::Question { title, .. } => title.clone(),
             Dialog::Paste(_) | Dialog::Reading(_) => String::new(),
         }
@@ -540,7 +540,7 @@ impl Dialog {
             }
             Dialog::Unlock(u, _) => u.land_icon(ctx),
             Dialog::Connect(b) => land_picture(&mut b.form, "icon", &mut b.icon, icons),
-            Dialog::Login(b) => land_picture(&mut b.form, "icon", &mut b.icon, icons),
+            Dialog::Login(b) => b.land_icon(icons),
             Dialog::Message { .. }
             | Dialog::AttrConfirm(_)
             | Dialog::BatchRename(_)
@@ -1415,9 +1415,7 @@ impl Explorer {
                     Dialog::Connect(b) => {
                         u.size(reprisekit::controls::netconnect::connect_client(&b.form))
                     }
-                    Dialog::Login(b) => u.size(reprisekit::controls::netconnect::login_client(
-                        b.form.item(reprisekit::controls::netconnect::DOMAIN).is_some(),
-                    )),
+                    Dialog::Login(b) => u.size(b.design_size()),
                     Dialog::Confirm(c) => u.size(self.confirm_layout(c).size),
                     Dialog::Message { .. } | Dialog::Question { .. } => {
                         unreachable!("box_fields answers it")

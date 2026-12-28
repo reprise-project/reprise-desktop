@@ -257,3 +257,18 @@ airplane-radio =
         [wwan] Mobile broadband: { $why }
        *[bluetooth] Bluetooth: { $why }
     }
+
+## Connecting to a server: the box that waits, the password box and its status line once OK is pressed
+shares-login-title-connect-to-host = Connect to { $host }
+shares-connecting-to-host = Connecting to { $host }...
+shares-connect-answered-connecting = Connecting...
+# Why connecting failed; one short line each.
+shares-problem-no-gio = Connecting to this kind of server needs gvfs and its backend for it, which are not installed.
+shares-problem-unknown-host = Can't find the server '{ $host }'. Check the name and the network.
+shares-problem-unclear = Can't connect to '{ $host }'. Check the address and the network.
+shares-problem-refused = '{ $host }' refused the connection.
+shares-problem-denied = '{ $host }' turned down the user name or password.
+shares-problem-no-answer = '{ $host }' did not answer. Check the network.
+shares-problem-no-folder = Connected, but the share has no folder. Is gvfsd-fuse running?
+# $detail is the file system's own error text
+shares-problem-other = Can't connect to '{ $host }' ({ $detail }).

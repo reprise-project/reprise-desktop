@@ -106,7 +106,7 @@ Reprise cannot place a program that has exited, one in a pid namespace of its ow
 
 `[clipboard] history` stores the last 25 copies in memory only until session exit. Copies marked with `x-kde-passwordManagerHint` (password managers, `wl-copy --sensitive`, private browsing) are excluded and cleared when their app exits, unless the mark's value is `public`: an empty or unknown value counts as secret. Nothing is recorded while locked.
 
-No program can read the history directly. Compositor memory is not locked against swap or core dumps, nor is that of the other programs that take a password: `reprise-rdp`, `reprise-drives`, Explorer, Document Viewer and Network Connections.
+No program can read the history directly. Compositor memory is not locked against swap or core dumps, nor is that of the other programs that take a password: `reprise-rdp`, `reprise-drives`, Explorer, Document Viewer, Network Connections and any program whose Open or Save box connects to a network share.
 
 A crash leaves no core dump, and so no backtrace in `coredumpctl`, of the password check behind the lock screen and Remote Desktop, `reprise-polkit`, `reprise-netagent`, User Accounts, `reprise-login` and `reprise-login-rdp`. Accepted: a `core` line in `limits.conf` can bring the dump back.
 
@@ -377,7 +377,7 @@ Both kinds of box ignore keys, clicks, taps, pastes, drops and text from an inpu
 
 One prompt at a time has the keyboard, so a password typed for one never lands in another. A prompt that opens meanwhile waits under the one in front, whatever token or start it comes with. The same holds behind the keyring's prompt, and behind Reprise's own location, launcher and session-end boxes.
 
-- When the prompt in front is answered, closed, withdrawn, minimized or left on another desktop, the oldest waiting one comes up, with the keyboard if it is for [the program you use](#prompts-for-another-program). Its time limit starts then. Only a password box of Explorer, Document Viewer, Network Connections or User Accounts stays under a window you turned to.
+- When the prompt in front is answered, closed, withdrawn, minimized or left on another desktop, the oldest waiting one comes up, with the keyboard if it is for [the program you use](#prompts-for-another-program). Its time limit starts then. Only a password box of Explorer, Document Viewer, Network Connections, User Accounts or an Open or Save box stays under a window you turned to.
 - You can pick a waiting prompt at any time with a click, a touch, the taskbar or Alt+Tab. A token cannot.
 - A prompt that waited ignores input for its first half second.
 - Waiting grants nothing. A prompt that is withdrawn or runs out of time closes as with `Esc`. For the background prompt that means the program goes on this once.
@@ -524,6 +524,7 @@ The choice lasts as long as the session, or as the permission when you tick Reme
 - The file chooser and its Replace box, and the Open With chooser.
 - The polkit password box, and the passphrase box of a drive just plugged in.
 - The boxes for a network's key, password, PIN or login.
+- The password box when an Open or Save box connects to a share. The server's question there ignores its first 500 ms too, but does not wait for the picture after a wake.
 
 So what you type for another window cannot name a file, pick a program or land in a password field. If you typed in that time, the first `Enter`, OK or Connect after it sends nothing, clears the masked fields and says why. A pick from the clipboard history or the emoji panel still lands, unless the box was still waiting when the panel opened.
 

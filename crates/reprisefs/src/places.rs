@@ -287,10 +287,20 @@ pub struct DialogPlace {
     pub label: String,
     pub icon: &'static str,
     /// None without a home directory, or for a pinned folder that is not there: drawn greyed
-    /// and never entered.
+    /// and never entered, unless [`DialogPlace::unconnected`].
     pub dir: Option<PathBuf>,
     /// The folder a pinned tile stands for, there or not ([`crate::pins`]).
     pub pin: Option<crate::pins::Target>,
+}
+
+impl DialogPlace {
+    /// The address of a pinned folder whose share is not connected.
+    pub fn unconnected(&self) -> Option<crate::netshare::Address> {
+        match (&self.dir, &self.pin) {
+            (None, Some(crate::pins::Target::Uri(uri))) => crate::netshare::Address::parse(uri),
+            _ => None,
+        }
+    }
 }
 
 /// The home folder's name, its user's ([`crate::sysinfo::own_name`]): "Emma Kid's Home".
@@ -329,10 +339,8 @@ pub fn dialog_places_in(recent: bool, dirs: &UserDirs) -> Vec<DialogPlace> {
         .collect()
 }
 
-/// [`dialog_places_in`] and then a tile for each of `pins`, greyed where its folder is not there
-/// or its share is not among the connected `shares`.
-/// A pin of a folder a built-in tile already shows (Ubuntu's default bookmarks name Documents and
-/// Downloads) or of a bare server, which holds no file, is left out.
+/// [`dialog_places_in`], then each of `pins` but a folder a built-in tile shows (Ubuntu's default
+/// bookmarks name Documents and Downloads) and a bare server, which holds no file.
 pub fn dialog_places_with(
     recent: bool,
     dirs: &UserDirs,

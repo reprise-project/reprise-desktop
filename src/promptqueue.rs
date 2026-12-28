@@ -442,7 +442,7 @@ mod tests {
     use crate::mapfocus::{
         CONSENT_APP_ID, TEST_ASKED_NETWORK_PID, TEST_BLUETOOTH_PID, TEST_DRIVES_PID,
         TEST_LISTED_PROMPT_PID, TEST_MONITOR_PID, TEST_NETAGENT_PID, TEST_NETWORK_PID,
-        TEST_PROMPT_PID, TEST_PROMPTER_PID,
+        TEST_PROMPT_PID, TEST_PROMPTER_PID, TEST_SETTINGS_PID,
     };
     use crate::window::WindowId;
     use crate::window::tests::above;
@@ -1082,6 +1082,7 @@ mod tests {
         let plain = (KEY_BOX.0, crate::window::FIXED_DIALOG_TAG);
         for (of, source, counts) in [
             (KEY_BOX, InputSource::Physical, true),
+            ((TEST_SETTINGS_PID, KEY_BOX.1), InputSource::Physical, true),
             (KEY_BOX, InputSource::Remote, true),
             (KEY_BOX, InputSource::App, false),
             (KEY_BOX, InputSource::Other, false),

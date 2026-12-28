@@ -522,11 +522,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_click_that_gives_the_dialog_the_keyboard_presses_cancel_once_it_has_been_up_for_its_wait()
-     {
+    fn opened(mut host: Host, dir: &Path) -> Pick {
         let forms = Theme::default();
-        let mut host = Host::default();
         host.set_forms(forms.clone());
         let fields = Fields {
             title: "Open".into(),
@@ -534,9 +531,8 @@ mod tests {
             filters: vec!["All Files".into()],
             mode: DlgMode::Open,
         };
-        let dir = tmp();
-        let dlg = host.open(dir.path(), fields, forms.text);
-        let mut pick = Pick {
+        let dlg = host.open(dir, fields, forms.text);
+        Pick {
             input: Input::default(),
             kind: Kind::Open,
             dlg,
@@ -544,20 +540,52 @@ mod tests {
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),
             arm: Arm::prompt(Instant::now()),
-        };
-        let mut ctx = crate::dialog::test_ctx(100);
+        }
+    }
+
+    fn click_on(pick: &Pick, hit: filedlg::Hit, ctx: &Ctx) -> [Event; 2] {
         let (w, h) = pick.dlg.client();
         let (r, px) = (Rect::new(0, 0, w, h), ctx.forms().fonts.size_px);
         let (x, y) = (r.y..r.y + r.height)
             .flat_map(|y| (r.x..r.x + r.width).map(move |x| (x, y)))
-            .find(|&(x, y)| pick.dlg.hit(&ctx.text, px, r, x, y) == Some(filedlg::Hit::Cancel))
-            .expect("Cancel is on the dialog");
-        let mods = Mods::default();
-        let left = repriseapp::BTN_LEFT;
-        let click = [
-            Event::Pointer(PointerInput::Press { x, y, button: left, time: 0, mods }),
-            Event::Pointer(PointerInput::Release { x, y, button: left, mods }),
-        ];
+            .find(|&(x, y)| pick.dlg.hit(&ctx.text, px, r, x, y) == Some(hit))
+            .expect("it is on the dialog");
+        let (mods, button) = (Mods::default(), repriseapp::BTN_LEFT);
+        [
+            Event::Pointer(PointerInput::Press { x, y, button, time: 0, mods }),
+            Event::Pointer(PointerInput::Release { x, y, button, mods }),
+        ]
+    }
+
+    #[test]
+    fn a_click_on_the_pin_of_a_share_that_is_not_connected_connects_nothing() {
+        let dir = tmp();
+        let file = dir.path().join("bookmarks");
+        let share = reprisefs::pins::Target::Uri("smb://nas/public/Letters".into());
+        reprisefs::pins::edit_at(&file, |b| b.pin(&share)).unwrap();
+        let pins = reprisefs::pins::Pins::start_at(file, || {});
+        pins.wait_first(reprisebus::testbus::CEILING);
+        let mut host = Host::default();
+        host.share_pins(pins);
+        let mut pick = opened(host, dir.path());
+        pick.arm.focused(Instant::now() - form::CONSENT_ARM);
+        let mut ctx = crate::dialog::test_ctx(100);
+        let pin = pick.dlg.places().len() - 1;
+        assert!(pick.dlg.places()[pin].pinned);
+        for ev in click_on(&pick, filedlg::Hit::Places(pin), &ctx) {
+            pick.event(MAIN, ev, &mut ctx);
+        }
+        assert!(pick.host.asking().is_none(), "no box says that it connects");
+        assert!(!pick.dlg.places()[pin].enabled);
+    }
+
+    #[test]
+    fn the_click_that_gives_the_dialog_the_keyboard_presses_cancel_once_it_has_been_up_for_its_wait()
+     {
+        let dir = tmp();
+        let mut pick = opened(Host::default(), dir.path());
+        let mut ctx = crate::dialog::test_ctx(100);
+        let click = click_on(&pick, filedlg::Hit::Cancel, &ctx);
         let mut deliver = |pick: &mut Pick, evs: &[Event]| {
             evs.iter()
                 .any(|ev| !pick.holds_back(MAIN, ev) && pick.event(MAIN, ev.clone(), &mut ctx).quit)
@@ -578,26 +606,8 @@ mod tests {
 
     #[test]
     fn the_hosts_paste_edit_menu_and_drops_wait_with_the_dialog() {
-        let forms = Theme::default();
-        let mut host = Host::default();
-        host.set_forms(forms.clone());
-        let fields = Fields {
-            title: "Open".into(),
-            accept_label: String::new(),
-            filters: vec!["All Files".into()],
-            mode: DlgMode::Open,
-        };
         let dir = tmp();
-        let dlg = host.open(dir.path(), fields, forms.text);
-        let mut pick = Pick {
-            input: Input::default(),
-            kind: Kind::Open,
-            dlg,
-            host,
-            msg: None,
-            out: Arc::new(Mutex::new(Output::default())),
-            arm: Arm::prompt(Instant::now()),
-        };
+        let mut pick = opened(Host::default(), dir.path());
         let paste = Event::Key(KeyInput {
             sym: 'v' as u32,
             utf8: None,

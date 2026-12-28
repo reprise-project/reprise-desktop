@@ -464,9 +464,7 @@ copy-holds-off-password = { $doing ->
    *[add] Adding a password
 }
 
-shares-login-title-connect-to-host = Connect to { $host }
 shares-connect-answered-that-is-not-a-server-address = That is not a server address. Start it with smb://, sftp://, ftp:// or dav://.
-shares-connect-answered-connecting = Connecting...
 
 chrome-build-toolbar-back = Back
 folders = Folders
@@ -562,20 +560,9 @@ props-apply-props-cannot-change-the-picture-of-name = Cannot change the picture 
 props-apply-props-no-permission-for-the-picture-of-name = You do not have permission to change the picture of { $name }.
 props-apply-props-directory-is-a-link = Cannot change { $name }: its .directory file is a link.
 
-shares-connecting-to-host = Connecting to { $host }...
 shares-problem-disconnecting = Problem Disconnecting { $name }
 shares-disconnect-title = Disconnect { $name }
 shares-disconnect-busy = '{ $name }' could not be disconnected. It may be in use. Disconnect it anyway? Anything still being copied to or from it stops.
-## Connect to Server's status line when connecting fails; one short line each
-shares-problem-no-gio = Connecting to this kind of server needs gvfs and its backend for it, which are not installed.
-shares-problem-unknown-host = Can't find the server '{ $host }'. Check the name and the network.
-shares-problem-unclear = Can't connect to '{ $host }'. Check the address and the network.
-shares-problem-refused = '{ $host }' refused the connection.
-shares-problem-denied = '{ $host }' turned down the user name or password.
-shares-problem-no-answer = '{ $host }' did not answer. Check the network.
-shares-problem-no-folder = Connected, but the share has no folder. Is gvfsd-fuse running?
-# $detail is the file system's own error text
-shares-problem-other = Can't connect to '{ $host }' ({ $detail }).
 bin-props-local-disk = Local Disk ({ $top })
 status-panels-objects =
     { $objects ->

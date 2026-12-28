@@ -167,7 +167,7 @@ impl Host {
     /// Sends window `id`'s xdg-toplevel-tag where [`retag`] has one, and before its first commit
     /// (no `was`) its xdg-toplevel-icon.
     fn send_tag(&mut self, window: &Window, id: WinId, caption: Caption, was: Option<Tagged>) {
-        let password = self.app.takes_password(id);
+        let password = crate::filebox::takes_password(&mut *self.app, &self.file_box, id);
         let own = || {
             let tag = match self.tag_of(id, caption) {
                 "" if matches!(caption, Caption::Window | Caption::None) => {
@@ -574,14 +574,14 @@ impl Host {
             slot.parent = parent_id;
             slot.reopen = reopen;
             slot.bare = bare;
-            slot.password = self.app.takes_password(c.id);
+            slot.password = crate::filebox::takes_password(&mut *self.app, &self.file_box, c.id);
             self.slots.push(slot);
         }
         let mut resized = Vec::new();
         for c in &want {
             self.reparent(c.id);
             let caption = self.caption_of(c.id);
-            let password = self.app.takes_password(c.id);
+            let password = crate::filebox::takes_password(&mut *self.app, &self.file_box, c.id);
             let tagged = self.slot(c.id).and_then(|s| {
                 let (caption, password) = (s.caption, s.password);
                 Some((s.window.toplevel()?.clone(), Tagged { caption, password }))

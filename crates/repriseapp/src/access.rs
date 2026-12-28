@@ -412,7 +412,11 @@ impl Host {
             return false;
         };
         self.ctx.aim(s);
-        let changed = self.app.reader(win, act, &self.ctx);
+        let login = crate::filebox::login(&mut *self.app, &self.file_box, win);
+        let changed = match login.and_then(|host| host.login_form()) {
+            Some(form) => crate::formscroll::reader(None, form, act, &self.ctx),
+            None => self.app.reader(win, act, &self.ctx),
+        };
         if changed {
             self.mark_dirty(win);
         } else if let Reader::Focus((x, y)) = act {

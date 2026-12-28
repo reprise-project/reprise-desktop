@@ -1,8 +1,10 @@
 use super::*;
+use crate::filebox::{self, LOGIN_BOX};
 use reprisebus::mutex::lock;
 use reprisebus::testbus;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::filedlg::CLIENT;
+use reprisekit::controls::netconnect as nc;
 use reprisekit::controls::pathcomplete::Entry as CompleteEntry;
 use reprisekit::interface::Interface;
 use reprisekit::textedit::EditKey;
@@ -2309,7 +2311,6 @@ fn two_boxes(t: &Path) -> Program {
 #[test]
 fn the_box_after_another_takes_the_other_window_over_the_dialog_and_gets_its_events_draw_and_tree()
 {
-    use crate::filebox;
     let t = tempfile::tempdir().unwrap();
     let mut app = two_boxes(t.path());
     let mut ctx = ctx();
@@ -2422,6 +2423,121 @@ fn a_host_given_its_owners_pins_reads_and_edits_through_them() {
     h.outcome(&mut dlg, reprisekit::controls::filedlg::Event::UnpinPlace(built_in));
     testbus::until("the owner's thread writes it", || !owner.busy());
     assert!(!reprisefs::pins::load(&file).has(&work));
+}
+
+/// A dialog on `t` with a name typed, whose last tile pins a folder of a share that is not
+/// connected.
+fn pinned_share(t: &Path) -> Program {
+    connect_shares(|_, _| Err(String::new()));
+    let file = t.join("gtk-3.0/bookmarks");
+    let pin = reprisefs::pins::Target::Uri("smb://nas/public/Letters".into());
+    reprisefs::pins::edit_at(&file, |b| b.pin(&pin)).unwrap();
+    let mut host = host_in(t);
+    host.pins_at = Some(file);
+    let mut dlg = host.open(t, open_fields(), TextUnits::ONE);
+    let mut icons = IconCache::new(IconTheme::load("test", &[]));
+    host.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
+    until(&mut host, &mut dlg, &mut icons, |d| d.folder().is_some());
+    dlg.set_file_name("Letter to Mum");
+    Program { host, dlg, closed: false }
+}
+
+/// Clicks the last tile; the steps sent are the connection's.
+fn click_share(app: &mut Program) -> std::sync::mpsc::Sender<reprisefs::netshare::mount::Step> {
+    let i = app.dlg.places().len() - 1;
+    assert!(app.dlg.places()[i].enabled);
+    let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
+    let out = app.dlg.click(r, Some(Hit::Places(i)), Mods::default());
+    assert!(matches!(app.host.outcome(&mut app.dlg, out), Step::Redraw));
+    let (tx, steps) = std::sync::mpsc::channel();
+    app.host.connection.as_mut().expect("it connects").steps = steps;
+    tx
+}
+
+#[test]
+fn a_click_on_a_pinned_share_connects_it_asks_for_the_password_and_opens_the_folder() {
+    use reprisefs::netshare::mount;
+    let t = tempfile::tempdir().unwrap();
+    let share = t.folder("gvfs/smb-share:server=nas,share=public/Letters");
+    share.file("mum.txt", "");
+    let mut ctx = ctx();
+    let mut app = pinned_share(t.path());
+    let was = app.dlg.folder();
+    let steps = click_share(&mut app);
+    let waits = filebox::follow(&mut app, DLG, &mut ctx).0.expect("a box says that it connects");
+    assert_eq!(waits.title, "Connect to nas");
+    assert_eq!(app.host.asking().unwrap().fields.text, "Connecting to nas...");
+    assert_eq!(app.dlg.folder(), was);
+
+    let login = mount::Login {
+        message: "Password required for share public on nas".into(),
+        user: "alice".into(),
+        asks_user: true,
+        domain: None,
+        retry: false,
+        remember: nc::Remember::Offered,
+    };
+    steps.send(mount::Step::Login(login)).unwrap();
+    let asks = filebox::follow(&mut app, DLG, &mut ctx).0.expect("the password box");
+    assert_eq!((asks.id, asks.title.as_str(), asks.modal), (LOGIN_BOX, "Connect to nas", true));
+    let shown = Some((DLG, asks));
+    assert!(filebox::takes_password(&mut app, &shown, LOGIN_BOX));
+    let typed = |app: &mut Program, ev: &Event| {
+        let host = filebox::login(app, &shown, LOGIN_BOX).expect("the password box is up");
+        host.login_event(ev, &ctx)
+    };
+    let x = key(u32::from(b'x'), false, Some("x"));
+    let ready = |app: &mut Program| {
+        let form = app.host.login_form().unwrap();
+        form.consent_focused(std::time::Instant::now() - form::CONSENT_ARM);
+    };
+    typed(&mut app, &x);
+    ready(&mut app);
+    typed(&mut app, &key(u32::from(b'y'), false, Some("y")));
+    typed(&mut app, &key(keysym::RETURN, false, None));
+    let form = app.host.login_form().expect("nothing goes out after a key typed too early");
+    assert_eq!(form.edit_text(nc::PASSWORD), "");
+    assert_eq!(form.label(nc::STATUS), Some("Keys came too early, so the field was cleared."));
+    typed(&mut app, &x);
+    typed(&mut app, &key(keysym::RETURN, false, None));
+    assert!(!filebox::takes_password(&mut app, &shown, LOGIN_BOX), "the password is on its way");
+    let again = filebox::follow(&mut app, DLG, &mut ctx).0.expect("the box that waits");
+    assert_eq!(again.id, waits.id);
+
+    steps.send(mount::Step::Done(Ok(Some(share.clone())))).unwrap();
+    assert_eq!(filebox::follow(&mut app, DLG, &mut ctx).0, None);
+    until(&mut app.host, &mut app.dlg, &mut ctx.icons, |d| has(d, "mum.txt"));
+    assert_eq!(app.dlg.file_name(), "Letter to Mum");
+}
+
+#[test]
+fn a_share_that_refuses_or_is_cancelled_leaves_the_dialog_where_it_was() {
+    use reprisefs::netshare::{Problem, mount};
+    let t = tempfile::tempdir().unwrap();
+    let mut ctx = ctx();
+    let mut app = pinned_share(t.path());
+    let was = (app.dlg.folder(), app.dlg.entries().len());
+    let steps = click_share(&mut app);
+    let choices = vec!["Yes".into(), "Cancel".into()];
+    let question = mount::Question { message: "Is this key right?".into(), choices };
+    steps.send(mount::Step::Question(question)).unwrap();
+    let asks = filebox::follow(&mut app, DLG, &mut ctx).0.expect("the server's question");
+    let early = filebox::event(&mut app, DLG, asks.id, &key(keysym::RETURN, false, None), &ctx);
+    assert!(matches!(early, Outcome::None), "a key meant for the dialog");
+    steps.send(mount::Step::Done(Err(mount::Failed::Error(Problem::Refused)))).unwrap();
+    let why = filebox::follow(&mut app, DLG, &mut ctx).0.expect("a box says why");
+    assert_eq!(app.host.asking().unwrap().fields.text, "'nas' refused the connection.");
+    filebox::event(&mut app, DLG, why.id, &key(keysym::RETURN, false, None), &ctx);
+    assert_eq!(filebox::follow(&mut app, DLG, &mut ctx).0, None);
+
+    let steps = click_share(&mut app);
+    let waits = filebox::follow(&mut app, DLG, &mut ctx).0.expect("a box says that it connects");
+    filebox::event(&mut app, DLG, waits.id, &key(keysym::ESCAPE, false, None), &ctx);
+    assert!(steps.send(mount::Step::Done(Ok(Some(t.path().into())))).is_err(), "nobody waits");
+    assert_eq!(filebox::follow(&mut app, DLG, &mut ctx).0, None);
+    assert!(app.host.reading.is_none());
+    assert_eq!((app.dlg.folder(), app.dlg.entries().len()), was);
+    assert_eq!(app.dlg.file_name(), "Letter to Mum");
 }
 
 #[test]

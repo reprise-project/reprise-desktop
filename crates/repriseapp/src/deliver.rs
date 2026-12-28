@@ -125,10 +125,15 @@ impl Host {
                 s.access.state.dirty = true;
             }
         }
-        if crate::filebox::owns(win) {
+        if crate::filebox::owns(win) && win != crate::filebox::LOGIN_BOX {
             return self.file_box_event(win, ev);
         }
-        if self.app.holds_back(win, &ev) {
+        let login = crate::filebox::login(&mut *self.app, &self.file_box, win);
+        let held = match login.and_then(|host| host.login_form()) {
+            Some(form) => keys::form_holds_back(form, &ev),
+            None => self.app.holds_back(win, &ev),
+        };
+        if held {
             return;
         }
         let blink = ev == Event::Blink;
@@ -162,8 +167,11 @@ impl Host {
             image: o.with_mime_types(image_mime).is_some(),
         }));
         FOCUS_CUES.set(self.slots.iter().any(|s| s.id == win && s.cues.focus));
-        let mut reply = formscroll::event(&mut *self.app, win, ev, &mut self.ctx)
-            .with_clipboard(keys::take_clipboard());
+        let reply = match crate::filebox::login(&mut *self.app, &self.file_box, win) {
+            Some(host) => host.login_event(&ev, &self.ctx),
+            None => formscroll::event(&mut *self.app, win, ev, &mut self.ctx),
+        };
+        let mut reply = reply.with_clipboard(keys::take_clipboard());
         let bar = formscroll::bar_room(&mut *self.app, win, &self.ctx);
         if let Some(s) = self.slot_mut(win) {
             s.bar_room = bar;
