@@ -1929,6 +1929,42 @@ fn a_background_much_smaller_than_the_screen_asks_to_be_centered_or_enlarged() {
 }
 
 #[test]
+fn a_background_leaves_the_original_alone_until_a_yes() {
+    let dir = tempfile::tempdir().unwrap();
+    let photo = |name| {
+        let path = dir.path().join(name);
+        file::save(&Bitmap::new(40, 30, WHITE), &path, &Still::Jpg(60)).unwrap();
+        let mut p = Paint::new(Some(path.clone()));
+        p.config = dir.path().join(format!("{name}.toml"));
+        (p, std::fs::read(&path).unwrap(), path)
+    };
+    let set = |p: &Paint| p.config.exists();
+
+    let (mut p, original, path) = photo("scan.jpe");
+    p.set_background();
+    assert!(set(&p) && p.prompt.is_empty());
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+
+    let (mut p, original, path) = photo("beach.jpg");
+    p.doc.replace(Bitmap::new(4, 3, BLACK));
+    p.screen = Some((60, 45));
+    for (pick, sets) in [(None, false), (Some(1), true)] {
+        p.set_background();
+        assert_eq!(prompt_up(&p).unwrap().0, Prompt::SaveChanges(Then::Background));
+        answer(&mut p, pick);
+        assert_eq!(prompt_text(&p), None, "the file is large enough");
+        assert_eq!(set(&p), sets, "{pick:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), original, "{pick:?}");
+        assert!(p.unsaved_now(), "{pick:?}");
+    }
+    p.screen = None;
+    p.set_background();
+    answer(&mut p, Some(0));
+    assert_eq!(file::load(&path).unwrap().w, 4);
+    assert!(!p.unsaved_now() && p.prompt.is_empty());
+}
+
+#[test]
 fn save_as_starts_on_the_pictures_name_and_type() {
     let dir = tempfile::tempdir().unwrap();
     let photo = dir.path().join("DSC_0001.jpg");
