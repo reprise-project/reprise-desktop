@@ -250,12 +250,14 @@ pub fn idle_word(d: &nm::Device) -> String {
     }
 }
 
-/// "Unknown" for a connected link whose driver reports no speed.
+/// "Unknown" for a connected link whose driver reports no speed. NetworkManager keeps the last
+/// one's after a disconnect.
 fn speed_row(d: &nm::Device) -> String {
-    if d.speed_mbit == 0 && d.state == nm::State::Connected {
-        return tr!("status-speed-unknown");
+    match d.state {
+        nm::State::Connected if d.speed_mbit == 0 => tr!("status-speed-unknown"),
+        nm::State::Connected => speed_text(d.speed_mbit),
+        _ => String::new(),
     }
-    speed_text(d.speed_mbit)
 }
 
 pub fn address_type(ip4: &Option<nm::Ip4>) -> String {
@@ -597,7 +599,6 @@ mod tests {
         s.refresh(&d);
         assert_eq!(text(&s.sheet.pages[TAB_SUPPORT], "address_type"), "Manually Configured");
         d.state = nm::State::Disconnected;
-        d.speed_mbit = 0;
         d.connected_since = None;
         d.ip4 = None;
         s.refresh(&d);
