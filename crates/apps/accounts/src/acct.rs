@@ -394,6 +394,8 @@ pub struct Sources {
     pub withdraw: fn(),
     /// What in the folders is not the account's with that user ID.
     pub others: fn(&[PathBuf], u32) -> Others,
+    /// The folders next to that home which are the account's with that user ID too.
+    pub beside: fn(&Path, u32) -> Vec<PathBuf>,
 }
 
 impl Default for Sources {
@@ -406,6 +408,7 @@ impl Default for Sources {
                 apply: |_| Err(Failure::Text("no accounts under test".into())),
                 withdraw: || {},
                 others: |_, _| Others::default(),
+                beside: |_, _| Vec::new(),
             }
         } else {
             Sources {
@@ -415,6 +418,7 @@ impl Default for Sources {
                 apply,
                 withdraw,
                 others: reprisefs::owners::others_than,
+                beside: reprisefs::owners::beside,
             }
         }
     }

@@ -91,6 +91,9 @@ enum After {
 
 type Answer = (Result<(), acct::Failure>, zbus::Result<Vec<User>>);
 
+/// Other people's files in a home, and the folders next to it.
+type Around = (Others, Vec<PathBuf>);
+
 #[derive(Debug, PartialEq, Eq)]
 enum Ask {
     Remove(u32),
@@ -133,8 +136,8 @@ struct AccountsApp {
     sheet_only: bool,
     /// Ask Delete Account? for this account at the next event: it has logged off.
     remove_next: Option<u32>,
-    /// The look for other people's files in the home of an account to delete, before the question.
-    looking: Option<(u32, Receiver<Others>)>,
+    /// The look around the home of an account to delete, before the question.
+    looking: Option<(u32, Receiver<Around>)>,
     fingers: fingers::Fingers,
     finger_sources: fingers::Sources,
     add_finger: Option<AddFinger>,
@@ -810,8 +813,9 @@ impl AccountsApp {
             .shielded(!self.admin);
             return self.asking.ask(b, Ask::LogOff(uid));
         }
-        let (others, home) = (self.accounts.others, PathBuf::from(&u.home));
-        self.looking = Some((uid, self.spawn(move || others(&[home], uid))));
+        let (acct::Sources { others, beside, .. }, home) = (self.accounts, PathBuf::from(&u.home));
+        let look = move || (others(std::slice::from_ref(&home), uid), beside(&home, uid));
+        self.looking = Some((uid, self.spawn(look)));
         self.looked();
     }
 
@@ -820,7 +824,7 @@ impl AccountsApp {
         let Some((uid, rx)) = &self.looking else {
             return false;
         };
-        let (uid, others) = match rx.try_recv() {
+        let (uid, (others, beside)) = match rx.try_recv() {
             Err(TryRecvError::Empty) => return false,
             read => (*uid, read.unwrap_or_default()),
         };
@@ -832,6 +836,16 @@ impl AccountsApp {
         if let Some(more) = others_text(&others) {
             text.push('\n');
             text.push_str(&more);
+        }
+        if !beside.is_empty() {
+            let folders: Vec<_> = beside.iter().map(|p| p.to_string_lossy()).collect();
+            text.push('\n');
+            text.push_str(&tr!(
+                "accounts-delete-beside",
+                folders = folders.join(", "),
+                count = beside.len(),
+                uid = uid.to_string()
+            ));
         }
         let buttons =
             vec![tr!("accounts-delete-files"), tr!("accounts-keep-files"), kit_tr!("cancel")];
@@ -1817,13 +1831,14 @@ mod tests {
     }
 
     #[test]
-    fn the_delete_question_says_whose_files_are_in_that_home() {
-        let asked = |others| {
+    fn the_delete_question_says_whose_files_are_in_that_home_and_what_stays() {
+        let asked = |others, beside| {
             let mut sam = user(1001, "sam", false, false);
             sam.home = "/home/sam".into();
             let mut app = AccountsApp::new();
             (app.users).refresh(vec![user(1000, "jo", true, true), sam], faces(2));
             app.accounts.others = others;
+            app.accounts.beside = beside;
             app.ask_remove(1001);
             let text = app.asking.up().map(|(b, _)| b.fields.text.clone());
             let text = text.expect("the question is up");
@@ -1835,14 +1850,20 @@ mod tests {
             ..Default::default()
         };
         let line = "3 files in it belong to Ann and Bob.";
-        assert_eq!(asked(ann_and_bob).as_deref(), Some(line));
+        assert_eq!(asked(ann_and_bob, |_, _| Vec::new()).as_deref(), Some(line));
         let closed = |home: &[PathBuf], uid| Others {
             at_least: home == [PathBuf::from("/home/sam")] && uid == 1001,
             ..Default::default()
         };
         let line = "Delete Files also deletes files that other people put into this folder.";
-        assert_eq!(asked(closed).as_deref(), Some(line));
-        assert_eq!(asked(|_, _| Others::default()), None);
+        assert_eq!(asked(closed, |_, _| Vec::new()).as_deref(), Some(line));
+        assert_eq!(asked(|_, _| Others::default(), |_, _| Vec::new()), None);
+        let ann = |home: &Path, uid| match (home.to_str(), uid) {
+            (Some("/home/sam"), 1001) => vec![PathBuf::from("/home/ann")],
+            _ => Vec::new(),
+        };
+        let line = "/home/ann is theirs too. It stays, and then belongs to the user ID 1001, which no account has. To give it to somebody, an administrator changes its owner in a terminal.";
+        assert_eq!(asked(|_, _| Others::default(), ann).as_deref(), Some(line));
     }
 
     #[test]
@@ -1854,7 +1875,7 @@ mod tests {
         app.looking = Some((1001, rx));
         app.event(MAIN, Event::Wake, &mut test_ctx());
         assert!(app.asking.is_empty());
-        tx.send(Others::default()).unwrap();
+        tx.send((Others::default(), Vec::new())).unwrap();
         app.event(MAIN, Event::Wake, &mut test_ctx());
         assert_eq!(app.asking.up().map(|(_, a)| a), Some(&Ask::Remove(1001)));
     }

@@ -156,6 +156,11 @@ accounts-delete-others = { $least ->
 }
 # The same line when that folder, or a part of it, could not be looked at. Delete Files is accounts-delete-files.
 accounts-delete-others-unseen = Delete Files also deletes files that other people put into this folder.
+# The last line under accounts-delete-text: folders of the account next to its home, such as one that Keep Files gave it. $folders is one or more paths. Nothing that is chosen here touches them. $uid is the account's user ID.
+accounts-delete-beside = { $count ->
+    [one] { $folders } is theirs too. It stays, and then belongs to the user ID { $uid }, which no account has. To give it to somebody, an administrator changes its owner in a terminal.
+   *[other] { $folders } are theirs too. They stay, and then belong to the user ID { $uid }, which no account has. To give them to somebody, an administrator changes their owner in a terminal.
+}
 accounts-delete-files = &Delete Files
 accounts-keep-files = &Keep Files...
 
