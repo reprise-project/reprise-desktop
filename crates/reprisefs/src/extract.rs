@@ -258,6 +258,11 @@ pub enum ArchiveEvent {
     Unflushed {
         text: String,
     },
+    /// What landed on a drive without a journal before it was unplugged. Comes after every
+    /// [`ArchiveEvent::Landed`].
+    Unsure {
+        paths: Vec<PathBuf>,
+    },
     /// Folders that failed tries left on a drive that was pulled out. Comes last.
     Unfinished {
         paths: Vec<PathBuf>,
@@ -306,30 +311,58 @@ impl ForUndo {
 /// The folders a job lands things in, each opened before its first write there for the flush at the
 /// end ([`crate::jobs::flush_at_end`]).
 #[derive(Default)]
-pub(crate) struct Flushes(Vec<(PathBuf, std::io::Result<std::fs::File>, bool)>);
+pub(crate) struct Flushes {
+    open: Vec<Flush>,
+    /// What landed on drives that were unplugged since.
+    unsure: Vec<PathBuf>,
+}
+
+struct Flush {
+    dir: PathBuf,
+    opened: std::io::Result<std::fs::File>,
+    /// See [`crate::ops::mounted`].
+    mount: Option<String>,
+    landed: Vec<PathBuf>,
+}
+
+impl Flush {
+    fn unplugged(&self) -> bool {
+        crate::ops::out_since(&self.dir, self.mount.as_deref())
+    }
+}
 
 impl Flushes {
     pub(crate) fn before(&mut self, dir: &Path) {
-        if !self.0.iter().any(|(d, _, _)| d == dir) {
-            let opened = crate::jobs::open_for_flush(dir);
-            self.0.push((dir.to_path_buf(), opened, false));
+        for old in self.open.extract_if(.., |f| f.dir == dir && f.unplugged()) {
+            self.unsure.extend(old.landed);
+        }
+        if !self.open.iter().any(|f| f.dir == dir) {
+            let (opened, mount) = (crate::jobs::open_for_flush(dir), crate::ops::mounted(dir));
+            self.open.push(Flush { dir: dir.into(), opened, mount, landed: Vec::new() });
         }
     }
 
-    pub(crate) fn landed(&mut self, dir: &Path) {
-        (self.0.iter_mut()).filter(|(d, _, _)| d == dir).for_each(|(_, _, landed)| *landed = true);
+    pub(crate) fn landed(&mut self, dir: &Path, paths: &[PathBuf]) {
+        let at = self.open.iter_mut().filter(|f| f.dir == dir);
+        at.for_each(|f| f.landed.extend_from_slice(paths));
     }
 
-    /// Waits until each drive something landed on holds it, and sends the first failure
-    /// ([`ArchiveEvent::Unflushed`]). A cancelled job waits for none.
-    pub(crate) fn end(self, m: &Meter, send: &dyn Fn(ArchiveEvent) -> bool) {
+    /// Waits until each drive holds what landed on it, and sends the first failure and what a drive
+    /// may have lost as it was unplugged. A cancelled job waits for none.
+    pub(crate) fn end(mut self, m: &Meter, send: &dyn Fn(ArchiveEvent) -> bool) {
         let mut unflushed = None;
-        for (dir, opened, _) in self.0.into_iter().filter(|(_, _, landed)| *landed) {
-            if m.cancelled() {
-                break;
+        for f in self.open.into_iter().filter(|f| !f.landed.is_empty()) {
+            let Flush { dir, opened, mount, landed } = f;
+            let failed = (!m.cancelled())
+                .then(|| crate::jobs::flush_at_end(m, &dir, opened, &|| {}))
+                .flatten();
+            match crate::ops::out_since(&dir, mount.as_deref()) {
+                true => self.unsure.extend(landed),
+                false => unflushed = unflushed.or(failed),
             }
-            let failed = crate::jobs::flush_at_end(m, &dir, opened, &|| {});
-            unflushed = unflushed.or(failed);
+        }
+        if !self.unsure.is_empty() {
+            send(ArchiveEvent::Unsure { paths: self.unsure });
         }
         if let Some(e) = unflushed {
             let text = tr!("put-unflushed", why = e.to_string());
@@ -595,12 +628,16 @@ fn run(
             Ok(_) => Cause::Item,
         };
         // The folder's removal did not reach the drive.
-        if r.is_err() && crate::places::drive_away(dir).is_some() {
+        if r.is_err()
+            && (crate::places::drive_away(dir).is_some()
+                || flushes.open.iter().any(|f| f.dir == dir && f.unplugged()))
+        {
             halves.extend(half);
         }
         let ev = match r {
             Ok(Extracted { into, made, put, left }) => {
-                flushes.landed(dir);
+                let paths = if put.is_empty() { std::slice::from_ref(&into) } else { &put };
+                flushes.landed(dir, paths);
                 if !left.is_empty() && !send(ArchiveEvent::Left { index, left }) {
                     return;
                 }
@@ -642,7 +679,7 @@ fn run(
                 Decision::Retry => {
                     again = true;
                     // The drive may be back under a new mount. An error may be about what landed.
-                    flushes.0.retain(|(d, _, landed)| d != dir || *landed);
+                    flushes.open.retain(|f| f.dir != dir || !f.landed.is_empty());
                     continue;
                 }
                 Decision::Skip => {}
@@ -960,9 +997,15 @@ fn extract(
     let name = folder_name(a.src.file_name().unwrap_or_default());
     let (into, made) = make_folder(dir, &if here { staging(&name) } else { name.clone() })?;
     *half = crate::ops::born_at(&into).map(|born| (into.clone(), born));
-    let remove = || discard(&into, made);
+    let mount = crate::ops::mounted(dir);
+    // On a drive plugged in anew the path and the number can be those of a half folder.
+    let remove = |into: &Path| {
+        if crate::ops::mounted(dir) == mount {
+            discard(into, made);
+        }
+    };
     let undo = |e: Failure| {
-        remove();
+        remove(&into);
         e
     };
     // The walks after bsdtar go by full path; a listed path that cannot fit in one is refused here.
@@ -976,7 +1019,7 @@ fn extract(
             return Ok(Extracted::made(into));
         }
         let landed = set_apart(dir, &file, &name, false).map_err(undo)?;
-        remove();
+        remove(&into);
         return Ok(Extracted::made(landed));
     }
     let io = |e: std::io::Error| Failure::of(&e);
@@ -1190,7 +1233,7 @@ fn extract(
             false => into.clone(),
         };
         if let Err(e) = set_modes(&into, &modes, |_| true) {
-            discard(&into, made);
+            remove(&into);
             return Err(io(e));
         }
         return Ok(Extracted { left: replaced, ..Extracted::made(into) });
@@ -1203,7 +1246,7 @@ fn extract(
         }
     }
     if !matches!(merged, Err(Failure::Kept(_))) {
-        remove();
+        remove(&into);
     }
     merged.map(|(moved, mut left)| {
         left.absorb(Path::new(""), replaced);
@@ -2498,6 +2541,69 @@ pub(crate) mod tests {
             };
             assert_eq!(said(None), tr!("archive-cut-off"));
             assert_eq!(said(Some(&stick)), "the drive STICK is not connected");
+        }
+    }
+
+    #[test]
+    fn an_extraction_to_a_drive_that_was_unplugged_names_what_landed_and_keeps_its_half() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        thread_local! {
+            static LOOKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+        }
+        // The second look at the room comes with the folder made.
+        fn replugs(dir: &Path) -> Limits {
+            LOOKS.set(LOOKS.get() + 1);
+            if LOOKS.get() == 2 {
+                crate::testfs::replug();
+            }
+            Limits::of(dir)
+        }
+        let stick = crate::testfs::stick();
+        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
+        let t = tempfile::tempdir().unwrap();
+        t.file("a.txt", "a");
+        t.file("cut.gz", b"\x1f\x8b\x08");
+        bsdtar(t.path(), &["-cf", "a.tar", "a.txt"]);
+        for (fs, first, last, limits) in [
+            (fat, "a.tar", None, Limits::of as fn(&Path) -> Limits),
+            (fat, "a.tar", Some("a.tar"), Limits::of),
+            (None, "a.tar", None, Limits::of),
+            (fat, "cut.gz", None, replugs),
+            (None, "cut.gz", None, replugs),
+        ] {
+            LOOKS.set(0);
+            crate::testfs::sh("rm -rf /run/stick/*");
+            crate::ops::FS_TYPE.set(fs);
+            let (unsure, half) = (std::cell::RefCell::default(), std::cell::RefCell::default());
+            let m = Meter::default();
+            m.ask_on_failure();
+            let send = |ev| {
+                match ev {
+                    ArchiveEvent::Failed { index, .. } => {
+                        if index == 1 {
+                            crate::testfs::replug();
+                        }
+                        m.decide(Decision::Skip);
+                    }
+                    ArchiveEvent::Unsure { paths } => _ = unsure.replace(paths),
+                    ArchiveEvent::Unfinished { paths } => _ = half.replace(paths),
+                    _ => {}
+                }
+                true
+            };
+            let archive =
+                |name| Archive { src: t.path().join(name), here: false, to: Some(stick.clone()) };
+            let archives = [Some(first), Some("missing.tar"), last];
+            let archives: Vec<_> = archives.into_iter().flatten().map(archive).collect();
+            run(&archives, (&Listings::default(), &Given::default()), limits, &m, &send);
+            crate::ops::FS_TYPE.set(None);
+            let named = |name: &str| {
+                Vec::from_iter((fs.is_some() && first.starts_with(name)).then(|| stick.join(name)))
+            };
+            assert_eq!((unsure.take(), half.take()), (named("a"), named("cut")), "{first} {fs:?}");
+            assert_eq!(names_in(&stick).is_empty(), first == "cut.gz" && fs.is_none(), "{first}");
         }
     }
 

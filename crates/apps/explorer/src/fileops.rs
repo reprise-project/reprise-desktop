@@ -1640,6 +1640,7 @@ impl Explorer {
                     continue;
                 }
                 match &ev {
+                    PutEvent::Unsure { paths } => amiss.unsure(paths),
                     PutEvent::Unfinished { paths } => amiss.unfinished(paths),
                     PutEvent::Beside { path, name } => amiss.beside(path, name),
                     PutEvent::OldBeside { path, name } => amiss.old_beside(path, name),
@@ -1813,6 +1814,7 @@ impl Explorer {
                 }
                 PutEvent::Beside { path, name } => put.left_out.beside(&path, &name),
                 PutEvent::OldBeside { path, name } => put.left_out.old_beside(&path, &name),
+                PutEvent::Unsure { paths } => put.left_out.unsure(&paths),
                 PutEvent::Unfinished { paths } => put.left_out.unfinished(&paths),
                 PutEvent::Undated => {
                     if put.landed.iter().any(Option::is_some) {

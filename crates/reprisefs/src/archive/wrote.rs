@@ -61,7 +61,7 @@ pub(super) fn record_of(dir: &Path) -> PathBuf {
     path.into()
 }
 
-fn boot() -> io::Result<Vec<u8>> {
+pub(crate) fn boot() -> io::Result<Vec<u8>> {
     std::fs::read("/proc/sys/kernel/random/boot_id")
 }
 

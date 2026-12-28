@@ -7,8 +7,8 @@ use super::left::{LeftOut, Stayed, Why};
 use super::links::{self, Elsewhere, Link};
 use super::parts::Part;
 use super::{
-    DropOp, MAX_DEPTH, Mount, can_write, copy_dir_until, copy_new, inside, refuse_holding_mount,
-    refuse_mount_point, resolved, unique_path,
+    DropOp, MAX_DEPTH, Mount, can_write, copy_dir_until, copy_new, inside, kept_original,
+    refuse_holding_mount, refuse_mount_point, resolved, unique_path, unplugged,
 };
 use crate::progress::{Cause, Decision, shown_as};
 use crate::props::FUSE;
@@ -125,6 +125,10 @@ impl Replace<'_> {
         over: &mut Over,
     ) -> io::Result<()> {
         if self.gone {
+            if unplugged(self.dest.parent().unwrap_or(Path::new("."))).is_some() {
+                self.kept_as(keep_beside(now, self.dest), over);
+                return Ok(());
+            }
             if let Err(e) = std::fs::remove_file(now) {
                 log::warn!(
                     "reprisefs: replaced {}, but the old file stays at {}: {e}",
@@ -1971,7 +1975,7 @@ fn merge_held(
     }
     // Everything not kept is in `dest` by now; a folder that will not go (a file appeared in it
     // meanwhile) is left behind rather than failing a merge that happened.
-    if moving && !kept {
+    if moving && !kept && [src.shown, dest.shown].into_iter().all(|at| unplugged(at).is_none()) {
         let mode = src.fd.try_clone_to_owned().and_then(|fd| {
             let meta = std::fs::File::from(fd).metadata()?;
             Ok(meta.permissions().mode() & 0o7777)
@@ -2384,7 +2388,7 @@ pub(super) fn replace_file(
     // The new name is on the disk before the original goes.
     let flushed = synced.and_then(|()| crate::progress::flushing(|| held.sync_all()));
     let left = match flushed {
-        Ok(()) => remove_moved(src, read.get()),
+        Ok(()) => kept_original(src, dir).unwrap_or_else(|| remove_moved(src, read.get())),
         Err(e) => kept_whole(src, e),
     };
     Ok((swap, left))

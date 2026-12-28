@@ -55,8 +55,13 @@ pub use mounts::{
     Drive, file_system_of, is_mount_point, mount_points, mount_root, refuse_holding_mount,
     refuse_mount_point,
 };
-pub(crate) use mounts::{crosses_mounts, mount_root_error, mounted_at};
-pub(crate) use parts::{Part, collect_left, made_at_once, settle_left};
+pub(crate) use mounts::{
+    crosses_mounts, kept_original, mount_root_error, mounted, mounted_at, out_since, unplugged,
+    uses,
+};
+#[cfg(test)]
+pub(crate) use parts::own as own_part;
+pub(crate) use parts::{Part, collect_left, made_at_once, note_left, settle_left};
 pub(crate) use program::{close_written, full_in, is_full, read_back, sync_written, written};
 pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;

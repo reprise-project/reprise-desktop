@@ -3,12 +3,12 @@
 //!
 //! A part is recorded in [`records`] from before it is made until it lands or goes: a file named
 //! `<machine>-<pid>-<start>-<hash of its folder's device and inode and its name>` that holds its
-//! device and inode from the moment the top entry exists, before it is filled. A sweep removes
-//! only a part recorded on this machine, as the entry it is now, so an entry merely named like a
-//! part, one renamed into a part's name, and a part another machine sharing the folder is building
-//! all stay. A record still empty names no entry: its part, if any, stays and the record goes.
-//! Only a folder's nightly copy goes by the name alone, a day later ([`clear_old`]).
+//! device and inode, and on a drive without a journal its mount, from the moment the top entry
+//! exists, before it is filled. A sweep removes only a part recorded on this machine, as the entry
+//! and under the mount it is now: any other stays, its record goes, as does one still empty. Only a
+//! folder's nightly copy goes by the name alone, a day later ([`clear_old`]).
 
+use super::mounts::{mounted, out_since};
 use crate::undo::FileId;
 use reprisebus::mutex::lock;
 use std::cell::{Cell, RefCell};
@@ -70,19 +70,21 @@ fn record_of(pid: u32, start: u64, path: &Path) -> Option<PathBuf> {
 enum Recorded {
     /// The part's top entry was not made yet.
     Making,
-    Made(FileId),
+    /// The entry, and the mount it was made under ([`mounted`]).
+    Made(FileId, Option<String>),
 }
 
 /// The record at `record`, None when there is none or it cannot be read.
 fn read_record(record: &Path) -> Option<Recorded> {
     let file = super::open_regular_nofollow(record).ok()?;
     let mut text = String::new();
-    file.take(64).read_to_string(&mut text).ok()?;
+    file.take(128).read_to_string(&mut text).ok()?;
     if text.is_empty() {
         return Some(Recorded::Making);
     }
-    let (dev, ino) = text.trim_end().split_once(' ')?;
-    Some(Recorded::Made((dev.parse().ok()?, ino.parse().ok()?)))
+    let mut said = text.trim_end().splitn(3, ' ');
+    let id = (said.next()?.parse().ok()?, said.next()?.parse().ok()?);
+    Some(Recorded::Made(id, said.next().map(str::to_string)))
 }
 
 /// A part this process makes, recorded until it is dropped.
@@ -97,6 +99,8 @@ pub(crate) struct Part {
     /// Keeps the entry's inode number its own ([`super::cut`]).
     held: Cell<Option<OwnedFd>>,
     record: Option<PathBuf>,
+    /// The [`mounted`] of its folder when it was made.
+    mount: Option<String>,
     /// Where in a folder of [`staging`] the entry was moved from, back to which [`Part::give_up`] moves it.
     staged: Cell<Option<PathBuf>>,
 }
@@ -136,13 +140,31 @@ pub(crate) fn collect_left() {
     LEFT.set(Some(Vec::new()));
 }
 
+/// Has [`settle_left`] name the parts of this process that folder `dir` holds, as its drive is back
+/// from a pull: one renamed just before can still have its old name on the disk.
+pub(crate) fn note_left(dir: &Path) {
+    let own = own_start().map(|start| (std::process::id(), start));
+    let names = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name());
+    LEFT.with_borrow_mut(|left| {
+        let Some(left) = left else { return };
+        for path in names.filter(|n| own.is_some() && owner(n) == own).map(|n| dir.join(n)) {
+            if left.iter().all(|part| part.shown != path) {
+                let mut part = Part::at(path, None);
+                part.mount = Some(String::new());
+                left.push(part);
+            }
+        }
+    });
+}
+
 /// Tries the parts [`collect_left`] kept again, now that the put ends, and returns the paths of those
 /// that stay. Once `stop` is set the rest counts as staying, untried.
 pub(crate) fn settle_left(stop: &AtomicBool) -> Vec<PathBuf> {
     let mut left = LEFT.take().unwrap_or_default();
     left.retain(|part| {
         crate::progress::step();
-        stop.load(Ordering::Relaxed) || part.stays()
+        // On a stick a look is quick, and tells whether the disk has the part.
+        stop.load(Ordering::Relaxed) && part.mount.is_none() || part.stays()
     });
     let paths = left.iter().map(|p| p.shown.clone()).collect();
     for part in left {
@@ -175,14 +197,18 @@ impl Part {
     fn at(path: PathBuf, record: Option<PathBuf>) -> Part {
         let at = super::erase::parent_and_name(&path).ok();
         let at = at.map(|(dir, name)| (Arc::new(dir), name));
+        let folder = path.parent().unwrap_or(Path::new("."));
         // A merge's folder is a descriptor's path.
-        let folder = path.parent().filter(|d| d.starts_with("/proc/self/fd"));
-        let shown = (folder.and_then(|d| std::fs::read_link(d).ok()))
-            .map(|d| d.join(path.file_name().unwrap_or_default()));
+        let real = folder.starts_with("/proc/self/fd").then(|| std::fs::read_link(folder).ok());
+        let real = real.flatten().unwrap_or_else(|| folder.to_path_buf());
+        let mount = mounted(folder);
+        // Nothing made on a drive that is out gets to it, and `real` may lead nowhere.
+        let out = mount.is_some() && out_since(&real, mount.as_deref());
         Part {
-            shown: shown.unwrap_or_else(|| path.clone()),
+            shown: real.join(path.file_name().unwrap_or_default()),
+            mount: mount.filter(|_| !out),
             path,
-            at,
+            at: at.filter(|_| !out),
             id: Cell::new(None),
             held: Cell::new(None),
             record,
@@ -212,11 +238,12 @@ impl Part {
         }
         self.id.set(Some((dev, ino)));
         if let Some(r) = &self.record {
+            let mount = self.mount.as_deref().unwrap_or_default();
             let wrote = std::fs::OpenOptions::new()
                 .write(true)
                 .custom_flags(libc::O_NOFOLLOW)
                 .open(r)
-                .and_then(|mut f| f.write_all(format!("{dev} {ino}\n").as_bytes()));
+                .and_then(|mut f| f.write_all(format!("{dev} {ino} {mount}\n").as_bytes()));
             if let Err(e) = wrote {
                 log::warn!("reprisefs: cannot record {}: {e}", r.display());
             }
@@ -277,6 +304,11 @@ impl Part {
     /// Another entry at the name counts as this one while no handle kept its number
     /// ([`super::cut::spare`]).
     fn stays(&self) -> bool {
+        // FAT says of a drive that is out, or was, that the entry went, whatever the disk holds.
+        let folder = self.shown.parent().unwrap_or(Path::new("."));
+        if self.mount.is_some() && out_since(folder, self.mount.as_deref()) {
+            return self.stays_by_path();
+        }
         let Some((dir, name)) = &self.at else {
             return false;
         };
@@ -454,7 +486,7 @@ fn own_start() -> Option<u64> {
 }
 
 /// The part name for this process. Without a start time it names no owner, and no sweep runs.
-pub(super) fn own() -> OsString {
+pub(crate) fn own() -> OsString {
     match own_start() {
         Some(start) => format!("{PREFIX}{}-{start}{SUFFIX}", std::process::id()).into(),
         None => ".reprise.part".into(),
@@ -482,9 +514,8 @@ fn alive(pid: u32, start: u64) -> bool {
     }
 }
 
-/// Removes the part `name` in `dir` that a killed program of this user's left a day or more before
-/// `now`, and says whether it did: on a drive that numbers its files anew each time it is plugged in
-/// (FAT), or got another number itself, [`sweep`] finds no record of one.
+/// Whether it removed a part a day old at `now` that this user's program left: [`sweep`] finds none
+/// on a drive that got another number. On one without a journal it stays.
 pub(super) fn clear_old(dir: BorrowedFd, name: &CStr, now: SystemTime) -> bool {
     const DAY: i64 = 86_400;
     let Some((pid, start)) = owner(OsStr::from_bytes(name.to_bytes())) else {
@@ -494,6 +525,7 @@ pub(super) fn clear_old(dir: BorrowedFd, name: &CStr, now: SystemTime) -> bool {
     let now = now.map_or(0, |t| t.as_secs() as i64);
     let uid = super::fileio::euid();
     !alive(pid, start)
+        && !super::put::unjournalled(&super::at::proc_path(dir))
         && super::at::stat_at(dir, name).is_ok_and(|st| {
             let file = st.st_mode & libc::S_IFMT == libc::S_IFREG;
             file && st.st_uid == uid && now - st.st_mtime.max(st.st_ctime) >= DAY
@@ -531,6 +563,7 @@ pub(super) fn sweep(dir: &Path) {
         return;
     };
     let uid = super::fileio::euid();
+    let here = mounted(dir);
     for entry in entries.flatten() {
         if !crate::progress::go_on() {
             if let (Some(folder), Some(all)) = (&folder, &mut *swept()) {
@@ -555,8 +588,8 @@ pub(super) fn sweep(dir: &Path) {
             continue;
         };
         let ours = match read_record(&record) {
-            Some(Recorded::Made(made)) => made == id,
-            Some(Recorded::Making) => {
+            Some(Recorded::Made(made, mount)) if mount == here => made == id,
+            Some(Recorded::Made(..) | Recorded::Making) => {
                 let _ = std::fs::remove_file(&record);
                 false
             }
@@ -695,6 +728,10 @@ mod tests {
             [part.exists(), own.exists()]
         };
         assert_eq!(later(23), [true, true], "another machine may write it");
+        super::super::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+        let without_a_journal = later(25);
+        super::super::FS_TYPE.set(None);
+        assert_eq!(without_a_journal, [true, true]);
         assert_eq!(later(25), [false, true], "a program that runs keeps its own");
     }
 
@@ -724,6 +761,27 @@ mod tests {
         for r in [there, record_path(&replaced)] {
             fs::remove_file(r).unwrap();
         }
+    }
+
+    #[test]
+    fn without_a_journal_the_sweep_takes_only_a_part_of_this_mount() {
+        let t = tempfile::tempdir().unwrap();
+        super::super::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+        let now = mounted(t.path()).unwrap();
+        let (number, boot) = now.split_once(' ').unwrap();
+        let [other_mount, other_boot] = [format!("1 {boot}"), format!("{number} 1")];
+        for (n, mount, goes) in
+            [(1, &*now, true), (2, &other_mount, false), (3, &other_boot, false), (4, "", false)]
+        {
+            let usb = t.folder(format!("usb{n}"));
+            let part = part_in(&usb, gone_pid(), 1);
+            let ((dev, ino), record) = (id_of(&part), record_path(&part));
+            new_record(&record).unwrap();
+            std::fs::write(&record, format!("{dev} {ino} {mount}\n")).unwrap();
+            sweep(&usb);
+            assert_eq!((!part.exists(), record.exists()), (goes, false), "{mount}");
+        }
+        super::super::FS_TYPE.set(None);
     }
 
     #[test]
@@ -765,7 +823,7 @@ mod tests {
         crate::ops::copy_read(&src, crate::ops::Top::Follow, &Recording(&part, &recorded)).unwrap();
         assert_eq!(
             *recorded.borrow(),
-            Some(Recorded::Made(id_of(&part))),
+            Some(Recorded::Made(id_of(&part), None)),
             "the record names the file before its data is copied"
         );
         drop(part);
@@ -787,7 +845,7 @@ mod tests {
         assert_eq!(first.file_name(), Some(&*own()));
         for part in [&beside, &after] {
             assert_ne!(part.file_name(), first.file_name());
-            assert_eq!(recorded(part), Some(Recorded::Made(id_of(part))));
+            assert_eq!(recorded(part), Some(Recorded::Made(id_of(part), None)));
         }
         drop(first);
         assert_eq!(make().file_name(), Some(&*own()), "the name is free again");
@@ -912,13 +970,10 @@ mod tests {
         if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
-        let run = |script: &str| {
-            let mut sh = std::process::Command::new("sh");
-            assert!(sh.args(["-ec", script]).status().unwrap().success(), "{script}");
-        };
-        run("mount -t tmpfs none /run; mkdir -p /run/media/u/STICK /run/stick");
-        let path = Path::new("/run/media/u/STICK").join(own());
-        let back_in = "mount --bind /run/stick /run/media/u/STICK";
+        use crate::testfs::{PLUG_IN as back_in, sh as run};
+        let stick = crate::testfs::stick();
+        let path = stick.join(own());
+        run("umount /run/media/u/STICK");
         let without_it = "mount -t tmpfs none /run/media/u/STICK";
         let theirs = path.join("theirs");
         let (journal, fat) = (None, Some(libc::MSDOS_SUPER_MAGIC as u64));
@@ -953,10 +1008,14 @@ mod tests {
             let made = fs::File::open(&path).unwrap();
             let m = made.metadata().unwrap();
             part.made_as(made.as_fd(), (m.dev(), m.ino()));
-            // The old mount takes no removal, as one whose stick is out.
-            run("mount -o remount,bind,ro /run/media/u/STICK");
+            // The old mount takes no removal, as one whose stick is out. FAT says that it does.
+            match fs_type {
+                Some(_) => crate::places::PULLED.set(Some(stick.clone())),
+                None => run("mount -o remount,bind,ro /run/media/u/STICK"),
+            }
             collect_left();
             part.give_up();
+            crate::places::PULLED.set(None);
             let made = m.created().unwrap();
             until("a later file is told apart", || made.elapsed().unwrap() > 2 * SAME_TIME);
             run(&format!("umount -l /run/media/u/STICK; {then}"));
@@ -967,6 +1026,35 @@ mod tests {
                 run("umount /run/media/u/STICK");
             }
         }
+    }
+
+    #[test]
+    fn a_merge_names_no_part_it_made_once_its_drive_was_out() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let folder = crate::testfs::stick().folder("merged");
+        let held = fs::File::open(&folder).unwrap();
+        let dir = super::super::at::proc_path(held.as_fd());
+        let make = |name: &str| {
+            let part = Part::making(dir.join(name)).unwrap();
+            dir.file(name, "half");
+            part.made();
+            part
+        };
+        super::super::at::NAMELESS.set(Some(libc::ENOENT));
+        assert!(mounted(&dir).is_some(), "ntfs-3g");
+        super::super::at::NAMELESS.set(None);
+        super::super::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+        super::super::uses(&dir);
+        collect_left();
+        let cut = make("cut.part");
+        crate::testfs::sh("umount -l /run/media/u/STICK");
+        assert_eq!(super::super::unplugged(&dir).as_deref(), Some("STICK"));
+        cut.give_up();
+        make("later.part").give_up();
+        assert_eq!(settle_left(&AtomicBool::new(false)), [folder.join("cut.part")]);
+        super::super::FS_TYPE.set(None);
     }
 
     #[test]

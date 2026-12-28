@@ -448,6 +448,8 @@ left-out-skipped-among = { $path } (skipped)
 left-out-special = { $path } (it is not a file or a folder)
 left-out-changed = { $path } (it changed while it was moved; the copy may be incomplete)
 left-out-stuck = { $path } (it was copied but cannot be removed: { $why })
+# $drive is the name of the drive that the item came from or went to.
+left-out-unplugged = { $path } (the original was kept, as { $drive } was unplugged)
 left-out-stopped = { $path } (the operation stopped before it)
 # A file of an archive, which Extract Here does not put over one there, or of a folder merged into
 # one that got a file of that name after the replace prompt.
@@ -464,6 +466,7 @@ left-out-skipped-many = { $count } items were skipped
 left-out-special-many = { $count } items (they are not files or folders)
 left-out-changed-many = { $count } items (they changed while they were moved; the copies may be incomplete)
 left-out-stuck-many = { $count } items (they were copied but cannot be removed: { $why })
+left-out-unplugged-many = The originals of { $count } items were kept, as { $drive } was unplugged. Look at the copies before you delete the originals
 left-out-stopped-many = { $count } items (the operation stopped before them)
 left-out-taken-many = { $count } items (items of those names are there already)
 left-out-kept-many = { $count } items (the ones there have changed since you were asked, so they were not replaced)
@@ -484,6 +487,11 @@ unfinished-copy-many =
         [yes] { $count } unfinished copies could not be removed. They are hidden.
        *[no] { $count } unfinished folders could not be removed.
     } Delete them once the drive or server answers again. If the drive was unplugged, first copy the files you need from it to this computer: deleting them, or checking the drive for errors, can damage those files.
+# What was written to a drive a while before it was unplugged. $path is the item there.
+unsure-title = Some Items May Be Damaged
+unsure = { $path } was written before the drive was unplugged, so it may be missing or damaged. Look at it before you delete the original. If it is damaged, first copy the files you need from the drive to this computer: deleting or replacing it, or checking the drive for errors, can damage them.
+# The same for $count items. Their paths follow, a line each, where the box has room for them.
+unsure-many = { $count } items were written before the drive was unplugged, so they may be missing or damaged. Look at them before you delete the originals. If one is damaged, first copy the files you need from the drive to this computer: deleting or replacing it, or checking the drive for errors, can damage those files.
 # Copies on a drive or server that takes files but no change of their dates, as some shares do for a
 # guest. A move to another drive copies too.
 undated-title = Some Dates Were Not Kept
@@ -491,6 +499,7 @@ undated = Some items have today's date, because the drive or server did not let 
 # A move of one item whose source stayed whole.
 left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy may be incomplete. Move { $name } again to replace it.
 left-out-kept-stuck = { $name } was copied but stays where it was, as it cannot be removed: { $why }
+left-out-kept-unplugged = { $name } was copied, but the original was kept, as { $drive } was unplugged. Look at the copy before you delete the original.
 left-out-kept-stopped = The move was stopped after { $name } was copied, so it is in both places.
 left-out-kept-linked = { $name } was moved, but it also stays where it was. Both are the same file, so a change to one shows in the other.
 

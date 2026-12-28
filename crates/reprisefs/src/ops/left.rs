@@ -21,6 +21,8 @@ pub enum Why {
     Changed,
     /// The move copied it but could not remove it, for this reason.
     Stuck(String),
+    /// The move copied it and kept the original, as this drive was unplugged ([`super::unplugged`]).
+    Unplugged(String),
     /// The put stopped before it, in a folder merge that keeps what it merged.
     Stopped,
     /// Extract Here, or a merge whose prompt did not ask about it, found its name taken.
@@ -45,6 +47,7 @@ impl Why {
             Why::Special => tr!("left-out-special", path = path),
             Why::Changed => tr!("left-out-changed", path = path),
             Why::Stuck(why) => tr!("left-out-stuck", path = path, why = why.as_str()),
+            Why::Unplugged(on) => tr!("left-out-unplugged", path = path, drive = on.as_str()),
             Why::Stopped => tr!("left-out-stopped", path = path),
             Why::Taken => tr!("left-out-taken", path = path),
             Why::Kept => tr!("left-out-kept", path = path),
@@ -63,6 +66,9 @@ impl Why {
             Why::Special => tr!("left-out-special-many", count = count),
             Why::Changed => tr!("left-out-changed-many", count = count),
             Why::Stuck(why) => tr!("left-out-stuck-many", count = count, why = why.as_str()),
+            Why::Unplugged(on) => {
+                tr!("left-out-unplugged-many", count = count, drive = on.as_str())
+            }
             Why::Stopped => tr!("left-out-stopped-many", count = count),
             Why::Taken => tr!("left-out-taken-many", count = count),
             Why::Kept => tr!("left-out-kept-many", count = count),
@@ -166,6 +172,10 @@ impl LeftOut {
                     return tr!("left-out-kept-stuck", name = shown.as_str(), why = why.as_str())
                         .into();
                 }
+                Why::Unplugged(on) => {
+                    let (name, drive) = (shown.as_str(), on.as_str());
+                    return tr!("left-out-kept-unplugged", name = name, drive = drive).into();
+                }
                 Why::LinkedBack => {
                     return tr!("left-out-kept-linked", name = shown.as_str()).into();
                 }
@@ -219,6 +229,8 @@ pub enum Reason {
     Unfinished {
         hidden: bool,
     },
+    /// Items that were on a drive without a journal for a while before it was unplugged.
+    Unsure,
     /// Copies the drive or server refused their dates, which are not named.
     Undated,
     /// Items answered Yes that changed since, with the ones coming in put beside them.
@@ -251,6 +263,7 @@ impl Reason {
                 let hidden = if *hidden { "yes" } else { "no" };
                 tr!("unfinished-copy-many", count = count, hidden = hidden)
             }
+            Reason::Unsure => tr!("unsure-many", count = count),
             Reason::Undated => tr!("undated"),
             Reason::Beside => tr!("not-replaced-many", count = count),
             Reason::OldBeside => tr!("old-beside-many", count = count),
@@ -450,6 +463,16 @@ impl Told {
             let line = tr!("unfinished-copy", path = path.as_str(), hidden = yes);
             let failure = (tr!("unfinished-copy-title"), line);
             self.failed(failure, &path, Reason::Unfinished { hidden });
+        }
+    }
+
+    /// Takes in what was written to a drive before it was unplugged
+    /// ([`crate::jobs::PutEvent::Unsure`], [`crate::extract::ArchiveEvent::Unsure`]).
+    pub fn unsure(&mut self, paths: &[PathBuf]) {
+        for path in paths {
+            let path = crate::netshare::shown_path(path);
+            let failure = (tr!("unsure-title"), tr!("unsure", path = path.as_str()));
+            self.failed(failure, &path, Reason::Unsure);
         }
     }
 

@@ -150,8 +150,8 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
             })
         }
     };
-    if let Some(ArchiveEvent::Landed { .. }) = &ev {
-        flushes.landed(folder);
+    if let Some(ArchiveEvent::Landed { into, .. }) = &ev {
+        flushes.landed(folder, std::slice::from_ref(into));
     }
     if let Some(ev) = ev
         && !send(ev)
