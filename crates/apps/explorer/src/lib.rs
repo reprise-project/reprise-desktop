@@ -2353,7 +2353,7 @@ impl Explorer {
             Some(Alone::FolderOptions) => self.open_folder_opts(ctx),
             Some(Alone::Put { op, target, sources }) => self.put_paths(*op, sources, target, ctx),
             Some(Alone::AddToZip { zip, sources }) => {
-                self.put_in_zip(sources, (zip, Path::new("")), ctx)
+                self.put_in_zip(sources, (zip, Path::new("")), None, ctx)
             }
             Some(Alone::Delete { paths, erase }) => {
                 self.confirm_delete_paths(paths.clone(), *erase, ctx)

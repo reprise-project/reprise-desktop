@@ -107,6 +107,8 @@ pub(crate) enum Batch {
         shown: std::sync::Arc<Vec<archive::Entry>>,
         /// What stayed out of the batch, told once the rest is in.
         taken: LeftOut,
+        /// [`crate::intozip::IntoZip::stage`].
+        stage: Option<Scratch>,
     },
     /// New in the folder `under` of a zip.
     MakeInZip {
@@ -407,6 +409,7 @@ impl Explorer {
             .then(|| self.place.clone());
         let (then, scratch) = match &batch {
             Batch::CopyOut { then, scratch, .. } => (Some(then.clone()), Some(scratch.clone())),
+            Batch::AddToZip { stage, .. } => (None, stage.clone()),
             _ => (None, None),
         };
         let links_left = match &batch {

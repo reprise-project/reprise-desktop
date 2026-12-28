@@ -1113,9 +1113,8 @@ impl Explorer {
         let files = paths.unwrap_or(&[]);
         let dir = self.target_dir(&over?)?;
         if self.zip_into(&dir).is_some() {
-            // A zip takes copies of files only.
-            return (offered.files && !paths.is_some_and(<[_]>::is_empty))
-                .then(|| accept_for(offered, Some(&[]), Facts::default()));
+            // A zip takes copies only.
+            return Some(accept_for(offered, Some(&[]), Facts::default()));
         }
         let facts = self.facts(files, &dir, ctx).unwrap_or_default();
         Some(accept_for(offered, paths, facts))
@@ -1343,6 +1342,9 @@ impl Explorer {
     }
 
     fn drop_links(&mut self, links: Vec<Uri>, dir: &Path, ctx: &mut Ctx) -> Reply {
+        if let Some(into) = self.zip_into(dir) {
+            return self.put_links_in_zip(links, into, ctx);
+        }
         let dir = dir.to_path_buf();
         let at = dir.clone();
         let title = reprisefs::dropdata::made_by(&links).failure_title();

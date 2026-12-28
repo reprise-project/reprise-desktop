@@ -488,7 +488,7 @@ fn a_paste_or_drop_in_a_compressed_folder_goes_into_that_folder_of_the_zip() {
 
 #[test]
 fn a_drag_onto_a_compressed_folders_folder_is_taken_and_lands_in_it() {
-    use repriseapp::{Actions, DragAction, Dropped, Offered};
+    use repriseapp::{Actions, DragAction, Dropped, Offered, Uri};
     let mut ctx = test_ctx();
     let (_t, zip, _) = zip_beside(&[("docs/old.txt", "old")], &[("more.txt", "more")], &mut ctx);
     let mut ex = zip_view(&zip, "docs", &mut ctx);
@@ -515,6 +515,23 @@ fn a_drag_onto_a_compressed_folders_folder_is_taken_and_lands_in_it() {
         zip_holds(&zip),
         [("docs/more.txt".into(), "more".into()), ("docs/old.txt".into(), "old".into()),]
     );
+
+    let page = Offered { files: false, link: true, text: true };
+    let r = ex.drag_enter(bg.0, bg.1, page, false, &ctx);
+    assert!(r.drag_accept.flatten().is_some(), "a browser's drag");
+    ex.drag_landed(bg.0, bg.1, repriseapp::DropId(1), &ctx);
+    let dropped = Dropped::Uris(vec![
+        Uri::Picture { name: "cat.png".into(), bytes: b"cat"[..].into() },
+        Uri::Url { url: "https://a.org/".into(), title: None },
+    ]);
+    let copy = DragAction::Copy;
+    ex.drag_drop(bg, dropped, copy, Actions::ALL, repriseapp::DropId(1), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    let held = zip_holds(&zip);
+    let names: Vec<_> = held.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["docs/a.org.desktop", "docs/cat.png", "docs/more.txt", "docs/old.txt"]);
+    assert_eq!(held[1].1, "cat");
 }
 
 #[test]
