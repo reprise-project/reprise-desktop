@@ -93,7 +93,7 @@ const REMOTE_DY: i32 = 138;
 /// The row over the Login Screen group for [`show_other_manager`]'s note.
 const NOTE_H: i32 = LINE_H;
 
-const LABEL_W: i32 = 130;
+const LABEL_W: i32 = 138;
 const COMBO_X: i32 = GX + LABEL_W + 4;
 const COMBO_W: i32 = 150;
 
