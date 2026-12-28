@@ -8,6 +8,8 @@
 use crate::Poster;
 use reprisefs::apps::{AppEntry, DesktopId};
 use reprisefs::folderwatch::{AllAdder, Watch};
+use reprisefs::launcher::folder_name;
+use reprisefs::netshare::folder_label;
 use reprisefs::recent::RecentFiles;
 use reprisekit::controls::menu::{MenuItem, MenuTree};
 use reprisekit::text::escape_mnemonic;
@@ -198,7 +200,7 @@ impl MenuFiles {
         if self.files == files {
             return false;
         }
-        let names: Vec<String> = files.iter().map(|p| shown(p)).collect();
+        let names: Vec<String> = files.iter().map(|p| shown(folder_label(p))).collect();
         let rows = (files.iter().zip(&names).enumerate())
             .map(|(i, (p, name))| {
                 let n = i as i64 + 1;
@@ -207,7 +209,7 @@ impl MenuFiles {
                 let label = match twins {
                     1 => tr!("menu-recent-file", n = n, name = name),
                     _ => {
-                        let folder = escape_mnemonic(&p.parent().map(shown).unwrap_or_default());
+                        let folder = escape_mnemonic(&shown(folder_name(p)));
                         tr!("menu-recent-file-in", n = n, name = name, folder = folder)
                     }
                 };
@@ -221,9 +223,9 @@ impl MenuFiles {
     }
 }
 
-/// The name of `p` as a menu shows it, without control characters.
-fn shown(p: &Path) -> String {
-    reprisefs::netshare::folder_label(p).chars().filter(|c| !c.is_control()).collect()
+/// `name` as a menu shows it, without control characters.
+fn shown(name: String) -> String {
+    name.chars().filter(|c| !c.is_control()).collect()
 }
 
 impl Drop for Recent {
@@ -345,6 +347,10 @@ mod tests {
         assert_eq!((rows.exit_row(), rows.file_at(3)), (5, Some(newest[1].as_path())));
         assert_eq!(rows.file_at(4), None);
         assert!(!rows.show(&mut menu, &newest[..2]), "the same files leave the rows");
+        let home = PathBuf::from(std::env::var_os("HOME").expect("a test home"));
+        rows.show(&mut menu, &[home.join("a.txt"), "/d/a.txt".into()]);
+        let at_home = format!("1 a.txt ({})", reprisefs::places::home_label());
+        assert_eq!(labels(&menu)[2..4], [at_home, "2 a.txt (d)".into()]);
         rows.show(&mut menu, &[]);
         assert_eq!(labels(&menu), ["Open", "-", "Exit"]);
         assert_eq!(rows.exit_row(), 2);
