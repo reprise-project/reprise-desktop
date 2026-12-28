@@ -109,12 +109,30 @@ pub struct TouchscreenConfig {
     pub output: Option<String>,
 }
 
+/// A `[[touchscreens]]` entry: the first whose `name` matches a touchscreen maps it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TouchscreenEntry {
+    /// A glob over the touchscreen's device name; `*` when left out.
+    #[serde(default = "any_device")]
+    pub name: String,
+    #[serde(default, deserialize_with = "unless_empty")]
+    pub output: Option<String>,
+}
+
+pub fn find_touchscreen<'a>(
+    list: &'a [TouchscreenEntry],
+    name: &str,
+) -> Option<&'a TouchscreenEntry> {
+    list.iter().find(|t| reprisekit::glob::whole(&t.name, name))
+}
+
 /// A `[[tablets]]` entry: the first whose `name` matches a tablet maps it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TabletConfig {
     /// A glob over the tablet's device name; `*` when left out.
-    #[serde(default = "any_tablet")]
+    #[serde(default = "any_device")]
     pub name: String,
     #[serde(default, deserialize_with = "unless_empty")]
     pub output: Option<String>,
@@ -123,7 +141,7 @@ pub struct TabletConfig {
     pub keep_aspect: bool,
 }
 
-fn any_tablet() -> String {
+fn any_device() -> String {
     "*".into()
 }
 

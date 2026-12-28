@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 
 use repriseapp::heads::{AdaptiveSync, Head, HeadConfig, HeadMode, HeadSet, Transform};
-use repriseconf::config::{OutputConfig, OutputMode, VrrPolicy, output_entry};
+use repriseconf::config::{
+    OutputConfig, OutputMode, TouchscreenEntry, VrrPolicy, find_touchscreen, output_entry,
+};
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::arrange::{self, Arrange, Tile};
 use reprisekit::controls::combo::{COMBO_H, Combo};
@@ -18,6 +20,7 @@ use crate::pages::Area;
 use crate::registry::Page;
 
 use crate::model::Label;
+use crate::outputwrite::TouchPick;
 use repriseconf::projection::{self, Home, Projection, Screen};
 use reprisekit::tr;
 
@@ -73,6 +76,7 @@ pub struct Changes {
     pub primary: Option<String>,
     /// None: no profile.
     pub profiles: Vec<(String, Option<PathBuf>)>,
+    pub touch: Vec<TouchPick>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -100,6 +104,11 @@ pub struct Display {
     outputs_saved: Vec<OutputConfig>,
     profiles_gone: Vec<PathBuf>,
     profile_picks: Vec<(String, Option<PathBuf>)>,
+    /// The names of the touchscreens that are plugged in; empty until read.
+    pub touchscreens: Vec<String>,
+    /// `[[touchscreens]]` as the file has it.
+    touch_saved: Vec<TouchscreenEntry>,
+    touch_picks: Vec<TouchPick>,
 }
 
 /// By a quarter, mirrored or not.
@@ -159,6 +168,8 @@ impl Display {
             })
             .collect();
         self.profile_picks.retain(|(n, _)| self.heads.iter().any(|h| h.name == *n));
+        let shown = |o: &String| self.heads.iter().any(|h| h.name == *o);
+        self.touch_picks.retain(|(_, o)| o.as_ref().is_none_or(shown));
     }
 
     fn layout_of_heads(&self) -> Vec<Tile> {
@@ -270,6 +281,50 @@ impl Display {
         self.profile_picks.retain(|(n, _)| *n != name);
         if self.profile_saved(&name) != p.as_ref() {
             self.profile_picks.push((name, p));
+        }
+    }
+
+    pub fn set_touch_saved(&mut self, saved: Vec<TouchscreenEntry>) {
+        self.touch_saved = saved;
+    }
+
+    /// The touchscreen picks are in the file now.
+    pub fn touch_written(&mut self) {
+        self.touch_picks.clear();
+    }
+
+    fn touch_output_saved(&self, device: &str) -> Option<&str> {
+        find_touchscreen(&self.touch_saved, device)?.output.as_deref()
+    }
+
+    /// The touchscreen that is set to the shown output, by its place in `touchscreens`.
+    fn touch_shown(&self) -> Option<usize> {
+        let name = self.head()?.name.as_str();
+        let output = |d: &String| match self.touch_picks.iter().find(|(p, _)| p == d) {
+            Some((_, o)) => o.as_deref(),
+            None => self.touch_output_saved(d),
+        };
+        self.touchscreens.iter().position(|d| output(d) == Some(name))
+    }
+
+    /// 0 leaves the shown output to the match Reprise makes. The touchscreen it had goes back to
+    /// that too.
+    pub fn pick_touch(&mut self, row: usize) {
+        let Some(name) = self.head().map(|h| h.name.clone()) else {
+            return;
+        };
+        let (was, now) = (self.touch_shown(), row.checked_sub(1));
+        if was == now {
+            return;
+        }
+        for (at, output) in [(was, None), (now, Some(name))] {
+            let Some(device) = at.and_then(|i| self.touchscreens.get(i)).cloned() else {
+                continue;
+            };
+            self.touch_picks.retain(|(d, _)| *d != device);
+            if self.touch_output_saved(&device) != output.as_deref() {
+                self.touch_picks.push((device, output));
+            }
         }
     }
 
@@ -390,6 +445,7 @@ impl Display {
             || self.primary != self.primary_saved
             || self.projection.is_some()
             || !self.profile_picks.is_empty()
+            || !self.touch_picks.is_empty()
     }
 
     /// It runs a mode outside its list. No mode change is offered then: a No or a timeout could not
@@ -404,6 +460,7 @@ impl Display {
         self.places = self.heads.iter().map(|h| h.position).collect();
         self.primary = self.primary_saved.clone();
         self.profile_picks.clear();
+        self.touch_picks.clear();
     }
 
     pub fn running(&self, h: &Head) -> Pick {
@@ -471,8 +528,13 @@ impl Display {
             .collect();
         let primary = self.primary.clone().filter(|_| self.primary != self.primary_saved);
         let profiles = self.profile_picks.clone();
-        let any = !vrr.is_empty() || !set.is_empty() || primary.is_some() || !profiles.is_empty();
-        any.then_some(Changes { vrr, set, back, primary, profiles })
+        let touch = self.touch_picks.clone();
+        let any = !vrr.is_empty()
+            || !set.is_empty()
+            || primary.is_some()
+            || !profiles.is_empty()
+            || !touch.is_empty();
+        any.then_some(Changes { vrr, set, back, primary, profiles, touch })
     }
 
     fn screens(&self) -> Vec<Screen> {
@@ -790,6 +852,7 @@ pub const AUTO_ROTATE: &str = "auto_rotate";
 pub const SENSOR_NOTE: &str = "sensor_note";
 pub const SCALE_NOTE: &str = "scale_note";
 pub const PROFILE: &str = "icc_profile";
+pub const TOUCH: &str = "touch_input";
 pub const TEXT_SIZE_NOTE: &str = "text_size_note";
 
 const X: i32 = crate::pages::X;
@@ -828,6 +891,9 @@ pub fn page(d: &Display, a: Area) -> Form {
             &tr!("displaypage-the-compositor-has-listed-no-monitors"),
         )]);
     };
+    let touch = !d.touchscreens.is_empty();
+    // The smallest window has no line free for the row, so the well gives up its height.
+    let a = if touch { Area { dh: a.dh - 30, ..a } } else { a };
     let dy = DY + a.dh;
     let half = a.dw() / 2;
     let (lw, rx) = (LW + half, RX + half);
@@ -947,7 +1013,28 @@ pub fn page(d: &Display, a: Area) -> Form {
         Rect::new(rx, row_y, combo_w, COMBO_H),
         Control::Combo(profiles),
     ));
-    let note_y = row_y + 30;
+    row_y += 30;
+    if touch {
+        items.push(Item::label_at(
+            "touch_label",
+            X,
+            row_y + 4,
+            rx - X,
+            &tr!("label-display-touch_input"),
+        ));
+        let mut rows = vec![tr!("displaypage-touch-automatic")];
+        rows.extend(d.touchscreens.iter().map(|d| reprisefs::names::shown_line(d, 60)));
+        let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+        let mut devices = Combo::new(&refs, d.touch_shown().map_or(0, |i| i + 1), refs.len());
+        devices.elide = true;
+        items.push(Item::new(
+            TOUCH,
+            Rect::new(rx, row_y, combo_w, COMBO_H),
+            Control::Combo(devices),
+        ));
+        row_y += 30;
+    }
+    let note_y = row_y;
     items.push(Item::link_at(TEXT_SIZE_NOTE, X, note_y, a.w, &crate::pages::text_size_note()));
     let note = scale_warning(pick).map(|w| (SCALE_NOTE, w)).or_else(|| {
         (built_in && d.sensor == Some(false))
@@ -978,6 +1065,7 @@ pub fn read(d: &mut Display, form: &Form, id: &str) -> bool {
         VRR => (form.combo_selected(VRR)).and_then(|r| VRR_ROWS.get(r)).map(|(_, p)| d.set_vrr(*p)),
         PROJECTION => form.combo_selected(PROJECTION).map(|r| d.pick_projection(r)),
         PROFILE => form.combo_selected(PROFILE).map(|r| d.pick_profile(r)),
+        TOUCH => form.combo_selected(TOUCH).map(|r| d.pick_touch(r)),
         _ => return false,
     };
     true
@@ -1130,6 +1218,7 @@ mod tests {
                 back: vec![("DP-1".into(), h.state())],
                 primary: None,
                 profiles: Vec::new(),
+                touch: Vec::new(),
             })
         );
         d.reset();
@@ -1279,6 +1368,41 @@ mod tests {
         f.set_combo(PROFILE, 1);
         assert!(read(&mut d, &f, PROFILE));
         assert_eq!(d.profile_of("DP-1"), Some(&PathBuf::from("/p/a.icc")));
+    }
+
+    #[test]
+    fn a_monitor_takes_a_touchscreen_from_the_row_that_only_a_touchscreen_brings() {
+        let row = |d: &Display| match page(d, Area::MIN).control(TOUCH) {
+            Some(Control::Combo(c)) => Some(c.selected),
+            _ => None,
+        };
+        let mut d = pair();
+        assert_eq!(row(&d), None);
+        d.touchscreens = vec!["ELAN".into(), "ILITEK".into()];
+        let entry = |name: &str, output: &str| TouchscreenEntry {
+            name: name.into(),
+            output: Some(output.into()),
+        };
+        let (first, second) = (d.heads()[0].name.clone(), d.heads()[1].name.clone());
+        d.set_touch_saved(vec![entry("ELAN", &second)]);
+        assert_eq!(row(&d), Some(0));
+        d.pick_monitor(1);
+        assert_eq!(row(&d), Some(1));
+        let touch = |d: &Display| d.changes().map(|c| c.touch);
+        d.pick_touch(2);
+        assert_eq!(
+            touch(&d),
+            Some(vec![("ELAN".into(), None), ("ILITEK".into(), Some(second.clone()))])
+        );
+        d.pick_touch(1);
+        assert_eq!(touch(&d), None);
+        d.pick_monitor(0);
+        d.pick_touch(1);
+        assert_eq!(touch(&d), Some(vec![("ELAN".into(), Some(first))]));
+        d.pick_monitor(1);
+        assert_eq!(row(&d), Some(0), "one touchscreen covers one monitor");
+        d.reset();
+        assert_eq!(row(&d), Some(1));
     }
 
     fn pair() -> Display {
@@ -1509,7 +1633,7 @@ mod tests {
 
     #[test]
     fn the_pages_access_keys_are_its_own() {
-        let f = page(&pair(), Area::MIN);
+        let f = page(&Display { touchscreens: vec!["ELAN".into()], ..pair() }, Area::MIN);
         let mut keys: Vec<char> = f
             .items
             .iter()
@@ -1523,7 +1647,7 @@ mod tests {
         keys.sort();
         assert_eq!(
             keys,
-            vec!['c', 'f', 'i', 'l', 'm', 'o', 'p', 'r', 'v'],
+            vec!['c', 'f', 'h', 'i', 'l', 'm', 'o', 'p', 'r', 'v'],
             "Screen resolution's S is its group's"
         );
     }

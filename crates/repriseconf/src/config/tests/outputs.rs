@@ -15,6 +15,17 @@ fn touchscreen_output_parses() {
 }
 
 #[test]
+fn the_first_touchscreen_entry_that_matches_maps() {
+    let c = Config::parse(
+        "[[touchscreens]]\nname = \"ILITEK*\"\noutput = \"DP-2\"\n\n[[touchscreens]]\noutput = \"\"\n",
+    )
+    .unwrap();
+    let entry = |name| find_touchscreen(&c.touchscreens, name).map(|t| t.output.as_deref());
+    assert_eq!(entry("ILITEK ILITEK-TP"), Some(Some("DP-2")));
+    assert_eq!(entry("ELAN Touchscreen"), Some(None), "the catch-all entry");
+}
+
+#[test]
 fn tablets_parse_in_order_and_the_first_match_maps() {
     assert!(Config::default().tablets.is_empty());
     let c = Config::parse(

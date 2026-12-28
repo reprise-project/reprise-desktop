@@ -708,6 +708,7 @@ impl SettingsApp {
 
     fn saved_display_from_config(&mut self) {
         self.display.model.set_outputs_saved(outputwrite::outputs_in(&self.config_text));
+        self.display.model.set_touch_saved(outputwrite::touchscreens_in(&self.config_text));
     }
 
     fn area(&self) -> Area {

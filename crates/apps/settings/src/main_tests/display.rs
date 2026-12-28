@@ -85,19 +85,23 @@ fn rereading_the_display_files_takes_their_layouts_and_profiles() {
 }
 
 #[test]
-fn apply_greys_once_a_profile_pick_is_written() {
+fn apply_greys_once_a_profile_and_a_touchscreen_pick_are_written() {
     let mut app = app("profile-apply");
     let mut ctx = test_ctx();
     app.event(MAIN, Event::Heads(vec![displaypage::test_head("DP-1")]), &mut ctx);
     let srgb = reprisefs::icc::Listed { path: "/p/srgb.icc".into(), name: "sRGB".into() };
     app.display.model.set_profiles(vec![srgb], Vec::new());
     app.display.model.pick_profile(1);
+    app.display.model.touchscreens = vec!["ILITEK".into()];
+    app.display.model.pick_touch(1);
     app.sync_apply();
     let lit = |app: &SettingsApp| app.sheet.pages[0].enabled(propsheet::APPLY).unwrap();
     assert!(lit(&app));
     assert!(app.apply());
     app.start_display(displayhost::Press::Apply, &mut ctx.heads);
     assert!(!lit(&app));
+    let config = std::fs::read_to_string(&app.path).unwrap();
+    assert_eq!(outputwrite::touchscreens_in(&config)[0].output.as_deref(), Some("DP-1"));
 }
 
 #[test]

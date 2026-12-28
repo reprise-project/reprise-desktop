@@ -31,6 +31,8 @@ An `[[outputs]]` entry sets up the connector `name`. With `monitor` it counts fo
 
 Settings and Set as Desktop Background add `monitor` to the entry that they change. To have that entry for every monitor on the connector, take the line out.
 
+A touchscreen covers the monitor of its size. When it acts on another one, open Settings > Display, click its monitor and pick it under **Touch input**, or write a `[[touchscreens]]` entry with its `name` and `output`.
+
 ## Screen saver
 
 `[screensaver] name` sets what `[idle] blank_after` starts: `blank` (default), `starfield`, `mystify`, `logo` or `photos`. `photos` shows the pictures in `folder` (default Pictures) and its subfolders.

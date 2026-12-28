@@ -631,6 +631,7 @@ displaypage-on = On
 displaypage-full-screen-windows-only = Full-screen windows only
 displaypage-none = None
 displaypage-default = Default
+displaypage-touch-automatic = Automatic
 displaypage-the-compositor-has-listed-no-monitors = No displays were found.
 displaypage-screen-resolution = &Screen resolution
 displaypage-less = Less
@@ -1395,6 +1396,7 @@ label-display-forget_layouts = &Forget saved layouts
 label-display-multiple_displays = &Multiple displays:
 label-display-auto_rotate = Rotate au&tomatically
 label-display-icc_profile = Co&lor profile:
+label-display-touch_input = Touc&h input:
 
 label-night-light-nl_enabled = &Warm the screen's colors at night
 label-night-light-nl_temperature = Color temperature

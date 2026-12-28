@@ -282,6 +282,7 @@ mod tests {
             crate::displaypage::test_head("HDMI-A-1"),
         ]);
         display.sensor = Some(false);
+        display.touchscreens = vec!["ILITEK ILITEK-TP".into()];
         let pad = reprisebus::tray::Pad {
             name: "Pad".into(),
             buttons: 13,

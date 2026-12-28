@@ -1,5 +1,7 @@
 //! What the About boxes say about the machine, and account names through NSS.
 
+use std::path::Path;
+
 use reprisebus::mutex::lock;
 use reprisebus::nss::look_up;
 
@@ -373,6 +375,18 @@ fn uevent_driver(uevent: &str) -> Option<String> {
         .lines()
         .find_map(|l| l.strip_prefix("DRIVER="))
         .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// `at` is the device's sysfs directory, `kind` its node's: 'b' block or 'c' character.
+pub fn udev_prop(root: &Path, kind: char, at: &Path, key: &str) -> Option<String> {
+    let dev = std::fs::read_to_string(at.join("dev")).ok()?;
+    let db = root.join(format!("run/udev/data/{kind}{}", dev.trim()));
+    let db = std::fs::read_to_string(db).ok()?;
+    db.lines()
+        .filter_map(|l| l.strip_prefix("E:")?.split_once('='))
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| v.to_string())
         .filter(|v| !v.is_empty())
 }
 

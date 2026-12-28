@@ -62,7 +62,7 @@ impl TabletState {
 /// `configured` as `touch::target_output` finds it, else the only output. None spans the layout.
 fn tablet_output<'a>(configured: Option<&str>, outputs: &[&'a str]) -> Option<&'a str> {
     match (configured, outputs) {
-        (Some(_), _) => crate::touch::target_output(configured, None, outputs),
+        (Some(_), _) => crate::touch::target_output(&[configured], outputs),
         (None, [only]) => Some(*only),
         (None, _) => None,
     }
@@ -149,8 +149,7 @@ impl State {
 
     /// Its size serves `keep_aspect`.
     pub fn tablet_added(&mut self, device: &impl Device) {
-        let mm = |key| crate::touch::udev_property(device, key)?.parse::<f64>().ok();
-        let size = mm("ID_INPUT_WIDTH_MM").zip(mm("ID_INPUT_HEIGHT_MM"));
+        let size = crate::touch::size_mm(device);
         let id = device.id();
         let sizes = &mut self.devices.tablet.sizes;
         sizes.retain(|(d, _)| *d != id);

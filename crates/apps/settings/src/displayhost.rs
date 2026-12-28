@@ -63,6 +63,8 @@ pub struct DisplayHost {
     pub pending: Option<Press>,
     /// Off the loop, once the page first opens.
     pub sensor_job: Option<std::sync::mpsc::Receiver<bool>>,
+    /// Asked for with the profiles, and again when the monitors change.
+    pub touch_job: Option<std::sync::mpsc::Receiver<Vec<String>>>,
     /// Off the loop since colord may be asked.
     pub profile_scan: Option<std::sync::mpsc::Receiver<ProfileScan>>,
     /// Off the loop since the compositor answers once it wrote the layout; Apply is greyed
@@ -75,6 +77,24 @@ pub struct DisplayHost {
     /// Answers the job `start_primary` left pending.
     #[cfg(test)]
     pub primary_answer: Option<std::sync::mpsc::Sender<PrimarySent>>,
+}
+
+/// The names of the touchscreens udev found below `root`, each once.
+fn touchscreens(root: &std::path::Path) -> Vec<String> {
+    let Ok(dir) = std::fs::read_dir(root.join("sys/class/input")) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = dir
+        .flatten()
+        .map(|e| e.path())
+        .filter(|at| reprisefs::sysinfo::udev_prop(root, 'c', at, "ID_INPUT_TOUCHSCREEN").is_some())
+        .filter_map(|at| std::fs::read_to_string(at.join("device/name")).ok())
+        // A name may end in a space, which its entry has to keep.
+        .map(|name| name.trim_end_matches('\n').to_string())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 /// Whether the file is there, and its text; empty when it does not read.
@@ -171,11 +191,28 @@ impl SettingsApp {
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
         self.fill_wallpapers();
         self.show_monitor();
+        if self.display.model.sensor.is_some() {
+            self.scan_touchscreens();
+        }
         let effects = self.display.flow.heads_changed(&self.display.model, req);
         let mut r = self.display_effects(effects);
         self.sync_apply();
         r.redraw_all = true;
         r
+    }
+
+    fn scan_touchscreens(&mut self) {
+        self.display.touch_job = self.spawn_outside(|| touchscreens("/".as_ref()));
+    }
+
+    /// True when the page changed.
+    pub(crate) fn touchscreens_done(&mut self) -> bool {
+        let Some(found) = landed(&mut self.display.touch_job, Default::default) else {
+            return false;
+        };
+        self.display.model.touchscreens = found;
+        displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
+        true
     }
 
     pub(crate) fn scan_profiles(&mut self) {
@@ -217,6 +254,7 @@ impl SettingsApp {
             });
             if self.display.sensor_job.is_some() {
                 self.scan_profiles();
+                self.scan_touchscreens();
             }
         }
     }
@@ -378,12 +416,14 @@ impl SettingsApp {
         let mut r = Reply::none();
         let mut failed = false;
         let mut saves = Vec::new();
+        let mut touch = Vec::new();
         for e in effects {
             match e {
                 Effect::Save(name, keys) => {
                     saves.push((outputwrite::plug(self.display.model.connected(), &name), keys));
                 }
                 Effect::SavePrimary(name) => self.start_primary(name),
+                Effect::SaveTouch(picks) => touch = picks,
                 Effect::Fail(why) => {
                     self.fail(&why);
                     failed = true;
@@ -393,14 +433,18 @@ impl SettingsApp {
         }
         // The compositor saves the layout once it has reloaded what was written.
         let mut saved = false;
-        if !saves.is_empty() {
-            match outputwrite::save(&self.path, &saves) {
+        if !saves.is_empty() || !touch.is_empty() {
+            match outputwrite::save(&self.path, &saves, &touch) {
                 Ok(text) => {
                     self.display.model.set_outputs_saved(outputwrite::outputs_in(&text));
                     for ((_, name), _) in saves.iter().filter(|(_, k)| k.icc_profile.is_some()) {
                         self.display.model.profile_written(name);
                     }
-                    saved = true;
+                    self.display.model.set_touch_saved(outputwrite::touchscreens_in(&text));
+                    if !touch.is_empty() {
+                        self.display.model.touch_written();
+                    }
+                    saved = !saves.is_empty();
                 }
                 Err(why) => {
                     self.fail(&why);
@@ -419,5 +463,30 @@ impl SettingsApp {
             r.redraw = true;
         }
         r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_touchscreens_are_the_devices_udev_tags_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |file: String, text: &str| {
+            let at = dir.path().join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, text).unwrap();
+        };
+        for (n, name, tag) in [
+            (64, "ILITEK ILITEK-TP ", "ID_INPUT_TOUCHSCREEN"),
+            (65, "ILITEK ILITEK-TP ", "ID_INPUT_TOUCHSCREEN"),
+            (66, "AT Translated Set 2 keyboard", "ID_INPUT_KEYBOARD"),
+        ] {
+            write(format!("sys/class/input/event{n}/dev"), &format!("13:{n}\n"));
+            write(format!("sys/class/input/event{n}/device/name"), &format!("{name}\n"));
+            write(format!("run/udev/data/c13:{n}"), &format!("I:1\nE:ID_INPUT=1\nE:{tag}=1\n"));
+        }
+        assert_eq!(touchscreens(dir.path()), ["ILITEK ILITEK-TP "]);
     }
 }
