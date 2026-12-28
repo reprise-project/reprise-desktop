@@ -7,15 +7,14 @@ use shellview::Mode;
 #[test]
 fn a_search_that_did_not_list_all_says_so_in_the_line_that_counts() {
     use reprisekit::access::accesskit::{Live, Role};
-    let runs: [(search::Runner, &str); 3] = [
-        (|_, _| None, "File search needs plocate or fd."),
+    let runs: [(search::Runner, &str); 2] = [
         (
-            |q, _| Some(vec![q.root.join("report.txt"); q.limit].into()),
+            |q, _| Ok(vec![q.root.join("report.txt"); q.limit].into()),
             "Only the first 2,000 matches are shown",
         ),
         (
             |q, _| {
-                Some(reprisefs::search::Found { paths: vec![q.root.join("report.txt")], cut: true })
+                Ok(reprisefs::search::Found { paths: vec![q.root.join("report.txt")], cut: true })
             },
             "The search stopped after 10 seconds",
         ),

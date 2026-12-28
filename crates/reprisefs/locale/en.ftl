@@ -1000,7 +1000,10 @@ already-unmounted-one = '{ $name }' was already unmounted.
 already-unmounted-many = { $rest } and '{ $last }' were already unmounted.
 
 ## File search
-search-no-tool = File search needs plocate or fd.
+# Rows of the Start menu and the launcher too, so about 50 characters. $fd is the name of fd's package.
+search-no-tool = Install plocate or { $fd } to search for files.
+search-no-index = Run sudo updatedb in a terminal to search for files.
+search-left-out = Install { $fd } to search for files here.
 
 ## The proxy form
 proxy-no-server = Type the address of at least one proxy server.

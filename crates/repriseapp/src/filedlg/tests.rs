@@ -3131,7 +3131,7 @@ fn enter_in_the_search_lists_what_the_search_tool_finds_below_the_folder() {
     let (seen, paths) = (asked.clone(), vec![found.clone()]);
     let run: Runner = Arc::new(move |q: &Query, _: &AtomicBool| {
         *seen.lock().unwrap() = Some((q.root.clone(), q.text.clone()));
-        Some(reprisefs::search::Found { paths: paths.clone(), cut: true })
+        Ok(reprisefs::search::Found { paths: paths.clone(), cut: true })
     });
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
     enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan");
@@ -3158,13 +3158,13 @@ fn the_search_reads_its_terms_and_says_when_no_tool_can_run_it() {
     let run: Runner = Arc::new(move |q: &Query, _: &AtomicBool| {
         let kinds = q.filter.kind.as_ref().map(|kind| kind.kinds.clone());
         *seen.lock().unwrap() = Some((q.text.clone(), kinds));
-        None
+        Err(Unsearchable::NoTool)
     });
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
     enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "kind:picture beach");
     assert!(has(&dlg, "beach.txt") && !has(&dlg, "a.txt"), "typing narrows by the name alone");
     until(&mut h, &mut dlg, &mut icons, |d| d.said().is_some());
-    assert_eq!(dlg.said(), Some(reprisefs::search::no_tool().as_str()));
+    assert_eq!(dlg.said(), Some(Unsearchable::NoTool.says().as_str()));
     let kinds = vec![reprisefs::search::terms::Kind::Picture];
     assert_eq!(*asked.lock().unwrap(), Some(("beach".to_string(), Some(kinds))));
     let _ = std::fs::remove_dir_all(&t);
@@ -3180,7 +3180,7 @@ fn a_press_before_and_one_after_search_results_are_no_double_click() {
     let (gate, found) = (std::sync::Mutex::new(gate), t.path().join("z.txt"));
     let run: Runner = Arc::new(move |_: &Query, _: &AtomicBool| {
         gate.lock().unwrap().recv().ok();
-        Some(vec![found.clone()].into())
+        Ok(vec![found.clone()].into())
     });
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(t.path(), run);
     enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "m");
@@ -3228,7 +3228,7 @@ fn closing_the_dialog_stops_the_search_under_way() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         seen.store(cancel.load(Ordering::Relaxed), Ordering::Relaxed);
-        None
+        Err(Unsearchable::NoTool)
     });
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
     enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan");
@@ -3249,7 +3249,7 @@ fn a_relist_behind_results_keeps_the_results_lossy_names_pickable() {
     let raw = t.join("sub").join(std::ffi::OsStr::from_bytes(b"pl\xffan.txt"));
     std::fs::write(&raw, "").unwrap();
     let found = raw.clone();
-    let run: Runner = Arc::new(move |_: &Query, _: &AtomicBool| Some(vec![found.clone()].into()));
+    let run: Runner = Arc::new(move |_: &Query, _: &AtomicBool| Ok(vec![found.clone()].into()));
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
     enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "pl");
     until(&mut h, &mut dlg, &mut icons, |d| d.found_shown());

@@ -19,8 +19,8 @@ use repriseapp::{Ctx, Reply};
 use reprisefs::apps::MimeDb;
 use reprisefs::mimetree::MimeTree;
 use reprisefs::netshare::Share;
-use reprisefs::search::Query;
 use reprisefs::search::terms::{self, Calendar, Kind, Period, SizeRange, Terms};
+use reprisefs::search::{Query, Unsearchable};
 use reprisekit::controls::droplist;
 use reprisekit::controls::searchterms::{TermKey, TermValue};
 use reprisekit::controls::shellview;
@@ -125,7 +125,7 @@ pub(crate) enum Reach {
     Limit,
     /// It stopped after [`Query::budget`], of these seconds.
     Time(u64),
-    NoTool,
+    Refused(Unsearchable),
 }
 
 /// What a held folder change asks for ([`Search::take_stale`]).
@@ -259,10 +259,17 @@ impl Search {
         }
         self.shown.as_ref()?;
         match self.reach {
-            Reach::All => None,
+            Reach::All | Reach::Refused(_) => None,
             Reach::Limit => Some(tr!("search-only-first", objects = objects)),
             Reach::Time(seconds) => Some(tr!("search-out-of-time", seconds = seconds)),
-            Reach::NoTool => Some(reprisefs::search::no_tool()),
+        }
+    }
+
+    /// The view's note over no results.
+    pub fn none_found(&self) -> String {
+        match self.reach {
+            Reach::Refused(why) => why.says(),
+            _ => tr!("search-no-results"),
         }
     }
 
@@ -355,8 +362,8 @@ pub(crate) struct Found {
     read: Read,
 }
 
-/// The tool behind a search: its paths, or None when no tool searches the folder.
-pub(crate) type Runner = fn(&Query, &AtomicBool) -> Option<reprisefs::search::Found>;
+/// The tool behind a search: its paths, or why no tool searches the folder.
+pub(crate) type Runner = fn(&Query, &AtomicBool) -> Result<reprisefs::search::Found, Unsearchable>;
 
 impl Explorer {
     /// Follows the field's text after an event at `now`: a change narrows the folder
@@ -494,10 +501,10 @@ impl Explorer {
             let at = Instant::now() + query.budget;
             let found = run(&query, &cancel);
             let reach = match &found {
-                None => Reach::NoTool,
-                Some(found) if found.paths.len() >= query.limit => Reach::Limit,
-                Some(found) if found.cut => Reach::Time(query.budget.as_secs()),
-                Some(_) => Reach::All,
+                Err(why) => Reach::Refused(*why),
+                Ok(found) if found.paths.len() >= query.limit => Reach::Limit,
+                Ok(found) if found.cut => Reach::Time(query.budget.as_secs()),
+                Ok(_) => Reach::All,
             };
             let halt = reprisefs::listing::Halt { at, cancel: &cancel };
             let items =
