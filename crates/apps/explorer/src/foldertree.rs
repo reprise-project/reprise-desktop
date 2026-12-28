@@ -225,11 +225,9 @@ impl Own {
         }
         let special = special(dir, specials);
         match reprisefs::meta::folder_icon(dir) {
-            Some(f) if f.starts_with('/') => Own::File(reprisekit::icontheme::decode_file(
-                std::path::Path::new(&f),
-                art.0,
-                art.1,
-            )),
+            Some(f) if f.starts_with('/') => {
+                Own::File(reprisefs::icons::file_art(Path::new(&f), dir, &[art.0], art.1).remove(0))
+            }
             own => match own.into_iter().chain(special).collect::<Vec<_>>() {
                 names if names.is_empty() => Own::None,
                 names => Own::Named(names),

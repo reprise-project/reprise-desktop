@@ -1672,8 +1672,8 @@ impl SheetReader {
             if let Some(f) = file.filter(|f| f.starts_with('/'))
                 && !files.iter().any(|(g, p, _)| g == f && *p == px)
             {
-                let art = reprisekit::icontheme::decode_file(Path::new(f), px, *scale);
-                files.push((f.to_string(), px, art));
+                let art = reprisefs::icons::file_art(Path::new(f), &info.path, &[px], *scale);
+                files.push((f.to_string(), px, art.into_iter().next().flatten()));
             }
         }
         if let SheetIcon::File(Some(mime)) = &icon
