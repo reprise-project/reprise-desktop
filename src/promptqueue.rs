@@ -1412,6 +1412,33 @@ mod tests {
     }
 
     #[test]
+    fn a_prompt_for_a_flatpak_that_hid_its_window_takes_the_keyboard_until_the_person_types_on() {
+        for (typed_on, asked, front) in
+            [(false, true, true), (true, true, false), (false, false, false)]
+        {
+            let mut h = desk();
+            let mut other = h.connect_as(OTHER_APP);
+            let behind = h.map_toplevel(&mut other, "other", 400, 300);
+            let mut c = h.connect_in_flatpak("org.example.App");
+            let w = h.map_toplevel(&mut c, "org.example.App", 400, 300);
+            h.state.focus_window(w.id);
+            tap(&mut h, KEY_D);
+            crate::activation::tests::hide(&mut h, &mut c, w);
+            assert_eq!(h.state.focused, Some(behind.id));
+            if typed_on {
+                tap(&mut h, KEY_D);
+            }
+            let by = if asked { Asker::process(1) } else { Asker::default() };
+            let tag = Asker { app_id: Some("org.example.App".into()), ..by };
+            let tag = tag.onto(crate::window::FIXED_DIALOG_TAG);
+            let mut p = h.connect_as(TEST_PROMPT_PID);
+            let t = h.map_dialog(&mut p, CONSENT_APP_ID, None, &tag, (300, 150));
+            let front = if front { t.id } else { behind.id };
+            assert_eq!(h.state.focused, Some(front), "typed on: {typed_on}, asked: {asked}");
+        }
+    }
+
+    #[test]
     fn a_box_that_a_device_brings_takes_the_keyboard_only_where_its_program_was_just_used() {
         for (pid, tag) in
             [(TEST_DRIVES_PID, ""), (TEST_BLUETOOTH_PID, crate::window::DEVICE_PROMPT_TAG)]

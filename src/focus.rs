@@ -929,8 +929,14 @@ impl State {
         let asker = x.asked_by.as_ref();
         let pid = asker.and_then(|a| a.pid).and_then(|p| i32::try_from(p).ok());
         let app = asker.and_then(|a| a.app_id.as_deref());
+        // The pid of a Flatpak's request is its bus proxy's, which hears no input. The question
+        // about the background has none, as no program asks it.
+        let heard = |app| {
+            let last = self.turns.last_to().flatten().filter(|_| pid.is_some());
+            last.is_some_and(|c| self.program_of(c).runs_as(None, Some(app)))
+        };
         !([Some(own), pid].into_iter().flatten().any(used)
-            || app.is_some_and(|app| self.shows_app(front, app)))
+            || app.is_some_and(|app| self.shows_app(front, app) || heard(app)))
     }
 
     /// Whether the location prompt for `app` gets no keyboard: the user types into another program.
