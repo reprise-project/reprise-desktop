@@ -869,7 +869,7 @@ impl State {
             self.own_outputs().iter().map(|o| reprisescene::output_rect(o).size.into()).collect();
         let title = tr!("desk-background-failed-title");
         let action = crate::fsjobs::Action::changes(title.clone(), |_| {});
-        let spawned = self.spawn_fs_action(action, move |gate| -> crate::fsjobs::OnLoop {
+        self.spawn_fs_action(action, move |gate| -> crate::fsjobs::OnLoop {
             let size = || reprisefs::media::picture(&path)?.dimensions;
             let small = |size| screens.iter().any(|&screen| enlarges(&config, size, screen));
             if centered.is_none() && size().is_some_and(small) {
@@ -893,9 +893,6 @@ impl State {
                 }
             }
         });
-        if !spawned {
-            log::warn!("set as the background: no thread to write the config on");
-        }
     }
 
     /// `aim` is the icon it was aimed at: a menu closes once its icon is gone.
