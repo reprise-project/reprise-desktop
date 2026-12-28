@@ -43,7 +43,7 @@ fn metrics(theme: &Theme) -> Metrics {
 fn types_route_to_picture_text_font_or_a_sniff() {
     assert_eq!(route(Some("image/png")), Route::Picture);
     assert_eq!(route(Some("image/jpeg")), Route::Picture);
-    assert_eq!(route(Some("image/svg+xml")), Route::Text, "SVG is text no decoder reads");
+    assert_eq!(route(Some("image/svg+xml")), Route::Svg);
     assert_eq!(route(Some("text/plain")), Route::Text);
     assert_eq!(route(Some("text/x-rust")), Route::Text);
     assert_eq!(route(Some("application/json")), Route::Text);
