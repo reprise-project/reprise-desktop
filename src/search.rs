@@ -21,6 +21,7 @@ use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use std::collections::HashMap;
 
 use crate::compositor::State;
+use crate::config::{Action, MenuEntry, MenuTarget};
 use crate::desktop::Target;
 use crate::dialog::Dialog;
 use crate::startmenu::StartRow;
@@ -170,8 +171,8 @@ pub struct WindowName {
 pub type Tier = (bool, u32);
 
 pub fn name_tier(query: &str, name: &str) -> Option<Tier> {
-    let tier = reprisekit::fuzzy::tier(query, name)?;
-    Some((fold(query.trim()) == fold(name), tier))
+    let query = query.trim();
+    Some((fold(query) == fold(name), reprisekit::fuzzy::tier(query, name)?))
 }
 
 /// Best first, by the better tier of title and program; ties keep `wins`' order.
@@ -194,24 +195,31 @@ pub fn windows_first(best_window: Option<Tier>, best_app: Option<Tier>) -> bool 
     }
 }
 
-/// Settings lead when `query` names their first row (a page's or a program's keywords do not) and
-/// starts no word of a program's name; always when it only uninstalls.
+/// Settings lead when `query` is their first row's whole name and no program's, or names that row
+/// (a keyword does not) and starts no word of a program's name; always when it only uninstalls.
 pub fn settings_first(
     query: &str,
     apps: &[AppEntry],
     programs: &[usize],
     settings: &[Setting],
 ) -> bool {
-    let named = match settings.first() {
-        Some(&Setting::App(i)) if apps[i].id == UNINSTALL && is_uninstall(query) => return true,
-        Some(&Setting::App(i)) if apps[i].id == UNINSTALL => true,
-        Some(Setting::Act(_) | Setting::Bin | Setting::Help) => true,
-        Some(Setting::Page(p)) => p.find(query) == Some(Hit::Label),
-        Some(&Setting::App(i)) => repriseconf::pages::program(apps[i].id.as_str())
-            .is_some_and(|p| p.find(query, &apps[i].name) == Some(Hit::Label)),
-        _ => false,
+    let Some(first) = settings.first() else {
+        return false;
     };
-    named && !(programs.iter()).any(|&i| apps[i].search_names().any(|n| word_starts(query, n)))
+    let mut names = programs.iter().flat_map(|&i| apps[i].search_names());
+    if first.whole_name(query, apps).is_some() {
+        return !names.any(|n| name_tier(query, n).is_some_and(|(whole, _)| whole));
+    }
+    let named = match *first {
+        Setting::App(i) if apps[i].id == UNINSTALL && is_uninstall(query) => return true,
+        Setting::App(i) if apps[i].id == UNINSTALL => true,
+        Setting::Act(_) | Setting::Bin | Setting::Place { .. } => true,
+        Setting::Page(p) => p.find(query) == Some(Hit::Label),
+        Setting::App(i) => repriseconf::pages::program(apps[i].id.as_str())
+            .is_some_and(|p| p.find(query, &apps[i].name) == Some(Hit::Label)),
+        Setting::Control(..) => false,
+    };
+    named && !names.any(|n| word_starts(query, n))
 }
 
 /// The `Categories` a program has all of, and the words for it.
@@ -249,7 +257,7 @@ pub fn calc_icon(
     crate::icon::unread_first(icons, CALC_ICONS, px).map(Arc::unwrap_or_clone)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Setting {
     Page(Page),
     /// By the id `--focus` takes.
@@ -257,7 +265,12 @@ pub enum Setting {
     App(usize),
     Act(Act),
     Bin,
-    Help,
+    /// From [`State::searched_places`].
+    Place {
+        label: String,
+        icon: Option<String>,
+        action: Action,
+    },
 }
 
 /// Start's Shut down options, found only by a whole label or phrase.
@@ -325,29 +338,34 @@ impl Act {
 }
 
 impl Setting {
-    pub fn name(self, apps: &[AppEntry]) -> String {
+    pub fn name(&self, apps: &[AppEntry]) -> String {
         match self {
             Setting::Page(p) | Setting::Control(p, _) => p.label().to_string(),
-            Setting::App(i) => apps[i].name.clone(),
+            Setting::App(i) => apps[*i].name.clone(),
             Setting::Act(a) => a.label(),
             Setting::Bin => tr!("desk-recycle-bin"),
-            Setting::Help => tr!("start-help-support"),
+            Setting::Place { label, .. } => label.clone(),
         }
     }
 
-    pub fn icon(self, apps: &[AppEntry]) -> Option<String> {
+    /// None unless `query` is the whole name, less the "..." of a row that opens a box.
+    pub fn whole_name(&self, query: &str, apps: &[AppEntry]) -> Option<Tier> {
+        name_tier(query, self.name(apps).trim_end_matches("...")).filter(|(whole, _)| *whole)
+    }
+
+    pub fn icon(&self, apps: &[AppEntry]) -> Option<String> {
         match self {
             Setting::Page(_) | Setting::Control(..) => Some(PAGE_ICON.to_string()),
-            Setting::App(i) => apps[i].icon.clone(),
+            Setting::App(i) => apps[*i].icon.clone(),
             Setting::Act(a) => Some(a.icon().to_string()),
             Setting::Bin => Some("user-trash".to_string()),
-            Setting::Help => Some("help-browser".to_string()),
+            Setting::Place { icon, .. } => icon.clone(),
         }
     }
 
     /// For the row's grey detail: what `query` matched beyond the name.
-    pub fn detail(self, query: &str, apps: &[AppEntry]) -> Option<String> {
-        let found = match self {
+    pub fn detail(&self, query: &str, apps: &[AppEntry]) -> Option<String> {
+        let found = match *self {
             Setting::Page(p) => p.keyword_for(query),
             Setting::Control(p, id) => p.control_label(id),
             Setting::App(i) if apps[i].id == UNINSTALL => {
@@ -356,7 +374,7 @@ impl Setting {
             Setting::App(i) => {
                 repriseconf::pages::program(apps[i].id.as_str())?.keyword_for(query, &apps[i].name)
             }
-            Setting::Act(_) | Setting::Bin | Setting::Help => None,
+            Setting::Act(_) | Setting::Bin | Setting::Place { .. } => None,
         };
         found.map(String::from)
     }
@@ -410,16 +428,14 @@ fn plain_words(query: &str) -> String {
     fold(&query.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-/// The Recycle Bin and Help and Support, which are no programs.
-fn asked_rows(query: &str) -> impl Iterator<Item = Setting> {
-    let rows = [
-        (Setting::Bin, vec![tr!("desk-recycle-bin"), tr!("start-search-words-recycle-bin")]),
-        (Setting::Help, vec![tr!("start-help-support")]),
-    ];
+/// The Recycle Bin and `places`, which are no programs.
+fn asked_rows(query: &str, places: Vec<Setting>) -> impl Iterator<Item = Setting> {
     let long = query.trim().chars().count() >= ROW_MIN_CHARS;
-    (rows.into_iter())
-        .filter(move |(_, words)| long && words.iter().any(|w| word_starts(query, w)))
-        .map(|(row, _)| row)
+    let bin = word_starts(query, &tr!("start-search-words-recycle-bin"));
+    std::iter::once(Setting::Bin).chain(places).filter(move |s| {
+        let found = (bin && *s == Setting::Bin) || word_starts(query, &s.name(&[]));
+        (long && found) || s.whole_name(query, &[]).is_some()
+    })
 }
 
 pub fn found_settings(
@@ -428,13 +444,16 @@ pub fn found_settings(
     programs: &[usize],
     max: usize,
     offered: &[Act],
+    places: Vec<Setting>,
 ) -> Vec<Setting> {
-    (offered.iter().copied().filter(|a| a.asked(query)))
+    let mut found: Vec<Setting> = (offered.iter().copied().filter(|a| a.asked(query)))
         .map(Setting::Act)
-        .chain(asked_rows(query))
+        .chain(asked_rows(query, places))
         .chain(rank_settings(query, apps, programs, max))
-        .take(max)
-        .collect()
+        .collect();
+    found.sort_by_cached_key(|s| s.whole_name(query, apps).is_none());
+    found.truncate(max);
+    found
 }
 
 /// What is not installed, or already in `programs`, is left out.
@@ -940,7 +959,7 @@ impl State {
             }
             Setting::Act(a) => self.run_act(a),
             Setting::Bin => self.spawn_argv_activated(&["reprise-explorer", "Recycle Bin"]),
-            Setting::Help => self.spawn_command_activated(crate::config::HELP),
+            Setting::Place { action, .. } => self.run_action(&action, 0),
         }
     }
 
@@ -956,6 +975,28 @@ impl State {
                 _ => true,
             })
             .collect()
+    }
+
+    /// The rows of Glass Start's right column, less one that is a program of the same name.
+    pub fn searched_places(&self) -> Vec<Setting> {
+        let program = |label: &str, cmd: &str| {
+            (self.app_index.iter()).any(|a| a.shown && a.name == label && a.exec_line == cmd)
+        };
+        let user = crate::lock::shown_name();
+        let (dirs, shown) = (self.recent.document_dirs(), &self.config.startmenu_places);
+        let mut found = Vec::new();
+        // Without Recent Items, which opens no window.
+        for row in crate::startmenu::places(false, &dirs, shown) {
+            let MenuEntry::Item { label, icon, target: MenuTarget::Action(action), .. } = row
+            else {
+                continue;
+            };
+            if !matches!(&action, Action::Spawn(cmd) if program(&label, cmd)) {
+                let label = crate::startmenu::expand_label(&label, &user);
+                found.push(Setting::Place { label, icon, action });
+            }
+        }
+        found
     }
 
     /// What closes the programs opens its box with that choice picked, so a word typed into the
@@ -1371,7 +1412,8 @@ mod tests {
 
     #[test]
     fn a_session_action_is_found_by_its_whole_words_only() {
-        let first = |q: &str| found_settings(q, &[], &[], 8, &Act::ALL).first().copied();
+        let first =
+            |q: &str| found_settings(q, &[], &[], 8, &Act::ALL, Vec::new()).first().cloned();
         for (q, act) in [
             ("restart", Act::Restart),
             (" Restart  Computer", Act::Restart),
@@ -1392,7 +1434,7 @@ mod tests {
         for q in ["restar", "re", "shut", "turn", "loc", "log", "sle", "restart notes"] {
             assert!(!matches!(first(q), Some(Setting::Act(_))), "{q}");
         }
-        assert!(found_settings("switch user", &[], &[], 8, &[Act::Lock]).is_empty());
+        assert!(found_settings("switch user", &[], &[], 8, &[Act::Lock], Vec::new()).is_empty());
         assert_eq!(Setting::Act(Act::LogOff).name(&[]), "Log off");
     }
 
@@ -1439,21 +1481,44 @@ mod tests {
         }
     }
 
+    fn place(label: &str) -> Setting {
+        Setting::Place { label: label.into(), icon: None, action: Action::Run }
+    }
+
     #[test]
-    fn the_recycle_bin_and_help_are_found_by_name_and_what_others_call_them() {
-        let first = |q: &str| found_settings(q, &[], &[], 8, &Act::ALL).first().copied();
+    fn the_recycle_bin_and_starts_places_are_found_by_name_the_whole_one_first() {
+        let places =
+            ["Ann Music", "Music", "Computer", "Run...", "Help and Support", "\u{6587}\u{6863}"];
+        let places = places.map(place);
+        let first =
+            |q: &str| found_settings(q, &[], &[], 8, &Act::ALL, places.to_vec()).first().cloned();
         for (row, found, not) in [
             (Setting::Bin, &["recycle", "Recycle Bin", "trash", "bin"][..], ["tr", "binary"]),
-            (Setting::Help, &["help", "Help and Support", "support"], ["he", "helper"]),
+            (place("Help and Support"), &["help", "Help and Support", "support"], ["he", "helper"]),
+            (place("Music"), &["music", " Music "], ["mu", "mus"]),
+            (place("Computer"), &["computer", "comp"], ["co", "computers"]),
+            (place("Run..."), &["run", "RUN"], ["ru", "runner"]),
+            (place("\u{6587}\u{6863}"), &["\u{6587}\u{6863}"], ["\u{6587}", "\u{6863}"]),
         ] {
             for q in found {
-                assert_eq!(first(q), Some(row), "{q}");
-                assert!(settings_first(q, &[], &[], &[row]), "{q}");
+                assert_eq!(first(q), Some(row.clone()), "{q}");
+                assert!(settings_first(q, &[], &[], std::slice::from_ref(&row)), "{q}");
             }
             for q in not {
-                assert_ne!(first(q), Some(row), "{q}");
+                assert_ne!(first(q), Some(row.clone()), "{q}");
             }
         }
+    }
+
+    #[test]
+    fn a_whole_name_goes_above_a_program_that_only_starts_with_it() {
+        let apps = [app("Music Player", true), app("Music", true), app("Runner", true)];
+        let first = |q: &str, row: &str, programs: &[usize]| {
+            settings_first(q, &apps, programs, &[place(row)])
+        };
+        assert!(first("music", "Music", &[0]) && first("run", "Run...", &[2]));
+        assert!(!first("musi", "Music", &[0]));
+        assert!(!first("music", "Music", &[0, 1]), "a program of that name");
     }
 
     #[test]
@@ -1661,7 +1726,7 @@ mod tests {
     #[test]
     fn a_settings_row_names_the_keyword_or_control_it_was_found_by() {
         let first = |q: &str| {
-            let s = rank_settings(q, &[], &[], 8)[0];
+            let s = rank_settings(q, &[], &[], 8).swap_remove(0);
             let detail = s.detail(q, &[]);
             (s, detail.unwrap_or_default())
         };

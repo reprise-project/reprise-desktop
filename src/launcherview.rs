@@ -329,7 +329,7 @@ impl State {
                 let v = &*v;
                 let picked = match pick {
                     Pick::Calc => v.answer.clone().map(Picked::Copy),
-                    Pick::Setting(i) => v.settings.get(i).copied().map(Picked::Setting),
+                    Pick::Setting(i) => v.settings.get(i).cloned().map(Picked::Setting),
                     Pick::Window(i) => v.windows.get(i).copied().map(Picked::Window),
                     Pick::App(i) => (v.matches.get(i))
                         .and_then(|&ai| self.app_index.get(ai))
@@ -385,6 +385,7 @@ impl State {
             Vec::new()
         };
         let acts = self.offered_acts();
+        let places = self.searched_places();
         let State { launcher, app_index, app_files, windows, .. } = self;
         let Some(v) = launcher.as_mut() else {
             return;
@@ -406,7 +407,9 @@ impl State {
             (app_index[i].search_names()).filter_map(|n| name_tier(&query, n)).max()
         });
         v.windows = found.iter().map(|&(i, _)| candidates[i]).collect();
-        v.settings = found_settings(&query, app_index, &v.matches, launcher::MAX_SETTINGS, &acts);
+        v.settings =
+            found_settings(&query, app_index, &v.matches, launcher::MAX_SETTINGS, &acts, places);
+        let named = v.settings.first().and_then(|s| s.whole_name(&query, app_index));
         let row = |name: String| Row { name, ..Row::default() };
         let setting = |s: &Setting| Row {
             detail: s.detail(&query, app_index).unwrap_or_default(),
@@ -415,7 +418,7 @@ impl State {
         v.model.set_matches(Matches {
             calc: calc.map(row),
             windows: found.iter().map(|&(i, _)| row(names[i].title.clone())).collect(),
-            windows_first: windows_first(found.first().map(|h| h.1), best_app),
+            windows_first: windows_first(found.first().map(|h| h.1), best_app.max(named)),
             apps: reprisefs::apps::shown_names(app_index, &v.matches)
                 .into_iter()
                 .map(row)
@@ -679,6 +682,20 @@ mod tests {
         assert!(!win.minimized);
         assert_eq!(h.state.desktops.current, 1, "on its own desktop");
         assert_eq!(h.state.focused, Some(editor));
+    }
+
+    #[test]
+    fn computer_opens_starts_row_before_a_window_that_mentions_it() {
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
+        h.map_titled(&mut c, "org.example.Editor", "Computer notes - Editor", (300, 200));
+        h.state.toggle_launcher();
+        typed(&mut h, "computer");
+        let v = h.state.launcher.as_ref().unwrap();
+        assert_eq!(v.windows.len(), 1);
+        assert_eq!(v.model.picked(), Some(Pick::Setting(0)));
+        crate::spawn::record();
+        h.state.apply_launcher(Event::Launch(Pick::Setting(0)));
+        assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
     }
 
     #[test]

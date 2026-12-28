@@ -124,12 +124,13 @@ impl State {
         let query = v.model.query().to_string();
         self.file_query_changed(SearchOwner::StartPanel, &query, SEARCH_ROWS);
         let acts = self.offered_acts();
+        let places = self.searched_places();
         let State { start_panel, app_index, app_files, .. } = self;
         if let Some(v) = start_panel.as_mut() {
             // Entries sharing a name all show here, told apart by their second line.
             v.result_apps = panel_matches(&query, app_index, app_files, SEARCH_ROWS);
             v.result_settings =
-                found_settings(&query, app_index, &v.result_apps, SEARCH_SETTINGS, &acts);
+                found_settings(&query, app_index, &v.result_apps, SEARCH_SETTINGS, &acts, places);
             v.settings_first =
                 settings_first(&query, app_index, &v.result_apps, &v.result_settings);
             v.answer = calc_row(&query);
@@ -240,7 +241,7 @@ impl State {
             Some(ResultKind::Programs) => (v.result_apps.get(r))
                 .and_then(|&a| self.app_index.get(a))
                 .map(|e| Picked::App(Box::new(e.clone()))),
-            Some(ResultKind::Settings) => v.result_settings.get(r).copied().map(Picked::Setting),
+            Some(ResultKind::Settings) => v.result_settings.get(r).cloned().map(Picked::Setting),
             Some(&ResultKind::Found(s)) => v.search.picked(s, r),
             None => None,
         };
