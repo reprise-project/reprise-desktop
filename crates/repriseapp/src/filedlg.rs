@@ -244,6 +244,8 @@ struct Listing {
 /// A folder's rows and their icons as a listing's thread read them ([`read`]).
 struct Read {
     path: PathBuf,
+    /// Taken before the read.
+    seen: reprisefs::folderwatch::Seen,
     rows: Vec<Row>,
     /// Why `path` could not be listed; `rows` is then empty.
     unread: Option<std::io::Error>,
@@ -267,13 +269,14 @@ fn read(
     sizes: [i32; 4],
 ) -> Read {
     let globs = reprisefs::apps::mime_globs();
+    let seen = reprisefs::folderwatch::Seen::of([path.clone()]);
     let (rows, unread) = match reprisefs::listing::dialog_rows(&path, &globs, shown, hidden, keep) {
         Ok(rows) => (rows, None),
         Err(e) => (Vec::new(), Some(e)),
     };
     let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
     let device = reprisefs::portable::mount_holding(&path);
-    Read { path, rows, unread, icons, sizes, device }
+    Read { path, seen, rows, unread, icons, sizes, device }
 }
 
 /// What a folder's read depends on besides `keep`, which follows the dialog's filter. A relist
@@ -341,7 +344,7 @@ fn listing(
     exec_icon: bool,
     specials: &[(PathBuf, &'static str)],
 ) -> Listing {
-    let Read { path, rows, icons: read_icons, unread: _, sizes, device: _ } = read;
+    let Read { path, seen: _, rows, icons: read_icons, unread: _, sizes, device: _ } = read;
     read_icons.put(icons);
     let names: Vec<String> = rows
         .iter()
@@ -2131,6 +2134,7 @@ impl Host {
         let path = read.path.clone();
         let read_path = path.clone();
         let device = read.device.clone();
+        let seen = read.seen.clone();
         let specials = self.user_dirs.special_folders();
         let mut l = listing(
             &mut self.folders,
@@ -2171,7 +2175,7 @@ impl Host {
         if let Some(w) = &mut self.watch
             && self.watched.as_ref() != Some(&path)
         {
-            let add = w.watch(&path);
+            let add = w.watch(&path).since(seen);
             drop(Job::spawn(None, move || add.run()));
             self.watched = Some(path);
         }
@@ -2390,7 +2394,9 @@ impl Host {
                 .map(PathBuf::as_path);
             let rows = reprisefs::listing::found_rows(live, &globs, shown, hidden, keep);
             let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
-            let read = Read { path: query.root, rows, unread: None, icons, sizes, device: None };
+            let seen = Default::default();
+            let (path, unread, device) = (query.root, None, None);
+            let read = Read { path, seen, rows, unread, icons, sizes, device };
             Found { serial, cut, read, no_tool }
         });
         self.searching = Some(Searching { serial, _cancel: cancel, job });

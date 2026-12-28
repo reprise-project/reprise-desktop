@@ -657,6 +657,20 @@ fn a_change_from_outside_waits_for_no_read_and_keeps_the_view_until_it_lands() {
 }
 
 #[test]
+fn a_file_that_comes_between_the_read_and_the_watch_is_listed() {
+    let dir = shown_dir();
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.watch.as_mut().expect("the watch").clear();
+    // Or both changes could carry the time of one clock tick.
+    std::fs::File::open(dir.path()).and_then(|d| d.set_modified(std::time::UNIX_EPOCH)).unwrap();
+    let read = ex.reader(ex.place.clone(), &ctx)();
+    dir.file("late.txt", "x");
+    let _ = ex.show_read(read, &mut ctx);
+    assert!(!shown(&ex).contains(&"late.txt".into()));
+    wake_until(&mut ex, &mut ctx, |ex| shown(ex).contains(&"late.txt".into()));
+}
+
+#[test]
 fn what_another_computer_copies_to_a_share_is_listed_until_it_is_whole_in_a_window_seen() {
     use reprisebus::testsession::{StoppedMount, alone_with_mounts};
     use std::sync::atomic::{AtomicU64, Ordering::SeqCst};

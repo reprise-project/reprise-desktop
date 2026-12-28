@@ -4,6 +4,7 @@ use crate::mediaprobe::{MediaProbes, SongKey, picture_key, song_key};
 use crate::space::Spaces;
 use repriseapp::listicons::ReadIcons;
 use reprisebus::mutex::lock;
+use reprisefs::folderwatch::Seen;
 use reprisefs::listing::Item;
 use reprisefs::names::renamed_path;
 use reprisefs::netshare::browse::{self, ROOT};
@@ -653,6 +654,8 @@ pub struct Listed {
     pub hidden: usize,
     /// What the reading took.
     pub took: std::time::Duration,
+    /// The folders read, taken before.
+    pub seen: Seen,
 }
 
 impl Listed {
@@ -675,6 +678,7 @@ impl Listed {
             extract_to: self.extract_to.clone(),
             hidden: self.hidden,
             took: self.took,
+            seen: self.seen.clone(),
         }
     }
 }
@@ -997,15 +1001,17 @@ pub fn list(
         }
         Place::RecycleBin => {
             let dirs = bin_dirs();
+            let seen = Seen::of(dirs.clone());
             let items = (dirs.iter()).flat_map(|dir| reprisefs::listing::read_bin(dir, globs));
             let (items, hidden) = less_hidden(items.collect(), show_hidden);
-            Listed { items, hidden, ..Listed::default() }
+            Listed { items, hidden, seen, ..Listed::default() }
         }
         Place::Desktop => desktop_listing(place.path().as_deref(), globs, show_hidden),
         _ => {
             let Some(dir) = place.path() else {
                 return Listed::default();
             };
+            let seen = Seen::of([dir.clone()]);
             let ((items, hidden), error) = match read_folder(&dir, globs, show_hidden) {
                 Ok(read) => (read, None),
                 Err(e) => {
@@ -1018,7 +1024,7 @@ pub fn list(
                     (Default::default(), Some(unread))
                 }
             };
-            Listed { items, error, hidden, ..Listed::default() }
+            Listed { items, error, hidden, seen, ..Listed::default() }
         }
     }
 }
@@ -1050,10 +1056,11 @@ pub(crate) fn desktop_listing(
     show_hidden: bool,
 ) -> Listed {
     let mut items: Vec<Item> = desktop_places().iter().filter_map(row_item).collect();
+    let seen = Seen::of(dir.map(Path::to_path_buf));
     if let Some(dir) = dir {
         items.extend(read_folder(dir, globs, show_hidden).unwrap_or_default().0);
     }
-    Listed { items, ..Listed::default() }
+    Listed { items, seen, ..Listed::default() }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

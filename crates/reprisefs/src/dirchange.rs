@@ -128,32 +128,18 @@ impl Watches {
     }
 }
 
-/// Blocks until an entry of one of `dirs` changes, or one of `dirs` not made yet appears, then
-/// until nothing has for `settle`, so one package install is one return; or until `stopped`'s
-/// [`Stop`] drops. A missing directory is awaited through the closest one above it, which wakes
-/// the wait only for the name on the way down. Err when nothing could be watched.
-pub fn wait(dirs: &[PathBuf], settle: Duration, stopped: &Stopped) -> io::Result<Woke> {
-    match watch(dirs, settle, &[stopped], true, |_| true)? {
-        None => Ok(Woke::Changed),
-        Some(_) => Ok(Woke::Stopped),
-    }
-}
-
-/// [`wait`] while a read runs elsewhere: `read` holds a [`Stopped`] that ends with it, and whether
-/// it found anything. A read that did ends the wait as [`Woke::Changed`], else the wait goes on for
-/// `dirs` alone. While the read runs, nothing to watch is no error.
-fn wait_or_read(
-    dirs: &[PathBuf],
+/// Until what [`arm`] watches changed and then nothing did for `settle`. A `read` elsewhere holds a
+/// [`Stopped`] that ends with it, and whether it found anything, which is a change.
+fn wait(
+    armed: Armed,
     settle: Duration,
     stopped: &Stopped,
     read: Option<(Stopped, impl FnOnce() -> bool)>,
 ) -> io::Result<Woke> {
-    let Some((ended, found)) = read else {
-        return wait(dirs, settle, stopped);
-    };
-    let mut found = Some(found);
+    let (ended, mut found) = read.unzip();
     let ends = |i: usize| i == 0 || found.take().is_some_and(|f| f());
-    match watch(dirs, settle, &[stopped, &ended], false, ends)? {
+    let stops: Vec<&Stopped> = std::iter::once(stopped).chain(&ended).collect();
+    match watch(armed, settle, &stops, ends)? {
         Some(0) => Ok(Woke::Stopped),
         _ => Ok(Woke::Changed),
     }
@@ -170,31 +156,28 @@ pub fn watch_icons(
 ) -> Option<Stop> {
     let (stop, stopped) = self::stop().inspect_err(|e| log::warn!("icon theme watch: {e}")).ok()?;
     reprisebus::thread::start("icon-watch", move || {
+        let armed = arm(&theme.watch_dirs());
         theme.warm();
         let read = theme.home_read().and_then(|read| {
             let (stop, ended) = self::stop().ok()?;
             read.late.on_end(stop);
             Some((ended, move || read.found()))
         });
-        let (dirs, watched) = (theme.watch_dirs(), Arc::downgrade(&theme));
+        let watched = Arc::downgrade(&theme);
         drop(theme);
-        if let Ok(Woke::Changed) = wait_or_read(&dirs, ICONS_SETTLE, &stopped, read) {
+        let woke = armed.and_then(|armed| wait(armed, ICONS_SETTLE, &stopped, read));
+        if let Ok(Woke::Changed) = woke {
             changed(watched);
         }
     });
     Some(stop)
 }
 
-/// None once `dirs` changed and settled, else the index of the first of `stops` that hung up and
-/// `ends`; one that does not end the wait stops being polled. Err when nothing could be watched
-/// and `need_dirs`, or no stop is left to wait for.
-fn watch(
-    dirs: &[PathBuf],
-    settle: Duration,
-    stops: &[&Stopped],
-    need_dirs: bool,
-    mut ends: impl FnMut(usize) -> bool,
-) -> io::Result<Option<usize>> {
+/// How many directories are watched, or awaited through one above them.
+struct Armed(Watches, usize);
+
+/// Err when inotify fails. A change from then on ends the [`watch`] of what is given back.
+fn arm(dirs: &[PathBuf]) -> io::Result<Armed> {
     let mut watches = Watches { inotify: Inotify::init()?, by_wd: HashMap::new() };
     let mut watched = 0;
     for dir in dirs {
@@ -205,14 +188,25 @@ fn watch(
         };
         watched += usize::from(armed);
     }
-    if watched == 0 && need_dirs {
-        return Err(io::Error::new(ErrorKind::NotFound, "no directory to watch"));
-    }
+    Ok(Armed(watches, watched))
+}
+
+/// None once a change settled, else the index of the first of `stops` that hung up and `ends`. Err
+/// once nothing is watched and only the first stop is left.
+fn watch(
+    Armed(mut watches, watched): Armed,
+    settle: Duration,
+    stops: &[&Stopped],
+    mut ends: impl FnMut(usize) -> bool,
+) -> io::Result<Option<usize>> {
     let settle = settle.as_millis().min(i32::MAX as u128) as i32;
     let mut timeout = -1;
     let mut buf = [0u8; 4096];
     let mut live: Vec<usize> = (0..stops.len()).collect();
     loop {
+        if watched == 0 && live.len() == 1 {
+            return Err(io::Error::new(ErrorKind::NotFound, "no directory to watch"));
+        }
         let fds = std::iter::once(watches.inotify.as_raw_fd())
             .chain(live.iter().map(|&i| stops[i].0.as_raw_fd()));
         let mut polls: Vec<libc::pollfd> =
@@ -232,9 +226,6 @@ fn watch(
                     let i = live.remove(k);
                     if ends(i) {
                         return Ok(Some(i));
-                    }
-                    if watched == 0 {
-                        return Err(io::Error::new(ErrorKind::NotFound, "no directory to watch"));
                     }
                     continue;
                 }
@@ -257,6 +248,10 @@ mod tests {
     use reprisebus::testsession::TestDir as _;
     use std::sync::mpsc;
 
+    fn wait_for(dirs: &[PathBuf], settle: Duration, stopped: &Stopped) -> io::Result<Woke> {
+        wait(arm(dirs)?, settle, stopped, None::<(_, fn() -> bool)>)
+    }
+
     /// Waits until an inotify watch of this process is on `dir`.
     fn armed(dir: &Path) {
         use std::os::unix::fs::MetadataExt;
@@ -277,11 +272,22 @@ mod tests {
         let sub = dir.folder("48x48/apps");
         let dirs = vec![dir.path().to_path_buf(), sub.clone()];
         let (stop, stopped) = stop().unwrap();
-        let waiting = std::thread::spawn(move || wait(&dirs, Duration::from_millis(50), &stopped));
+        let waiting =
+            std::thread::spawn(move || wait_for(&dirs, Duration::from_millis(50), &stopped));
         armed(&sub);
         sub.file("a.png", "");
         assert_eq!(waiting.join().unwrap().unwrap(), Woke::Changed);
         drop(stop);
+    }
+
+    #[test]
+    fn a_file_made_before_the_wait_begins_ends_it_once_the_directory_is_armed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_stop, stopped) = stop().unwrap();
+        let armed = arm(&[dir.path().to_path_buf()]).unwrap();
+        dir.file("a.png", "");
+        let woke = wait(armed, Duration::ZERO, &stopped, None::<(_, fn() -> bool)>);
+        assert_eq!(woke.unwrap(), Woke::Changed);
     }
 
     #[test]
@@ -290,7 +296,7 @@ mod tests {
         let dirs = vec![dir.path().to_path_buf()];
         let (stop, stopped) = stop().unwrap();
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || tx.send(wait(&dirs, Duration::ZERO, &stopped).unwrap()));
+        std::thread::spawn(move || tx.send(wait_for(&dirs, Duration::ZERO, &stopped).unwrap()));
         drop(stop);
         assert_eq!(
             rx.recv_timeout(CEILING),
@@ -305,7 +311,7 @@ mod tests {
         let (read, ended) = stop().unwrap();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let woke = wait_or_read(&[], Duration::ZERO, &stopped, Some((ended, || true)));
+            let woke = wait(arm(&[]).unwrap(), Duration::ZERO, &stopped, Some((ended, || true)));
             tx.send(woke.unwrap())
         });
         drop(read);
@@ -317,7 +323,7 @@ mod tests {
         let (stop, stopped) = stop().unwrap();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let woke = wait_or_read(&dirs, Duration::ZERO, &stopped, Some((ended, || false)));
+            let woke = wait(arm(&dirs).unwrap(), Duration::ZERO, &stopped, Some((ended, || false)));
             tx.send(woke.unwrap())
         });
         drop(read);
@@ -339,7 +345,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let read = Some((ended, || false));
-            tx.send(wait_or_read(&dirs, Duration::from_millis(300), &stopped, read).unwrap())
+            tx.send(wait(arm(&dirs).unwrap(), Duration::from_millis(300), &stopped, read).unwrap())
         });
         armed(dir.path());
         std::fs::write(dir.path().join("a.png"), b"").unwrap();
@@ -355,7 +361,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let dirs = vec![icons.clone()];
         std::thread::spawn(move || {
-            tx.send(wait(&dirs, Duration::from_millis(50), &stopped).unwrap())
+            tx.send(wait_for(&dirs, Duration::from_millis(50), &stopped).unwrap())
         });
         armed(home.path());
         std::fs::write(home.path().join("notes.txt"), b"").unwrap();
@@ -374,7 +380,9 @@ mod tests {
     fn a_path_without_a_watchable_directory_above_it_returns_at_once() {
         let (_stop, stopped) = stop().unwrap();
         assert_eq!(
-            wait(&[PathBuf::from("relative/icons")], Duration::ZERO, &stopped).unwrap_err().kind(),
+            wait_for(&[PathBuf::from("relative/icons")], Duration::ZERO, &stopped)
+                .unwrap_err()
+                .kind(),
             ErrorKind::NotFound
         );
     }

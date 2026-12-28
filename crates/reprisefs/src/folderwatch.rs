@@ -53,12 +53,36 @@ fn pause(every: Duration, asked: Duration, read: Duration) -> Duration {
     every.max((asked * 20).max(read * 4).min(Duration::from_secs(60)))
 }
 
-/// The time of `dir` in seconds and nanoseconds. Its server is asked, as the kernel remembers one,
-/// for an NFS share a minute.
-fn folder_time(dir: &Path) -> Option<(i64, u32)> {
-    // The `.` has a link followed and an automount point mounted.
-    let said = statx(&dir.join("."), libc::AT_STATX_FORCE_SYNC, libc::STATX_MTIME)?;
-    Some((said.stx_mtime.tv_sec, said.stx_mtime.tv_nsec))
+/// The folders or the archive that a listing is about to read, with their times, for
+/// [`Adder::since`]: a program that sets back the time of what it wrote moves the change time.
+#[derive(Clone, Debug, Default)]
+pub struct Seen(Vec<(PathBuf, Option<Times>)>);
+
+/// In seconds and nanoseconds.
+type Times = [(i64, u32); 2];
+
+impl Seen {
+    /// May block for as long as the folders' file systems do.
+    pub fn of(dirs: impl IntoIterator<Item = PathBuf>) -> Seen {
+        Seen(dirs.into_iter().map(|dir| (dir.clone(), folder_times(&dir))).collect())
+    }
+
+    /// A folder that did not answer before counts once it does.
+    fn changed(&self) -> bool {
+        self.0.iter().any(|(dir, was)| {
+            let now = folder_times(dir);
+            now.is_some() && now != *was
+        })
+    }
+}
+
+/// Its server is asked, as the kernel remembers a time, for an NFS share a minute.
+fn folder_times(dir: &Path) -> Option<Times> {
+    let mask = libc::STATX_MTIME | libc::STATX_CTIME;
+    let ask = |at: &Path| statx(at, libc::AT_STATX_FORCE_SYNC, mask);
+    // The `.` has an automount point mounted, and an archive has none.
+    let said = ask(&dir.join(".")).or_else(|| ask(dir))?;
+    Some([said.stx_mtime, said.stx_ctime].map(|t| (t.tv_sec, t.tv_nsec)))
 }
 
 /// How often the server of `dir`, which is on `mount`, is asked. None on a drive of this computer,
@@ -125,6 +149,7 @@ struct Shared {
     stale: Vec<WatchDescriptor>,
     only: Vec<(WatchDescriptor, OsString)>,
     shown: Option<Shown>,
+    last_wake: Option<Instant>,
     #[cfg(test)]
     fence: Fence,
 }
@@ -189,6 +214,10 @@ impl Shown {
 }
 
 impl Shared {
+    fn settle(&self) -> Duration {
+        settle(self.last_wake.map(|t| t.elapsed()))
+    }
+
     /// Take in one event; true when it counts as a change.
     fn note(&mut self, e: &inotify::Event<&std::ffi::OsStr>) -> bool {
         // IGNORED is the kernel's answer to our own `remove` in [`Watch::clear`] (it comes
@@ -248,7 +277,6 @@ impl Watch {
         let waker = wake.clone();
         std::thread::Builder::new().name("watch".to_string()).spawn(move || {
             let mut buf = [0u8; 4096];
-            let mut last_wake: Option<Instant> = None;
             let note = |events: inotify::Events| {
                 let mut seen = lock(&seen);
                 events.fold(false, |any, e| seen.note(&e) | any)
@@ -275,14 +303,15 @@ impl Watch {
                         return;
                     }
                 }
-                std::thread::sleep(settle(last_wake.map(|t| t.elapsed())));
+                let rest = lock(&seen).settle();
+                std::thread::sleep(rest);
                 rest_of_burst(&mut inotify, &mut buf, |events| _ = note(events));
                 let Some(flag) = flag.upgrade() else {
                     return;
                 };
+                lock(&seen).last_wake = Some(Instant::now());
                 flag.store(true, Ordering::SeqCst);
                 waker();
-                last_wake = Some(Instant::now());
             }
         })?;
         Ok(Watch { watches, shared, changed, wake, hidden: false, asker: None })
@@ -311,6 +340,7 @@ impl Watch {
             shared: self.shared.clone(),
             generation: shared.generation,
             dir: dir.to_path_buf(),
+            seen: Seen::default(),
             changed: Arc::downgrade(&self.changed),
             hidden,
             wake: self.wake.clone(),
@@ -334,6 +364,7 @@ impl Watch {
             watches: self.watches.clone(),
             shared: self.shared.clone(),
             generation: lock(&self.shared).generation,
+            seen: Seen::default(),
             changed: Arc::downgrade(&self.changed),
             wake: self.wake.clone(),
             mask: mask() | WatchMask::MOVE_SELF | WatchMask::DELETE_SELF,
@@ -351,8 +382,9 @@ impl Watch {
     pub fn clear(&mut self) {
         self.asker = None;
         let mut shared = lock(&self.shared);
-        let generation = shared.generation + 1;
-        let old = std::mem::replace(&mut *shared, Shared { generation, ..Shared::default() });
+        let (generation, last_wake) = (shared.generation + 1, shared.last_wake);
+        let next = Shared { generation, last_wake, ..Shared::default() };
+        let old = std::mem::replace(&mut *shared, next);
         drop(shared);
         for wd in old.wds.into_iter().chain(old.stale) {
             let _ = self.watches.remove(wd);
@@ -427,6 +459,7 @@ pub struct Adder {
     shared: Arc<Mutex<Shared>>,
     generation: u64,
     dir: PathBuf,
+    seen: Seen,
     changed: std::sync::Weak<AtomicBool>,
     hidden: Receiver<bool>,
     wake: Wake,
@@ -436,6 +469,11 @@ pub struct Adder {
 }
 
 impl Adder {
+    /// A folder changed since `seen` was taken counts as a change once it is watched.
+    pub fn since(self, seen: Seen) -> Adder {
+        Adder { seen, ..self }
+    }
+
     /// Watches the folder, then every folder above it. A folder gone before its descriptor was kept
     /// (the thread could not claim its events) is gone.
     pub fn run(mut self) {
@@ -448,16 +486,24 @@ impl Adder {
         let info = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
         let mount = crate::ops::mount_of(&self.dir, true).and_then(|m| mount_by_id(&info, m.id));
         let every = mount.and_then(|m| ask_every(&m, &self.dir));
-        let known = every.and_then(|_| folder_time(&self.dir));
+        let Some(every) = every else {
+            return self.add();
+        };
+        // A change that came before the watch waits for the pause, as a later one does.
+        let seen = std::mem::take(&mut self.seen);
         self.add();
-        if let (Some(every), Some(again)) = (every, again) {
-            self.keep_asking(every, read, known, again);
+        let Some(again) = again else {
+            return;
+        };
+        self.seen = seen;
+        if again {
+            self.seen.0.iter_mut().for_each(|(_, was)| *was = None);
         }
+        self.keep_asking(every, read);
     }
 
     /// Ends with the first change: the listing that this brings starts the next one, after a pause.
-    /// Without a `known` time, as after no answer, any time is a new one.
-    fn keep_asking(self, every: Duration, read: Duration, known: Option<(i64, u32)>, again: bool) {
+    fn keep_asking(self, every: Duration, read: Duration) {
         let mut hidden = false;
         let mut due = Instant::now() + pause(every, Duration::ZERO, read);
         loop {
@@ -471,22 +517,19 @@ impl Adder {
                 Err(RecvTimeoutError::Timeout) => {}
             }
             let begun = Instant::now();
-            let time = folder_time(&self.dir);
+            let changed = self.seen.changed();
             due = Instant::now() + pause(every, begun.elapsed(), Duration::ZERO);
-            if time.is_some() && (time != known || again) {
+            if changed {
                 break;
             }
         }
-        if self.current(&lock(&self.shared))
-            && let Some(changed) = self.changed.upgrade()
-        {
-            changed.store(true, Ordering::SeqCst);
-            (self.wake)();
-        }
+        report(&self.shared, self.generation, &self.changed, &self.wake);
     }
 
     fn add(&mut self) {
-        let gone = self.add_levels() && !self.dir.is_dir();
+        let watched = self.add_levels();
+        let gone = watched && !self.dir.is_dir();
+        let missed = watched && !gone && self.seen.changed();
         let mut shared = lock(&self.shared);
         if !self.current(&shared) {
             return;
@@ -499,6 +542,9 @@ impl Adder {
             shown.gone = Some(self.dir.clone());
             drop(shared);
             (self.wake)();
+        } else if missed {
+            drop(shared);
+            report(&self.shared, self.generation, &self.changed, &self.wake);
         }
     }
 
@@ -562,20 +608,49 @@ impl Adder {
     }
 }
 
+/// Sets the change and wakes at the pace of the watch's thread, while no later watch or clear
+/// began.
+fn report(
+    shared: &Mutex<Shared>,
+    generation: u64,
+    changed: &std::sync::Weak<AtomicBool>,
+    wake: &Wake,
+) {
+    let rest = lock(shared).settle();
+    std::thread::sleep(rest);
+    let mut shared = lock(shared);
+    if shared.generation == generation
+        && let Some(changed) = changed.upgrade()
+    {
+        shared.last_wake = Some(Instant::now());
+        drop(shared);
+        changed.store(true, Ordering::SeqCst);
+        wake();
+    }
+}
+
 /// [`Watch::watch_all_later`]'s adds, for the host to run off its loop.
 pub struct AllAdder {
     watches: Watches,
     shared: Arc<Mutex<Shared>>,
     generation: u64,
+    seen: Seen,
     changed: std::sync::Weak<AtomicBool>,
     wake: Wake,
     mask: WatchMask,
 }
 
 impl AllAdder {
+    pub fn since(self, seen: Seen) -> AllAdder {
+        AllAdder { seen, ..self }
+    }
+
     /// Watches each of `dirs`, as [`Watch::watch_all`] does, while no later watch or clear began.
     pub fn run(mut self, dirs: &[(PathBuf, Option<OsString>)]) {
         self.add(dirs);
+        if self.seen.changed() {
+            report(&self.shared, self.generation, &self.changed, &self.wake);
+        }
     }
 
     /// [`AllAdder::run`], then one change and a wake once the adds are in, so a write made while
@@ -674,6 +749,39 @@ mod tests {
         assert!(!watch.take_changed());
         drop(f);
         changes_soon(&mut watch);
+    }
+
+    #[test]
+    fn a_change_between_a_listing_and_its_watch_is_told_at_the_pace_of_the_others() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let kept = dir.file("kept", "x");
+        // Or both changes could carry the time of one clock tick.
+        std::fs::File::open(dir.path())
+            .and_then(|d| d.set_modified(std::time::UNIX_EPOCH))
+            .unwrap();
+        let seen = || Seen::of([dir.path().to_path_buf()]);
+        let mut watch = Watch::new(|| {}).expect("inotify");
+        watch.watch(dir.path()).since(seen()).run();
+        watch.watch_all_later().since(seen()).run(&[]);
+        assert!(!watch.take_changed());
+
+        let since = seen();
+        std::fs::rename(&kept, dir.path().join("renamed")).expect("rename");
+        let begun = Instant::now();
+        watch.watch(dir.path()).since(since.clone()).run();
+        assert!(watch.take_changed());
+        watch.watch_all_later().since(since).run(&[]);
+        assert!(watch.take_changed());
+        assert!(begun.elapsed() >= MIN_GAP, "{:?}", begun.elapsed());
+
+        let archive = dir.file("a.zip", "x");
+        std::fs::File::open(&archive).and_then(|f| f.set_modified(std::time::UNIX_EPOCH)).unwrap();
+        let since = Seen::of([archive.clone()]);
+        for (name, counts) in [("beside", false), ("a.zip", true)] {
+            dir.file(name, "new");
+            watch.watch_all_later().since(since.clone()).run(&[]);
+            assert_eq!(watch.take_changed(), counts, "{name}");
+        }
     }
 
     /// Whether the folder changes within a deadline past `scope::hold`'s limit: on a kernel without
@@ -792,23 +900,31 @@ mod tests {
         };
         let ((mut seen, wakes), (mut hidden, _), (mut slow, _)) = (window(), window(), window());
         // The thread gives the number of its questions once the view moved on.
-        let list = |watch: &mut Watch, read: Duration, known: Option<(i64, u32)>| {
-            let add = watch.watch(share.path());
+        let list = |watch: &mut Watch, read: Duration, known: Seen| {
+            let add = watch.watch(share.path()).since(known);
             std::thread::spawn(move || {
-                add.keep_asking(EVERY, read, known, false);
+                add.keep_asking(EVERY, read);
                 crate::listing::tests::STATX_CALLS.take().len() as u128
             })
         };
-        let known = || folder_time(share.path());
+        let known = || Seen::of([share.path().to_path_buf()]);
 
         let begun = Instant::now();
         let quiet = list(&mut seen, Duration::ZERO, known());
         let read = Duration::from_millis(125);
-        let told = list(&mut slow, read, None);
+        let told = list(&mut slow, read, Seen(vec![(share.path().to_path_buf(), None)]));
         until("the first time is told", || slow.take_changed());
         assert!(begun.elapsed() >= read * 4);
         assert_eq!(told.join().unwrap(), 1);
         hidden.hide(true);
+        let add = hidden.watch(share.path()).since(Seen(vec![(share.path().to_path_buf(), None)]));
+        let first = std::thread::spawn(move || {
+            add.run_then_ask(Duration::ZERO, Some(false));
+            crate::listing::tests::STATX_CALLS.take().len()
+        });
+        until("the folder is watched", || hidden.added());
+        hidden.clear();
+        assert_eq!(first.join().unwrap(), 0, "a change before the watch waits too");
         list(&mut hidden, Duration::ZERO, known());
         let next = list(&mut seen, Duration::ZERO, known());
         let asked = quiet.join().unwrap();
