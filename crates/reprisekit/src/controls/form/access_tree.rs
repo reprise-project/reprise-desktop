@@ -311,6 +311,12 @@ impl Form {
                     it.value.and_then(|id| self.item(id)).map(|v| &v.control)
             {
                 n.set_value(text.as_str());
+                // AT-SPI hears of a slider only its number, a position here, and its description. Orca
+                // drops a description much like the last one, as those with numbers are.
+                if !text.contains(|c: char| c.is_ascii_digit()) {
+                    n.clear_numeric_value();
+                    n.set_description(text.as_str());
+                }
             }
             label = None;
             beside = (matches!(it.control, Control::Check { .. } | Control::Radio { .. }))
