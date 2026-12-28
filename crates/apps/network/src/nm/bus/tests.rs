@@ -1666,25 +1666,37 @@ fn a_login_with_no_password_never_overwrites_one_the_profile_keeps() {
 
 #[test]
 fn an_import_limits_only_a_new_vpn_profile_nmcli_names() {
-    let vpn = || {
+    fn vpn_profile() -> HashMap<String, Props> {
         profile(vec![
             ("connection.id", "Work".into()),
             ("connection.type", "vpn".into()),
             ("vpn.service-type", "org.freedesktop.NetworkManager.openvpn".into()),
         ])
+    }
+    let with_login = || {
+        let data = [("connection-type", "password")].map(|(k, v)| (k.to_string(), v.to_string()));
+        let mut s = vpn_profile();
+        s.extend(profile(vec![
+            ("vpn.service-type", "org.freedesktop.NetworkManager.openvpn".into()),
+            ("vpn.data", HashMap::from(data).into()),
+        ]));
+        s
     };
     let none = std::collections::HashSet::new();
     let listed = std::collections::HashSet::from([HOME.to_string()]);
     let shared = || Err(Failure::Text(reprisekit::tr!("nm-import-shared")));
     let other = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-    for (before, uuid, want, updated) in [
-        (&none, Some(HOME_UUID), Ok(()), true),
-        (&listed, Some(HOME_UUID), shared(), false),
-        (&none, Some(other), shared(), false),
-        (&none, None, shared(), false),
+    let vpn: fn() -> HashMap<String, Props> = vpn_profile;
+    for (vpn, before, uuid, want, updated) in [
+        (vpn, &none, Some(HOME_UUID), Ok(false), true),
+        (with_login, &none, Some(HOME_UUID), Ok(true), true),
+        (vpn, &listed, Some(HOME_UUID), shared(), false),
+        (vpn, &none, Some(other), shared(), false),
+        (vpn, &none, None, shared(), false),
     ] {
         let (got, calls) =
             on_bus(vpn, async |c, _| claim_import(c, before, uuid, "openvpn", "alice").await);
+        let got = got.map(|edit| edit.is_some());
         assert_eq!(got, want, "{uuid:?}, listed before: {}", before.len());
         let made = calls.lock().unwrap().contains(&("Update", true));
         assert_eq!(made, updated, "{uuid:?}, listed before: {}", before.len());
