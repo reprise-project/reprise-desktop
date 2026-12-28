@@ -88,10 +88,10 @@ const END_AFTER: [(Option<u32>, Label); 5] = [
 const REMOTE_CONTROLS: [&str; 5] =
     [LOGIN_PORT, LOGIN_SESSIONS, LOGIN_END_AFTER, LOGIN_PRINT, LOGIN_FINGERPRINT];
 
-const REMOTE_DY: i32 = 138;
+const REMOTE_DY: i32 = 130;
 
-/// The row over the Login Screen group for [`show_other_manager`]'s note.
-const NOTE_H: i32 = LINE_H;
+/// The rows over the Login Screen group for [`show_other_manager`]'s note.
+const NOTE_H: i32 = 2 * LINE_H;
 
 const LABEL_W: i32 = 138;
 const COMBO_X: i32 = GX + LABEL_W + 4;
@@ -130,22 +130,22 @@ pub fn login_manager(a: Area) -> Form {
         Item::label_at(
             "login_background_label",
             GX,
-            172,
+            168,
             LABEL_W,
             &tr!("label-login-manager-login_background"),
         ),
-        Item::combo(LOGIN_BACKGROUND, COMBO_X, 168, a.combo(COMBO_W), &[&default_row()], 1),
+        Item::combo(LOGIN_BACKGROUND, COMBO_X, 164, a.combo(COMBO_W), &[&default_row()], 1),
         Item::push_button(
             LOGIN_BROWSE,
             a.gright() - BUTTON_W,
-            194,
+            190,
             &tr!("label-login-manager-login_browse"),
         ),
-        Item::label_at(LOGIN_SCREENS, GX, 228, a.gw() - 18, ""),
+        Item::label_at(LOGIN_SCREENS, GX, 220, a.gw() - 18, ""),
         Item::button_at(
             LOGIN_USE_DISPLAYS,
             GX,
-            246,
+            238,
             170,
             &tr!("label-login-manager-login_use_displays"),
             true,
@@ -153,7 +153,7 @@ pub fn login_manager(a: Area) -> Form {
         Item::push_button(
             LOGIN_RESET_DISPLAYS,
             GX + 176,
-            246,
+            238,
             &tr!("label-login-manager-login_reset_displays"),
         )
         .enabled(false),
@@ -403,11 +403,9 @@ pub fn follow_login(page: &mut Form, show_users: bool) {
 
 pub fn show_other_manager(page: &mut Form, manager: Option<&str>) {
     match manager {
-        Some(m) => page.set_note(
-            LOGIN_OTHER_MANAGER,
-            tr!("pages-login-other-manager", manager = m),
-            Some(tr!("pages-login-other-manager-short", manager = m)),
-        ),
+        Some(m) => {
+            page.set_lines(LOGIN_OTHER_MANAGER, &[tr!("pages-login-other-manager", manager = m)])
+        }
         None => page.set_lines(LOGIN_OTHER_MANAGER, &[]),
     }
 }
