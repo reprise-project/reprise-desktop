@@ -186,6 +186,8 @@ pub struct Combo {
     pub typed: crate::selection::TypeAhead,
     /// Completes the path typed into the editable field ([`Combo::edit_key`], [`completion_layout`]).
     pub complete: Option<Box<PathComplete>>,
+    /// The focus was here: a reader may stand on a row, whose list has to stay for it.
+    pub visited: Cell<bool>,
 }
 
 impl Combo {
@@ -212,6 +214,7 @@ impl Combo {
             chosen: false,
             typed: Default::default(),
             complete: None,
+            visited: Cell::new(false),
         }
     }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::access::{Published, ROOT, Tree};
 
 #[test]
 fn a_check_boxs_focus_ring_at_scale_two_spans_the_scaled_label() {
@@ -584,7 +585,6 @@ fn a_reader_scrolls_a_list_box_row_in_without_picking_it() {
         Rect::new(10, 10, 100, 60),
         Control::ListBox { list: ListBox::new(names, Some(0)), icons: vec![None; 20] },
     )]);
-    use crate::access::{Published, ROOT, Tree};
     let mut tree = Tree::window("", (200, 100));
     f.access(&mut tree, ROOT, &tr(), PX);
     let shown = tree.find(Role::ListBoxOption, "Row 1").unwrap();
@@ -772,7 +772,6 @@ fn a_time_field_left_and_reentered_takes_a_separator_afresh() {
 
 #[test]
 fn a_forms_tree_takes_its_caption_as_its_name() {
-    use crate::access::{ROOT, Tree};
     use crate::controls::treeview::{self, Node, TreeView};
     let mut root = Node::new("root", false);
     root.expanded = true;
@@ -792,7 +791,6 @@ fn a_forms_tree_takes_its_caption_as_its_name() {
 
 #[test]
 fn a_forms_tree_nests_labels_and_reports_state_and_focus() {
-    use crate::access::{ROOT, Tree};
     let mut form = Form::new(vec![
         Item::label_at("namelabel", 10, 10, 80, "&Name:"),
         Item::edit("name", Rect::new(10, 26, 120, 20), "abc", true),
@@ -903,7 +901,6 @@ fn dragging_the_icon_list_thumb_scrolls() {
 
 #[test]
 fn a_reader_scrolls_an_icon_list_cell_in_without_picking_it() {
-    use crate::access::{Published, ROOT, Tree};
     let mut f = icon_form(40);
     let mut tree = Tree::window("", (300, 220));
     f.access(&mut tree, ROOT, &tr(), PX);
@@ -926,7 +923,6 @@ fn a_reader_scrolls_an_icon_list_cell_in_without_picking_it() {
 #[test]
 fn a_live_status_line_is_a_polite_live_region_and_a_plain_label_is_not() {
     use crate::access::accesskit::Live;
-    use crate::access::{ROOT, Tree};
     let mut f = Form::new(vec![
         Item::label("plain", Rect::new(10, 10, 100, 13), "Password:"),
         Item::label("status", Rect::new(10, 30, 100, 13), "").live(),
@@ -995,7 +991,6 @@ fn a_link_is_a_tab_stop_that_a_click_enter_or_space_presses() {
 
 #[test]
 fn a_field_is_named_by_the_check_box_left_of_it_on_its_row_in_its_group() {
-    use crate::access::{ROOT, Tree};
     let f = Form::new(vec![
         Item::group("g", Rect::new(5, 5, 300, 120), "Shortcuts"),
         Item::check("hold", 10, 24, "Hold Super to &show them after"),
@@ -1031,7 +1026,6 @@ fn a_field_is_named_by_the_check_box_left_of_it_on_its_row_in_its_group() {
 
 #[test]
 fn an_editable_combos_field_carries_the_combos_name() {
-    use crate::access::{ROOT, Tree};
     let mut combo = Combo::new(&["One", "Two"], 0, 4);
     combo.edit = Some(crate::textedit::TextEdit::new("One", false));
     let f = Form::new(vec![
@@ -1046,8 +1040,22 @@ fn an_editable_combos_field_carries_the_combos_name() {
 }
 
 #[test]
+fn a_closed_combos_list_is_a_readers_list_from_the_first_focus_on() {
+    let mut f = Form::new(vec![
+        Item::combo("rate", 10, 10, 100, &["60 Hertz", "75 Hertz"], 4),
+        Item::button("ok", Rect::new(10, 40, 75, 23), "OK", true, false),
+    ]);
+    for (focus, lists) in [("ok", 0), ("rate", 1), ("ok", 1)] {
+        f.focus_id(focus);
+        let mut tree = Tree::window("", (240, 80));
+        f.access(&mut tree, ROOT, &tr(), PX);
+        let found = tree.nodes().filter(|(_, n)| n.role() == Role::ListBox).count();
+        assert_eq!(found, lists, "{focus}");
+    }
+}
+
+#[test]
 fn a_slider_reads_its_value_label_and_a_spin_button_its_range() {
-    use crate::access::{ROOT, Tree};
     let mut f = Form::new(vec![
         Item::new(
             "speed",
@@ -1060,14 +1068,23 @@ fn a_slider_reads_its_value_label_and_a_spin_button_its_range() {
         Item::label_at("delay_label", 10, 50, 40, "&Delay:"),
         Item::new("delay", Rect::new(60, 46, 50, 21), Control::UpDown(UpDown::new(400, 0, 9999))),
     ]);
-    for (text, told, number) in [("Balanced", Some("Balanced"), None), ("50%", None, Some(5.0))] {
+    let ticks = (Some(0.0), Some(10.0));
+    let only = |n: f64| (Some(n), Some(n));
+    for (text, unit, number, range) in [
+        ("Balanced", Some("Balanced"), None, ticks),
+        ("50%", Some("%"), Some(50.0), only(50.0)),
+        ("12 of 21", Some("of 21"), Some(12.0), only(12.0)),
+        ("1,5 seconds", Some("seconds"), Some(1.5), only(1.5)),
+        ("54", None, Some(54.0), only(54.0)),
+        ("", None, None, ticks),
+    ] {
         f.set_text("speed_value", text);
         let mut tree = Tree::window("", (240, 80));
         f.access(&mut tree, ROOT, &tr(), PX);
         let slider = tree.nodes().find(|(_, n)| n.role() == Role::Slider).expect("node").1;
-        assert_eq!((slider.value(), slider.description()), (Some(text), told));
-        let range = (slider.min_numeric_value(), slider.max_numeric_value());
-        assert_eq!((slider.numeric_value(), range), (number, (Some(0.0), Some(10.0))), "{text}");
+        assert_eq!((slider.value(), slider.description()), (Some(text), unit));
+        let told = (slider.min_numeric_value(), slider.max_numeric_value());
+        assert_eq!((slider.numeric_value(), told), (number, range), "{text}");
     }
     let mut tree = Tree::window("", (240, 80));
     f.access(&mut tree, ROOT, &tr(), PX);

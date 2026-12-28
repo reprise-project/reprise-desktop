@@ -223,6 +223,14 @@ impl Form {
                 Control::Combo(c) => {
                     let lay = self.combo_layout(i, c, r);
                     let target = combo::access(c, &lay, text, px, tree, up, key, None);
+                    if self.focus == Some(i) {
+                        c.visited.set(true);
+                    } else if !c.visited.get()
+                        && let Some(list) = tree.get_mut(Tree::id_of(Tree::id_of(up, key), "list"))
+                    {
+                        // Orca goes to a list whose picked row changes, but not to a closed combo.
+                        list.set_role(Role::GenericContainer);
+                    }
                     self.access_completion(i, tree, Tree::id_of(up, key));
                     (target, Some(Tree::id_of(up, key)))
                 }
@@ -311,11 +319,25 @@ impl Form {
                     it.value.and_then(|id| self.item(id)).map(|v| &v.control)
             {
                 n.set_value(text.as_str());
-                // AT-SPI hears only a slider's number, a position here, and its description. Orca
-                // drops one much like the last, as those with numbers are.
-                if !text.contains(|c: char| c.is_ascii_digit()) {
-                    n.clear_numeric_value();
-                    n.set_description(text.as_str());
+                // AT-SPI hears only a slider's number, a position here, and its description.
+                let end = text
+                    .find(|c: char| !c.is_ascii_digit() && c != '.' && c != ',')
+                    .unwrap_or(text.len());
+                let unit = match text[..end].replace(',', ".").parse() {
+                    Ok(number) => {
+                        n.set_numeric_value(number);
+                        // Orca says how many percent of its range a number is, but for an empty one.
+                        n.set_min_numeric_value(number);
+                        n.set_max_numeric_value(number);
+                        text[end..].trim_start()
+                    }
+                    Err(_) => {
+                        n.clear_numeric_value();
+                        text
+                    }
+                };
+                if !unit.is_empty() {
+                    n.set_description(unit);
                 }
             }
             label = None;
