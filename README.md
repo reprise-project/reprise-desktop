@@ -7,7 +7,7 @@
 
 A Linux desktop for people who miss grey buttons and would like the computer to stop making suggestions.
 
-https://github.com/user-attachments/assets/6f922da8-0d56-4336-bf03-13dbfcfdbfab
+https://github.com/user-attachments/assets/cb92ccc0-3add-4e15-b69e-574a3dd2a3e0
 
 Reprise is a Wayland desktop with three interfaces, in the style of Windows 98, XP and 7. Switch between them without logging out.
 
