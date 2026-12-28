@@ -208,8 +208,11 @@ pub struct Doc {
     pub sel: Option<Selection>,
     /// The text box being typed into, in picture coordinates.
     pub text_box: Option<Rect>,
-    /// Some edit was made since the picture was opened or saved.
+    /// The picture is not the opened or saved one. [`Doc::file_changed`] sets it for a file that
+    /// was written with something else.
     pub dirty: bool,
+    /// The [`History::at`] of the picture that the file holds, noted when a change leaves it.
+    saved: Option<u64>,
     /// Counts edits, undos and redos, so a caller can tell that the picture changed.
     edits: u64,
     base: Option<Bitmap>,
@@ -259,6 +262,7 @@ impl Doc {
             sel: None,
             text_box: None,
             dirty: false,
+            saved: None,
             edits: 0,
             base: None,
             preview: None,
@@ -311,16 +315,27 @@ impl Doc {
     /// As [`Doc::commit`], with [`History::record`]'s `by`.
     fn commit_by(&mut self, by: Option<Reversible>) {
         self.preview = None;
+        let was = self.hist.at();
         if let Some(b) = self.base.take()
             && self.hist.record(b, &self.img, by)
         {
-            self.changed(true);
+            self.changed(was);
         }
     }
 
-    fn changed(&mut self, done: bool) {
-        self.dirty |= done;
-        self.edits += u64::from(done);
+    /// `was`: [`History::at`] before the change.
+    fn changed(&mut self, was: u64) {
+        if !self.dirty {
+            self.saved = Some(was);
+        }
+        self.dirty = self.saved != Some(self.hist.at());
+        self.edits += 1;
+    }
+
+    /// No undo or redo leads to what the file holds.
+    pub fn file_changed(&mut self) {
+        self.dirty = true;
+        self.saved = None;
     }
 
     pub fn edits(&self) -> u64 {
@@ -951,15 +966,21 @@ impl Doc {
         if open && self.edits == edits {
             return true;
         }
+        let was = self.hist.at();
         let done = self.hist.undo(&mut self.img);
-        self.changed(done);
+        if done {
+            self.changed(was);
+        }
         done
     }
 
     pub fn redo(&mut self) -> bool {
         self.finish();
+        let was = self.hist.at();
         let done = self.hist.redo(&mut self.img);
-        self.changed(done);
+        if done {
+            self.changed(was);
+        }
         done
     }
 

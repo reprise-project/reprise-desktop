@@ -522,6 +522,33 @@ fn a_shown_px_is_the_composites_with_a_masked_transparent_float() {
 }
 
 #[test]
+fn undo_and_redo_back_to_the_saved_picture_leave_nothing_to_save() {
+    type Do = fn(&mut Doc);
+    let draw: Do = |d| d.turn(Orient::CW);
+    let undo: Do = |d| assert!(d.undo());
+    let redo: Do = |d| assert!(d.redo());
+    let save: Do = |d| d.dirty = false;
+    let mut d = doc(3, 2);
+    let steps = [
+        ("opened, drawn", draw, true),
+        ("undone", undo, false),
+        ("redone", redo, true),
+        ("saved", save, false),
+        ("drawn", draw, true),
+        ("undone to the saved one", undo, false),
+        ("undone past it", undo, true),
+        ("redone to it", redo, false),
+        ("undone again", undo, true),
+        ("drawn over the saved one", draw, true),
+        ("undone, the saved one is gone", undo, true),
+    ];
+    for (what, step, dirty) in steps {
+        step(&mut d);
+        assert_eq!(d.dirty, dirty, "{what}");
+    }
+}
+
+#[test]
 fn finish_records_a_stroke_a_spray_and_a_shape_cut_short_as_one_step() {
     for tool in [Tool::Pencil, Tool::Airbrush, Tool::Rect] {
         let mut d = doc(30, 30);

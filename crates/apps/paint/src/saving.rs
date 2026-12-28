@@ -294,7 +294,9 @@ impl Paint {
             && let Some(path) = to.path()
         {
             // The file may end as something else than the picture shown.
-            self.doc.dirty |= self.path.as_deref() == Some(path);
+            if self.path.as_deref() == Some(path) {
+                self.doc.file_changed();
+            }
             let path = path.to_path_buf();
             self.late.push(Late { path, job });
         }
@@ -307,7 +309,9 @@ impl Paint {
             match ended(&late.job).map(|found| found.unwrap_or_else(stopped)) {
                 None => self.late.push(late),
                 Some(Found::Failed(why)) => {
-                    self.doc.dirty |= self.path.as_ref() == Some(&late.path);
+                    if self.path.as_ref() == Some(&late.path) {
+                        self.doc.file_changed();
+                    }
                     // A No to "Save changes" would let the changes go before this is read.
                     let b = self.question(save_failed(&late.path, &why), ok(), 0);
                     self.prompt.ask_ahead(b, Prompt::NotSaved);
@@ -384,7 +388,12 @@ impl Paint {
                     log::warn!("save into a zip: {why}");
                     self.save_refused(text);
                 }
-                _ => self.save_refused(save_failed(&path, &why)),
+                _ => {
+                    if self.doc.dirty && self.path.as_ref() == Some(&path) {
+                        self.doc.file_changed();
+                    }
+                    self.save_refused(save_failed(&path, &why));
+                }
             },
             Found::Written { stamp, beside, own, profile_refused, exif } => {
                 self.profile_refused = profile_refused;
@@ -410,7 +419,7 @@ impl Paint {
             Dest::File(path, after) => (path, after),
             Dest::Copy(..) => {
                 if own {
-                    self.doc.dirty = true;
+                    self.doc.file_changed();
                     self.stamp = stamp;
                 }
                 self.close_saveas();
@@ -750,9 +759,15 @@ mod tests {
         file::save(&Bitmap::new(3, 2, WHITE), &path, &PNG).unwrap();
         let mut p = Paint::new(Some(path.clone()));
         p.wait = Duration::ZERO;
+        let turn_and_back = |p: &mut Paint| {
+            p.doc.turn(reprisefs::orient::Orient::CW);
+            p.doc.undo();
+            p.doc.dirty
+        };
+        assert!(!turn_and_back(&mut p));
         p.start_save(PNG, Dest::Copy(path, Bitmap::new(1, 1, BLACK)), false);
         begin_write(&p);
         p.stop_working();
-        assert!(p.doc.dirty);
+        assert!(p.doc.dirty && turn_and_back(&mut p));
     }
 }
