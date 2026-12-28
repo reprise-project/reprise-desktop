@@ -126,7 +126,12 @@ pub fn tasks(place: &Place, sel: Sel, count: usize) -> PaneSection {
                     Command::SystemInformation,
                     true,
                 ),
-                dead(&tr!("pane-tasks-add-or-remove-programs"), PROGRAMS),
+                row(
+                    &tr!("pane-tasks-add-or-remove-programs"),
+                    PROGRAMS,
+                    Command::UninstallPrograms,
+                    true,
+                ),
                 row(&tr!("pane-tasks-change-a-setting"), SETTINGS, Command::Settings, true),
             ],
         ),
@@ -635,6 +640,7 @@ mod tests {
             PLAIN,
         );
         assert_eq!(s[0].rows[0].cmd, Command::SystemInformation);
+        assert_eq!(s[0].rows[1].cmd, Command::UninstallPrograms);
         assert_eq!(s[0].rows[2].cmd, Command::Settings);
         assert_eq!(
             table(&s[0]),
@@ -642,7 +648,7 @@ mod tests {
                 "System Tasks".to_string(),
                 vec![
                     ("View system information".to_string(), true),
-                    ("Add or remove programs".to_string(), false),
+                    ("Add or remove programs".to_string(), true),
                     ("Change a setting".to_string(), true),
                 ]
             )
