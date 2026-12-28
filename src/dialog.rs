@@ -86,6 +86,9 @@ pub struct Welcome {
     pub always_blue: bool,
     /// Offers the Install updates check box while an offline update is prepared.
     pub updates: bool,
+    /// The 100% px Restart Into... takes under Glass to show its label whole; 0 before
+    /// [`Dialog::fit`].
+    pub restart_into_need: i32,
     /// The panel as a Classic box, which takes its keys and pointer; built by [`Dialog::fit`]
     /// under Classic.
     pub classic: Option<Box<FormDialog>>,

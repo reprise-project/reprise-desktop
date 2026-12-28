@@ -76,6 +76,18 @@ pub fn button_need(text: &crate::text::TextRenderer, label: &str, px: u32, u: Te
     u.design(w) + 2 * crate::controls::fit::BUTTON_PAD
 }
 
+/// `least`, or more for a `label` that needs it with a dialog button's margin on either side.
+pub fn button_width(
+    text: &crate::text::TextRenderer,
+    label: &str,
+    least: i32,
+    px: u32,
+    u: TextUnits,
+) -> i32 {
+    let margin = crate::classic::widgets::BUTTON_PAD - crate::controls::fit::BUTTON_PAD;
+    least.max(button_need(text, label, px, u) + 2 * margin)
+}
+
 /// `label` cut to end in "..." so that a push button `w` 100% px wide holds it.
 pub fn button_cut(
     text: &crate::text::TextRenderer,
