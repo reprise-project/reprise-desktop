@@ -933,6 +933,11 @@ impl State {
                 let cmd = self.config.terminal.clone();
                 self.spawn_command_activated(&cmd);
             }
+            Action::Browser => match self.default_program(crate::mimelists::BROWSER_TYPE) {
+                Some(browser) => self.launch_entry(&browser),
+                // xdg-open finds the browser of `$BROWSER` too, and starts none without an address.
+                None => self.spawn_command_activated("xdg-open https://duckduckgo.com/"),
+            },
             Action::Explorer | Action::Settings => {
                 if let Some(program) = a.program_command("") {
                     self.spawn_argv_activated(&[program]);
@@ -1538,6 +1543,21 @@ mod tests {
             assert_eq!(action.program_command(""), Some(program));
             assert_eq!(crate::spawn::recorded().last().unwrap(), program);
         }
+    }
+
+    #[test]
+    fn the_browser_action_starts_the_default_browser_else_what_xdg_open_finds() {
+        crate::spawn::record();
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.run_action(&Action::Browser, 0);
+        assert_eq!(crate::spawn::recorded(), ["xdg-open"], "no browser found");
+        h.state.app_index = vec![reprisefs::apps::AppEntry {
+            mime_types: vec![crate::mimelists::BROWSER_TYPE.into()],
+            ..crate::harness::app("fox.desktop", "Fox", "fox %u")
+        }];
+        h.state.run_action(&Action::Browser, 0);
+        assert_eq!(crate::spawn::recorded().last().unwrap(), "fox");
     }
 
     #[test]

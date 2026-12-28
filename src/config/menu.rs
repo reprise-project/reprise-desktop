@@ -17,11 +17,7 @@ pub(crate) fn default_quicklaunch() -> Vec<QuickLaunchEntry> {
         action,
     };
     vec![
-        entry(
-            tr!("misc-quicklaunch-browser"),
-            "web-browser",
-            Action::Spawn("xdg-open https://duckduckgo.com/".into()),
-        ),
+        entry(tr!("misc-quicklaunch-browser"), "web-browser", Action::Browser),
         entry(tr!("misc-quicklaunch-show-desktop"), SEEDED_SHOW_DESKTOP, Action::ShowDesktop),
         entry(tr!("misc-quicklaunch-terminal"), "utilities-terminal", Action::Terminal),
     ]
