@@ -149,6 +149,9 @@ pub const FRAME_MS: u64 = 66;
 /// A job done sooner never shows the dialog.
 pub const SHOW_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 const STEPS: usize = 100;
+/// What a file costs a copy beside its bytes, as bytes: a stick or a share takes about as long to
+/// make, name and flush a small one.
+const FILE_BYTES: u64 = 1 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CopyProgress {
@@ -160,7 +163,10 @@ pub struct CopyProgress {
     pub status: Status,
     pub details: bool,
     rate: f64,
-    last: Option<(u64, u64)>,
+    /// [`CopyProgress::work`] a second.
+    pace: f64,
+    /// When the rates were read, and [`CopyProgress::measure`] and [`CopyProgress::work`] then.
+    last: Option<(u64, u64, u64)>,
     clock: Option<u64>,
     anim_ms: u64,
     samples: Vec<f32>,
@@ -274,6 +280,7 @@ impl CopyProgress {
             status: Status::default(),
             details: true,
             rate: 0.0,
+            pace: 0.0,
             last: None,
             clock: None,
             anim_ms: 0,
@@ -326,6 +333,14 @@ impl CopyProgress {
         if self.kind.by_items() { (s.items, s.total_items) } else { (s.bytes, s.total_bytes) }
     }
 
+    /// [`CopyProgress::measure`] as the time left goes by it: each file of a copy weighs
+    /// [`FILE_BYTES`] more.
+    fn work(&self, s: &Status) -> (u64, u64) {
+        let (done, all) = self.measure(s);
+        let file = if matches!(self.kind, Kind::Copy | Kind::Move) { FILE_BYTES } else { 0 };
+        (done + file * s.items, all + file * s.total_items)
+    }
+
     /// [`CopyProgress::measure`] a second, once the job has run long enough to tell.
     pub fn rate(&self) -> Option<f64> {
         (self.rate > 0.0).then_some(self.rate)
@@ -355,15 +370,19 @@ impl CopyProgress {
         }
         self.clock = Some(now_ms);
         if running {
-            let done = self.measure(&status).0;
+            let (done, work) = (self.measure(&status).0, self.work(&status).0);
             match self.last {
-                Some((t, b)) if now_ms >= t + RATE_MS => {
-                    let inst = done.saturating_sub(b) as f64 * 1000.0 / (now_ms - t) as f64;
-                    self.rate = if self.rate == 0.0 { inst } else { 0.8 * self.rate + 0.2 * inst };
-                    self.last = Some((now_ms, done));
+                Some((t, b, w)) if now_ms >= t + RATE_MS => {
+                    let mixed = |rate: f64, more: u64| {
+                        let inst = more as f64 * 1000.0 / (now_ms - t) as f64;
+                        if rate == 0.0 { inst } else { 0.8 * rate + 0.2 * inst }
+                    };
+                    self.rate = mixed(self.rate, done.saturating_sub(b));
+                    self.pace = mixed(self.pace, work.saturating_sub(w));
+                    self.last = Some((now_ms, done, work));
                 }
                 Some(_) => {}
-                None => self.last = Some((now_ms, done)),
+                None => self.last = Some((now_ms, done, work)),
             }
         } else {
             self.last = None;
@@ -421,11 +440,11 @@ impl CopyProgress {
             Phase::Copying if s.paused => return tr!("copyprogress-paused"),
             Phase::Copying => {}
         }
-        let (done, all) = self.measure(s);
+        let (done, all) = self.work(s);
         let left = all.saturating_sub(done) as f64;
-        match self.rate() {
-            Some(r) if left <= r * LONGEST_S => {
-                let body = remaining_body(left / r);
+        match self.pace {
+            pace if pace > 0.0 && left <= pace * LONGEST_S => {
+                let body = remaining_body(left / pace);
                 if sentence { tr!("copyprogress-remaining", body = body.as_str()) } else { body }
             }
             _ => tr!("filesheet-calculating"),
@@ -1256,6 +1275,28 @@ mod tests {
     }
 
     #[test]
+    fn the_time_left_counts_a_file_beside_its_bytes() {
+        const FILM: u64 = 150_000_000;
+        // Files and bytes a second, and in all.
+        for (what, (files, bytes), (all_files, all_bytes), want) in [
+            ("photos, then a film", (10, 35_000), (401, 1_400_000 + FILM), "50 seconds"),
+            ("a film alone", (0, 8_000_000), (1, FILM), "15 seconds"),
+            ("small files alone", (10, 35_000), (1000, 3_500_000), "2 minutes"),
+        ] {
+            let mut cp = CopyProgress::new(Kind::Move, "CAMERA", "BACKUP", SKY);
+            for s in 0..=5 {
+                let status = Status {
+                    items: files * s,
+                    total_items: all_files,
+                    ..copying(bytes * s, all_bytes)
+                };
+                cp.update(status, s * 1000);
+            }
+            assert_eq!(cp.remaining(), format!("About {want} remaining"), "{what}");
+        }
+    }
+
+    #[test]
     fn a_stalled_copy_gives_no_estimate_past_99_hours() {
         const ALL: u64 = 100_000_000_000;
         let mut cp = CopyProgress::new(Kind::Copy, "a", "b", SKY);
@@ -1265,13 +1306,13 @@ mod tests {
         hold(&mut cp, &copying(1_000_000, ALL), 1066, 4000);
         assert_eq!(
             cp.remaining(),
-            "About 84 hours and 46 minutes remaining",
+            "About 84 hours and 47 minutes remaining",
             "a stall stretches the estimate"
         );
         hold(&mut cp, &copying(1_000_000, ALL), 4066, 600_000);
         assert!(cp.rate().is_some_and(|r| r > 0.0 && r < 1e-100));
         assert_eq!(cp.remaining(), "Calculating...");
-        cp.status = copying(ALL, ALL);
+        cp.status = Status { items: 12, ..copying(ALL, ALL) };
         assert_eq!(cp.remaining(), "A few seconds remaining");
     }
 
