@@ -100,6 +100,8 @@ enum Ask {
     /// Log the account off first?, before Delete Account? for a logged-on account.
     LogOff(u32),
     ClearFingers,
+    /// Make your own account a standard one, with this Apply or OK of the open sheet?
+    OwnStandard(propsheet::Event),
     /// Leave the changes in the open sheet for the Properties of this account?
     Properties(u32),
 }
@@ -637,7 +639,7 @@ impl AccountsApp {
                 let over = self.asking.withdraw(|a| match a {
                     Ask::LogOff(uid) => !rows.iter().any(|u| u.uid == *uid && u.online),
                     Ask::Remove(uid) | Ask::Properties(uid) => !rows.iter().any(|u| u.uid == *uid),
-                    Ask::ClearFingers => false,
+                    Ask::ClearFingers | Ask::OwnStandard(_) => false,
                 });
                 self.remove_next = over.into_iter().find_map(|a| match a {
                     Ask::LogOff(uid) => Some(uid),
@@ -864,7 +866,9 @@ impl AccountsApp {
         self.browse = None;
         self.rd_password = None;
         self.close_add_finger();
-        self.asking.withdraw(|a| matches!(a, Ask::ClearFingers | Ask::Properties(_)));
+        self.asking.withdraw(|a| {
+            matches!(a, Ask::ClearFingers | Ask::OwnStandard(_) | Ask::Properties(_))
+        });
         self.error.withdraw(|w| w == PROPS);
     }
 
@@ -1034,6 +1038,16 @@ impl AccountsApp {
         let Some(p) = self.props.as_mut() else {
             return Reply::none();
         };
+        if p.gives_up_admin(&e) {
+            let b = MsgBox::warn(
+                tr!("accounts-own-standard-title"),
+                tr!("accounts-own-standard-text"),
+                Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
+            )
+            .buttons(vec![tr!("accounts-own-standard"), kit_tr!("cancel")], 1);
+            self.asking.ask_over(PROPS, b, Ask::OwnStandard(e));
+            return Reply::redraw_all();
+        }
         if p.applies_password(&e) {
             self.read_mode(Some(e));
             return Reply::redraw();
@@ -1181,6 +1195,7 @@ impl AccountsApp {
                 }
             }
             (Ask::ClearFingers, Some(0)) => self.delete_fingers(None),
+            (Ask::OwnStandard(e), Some(0)) => self.read_mode(Some(e)),
             (Ask::Properties(uid), Some(0)) => {
                 self.close_props();
                 self.open_props(uid);
@@ -2622,6 +2637,36 @@ mod tests {
 
     fn you_with(mode: acct::PasswordMode) -> User {
         User { password_mode: mode, ..user(1000, "jo", true, true) }
+    }
+
+    #[test]
+    fn your_own_account_becomes_a_standard_one_only_after_a_question() {
+        let rows = vec![you_with(Regular), user(1001, "al", true, false)];
+        let mut app = stub_accounts(rows, Regular);
+        let mut ctx = test_ctx();
+        let mut applied = |app: &mut AccountsApp, uid, button: Option<usize>| {
+            app.open_props(uid);
+            let page = &mut app.props.as_mut().unwrap().sheet.pages[props::TAB_GENERAL];
+            page.focus_id("standard");
+            let ev = page.key(form::Key::Space);
+            app.sheet_event(propsheet::Event::Page(props::TAB_GENERAL, ev), &mut ctx);
+            app.sheet_event(propsheet::Event::Ok, &mut ctx);
+            let asked = matches!(app.asking.up(), Some((_, Ask::OwnStandard(_))));
+            if asked {
+                app.asking.drain();
+                app.answered(Ask::OwnStandard(propsheet::Event::Ok), button);
+                app.event(MAIN, Event::Wake, &mut ctx);
+            }
+            let ops = APPLIED.take().concat();
+            let path = user(uid, "", true, false).path;
+            app.job = None;
+            app.set_busy(false);
+            app.close_props();
+            (asked, ops == [acct::Op::Admin { path, admin: false }])
+        };
+        assert_eq!(applied(&mut app, 1000, Some(1)), (true, false), "Cancel");
+        assert_eq!(applied(&mut app, 1000, Some(0)), (true, true));
+        assert_eq!(applied(&mut app, 1001, None), (false, true), "another's is not asked about");
     }
 
     #[test]

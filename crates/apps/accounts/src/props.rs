@@ -387,6 +387,15 @@ impl Props {
             && self.password_typed()
     }
 
+    /// Whether `ev` would make your own administrator account a standard one.
+    pub fn gives_up_admin(&self, ev: &propsheet::Event) -> bool {
+        matches!(ev, propsheet::Event::Apply | propsheet::Event::Ok)
+            && !self.busy
+            && self.user.you
+            && self.user.admin
+            && !self.pending_admin()
+    }
+
     /// The Password page turns to `mode`, keeping what is typed.
     pub fn set_password_mode(&mut self, mode: PasswordMode) {
         if self.user.password_mode != mode {
