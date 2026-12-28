@@ -1,6 +1,6 @@
 //! Keeps `State::icons` current: a thread warms the icon theme off the loop, then waits for a
 //! directory it reads to change, or for the read of the roots under home that the theme was read
-//! without, and reads the theme again; the loop then takes it.
+//! without, and reads the theme again; the loop then takes it, and the thread waits on.
 use crate::compositor::State;
 use crate::fsjobs::on_loop;
 use reprisefs::dirchange::Stop;
@@ -11,7 +11,7 @@ use std::sync::{Arc, Weak};
 /// The loop's end of the watch, and the [`Stop`] of the thread watching the current theme.
 #[derive(Default)]
 pub struct IconWatch {
-    tx: Option<Sender<(Weak<IconTheme>, IconTheme)>>,
+    tx: Option<Sender<(Weak<IconTheme>, Arc<IconTheme>)>>,
     stop: Option<Stop>,
 }
 
@@ -24,7 +24,8 @@ pub fn setup(state: &mut State) {
     watch(state);
 }
 
-pub fn apply(state: &mut State, theme: IconTheme) {
+/// A theme that the watch did not hand over needs a [`watch`] of its own.
+pub fn apply(state: &mut State, theme: impl Into<Arc<IconTheme>>) {
     state.icons.set_theme(theme);
     // Which icon name a desktop file wears depends on what the theme has.
     state.rescan_desktop();
@@ -39,7 +40,6 @@ pub fn apply(state: &mut State, theme: IconTheme) {
     let appearance = crate::tray::settings::Appearance::live(state);
     crate::tray::send_look(state, appearance);
     relook(state);
-    watch(state);
 }
 
 /// A cold icon shows its stand-in until it lands.
@@ -60,7 +60,7 @@ fn relook(state: &mut State) {
     }
 }
 
-fn watch(state: &mut State) {
+pub fn watch(state: &mut State) {
     // Ends the thread watching the theme before this one.
     state.icon_watch.stop = None;
     let Some(tx) = state.icon_watch.tx.clone() else {
@@ -71,7 +71,7 @@ fn watch(state: &mut State) {
 }
 
 /// Takes the `watched` theme read afresh unless another replaced it since.
-fn changed(state: &mut State, watched: &Weak<IconTheme>, fresh: IconTheme) {
+fn changed(state: &mut State, watched: &Weak<IconTheme>, fresh: Arc<IconTheme>) {
     let current = state.icons.theme();
     if !watched.upgrade().is_some_and(|t| Arc::ptr_eq(&t, &current)) {
         return;
@@ -99,7 +99,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let current = h.state.icons.theme();
         assert!(current.home_read().is_some(), "home's roots are left out");
-        super::changed(&mut h.state, &std::sync::Arc::downgrade(&current), current.reload());
+        super::changed(&mut h.state, &std::sync::Arc::downgrade(&current), current.reload().into());
         let roots = reprisekit::icontheme::IconTheme::default_roots();
         let other = reprisekit::icontheme::IconTheme::load("Adwaita", &roots);
         super::apply(&mut h.state, other);

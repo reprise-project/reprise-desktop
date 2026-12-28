@@ -2277,6 +2277,8 @@ pub(crate) mod tests {
             &[dir.path().join("icons")],
         ));
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        // A user-dirs read landing after they are set would put the session's back.
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.specials_landed);
         ex.specials = vec![(music.clone(), "folder-music")];
         ex.refill_tree_node(&Place::Folder(dir.path().to_path_buf()), &mut ctx);
         let worn = |ex: &Explorer| {
