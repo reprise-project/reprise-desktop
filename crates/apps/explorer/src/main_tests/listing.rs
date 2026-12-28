@@ -891,31 +891,72 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
 }
 
 #[test]
-fn turning_the_folders_pane_on_scrolls_the_tree_to_the_folder_shown() {
+fn the_folders_pane_scrolls_to_a_new_pick_and_a_relist_leaves_the_pick_in_or_out_of_view() {
     let dir = shown_dir();
+    let make = |name: &str| std::fs::create_dir_all(dir.path().join(name)).expect("mkdir");
     for i in 0..60 {
-        std::fs::create_dir(dir.path().join(format!("d{i:02}"))).expect("mkdir");
+        make(&format!("d{i:02}"));
     }
-    let mut ctx = test_ctx();
-    let here = Place::Folder(dir.path().join("d59"));
+    let wide = "w".repeat(200);
+    make(&format!("d58/{wide}"));
+    for i in 0..40 {
+        make(&format!("d50/{i}"));
+    }
+    let folder = |name: &str| Place::Folder(dir.path().join(name));
+    let (top, here) = (Place::Folder(dir.path().to_path_buf()), folder("d59"));
+    // Too wide for the names beside the test's folder to need the sideways bar.
+    let mut ctx = test_ctx().with_size((1800, 573));
     let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.explorer_bar.width = 1000;
     ex.settings.folders = false;
     ex.build_tree(&mut ctx);
     ex.show(here.clone(), &mut ctx);
-    ex.tree.top = 0;
-    let row = |ex: &Explorer| {
-        let path = ex.tree_path_of(&here).expect("the folder's node");
+    let row = |ex: &Explorer, place: &Place| {
+        let path = ex.tree_path_of(place).expect("the folder's node");
         (ex.tree.visible().iter()).position(|r| r.path == path).expect("a visible row")
     };
+    let first = |ex: &Explorer| ex.place_of(&ex.tree.visible()[ex.tree.top].path);
+    let seen = |ex: &Explorer, ctx: &Ctx, place: &Place| {
+        let tl = ex.tree_layout(ctx).expect("the Folders pane");
+        (ex.tree.top..ex.tree.top + tl.rows).contains(&row(ex, place))
+    };
+    ex.tree.top = 0;
 
     ex.run(Command::ToggleLayout(LayoutPart::Folders), &mut ctx);
+    assert!(ex.tree.top > 0 && seen(&ex, &ctx, &here), "the pane turned on");
 
-    let frame = ex.layout(&ctx).tree.expect("the Folders pane");
-    let px = ctx.theme.fonts.size_px;
-    let tl = treeview::layout(&ex.tree, &ctx.text, px, frame, &ctx.theme.controls());
-    assert!(row(&ex) >= tl.rows, "the folder's row starts out of view");
-    let shown = ex.tree.top..ex.tree.top + tl.rows;
-    assert!(shown.contains(&row(&ex)), "row {} in {shown:?}", row(&ex));
+    for i in 0..9 {
+        make(&format!("d58-{i}"));
+    }
+    ex.refill_tree_node(&top, &mut ctx);
+    assert!(seen(&ex, &ctx, &here), "late rows above a pick in view");
+
+    let opened = ex.tree_path_of(&folder("d50")).expect("a node");
+    ex.tree.top = row(&ex, &folder("d50"));
+    let tl = ex.tree_layout(&ctx).expect("the Folders pane");
+    let fill = ex.tree.toggle(ex.tree.top, &tl).fill;
+    assert_eq!(fill, Some(opened.clone()));
+    ex.fill_node(opened.clone(), &mut ctx);
+    assert!(!seen(&ex, &ctx, &here));
+    assert_eq!(first(&ex), Some(folder("d50")), "the person opened it");
+    ex.tree.node_mut(&opened).expect("a node").expanded = false;
+
+    ex.tree.top = row(&ex, &folder("d10"));
+    make("a-new-one");
+    ex.refill_tree_node(&top, &mut ctx);
+    ex.show(here.clone(), &mut ctx);
+    assert_eq!(first(&ex), Some(folder("d10")), "a relist of a pane scrolled away");
+
+    let wide_in = folder("d58");
+    ex.show(wide_in.clone(), &mut ctx);
+    let tl = ex.tree_layout(&ctx).expect("the Folders pane");
+    assert!(tl.hscroll.is_some(), "the walk opened a folder wider than the pane");
+    assert!(seen(&ex, &ctx, &wide_in), "the sideways bar took a row");
+
+    ex.tree.top = row(&ex, &folder("d10"));
+    std::fs::remove_dir_all(dir.path().join("d58")).expect("rmdir");
+    ex.refill_tree_node(&top, &mut ctx);
+    assert!(seen(&ex, &ctx, &top), "the pick went and its parent took its place");
 }
 
 #[test]
