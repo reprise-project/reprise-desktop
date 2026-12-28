@@ -259,7 +259,7 @@ impl Paint {
             Then::Open => self.open_dialog_files(),
             Then::Pick(path) => self.open_picked(path),
             Then::Quit => self.quit(),
-            Then::Background => self.set_background(),
+            Then::Background => self.file_to_background(),
             Then::Scan => {
                 self.open_dialog(dialogs::Kind::Scan);
                 Reply::redraw_all()
@@ -283,6 +283,7 @@ impl Paint {
                     Then::Open | Then::Pick(_) | Then::Scan => {
                         self.discarding = Some(self.doc.edits())
                     }
+                    Then::Background => {}
                     _ => {
                         self.doc.dirty = false;
                         self.forget_rescued();
@@ -463,29 +464,31 @@ impl Paint {
         }
     }
 
-    /// The picture's file is saved first when it has changes or is of a type the background cannot
-    /// show. A copy out of a compressed folder is kept elsewhere first.
+    /// The background shows a file, so unsaved changes ask first, and their No sets it as it is on
+    /// disk.
     pub(crate) fn set_background(&mut self) -> Reply {
+        let shows = |p: &PathBuf| is_picture(p) || self.writable().is_some();
+        if self.path.as_ref().is_some_and(shows) {
+            return self.confirm(Then::Background);
+        }
         self.commit_text();
         self.doc.finish();
-        let path = match (self.path.clone(), self.writable()) {
-            (Some(path), _) if !self.doc.dirty && is_picture(&path) => path,
-            (_, Some((path, how))) => {
-                return self.save_own(path, how, Some(Then::Background));
-            }
-            (_, None) => {
-                self.ask(
-                    tr!("background-save-first"),
-                    vec![reprisekit::kit_tr!("ok"), reprisekit::kit_tr!("cancel")],
-                    0,
-                    Prompt::SaveForBackground,
-                );
-                return Reply::redraw_all();
-            }
-        };
+        let buttons = vec![reprisekit::kit_tr!("ok"), reprisekit::kit_tr!("cancel")];
+        self.ask(tr!("background-save-first"), buttons, 0, Prompt::SaveForBackground);
+        Reply::redraw_all()
+    }
+
+    /// The picture's file, whose size may differ from that of a picture with changes.
+    fn file_to_background(&mut self) -> Reply {
         use repriseconf::wallpaper::{enlarges, small_buttons, small_text};
-        let size = (self.doc.img.w as u32, self.doc.img.h as u32);
-        if self.screen.is_some_and(|screen| enlarges(&self.config, size, screen)) {
+        let Some(path) = self.path.clone() else {
+            return Reply::redraw_all();
+        };
+        let file = path.clone();
+        let size = aside(move || reprisefs::media::picture(&file)?.dimensions).flatten();
+        if let Some((size, screen)) = size.zip(self.screen)
+            && enlarges(&self.config, size, screen)
+        {
             let buttons = small_buttons().to_vec();
             self.ask(small_text(), buttons, 0, Prompt::SmallBackground(path));
             return Reply::redraw_all();
