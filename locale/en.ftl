@@ -409,6 +409,8 @@ start-failed-said =
     { $name } ended with an error right after it started:
 
     { $line }
+# After a click on Launch Web Browser, or on a menu entry or shortcut that opens a web address.
+start-no-browser = No web browser is installed. Install one, such as Firefox, then try again.
 start-failed = { $name } ended with an error right after it started.
 # The box for a program that was never run.
 start-silent = { $name } did not start: its folder, or one that programs are looked for in, is not responding. Try again once the drive or the network is back.
