@@ -426,8 +426,13 @@ pub fn layout(p: &StartPanel) -> Layout {
         return l;
     }
     let kept = |r: Rect| {
-        let mid = u.len(r.x + r.width / 2);
-        Rect::new(mid - r.width / 2, r.y, r.width, r.height)
+        let (x, y) = (r.width / 2, r.height / 2);
+        let top = match p.shape {
+            Shape::Blue => u.len(r.y + y) - y,
+            // It hangs over the panel's top edge by the same px at every text size.
+            Shape::Glass | Shape::Onyx => r.y,
+        };
+        Rect::new(u.len(r.x + x) - x, top, r.width, r.height)
     };
     let tree_bar = l.tree_bar.map(|r| {
         let g = u.rect(r);
