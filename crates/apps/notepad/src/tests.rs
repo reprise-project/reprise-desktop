@@ -88,6 +88,12 @@ fn caret_row_shown(np: &Notepad, ctx: &Ctx) -> bool {
     (np.view.top..np.view.top + rows).contains(&np.edit.caret().line)
 }
 
+/// The host tells of the new size in `ctx` and draws the next frame.
+fn resized(np: &mut Notepad, ctx: &mut Ctx) {
+    np.event(MAIN, Event::Resized, ctx);
+    np.draw(MAIN, &mut Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32), ctx);
+}
+
 /// 200 lines, the caret on the last, empty one at the bottom of the view.
 fn at_the_end(ctx: &mut Ctx) -> Notepad {
     let mut np = Notepad::new(None);
@@ -109,7 +115,7 @@ fn a_shorter_text_area_keeps_the_caret_row_in_view() {
 
     let mut np = at_the_end(&mut ctx);
     ctx.size.1 -= 60;
-    np.event(MAIN, Event::Resized, &mut ctx);
+    resized(&mut np, &mut ctx);
     assert!(caret_row_shown(&np, &ctx), "after the window shrinks");
 
     let mut ctx = test_ctx();
@@ -118,6 +124,20 @@ fn a_shorter_text_area_keeps_the_caret_row_in_view() {
     let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     np.draw(MAIN, &mut c, &ctx);
     assert!(caret_row_shown(&np, &ctx), "after the text grows");
+}
+
+#[test]
+fn only_the_width_a_frame_draws_wraps_the_text() {
+    let mut ctx = test_ctx();
+    let mut np = at_the_end(&mut ctx);
+    multiedit::take_wrapped();
+    for _ in 0..5 {
+        ctx.size.0 -= 10;
+        np.event(MAIN, Event::Resized, &mut ctx);
+    }
+    assert_eq!(multiedit::take_wrapped(), 0);
+    resized(&mut np, &mut ctx);
+    assert_eq!(multiedit::take_wrapped(), np.edit.lines().iter().map(String::len).sum::<usize>());
 }
 
 #[test]
@@ -315,7 +335,7 @@ fn a_shorter_text_area_and_a_wheel_zoom_leave_a_caret_scrolled_out_of_view_there
     assert!(!caret_row_shown(&np, &ctx));
     let top = np.view.top;
     ctx.size.1 -= 60;
-    np.event(MAIN, Event::Resized, &mut ctx);
+    resized(&mut np, &mut ctx);
     assert_eq!(np.view.top, top);
     ctx.ctrl_held = true;
     for (rows, zoom) in [(-3, 110), (-1, 110), (6, 90)] {
@@ -332,7 +352,7 @@ fn a_larger_text_area_fills_with_the_text_that_was_scrolled_out() {
         ctx.size = (400, 200);
         let mut np = Notepad::new(None);
         np.edit = MultiEdit::new(&["a line of some length"; 40].join("\n"));
-        np.event(MAIN, Event::Resized, &mut ctx);
+        resized(&mut np, &mut ctx);
         if caret_at_the_end {
             np.event(MAIN, key_with(keysym::END, true, false, None), &mut ctx);
         } else {
@@ -343,13 +363,13 @@ fn a_larger_text_area_fills_with_the_text_that_was_scrolled_out() {
         assert_eq!(np.view.top, 40 - small);
 
         ctx.size.1 = 400;
-        np.event(MAIN, Event::Resized, &mut ctx);
+        resized(&mut np, &mut ctx);
         let rows = np.edit_layout(&ctx).rows;
         assert!(small < rows && rows < 40, "{rows} rows");
         assert_eq!(np.view.top, 40 - rows, "the last row stays at the bottom");
 
         ctx.size.1 = 2000;
-        np.event(MAIN, Event::Resized, &mut ctx);
+        resized(&mut np, &mut ctx);
         assert_eq!(np.view.top, 0, "the whole text shows");
     }
 }
@@ -361,7 +381,7 @@ fn a_wider_text_area_shows_the_start_of_lines_that_now_fit() {
     let mut np = Notepad::new(None);
     np.metrics.wrap = false;
     np.edit = MultiEdit::new(&"word ".repeat(20));
-    np.event(MAIN, Event::Resized, &mut ctx);
+    resized(&mut np, &mut ctx);
     np.event(MAIN, key_with(keysym::END, true, false, None), &mut ctx);
     let left = np.view.left;
     assert!(left > 0);
@@ -372,10 +392,10 @@ fn a_wider_text_area_shows_the_start_of_lines_that_now_fit() {
     };
     assert_eq!(told(&mut np, &ctx), [np.edit_layout(&ctx).hscroll.expect("a bar")]);
     ctx.size.0 += 40;
-    np.event(MAIN, Event::Resized, &mut ctx);
+    resized(&mut np, &mut ctx);
     assert_eq!(np.view.left, left - 40, "the end of the line stays at the edge");
     ctx.size.0 = 2000;
-    np.event(MAIN, Event::Resized, &mut ctx);
+    resized(&mut np, &mut ctx);
     assert_eq!(np.view.left, 0);
     assert!(np.edit_layout(&ctx).hscroll.is_some() && told(&mut np, &ctx).is_empty(), "greyed");
 }
