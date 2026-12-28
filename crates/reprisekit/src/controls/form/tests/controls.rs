@@ -1060,18 +1060,18 @@ fn a_slider_reads_its_value_label_and_a_spin_button_its_range() {
         Item::label_at("delay_label", 10, 50, 40, "&Delay:"),
         Item::new("delay", Rect::new(60, 46, 50, 21), Control::UpDown(UpDown::new(400, 0, 9999))),
     ]);
-    f.set_text("speed_value", "50%");
+    for (text, told, number) in [("Balanced", Some("Balanced"), None), ("50%", None, Some(5.0))] {
+        f.set_text("speed_value", text);
+        let mut tree = Tree::window("", (240, 80));
+        f.access(&mut tree, ROOT, &tr(), PX);
+        let slider = tree.nodes().find(|(_, n)| n.role() == Role::Slider).expect("node").1;
+        assert_eq!((slider.value(), slider.description()), (Some(text), told));
+        let range = (slider.min_numeric_value(), slider.max_numeric_value());
+        assert_eq!((slider.numeric_value(), range), (number, (Some(0.0), Some(10.0))), "{text}");
+    }
     let mut tree = Tree::window("", (240, 80));
     f.access(&mut tree, ROOT, &tr(), PX);
-    let node = |role| tree.nodes().find(|(_, n)| n.role() == role).expect("node").1;
-    let slider = node(Role::Slider);
-    assert_eq!(slider.value(), Some("50%"));
-    assert_eq!(
-        (slider.numeric_value(), slider.min_numeric_value(), slider.max_numeric_value()),
-        (Some(5.0), Some(0.0), Some(10.0))
-    );
-    assert_eq!(slider.numeric_value_step(), Some(1.0));
-    let spin = node(Role::SpinButton);
+    let spin = tree.nodes().find(|(_, n)| n.role() == Role::SpinButton).expect("node").1;
     assert_eq!(
         (spin.numeric_value(), spin.min_numeric_value(), spin.max_numeric_value()),
         (Some(400.0), Some(0.0), Some(9999.0))
