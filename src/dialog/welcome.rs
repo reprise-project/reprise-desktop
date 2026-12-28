@@ -3,7 +3,7 @@ use crate::raster::Canvas;
 use crate::text::Align;
 use crate::theme::TextUnits;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{Event as FormEvent, Form, Key, flat_key};
+use reprisekit::controls::form::{Event as FormEvent, Form, Key, button_width, flat_key};
 use reprisekit::controls::powerbox::{self, Answer};
 use reprisekit::cues::Cues;
 use reprisekit::look::Paint;
@@ -32,7 +32,7 @@ impl DialogLayout {
 
     /// The framed panel: the icon buttons in a centred row, the rest from the right of the row
     /// under them, the Install updates check box from its left.
-    pub(super) fn compute_welcome_glass(d: &Dialog) -> DialogLayout {
+    pub(super) fn compute_welcome_glass(w: &Welcome, d: &Dialog) -> DialogLayout {
         let (x0, y0) = (DIALOG_FRAME, DIALOG_FRAME + CAPTION_H);
         let (cw, ch) = GLASS_WELCOME_CELL;
         let icons = d.buttons.iter().filter(|x| x.choice.is_some()).count() as i32;
@@ -40,20 +40,14 @@ impl DialogLayout {
         let left = x0 + (GLASS_WELCOME_W - row) / 2;
         let plain_y = y0 + GLASS_WELCOME_TOP + ch + GLASS_WELCOME_TOP;
         let mut next_icon = 0;
-        let mut next_plain = 0;
-        let plains = (d.buttons.iter())
-            .filter(|x| x.choice.is_none() && x.action != Outcome::ToggleUpdates)
-            .count() as i32;
+        let mut plain_right = x0 + GLASS_WELCOME_W - GLASS_WELCOME_MARGIN;
         let buttons = d
             .buttons
             .iter()
             .map(|x| {
                 if x.action == Outcome::ToggleUpdates {
                     let left = x0 + GLASS_WELCOME_MARGIN;
-                    let right = x0 + GLASS_WELCOME_W
-                        - GLASS_WELCOME_MARGIN
-                        - plains * (BUTTON_W + BUTTON_GAP);
-                    Rect::new(left, plain_y, right - left, BUTTON_H)
+                    Rect::new(left, plain_y, plain_right - left, BUTTON_H)
                 } else if x.choice.is_some() {
                     let r = Rect::new(
                         left + next_icon * (cw + GLASS_WELCOME_GAP),
@@ -64,16 +58,11 @@ impl DialogLayout {
                     next_icon += 1;
                     r
                 } else {
-                    let r = Rect::new(
-                        x0 + GLASS_WELCOME_W
-                            - GLASS_WELCOME_MARGIN
-                            - BUTTON_W
-                            - next_plain * (BUTTON_W + BUTTON_GAP),
-                        plain_y,
-                        BUTTON_W,
-                        BUTTON_H,
-                    );
-                    next_plain += 1;
+                    let into = x.action == Outcome::RestartInto { keys: false };
+                    let need = if into { w.restart_into_need } else { 0 };
+                    let width = BUTTON_W.max(need);
+                    let r = Rect::new(plain_right - width, plain_y, width, BUTTON_H);
+                    plain_right = r.x - BUTTON_GAP;
                     r
                 }
             })
@@ -232,13 +221,14 @@ impl Welcome {
     /// another look or an always-Blue panel. Returns the title.
     pub(super) fn fit(&mut self, theme: &Theme, text: &TextRenderer, scale: i32) -> String {
         self.settle();
+        let (px, u) = (theme.fonts.size_px, theme.text);
+        let measure = text.for_output(scale);
+        self.restart_into_need = button_width(measure, &powerpanel::restart_into_label(), 0, px, u);
         if !matches!(theme.look, reprisekit::paint::Look::Classic) || self.always_blue {
             self.classic = None;
             return self.panel.title.clone();
         }
         let fields = powerbox::Fields::of(&self.panel);
-        let (px, u) = (theme.fonts.size_px, theme.text);
-        let measure = text.for_output(scale);
         let size = powerbox::client(&fields, measure, px, u, scale);
         let mut form = powerbox::form(&fields, measure, px, u, scale);
         if let Some(old) = &self.classic {

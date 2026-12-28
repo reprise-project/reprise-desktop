@@ -251,12 +251,20 @@ fn form_dialogs(theme: &Theme, text: &TextRenderer) -> Vec<Dialog> {
     measured_forms().iter().map(|m| opened_measured(m, theme, text)).collect()
 }
 
+fn with_restart_into() -> Dialog {
+    let mut d = turn_off();
+    assert!(d.offer_restart_into(true));
+    assert!(d.offer_updates(true, false));
+    d
+}
+
 fn template_dialogs() -> Vec<Dialog> {
     let paths: Vec<std::path::PathBuf> = vec!["/d/a".into(), "/d/b".into()];
     let mut ds = vec![
         Dialog::run(&history()),
         log_off(),
         turn_off(),
+        with_restart_into(),
         Dialog::greeter_turn_off(),
         Dialog::confirm_delete_icons(vec!["computer".into()], paths.clone()),
         Dialog::end_program("Text Editor", crate::hang::Proc::bare(42)),
