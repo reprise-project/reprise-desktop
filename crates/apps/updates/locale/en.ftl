@@ -421,7 +421,7 @@ fwupd-downloading = Downloading the firmware for { $name }
 ##
 
 programs-head = Programs installed on this computer:
-programs-title = Uninstall Software
+programs-title = Uninstall a Program
 programs-list = Programs
 programs-kind = Kind
 programs-size = Size
