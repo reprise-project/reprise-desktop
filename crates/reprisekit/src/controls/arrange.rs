@@ -79,16 +79,14 @@ pub fn touches(a: Rect, b: Rect) -> bool {
     side || flat
 }
 
+pub fn overlapping(tiles: &[Tile]) -> bool {
+    (tiles.iter().enumerate())
+        .any(|(i, a)| tiles[i + 1..].iter().any(|b| overlaps(a.rect(), b.rect())))
+}
+
 pub fn whole(tiles: &[Tile]) -> bool {
     let r: Vec<Rect> = tiles.iter().map(Tile::rect).collect();
-    for i in 0..r.len() {
-        for j in i + 1..r.len() {
-            if overlaps(r[i], r[j]) {
-                return false;
-            }
-        }
-    }
-    r.is_empty() || joined(&r, 0).iter().all(|j| *j)
+    !overlapping(tiles) && (r.is_empty() || joined(&r, 0).iter().all(|j| *j))
 }
 
 fn bounds(tiles: &[Tile]) -> Option<Rect> {

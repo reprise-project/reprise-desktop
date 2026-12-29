@@ -44,6 +44,8 @@ pub struct SavedLayouts {
     /// A save came while no monitor was on yet: it runs once a queued enable is through
     /// ([`State::reenable`]).
     unsaved: bool,
+    /// The places come from arrangements of other sets of monitors: nobody arranged this one.
+    pub(crate) loose: bool,
     /// The login screen's layout, for a first start.
     pub first: std::path::PathBuf,
     /// An account's first session under reprise-login, which has saved no layout and taken none
@@ -63,6 +65,7 @@ impl Default for SavedLayouts {
             path: displays::path(),
             owed: false,
             unsaved: false,
+            loose: false,
             first: first_file(),
             may_seed: false,
         }
@@ -273,6 +276,10 @@ impl State {
             for output in &changes.plugged {
                 self.set_in_layout(output, true);
             }
+            // The unplug laid out while the set it left still counted as arranged.
+            if changes.plugged.is_empty() {
+                self.update_layout();
+            }
         }
         self.light_a_monitor();
     }
@@ -344,6 +351,7 @@ impl State {
         }
         let active = (found.or(seed.as_ref())).map(|l| by_connector(&connectors, &ids, l));
         self.saved_layouts.active = active.clone();
+        self.saved_layouts.loose = active.is_none();
         self.saved_layouts.primary =
             (active.iter().flatten()).find(|(_, m)| m.primary).map(|(c, _)| c.clone());
         let Some(active) = active else {
@@ -1443,13 +1451,55 @@ mod tests {
         crate::output::set_placement(&left, Some((0, 0).into()));
         crate::output::set_placement(&right, Some((1920, 0).into()));
         h.state.update_layout();
-        for (serial, width, x) in [("C", 1280, 0), ("D", 2560, 3840)] {
+        for (serial, width, at) in [("C", 1280, (0, 1280)), ("D", 2560, (3840, 1920))] {
             unplug_scan(&mut h, &left);
             left = plugged_panel(&mut h, "DP-1", serial, (width, 1080), (0, 0));
             join_scan(&mut h, &left);
-            assert_eq!(left.current_location().x, x, "{width} wide");
-            assert_eq!(right.current_location().x, 1920);
+            let shown = (left.current_location().x, right.current_location().x);
+            assert_eq!(shown, at, "{width} wide");
         }
+    }
+
+    #[test]
+    fn monitors_nobody_arranged_together_touch_and_stand_apart_only_when_asked() {
+        let at =
+            |name: &str, x: i32| format!("[[outputs]]\nname = \"{name}\"\nposition = [{x}, 0]\n");
+        let mut h = crate::harness::Harness::new();
+        let three = [("DP-1", "A", 0, 1.0), ("DP-2", "B", 1920, 1.0), ("DP-3", "C", 3840, 1.0)];
+        save_layouts(&h, &[&three]);
+        let [_, middle, _] = three.map(|(n, s, ..)| plug_scan(&mut h, n, s));
+        let xs = |h: &crate::harness::Harness| {
+            let mut at = at_of(h);
+            at.sort();
+            at.into_iter().map(|(_, x)| x).collect::<Vec<_>>()
+        };
+        assert_eq!(xs(&h), [0, 1920, 3840]);
+        unplug_scan(&mut h, &middle);
+        assert_eq!(xs(&h), [0, 1920], "the one between them went");
+        let apart = [("DP-1", 0), ("DP-3", 3000)]
+            .map(|(n, x)| (n.to_string(), crate::harness::head_at((x, 0), 1.0)));
+        assert!(crate::outputmgmt::apply(&mut h.state, apart.to_vec()));
+        assert_eq!(xs(&h), [0, 3000]);
+
+        // DP-1's own layout has it at `alone`, and the file has both, from other arrangements.
+        for (alone, first, second, want) in
+            [(1440, 1440, 1536, vec![1440, 3360]), (0, 1920, 0, vec![0, 1920]), (0, 0, 0, vec![0])]
+        {
+            let file = [at("DP-1", first), at("DP-2", second)].concat();
+            let mut h = crate::harness::Harness::with_toml(&file);
+            save_layouts(&h, &[&[("DP-1", "A", alone, 1.0)]]);
+            plug_scan(&mut h, "DP-1", "A");
+            plug_scan(&mut h, "DP-2", "B");
+            assert_eq!(xs(&h), want, "{alone}: {first} and {second}");
+        }
+
+        // 2560 at scale 1.5 is 1706.67 wide, which counts as 1707.
+        let file = [at("DP-1", 0), "scale = 1.5\n".into(), at("DP-2", 1706)].concat();
+        let mut h = crate::harness::Harness::with_toml(&file);
+        plug_scan(&mut h, "DP-2", "B");
+        let wide = plugged_panel(&mut h, "DP-1", "A", (2560, 1440), (0, 0));
+        join_scan(&mut h, &wide);
+        assert_eq!(xs(&h), [0, 1706], "one rounded pixel shared");
     }
 
     #[test]
