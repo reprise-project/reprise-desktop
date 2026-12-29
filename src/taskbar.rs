@@ -866,7 +866,7 @@ pub fn jump_sections(
 ) -> [JumpSection; 3] {
     let file = |p: &std::path::PathBuf| {
         let name = p.file_name().map_or_else(|| p.to_string_lossy(), |n| n.to_string_lossy());
-        (name.into_owned(), JumpRow::Recent(p.clone()))
+        (reprisekit::elide::menu_cut(&name).into_owned(), JumpRow::Recent(p.clone()))
     };
     let (pins, recent) = files.split_at(pinned.min(files.len()));
     [

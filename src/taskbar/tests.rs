@@ -1203,6 +1203,11 @@ fn jump_lists_follow_what_the_button_stands_for() {
         exec_line: String::new(),
     };
     let tasks = [task("New Window"), task("New Tab")];
+    let long = PathBuf::from(format!("/h/{}.txt", "a".repeat(100)));
+    assert_eq!(
+        jump_sections(&[long], 0, &[])[1].rows[0].0,
+        "aaaaaaaaaaaaaaaaaaaaaaa...aaaaaaaaaa.txt"
+    );
     let sections = jump_sections(&recent, 0, &tasks);
     let (items, rows) = split(jump_list(&sections, "Terminal", true, true, &windows, 1));
     assert_eq!(

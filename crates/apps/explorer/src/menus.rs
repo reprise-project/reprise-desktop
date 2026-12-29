@@ -849,7 +849,7 @@ fn archive_item_menu(extracts: Option<&str>, writes: bool) -> Menu {
     m.row(row(tr!("menu-item-copy"), true), Command::Copy);
     m.sep();
     let extract = match extracts {
-        Some(to) => tr!("menu-item-extract-to", folder = escape_mnemonic(to)),
+        Some(to) => tr!("menu-item-extract-to", folder = reprisekit::elide::menu_name(to)),
         None => tr!("menu-item-extract"),
     };
     m.row(row(extract, extracts.is_some()), Command::ExtractEntries);

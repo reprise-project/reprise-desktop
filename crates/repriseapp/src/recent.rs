@@ -12,7 +12,7 @@ use reprisefs::launcher::folder_name;
 use reprisefs::netshare::folder_label;
 use reprisefs::recent::RecentFiles;
 use reprisekit::controls::menu::{MenuItem, MenuTree};
-use reprisekit::text::escape_mnemonic;
+use reprisekit::elide::menu_name;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -205,11 +205,11 @@ impl MenuFiles {
             .map(|(i, (p, name))| {
                 let n = i as i64 + 1;
                 let twins = names.iter().filter(|o| *o == name).count();
-                let name = escape_mnemonic(name);
+                let name = menu_name(name);
                 let label = match twins {
                     1 => tr!("menu-recent-file", n = n, name = name),
                     _ => {
-                        let folder = escape_mnemonic(&shown(folder_name(p)));
+                        let folder = menu_name(&shown(folder_name(p)));
                         tr!("menu-recent-file-in", n = n, name = name, folder = folder)
                     }
                 };
@@ -401,9 +401,18 @@ mod tests {
         let mut menu = MenuTree::flat(vec![MenuItem::item("E&xit")]);
         let on_share = "/run/user/1000/gvfs/smb-share:server=nas,share=public/notes.txt";
         let files = ["/home/u/a/notes.txt", on_share, "/tmp/x\ty.txt"];
+        let long = format!("/tmp/{}.txt", "a".repeat(100));
+        let files = [&files[..], &[&long]].concat();
         let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
         MenuFiles::new(0).show(&mut menu, &files);
-        let rows = ["1 notes.txt (a)", "2 notes.txt (public on nas)", "3 xy.txt", "-", "Exit"];
+        let rows = [
+            "1 notes.txt (a)",
+            "2 notes.txt (public on nas)",
+            "3 xy.txt",
+            "4 aaaaaaaaaaaaaaaaaaaaaaa...aaaaaaaaaa.txt",
+            "-",
+            "Exit",
+        ];
         assert_eq!(labels(&menu), rows);
     }
 

@@ -2,7 +2,7 @@
 //! host says what the item is ([`Facts`]) and turns each row's [`Verb`] into its own command.
 
 use reprisekit::controls::menu::MenuItem;
-use reprisekit::text::escape_mnemonic;
+use reprisekit::elide::menu_name;
 use reprisekit::tr;
 
 use crate::extract::ExtractAt;
@@ -270,7 +270,7 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
             None => {}
         }
         if let Some(to) = &f.extract {
-            let to = tr!("item-menu-extract-to", folder = escape_mnemonic(to));
+            let to = tr!("item-menu-extract-to", folder = menu_name(to));
             let on = !f.cannot_extract;
             m.push(live(tr!("item-menu-extract-all"), on, Verb::Extract(ExtractAt::All)));
             m.push(live(tr!("item-menu-extract-here"), on, Verb::Extract(ExtractAt::Here)));
@@ -292,7 +292,7 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
     }
     m.push(sep());
     if let Some(zip) = &f.compress {
-        let label = tr!("item-menu-compress-to", archive = escape_mnemonic(zip));
+        let label = tr!("item-menu-compress-to", archive = menu_name(zip));
         m.push(live(label, !f.no_bsdtar, Verb::Compress));
     }
     let (item, verb) = live(tr!("item-menu-send-to"), f.send_to && f.writable, Verb::SendTo);
@@ -372,6 +372,17 @@ mod tests {
                 Facts { print: true, edit: true, compress: Some("R&D.zip".into()), ..file() },
                 "*Open, Print, Edit, Open With",
                 "Compress to 'R&D.zip', Send To | Cut, Copy, Copy as Path",
+            ),
+            (
+                Facts {
+                    compress: Some(format!("{}.zip", "R&D ".repeat(25))),
+                    extract: Some(format!("{}/", "a".repeat(100))),
+                    ..file()
+                },
+                "*Open, Open With, Extract All..., Extract Here, \
+                 Extract to aaaaaaaaaaaaaaaaaaaaaaa...aaaaaaaaaaaaa/",
+                "Compress to 'R&D R&D R&D R&D R&D R&D...D R&D R&D .zip', \
+                 Send To | Cut, Copy, Copy as Path",
             ),
             (
                 Facts { edit: true, rotate: true, background: true, ..file() },
