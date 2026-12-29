@@ -480,6 +480,14 @@ chrome-crumb-menu-reading = Reading...
 
 removing-poll-removal-error-restoring-file-or-folder = Error Restoring File or Folder
 removing-poll-removal-cannot-restore-name-error = Cannot restore '{ $name }': { $error }.
+restore-through-link-title = Confirm Restore
+# Before a Restore of items that go back through a link. $name is the only item, $from the folder it
+# was in and $to where that is; of several, $from is the link and $to where it leads.
+restore-through-link =
+    { $count ->
+        [one] '{ $name }' was deleted from { $from }. A link leads from there to { $to }. Do you want to restore it to that folder?
+       *[other] { $count } items were deleted from { $from } or a folder in it. { $from } is a link that leads to { $to }. Do you want to restore them there?
+    }
 removing-poll-removal-error-changing-permissions = Error Changing Permissions
 removing-poll-removal-cannot-change-permissions = Cannot change who can open { $name }: { $error }
 # A question before the change of who can open everything inside a folder, when it is too large for

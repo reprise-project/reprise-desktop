@@ -3168,7 +3168,7 @@ pub(crate) mod tests {
         let mut u = UndoStack::default();
         u.push(Undoable::Batch(About::default(), vec![Undoable::trashed(a), Undoable::trashed(b)]));
 
-        trash::restore_free(&trash::trashed(&restored).unwrap(), None).unwrap();
+        trash::restore(&trash::trashed(&restored).unwrap()).unwrap();
         u.forget_gone(&[restored]);
 
         u.undo_in(None, false).unwrap().unwrap();

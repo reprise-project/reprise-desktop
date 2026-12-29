@@ -28,6 +28,10 @@ mod unmerge;
 pub use crate::bindir::Arrival;
 pub(crate) use unmerge::{folder_again, list_again, move_by_entry};
 
+/// The key of [`Trashed::folder`]. Not in a group of its own: some programs take each line after
+/// the first for a key with its value.
+const FOLDER_KEY: &str = "X-Reprise-Folder";
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(into = "crate::undo::format::Listed", try_from = "crate::undo::format::Listed")]
 pub struct Trashed {
@@ -37,6 +41,15 @@ pub struct Trashed {
     pub files: PathBuf,
     pub info: PathBuf,
     pub deleted: Option<i64>,
+    /// Where the folder of `original` was when Reprise deleted it from there, its links resolved.
+    /// None on a drive, whose bin follows no link, and in the record of another program.
+    pub folder: Option<PathBuf>,
+}
+
+/// Where a record says that its item was: [`Trashed::original`] and [`Trashed::folder`].
+pub(crate) struct Origin {
+    pub path: PathBuf,
+    pub folder: Option<PathBuf>,
 }
 
 /// Moves `path` into the trash at `root` as [`Bins::trash`] does, whatever its size and the rule of
@@ -517,18 +530,16 @@ impl Bins {
         Ok(t)
     }
 
-    /// Move `name` in the open folder `dir`, known as `path`, into the trash at `root`, never
-    /// through a link, while it is the item `id` (device and inode, [`BinDir::take`]), erasing
-    /// nothing there: a drive Restore sends the file holding its name there. Another item that took
+    /// Follows no link and erases nothing in the trash at `root`. Another item than `id` that took
     /// the name since stays, and fails as [`bindir::changed`].
     pub(crate) fn trash_beneath(
         &self,
         root: &Path,
         item: (std::os::fd::BorrowedFd, &std::ffi::CStr),
-        path: &Path,
+        origin: &Origin,
         id: (u64, u64),
     ) -> io::Result<Trashed> {
-        let (t, ()) = self.trash_then(root, item, path, id, |_| ())?;
+        let (t, ()) = self.trash_then(root, item, origin, id, |_| ())?;
         Ok(t)
     }
 
@@ -538,12 +549,12 @@ impl Bins {
         &self,
         root: &Path,
         item: (std::os::fd::BorrowedFd, &std::ffi::CStr),
-        path: &Path,
+        origin: &Origin,
         id: (u64, u64),
         then: impl FnOnce(&Trashed) -> R,
     ) -> io::Result<(Trashed, R)> {
         self.refuse_immediate(root)?;
-        self.hold_then(root, item, path, id, then)
+        self.hold_then(root, item, origin, id, then)
     }
 
     fn refuse_immediate(&self, root: &Path) -> io::Result<()> {
@@ -565,9 +576,10 @@ impl Bins {
         id: (u64, u64),
         gone: bool,
     ) -> io::Result<Trashed> {
+        let origin = Origin { path: path.to_path_buf(), folder: None };
         let held = match drive {
-            Some(root) if gone => self.hold_then(root, item, path, id, |_| ()).map(|(t, ())| t),
-            Some(root) => self.trash_beneath(root, item, path, id),
+            Some(root) if gone => self.hold_then(root, item, &origin, id, |_| ()).map(|(t, ())| t),
+            Some(root) => self.trash_beneath(root, item, &origin, id),
             None => self.trash_held(item, path, id),
         };
         held.map_err(|e| crate::ops::refused_there(e, item, id))
@@ -577,12 +589,12 @@ impl Bins {
         &self,
         root: &Path,
         item: (std::os::fd::BorrowedFd, &std::ffi::CStr),
-        path: &Path,
+        origin: &Origin,
         id: (u64, u64),
         then: impl FnOnce(&Trashed) -> R,
     ) -> io::Result<(Trashed, R)> {
         let before = bincap::used(root);
-        let t = take_into(root, item, (path, now()), id)?;
+        let t = take_into(root, item, (origin, now()), id)?;
         let done = then(&t);
         if std::fs::symlink_metadata(&t.files).is_ok() {
             let size = bincap::item_size(&t.files, u64::MAX).unwrap_or(0);
@@ -600,18 +612,18 @@ impl Bins {
         path: &Path,
         id: (u64, u64),
     ) -> io::Result<Trashed> {
-        let (root, path) = self.place_for(item, path, false)?;
-        self.trash_beneath(&root, item, &path, id).map_err(off_drive)
+        let (root, origin) = self.place_for(item, path, false)?;
+        self.trash_beneath(&root, item, &origin, id).map_err(off_drive)
     }
 
-    /// The trash, made if need be, for the file `name` in the open folder `dir`, and the path to
-    /// record there. `any_size` passes over the trash's limit.
+    /// The trash, made if need be, for the file `name` in the open folder `dir`, and what to record
+    /// there. `any_size` passes over the trash's limit.
     pub(crate) fn place_for(
         &self,
         (dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr),
         path: &Path,
         any_size: bool,
-    ) -> io::Result<(PathBuf, PathBuf)> {
+    ) -> io::Result<(PathBuf, Origin)> {
         let real = held_path((dir, name))?;
         let root = self.bin_at(&real, true).ok_or_else(no_bin)?;
         self.refuse_immediate(&root)?;
@@ -619,6 +631,7 @@ impl Bins {
         if !any_size && u64::try_from(size).unwrap_or(0) > self.cap(&root) {
             return Err(io::Error::new(io::ErrorKind::FileTooLarge, tr!("trash-too-big")));
         }
+        let folder = real.parent().map(Path::to_path_buf);
         let path = match root == self.home {
             true => {
                 create_dir(&root)?;
@@ -626,7 +639,7 @@ impl Bins {
             }
             false => real,
         };
-        Ok((root, path))
+        Ok((root, Origin { path, folder }))
     }
 
     /// [`Bins::trash_held`] of a file or a folder, recorded as deleted from `from`, where Restore
@@ -644,14 +657,16 @@ impl Bins {
         if bincap::item_size(&real_item, cap)? > cap {
             return Err(io::Error::new(io::ErrorKind::FileTooLarge, tr!("trash-too-big")));
         }
-        let from = match root == self.home {
+        let real = real(from)?;
+        let folder = real.parent().map(Path::to_path_buf);
+        let path = match root == self.home {
             true => {
                 create_dir(&root)?;
                 std::path::absolute(from)?
             }
-            false => real(from)?,
+            false => real,
         };
-        self.trash_beneath(&root, (dir, name), &from, id).map_err(off_drive)
+        self.trash_beneath(&root, (dir, name), &Origin { path, folder }, id).map_err(off_drive)
     }
 
     pub fn roots(&self) -> Vec<PathBuf> {
@@ -932,8 +947,13 @@ fn trash_at(
     if topdir_of(root).is_none() {
         create_dir(root)?;
     }
-    let listed = listed_as(root, path, was);
-    let t = take_into(root, (dir.as_fd(), &name), listed, id).map_err(off_drive)?;
+    let (path, when) = listed_as(root, path, was);
+    let folder = match was {
+        Some(was) => was.folder.clone(),
+        None => bindir::kernel_name(dir.as_fd()),
+    };
+    let origin = Origin { path: path.to_path_buf(), folder };
+    let t = take_into(root, (dir.as_fd(), &name), (&origin, when), id).map_err(off_drive)?;
     crate::ops::sync_renamed(at, &t.files)?;
     Ok(t)
 }
@@ -982,27 +1002,29 @@ fn held_path((dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr)) -> io::Res
     Ok(dir.join(std::ffi::OsStr::from_bytes(name.to_bytes())))
 }
 
-/// Moves `name` in the open folder `dir` into the trash at `root`, listed as deleted from `path`
+/// Moves `name` in the open folder `dir` into the trash at `root`, listed as deleted from `origin`
 /// `when`, while it is the item `id`. A drive `root` that is not this user's own takes nothing.
 fn take_into(
     root: &Path,
     (dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr),
-    (path, when): (&Path, i64),
+    (Origin { path, folder }, when): (&Origin, i64),
     id: (u64, u64),
 ) -> io::Result<Trashed> {
-    let stored = match topdir_of(root) {
-        Some(top) => path.strip_prefix(top).map_err(|_| bindir::outside())?,
-        None => path,
+    let (stored, folder) = match topdir_of(root) {
+        Some(top) => (path.strip_prefix(top).map_err(|_| bindir::outside())?, None),
+        None => (&**path, folder.clone()),
     };
     let label = path.file_name().ok_or_else(not_in_bin)?.to_string_lossy();
     let bin = BinDir::open_made(root)?;
-    let stem = bin.take(root, (dir, name), id, candidates(&label), &trashinfo(stored, when))?;
+    let record = trashinfo(stored, when, folder.as_deref());
+    let stem = bin.take(root, (dir, name), id, candidates(&label), &record)?;
     Ok(Trashed {
         original: path.to_path_buf(),
         name: label.into_owned(),
         files: root.join("files").join(&stem),
         info: root.join("info").join(info_name(stem.as_ref())),
         deleted: Some(when),
+        folder,
     })
 }
 
@@ -1107,6 +1129,7 @@ pub(crate) fn unrecorded(files: &Path) -> io::Result<Trashed> {
         files: files.to_path_buf(),
         info: info_path(files)?,
         deleted: None,
+        folder: None,
     })
 }
 
@@ -1149,7 +1172,10 @@ pub fn trashed(files: &Path) -> io::Result<Trashed> {
         return Err(bindir::outside());
     }
     let name = shown_name(&original, files);
-    Ok(Trashed { original, name, files: files.to_path_buf(), info, deleted: deletion_date(&body) })
+    let folder = info_path_value(&body, FOLDER_KEY);
+    let folder = folder.filter(|dir| top.is_none() && dir.is_absolute());
+    let (files, deleted) = (files.to_path_buf(), deletion_date(&body));
+    Ok(Trashed { original, name, files, info, deleted, folder })
 }
 
 /// What the trash at `root` holds, by where each item came from.
@@ -1185,21 +1211,23 @@ fn info_value<'a>(body: &'a str, key: &str) -> Option<&'a str> {
     None
 }
 
-/// The `Path=` key of a `.trashinfo` body's `[Trash Info]` group, decoded. A relative one is
-/// resolved against `base`, the folder the trash sits in (a drive's top for a drive trash). `None`
-/// when it is missing, or relative with no `base` or with a `..` in it.
-pub fn original_path(body: &str, base: Option<&Path>) -> Option<PathBuf> {
+fn info_path_value(body: &str, key: &str) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
-    let v = info_value(body, "Path")?;
-    let path = PathBuf::from(std::ffi::OsString::from_vec(percent_decode(v)));
-    if path.is_absolute() {
-        return Some(path);
-    }
+    Some(std::ffi::OsString::from_vec(percent_decode(info_value(body, key)?)).into())
+}
+
+/// The `Path=` key of a `.trashinfo` body, a relative one below `base`, the folder the trash sits
+/// in. None when it is missing, has a `..` in it or is relative with no `base`.
+pub fn original_path(body: &str, base: Option<&Path>) -> Option<PathBuf> {
+    let path = info_path_value(body, "Path")?;
     let climbs = path.components().any(|c| matches!(c, std::path::Component::ParentDir));
     if climbs || path.as_os_str().is_empty() {
         return None;
     }
-    base.map(|b| b.join(path))
+    match path.is_absolute() {
+        true => Some(path),
+        false => base.map(|b| b.join(path)),
+    }
 }
 
 /// The `DeletionDate=` key of a `.trashinfo` body's `[Trash Info]` group, `YYYY-MM-DDThh:mm:ss` in
@@ -1431,9 +1459,54 @@ pub(crate) fn erase_with_record(
     erase_counted(&files, now.as_ref(), meter)
 }
 
-/// Move `t` back to its original path, making gone folders and numbering a taken name, and
-/// return where it landed and what stayed in the bin, as [`restore`]; a drive's item only onto
-/// its drive ([`bindir::restore_beneath`]).
+/// A link on the way to the folder of a bin item.
+#[derive(Debug)]
+pub struct Detour {
+    pub link: PathBuf,
+    pub leads: PathBuf,
+    /// Where the item's folder is through it.
+    pub folder: PathBuf,
+}
+
+impl Detour {
+    /// By the last link on the way to `dir`; None too for one that leads nowhere.
+    fn to(dir: &Path) -> Option<Detour> {
+        let link = dir.ancestors().find(|a| a.is_symlink())?;
+        let leads = link.canonicalize().ok()?;
+        let below = dir.strip_prefix(link).unwrap_or(Path::new("")).components();
+        let folder = leads.components().chain(below).collect();
+        Some(Detour { link: link.to_path_buf(), leads, folder })
+    }
+}
+
+/// What a Restore of `t` asks about first: the link on its way back, when the record does not say
+/// where its folder was. Who can change one at the home folder or above can replace all of that.
+pub fn detour(t: &Trashed) -> Option<Detour> {
+    let unsure = t.folder.is_none() && entry_drive(&t.files).is_none();
+    let to = Detour::to(t.original.parent().filter(|_| unsure)?);
+    to.filter(|d| !crate::places::holds_home(&d.link))
+}
+
+/// The folder of `t`, open, its missing end made; None on a drive. It follows a link only to where
+/// that led at the delete, to `agreed` ([`Detour::folder`]) or where [`detour`] asks nothing.
+pub(crate) fn way_back(t: &Trashed, agreed: Option<&Path>) -> io::Result<Option<Held>> {
+    if entry_drive(&t.files).is_some() {
+        return Ok(None);
+    }
+    let dir = t.original.parent().unwrap_or(&t.original);
+    let real = match Detour::to(dir) {
+        Some(d) if t.folder.is_none() && crate::places::holds_home(&d.link) => d.folder,
+        Some(d) if ![t.folder.as_deref(), agreed].contains(&Some(&d.folder)) => {
+            return Err(bindir::no_folder());
+        }
+        Some(d) => d.folder,
+        None => dir.to_path_buf(),
+    };
+    Held::made(real, dir.to_path_buf()).map(Some)
+}
+
+/// Moves `t` back into `held` ([`way_back`]), a taken name numbered. Returns where it landed and
+/// what stayed in the bin.
 pub(crate) fn restore_free(t: &Trashed, held: Option<&Held>) -> io::Result<(PathBuf, LeftOut)> {
     let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
         return Err(io::Error::new(io::ErrorKind::InvalidData, tr!("restore-no-original")));
@@ -1445,11 +1518,8 @@ pub(crate) fn restore_free(t: &Trashed, held: Option<&Held>) -> io::Result<(Path
         restored_from_drive(&bin, t, &to)?;
         return Ok((to, LeftOut::default()));
     }
-    if let Some(held) = held {
-        return land_numbered(t, (&held.path(), dir), name);
-    }
-    std::fs::create_dir_all(dir)?;
-    land_numbered(t, (dir, dir), name)
+    let held = held.ok_or_else(bindir::outside)?;
+    land_numbered(t, (&held.path(), dir), name)
 }
 
 /// Move home trash item `t` to `name` in the folder at `into`, numbering a taken name, and return
@@ -1806,9 +1876,12 @@ fn listed_name(bin: &BinDir, root: &Path, name: &std::ffi::OsStr) -> std::ffi::O
         .unwrap_or_else(|| name.to_os_string())
 }
 
-pub fn trashinfo(original: &Path, when: i64) -> String {
+/// `folder` is [`Trashed::folder`].
+pub fn trashinfo(original: &Path, when: i64, folder: Option<&Path>) -> String {
     let date = locale::strftime(&locale::localtime(when), c"%Y-%m-%dT%H:%M:%S");
-    format!("[Trash Info]\nPath={}\nDeletionDate={date}\n", percent_encode(original))
+    let folder = folder.map(|dir| format!("{FOLDER_KEY}={}\n", percent_encode(dir)));
+    let path = percent_encode(original);
+    format!("[Trash Info]\nPath={path}\nDeletionDate={date}\n{}", folder.unwrap_or_default())
 }
 
 pub fn percent_encode(path: &Path) -> String {
@@ -2555,7 +2628,7 @@ mod tests {
 
         let found = trashed(&put.files).unwrap();
         assert_eq!(found.original, src);
-        restore_free(&found, None).unwrap();
+        restore_free(&found).unwrap();
         assert_eq!(fs::read_to_string(&src).unwrap(), "x");
     }
 
@@ -3206,8 +3279,10 @@ mod tests {
             original_path(rel, Some(Path::new("/run/media/u/STICK"))),
             Some(PathBuf::from("/run/media/u/STICK/docs/x y.txt"))
         );
-        let climb = "[Trash Info]\nPath=../etc/passwd\n";
-        assert_eq!(original_path(climb, Some(Path::new("/m"))), None);
+        for climb in ["../etc/passwd", "/home/u/gone/../../etc/passwd"] {
+            let climb = format!("[Trash Info]\nPath={climb}\n");
+            assert_eq!(original_path(&climb, Some(Path::new("/m"))), None);
+        }
     }
 
     #[test]
@@ -3248,7 +3323,7 @@ mod tests {
         let (t, root) = root();
         let src = t.file("x.txt", "old");
         let listed = trash_in(&root, &src).unwrap();
-        fs::write(&listed.info, trashinfo(&t.path().join("elsewhere/x.txt"), 1_700_000_000))
+        fs::write(&listed.info, trashinfo(&t.path().join("elsewhere/x.txt"), 1_700_000_000, None))
             .unwrap();
 
         let e = erase_trashed(&listed.files, Some(&listed)).unwrap_err();
@@ -3283,7 +3358,7 @@ mod tests {
         let put = trash_in(&root, &src).unwrap();
         fs::remove_dir_all(t.path().join("gone")).unwrap();
 
-        let landed = restore_free(&put, None).unwrap().0;
+        let landed = restore_free(&put).unwrap().0;
 
         assert_eq!(landed, src);
         assert_eq!(fs::read_to_string(&src).unwrap(), "hi");
@@ -3310,7 +3385,7 @@ mod tests {
                 write(name, "new");
                 write(second, "also taken");
 
-                let landed = restore_free(&put, None).unwrap().0;
+                let landed = restore_free(&put).unwrap().0;
 
                 assert_eq!(landed, dir.join(third));
                 assert_eq!(fs::read_to_string(at(third)).unwrap(), "old");
@@ -3432,7 +3507,7 @@ mod tests {
         let dir = open_dir(cwd(), &c_path(&drive).unwrap(), true).unwrap();
         let name = c_name(std::ffi::OsStr::new("x.txt")).unwrap();
         let held = bins.trash_held((dir.as_fd(), &name), &src, other).unwrap_err();
-        let beneath = bins.trash_beneath(&root, (dir.as_fd(), &name), &src, other);
+        let beneath = bins.trash_beneath(&root, (dir.as_fd(), &name), &origin(&src), other);
 
         assert_eq!(
             held.to_string(),
@@ -3467,7 +3542,7 @@ mod tests {
         type Bin<'a> = &'a dyn Fn((u64, u64)) -> io::Result<Trashed>;
         let tries: [(&Path, Bin); 3] = [
             (&root, &|id| bins.trash_held((dir.as_fd(), &name), &src, id)),
-            (&root, &|id| bins.trash_beneath(&root, (dir.as_fd(), &name), &src, id)),
+            (&root, &|id| bins.trash_beneath(&root, (dir.as_fd(), &name), &origin(&src), id)),
             (&home.home, &|_| home.trash_only(&src, None)),
         ];
 
@@ -3890,7 +3965,15 @@ mod tests {
         bins: &Bins,
         stop: &AtomicBool,
     ) -> io::Result<RestoredOver> {
-        super::restore_over(t, None, over, bins, stop)
+        super::restore_over(t, way_back(t, None)?.as_ref(), over, bins, stop)
+    }
+
+    fn origin(path: &Path) -> Origin {
+        Origin { path: path.to_path_buf(), folder: None }
+    }
+
+    fn restore_free(t: &Trashed) -> io::Result<(PathBuf, LeftOut)> {
+        super::restore_free(t, way_back(t, None)?.as_ref())
     }
 
     /// `D` holding `old` sent to the bin, a new `D` holding `new`, and the Restore of the first onto
@@ -3928,8 +4011,8 @@ mod tests {
     /// Deleted at `date`, or never when that is no date.
     fn dated(put: &Trashed, date: &str) -> Trashed {
         let body = fs::read_to_string(&put.info).unwrap();
-        let (path, _) = body.split_once("DeletionDate=").unwrap();
-        fs::write(&put.info, format!("{path}DeletionDate={date}\n")).unwrap();
+        let was = body.lines().find(|line| line.starts_with("DeletionDate=")).unwrap();
+        fs::write(&put.info, body.replace(was, &format!("DeletionDate={date}"))).unwrap();
         trashed(&put.files).unwrap()
     }
 
@@ -4331,7 +4414,7 @@ mod tests {
         };
         let (a, b) = (held("a.txt").unwrap(), held("b.txt").unwrap());
         erase_trashed(&a.files, Some(&a)).unwrap();
-        let (b_back, _) = restore_free(&b, None).unwrap();
+        let (b_back, _) = restore_free(&b).unwrap();
 
         let (error, reversed) = undo_merge(back, &bins);
 
@@ -5169,7 +5252,7 @@ mod tests {
         let counted = CountedBin::read(&root).unwrap();
         assert_eq!(counted.items.len(), 4);
 
-        restore_free(&first, None).unwrap();
+        restore_free(&first).unwrap();
         trash_in(&root, &a).unwrap();
         t.file("other", "y");
         fs::rename(t.path().join("other"), root.join("files/bare")).unwrap();
@@ -5201,10 +5284,11 @@ mod tests {
     #[test]
     fn trashinfo_formats_path_and_date() {
         let when = locale::mktime(2026, 9, 15, 12, 34, 56);
-        let text = trashinfo(Path::new("/a b/ü/A-Za-z0-9._~.txt"), when);
+        let text = trashinfo(Path::new("/a b/ü/A-Za-z0-9._~.txt"), when, Some(Path::new("/c=\n")));
         assert_eq!(
             text,
-            "[Trash Info]\nPath=/a%20b/%C3%BC/A-Za-z0-9._~.txt\nDeletionDate=2026-09-15T12:34:56\n"
+            "[Trash Info]\nPath=/a%20b/%C3%BC/A-Za-z0-9._~.txt\nDeletionDate=2026-09-15T12:34:56\n\
+             X-Reprise-Folder=/c%3D%0A\n"
         );
     }
 
@@ -5541,7 +5625,7 @@ mod tests {
     fn an_item_restored_without_a_journal_is_on_the_disk_before_its_record_goes() {
         type Way = fn(&Trashed) -> bool;
         let ways: [(&str, Way); 2] =
-            [("in place", |t| restore(t).is_ok()), ("numbered", |t| restore_free(t, None).is_ok())];
+            [("in place", |t| restore(t).is_ok()), ("numbered", |t| restore_free(t).is_ok())];
         for (way, run) in ways {
             for (fs, passes) in
                 [(0x4d44, false), (0x2011_bab0, false), (0x7366_746e, false), (0xef53, true)]
@@ -6050,7 +6134,7 @@ mod tests {
         let ta = bins.trash(&a, None).unwrap();
         let tb = bins.trash(&b, None).unwrap();
         assert_eq!(sizes().lines().count(), 2, "{}", sizes());
-        restore_free(&ta, None).unwrap();
+        restore_free(&ta).unwrap();
         assert_eq!(sizes().lines().count(), 2, "a long list is not written again for each");
         assert_eq!(bincap::used(&bins.home), 100);
         assert!(sizes().ends_with(" B\n") && sizes().lines().count() == 1, "{}", sizes());

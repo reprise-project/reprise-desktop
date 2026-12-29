@@ -133,6 +133,12 @@ impl Default for UserDirs {
     }
 }
 
+/// Whether `path` is the home folder or above it, by name alone: `$HOME` may be on a server that no
+/// longer answers.
+pub(crate) fn holds_home(path: &Path) -> bool {
+    std::env::var_os("HOME").is_some_and(|home| Path::new(&home).starts_with(path))
+}
+
 /// Where a program's file dialog opens with no folder of its own to start in: [`user_dir`]
 /// `key` while it is a folder, else home, else `/`.
 pub fn dialog_start(key: &str, fallback: &str) -> PathBuf {

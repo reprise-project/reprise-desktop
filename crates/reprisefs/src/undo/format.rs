@@ -105,21 +105,25 @@ pub(crate) struct Listed(
     String,
     #[serde(with = "full")] PathBuf,
     Option<i64>,
+    #[serde(with = "link")] Option<PathBuf>,
 );
 
 impl From<Trashed> for Listed {
     fn from(t: Trashed) -> Listed {
-        Listed(t.original, t.name, t.files, t.deleted)
+        Listed(t.original, t.name, t.files, t.deleted, t.folder)
     }
 }
 
 impl TryFrom<Listed> for Trashed {
     type Error = std::io::Error;
 
-    fn try_from(Listed(original, name, files, deleted): Listed) -> std::io::Result<Trashed> {
+    fn try_from(
+        Listed(original, name, files, deleted, folder): Listed,
+    ) -> std::io::Result<Trashed> {
         let info = crate::trash::info_path(&files)?;
-        match files.parent().is_some_and(|dir| dir.ends_with("files")) {
-            true => Ok(Trashed { original, name, files, info, deleted }),
+        let absolute = folder.as_ref().is_none_or(|dir| dir.is_absolute());
+        match absolute && files.parent().is_some_and(|dir| dir.ends_with("files")) {
+            true => Ok(Trashed { original, name, files, info, deleted, folder }),
             false => Err(std::io::ErrorKind::InvalidData.into()),
         }
     }

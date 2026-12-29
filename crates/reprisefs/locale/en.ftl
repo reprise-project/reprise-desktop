@@ -824,7 +824,7 @@ special-copy = Only files and folders can be copied.
 # Why a shortcut could not be made, ending a sentence after "Cannot create a shortcut to NAME: ".
 shortcut-unwritable-name = a name with a control character or a space other than a plain one cannot go in a shortcut
 # Why a restore failed, each ending a sentence after "Cannot restore NAME: ".
-restore-folder-not-a-folder = its original folder is a link or a file now
+restore-folder-not-a-folder = its original folder, or one above it, is a link or a file now. Cut it and paste it into a folder
 restore-folder-other-drive = its original folder is on another drive
 restore-record-outside-drive = the Recycle Bin's record puts it outside its drive
 restore-no-record = the Recycle Bin has no record of where it came from. Cut it and paste it into a folder

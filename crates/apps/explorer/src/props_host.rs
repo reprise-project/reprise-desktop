@@ -459,6 +459,7 @@ impl Explorer {
             restore: Some(crate::fileops::BinItem {
                 path: it.path.clone(),
                 record: it.trashed.as_deref().cloned(),
+                agreed: None,
             }),
             ..Props::of(info, sheet)
         }

@@ -728,7 +728,10 @@ A new session removes what an earlier one kept, except what an Undo still uses. 
 - Single entries of an archive on an encrypted drive first come out into a hidden folder in that folder. A link put among them there is not followed either.
 - Accepted: a program that notices a drop or a paste before a slow drive has answered can put a link there in that moment, and it is followed.
 - Undo and Redo of a paste, drop, move, Sort, extraction, compression, Delete or Restore know where its folders were when it ran. When a link has taken the place of one since, nothing is taken from there or put there, and a box names the item. Redo of a New item, and of a pasted or dropped picture or web link, goes by the path and follows such a link.
-- Restore from the Recycle Bin window puts an item of the home drive back by the path in its record, and follows a link that is there by then.
+- Restore of an item that Reprise put into the home Recycle Bin follows a link only to where the item's folder really was. Another link on the way leaves the item in the bin, with a box.
+- The record of another program does not say where the folder really was. When a link is on the way, Restore first names the folder that the item would go to. Enter answers No.
+- Restore follows a link at the home folder or above it, and asks nothing, for an item of another program. Whoever can change that link can replace the whole home folder.
+- Accepted: a program that may write in the home Recycle Bin can put a false folder into a record.
 
 **Copies.** A copy off a drive under `/run/media` or `/media` loses extended attributes, ACLs and the marker of a trusted launcher. Other copies keep them, except for a file's capabilities. A copied file, and a file moved to another drive, loses its set-user-ID and set-group-ID bits. A copied folder keeps set-group-ID.
 

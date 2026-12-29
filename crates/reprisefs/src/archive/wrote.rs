@@ -1052,6 +1052,9 @@ mod tests {
             let binned = t.path().join("Trash/files").join(name);
             let mut item = trashed(&binned).unwrap();
             assert_eq!(item.original, documents.join(name));
+            let folder =
+                crate::trash::real(&item.original).unwrap().parent().map(Path::to_path_buf);
+            assert_eq!(item.folder, folder);
 
             // As a Restore of an item binned from the folder itself does, the record of the folder
             // that went still there.

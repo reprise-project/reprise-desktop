@@ -377,9 +377,7 @@ impl Choices {
         } else {
             None
         };
-        // By its name alone: `$HOME` may be on a server that no longer answers, and the box at the
-        // end says it in any case.
-        let home = std::env::var_os("HOME").is_some_and(|home| Path::new(&home).starts_with(path));
+        let home = crate::places::holds_home(path);
         Choices {
             items: vec![Item {
                 mode,

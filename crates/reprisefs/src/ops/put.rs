@@ -15,7 +15,7 @@ use crate::progress::{Cause, Decision, shown_as};
 use crate::props::FUSE;
 use crate::replace::{Replacing, Seen};
 use crate::trash::Bins;
-use crate::trash::{Placed, Trashed};
+use crate::trash::{Origin, Placed, Trashed};
 use crate::undo::{FileId, Undoable};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString, OsStr, OsString};
@@ -107,11 +107,12 @@ fn narrow_part(part: &Path, mode: u32) -> io::Result<()> {
 impl Replace<'_> {
     /// The bin the file goes to and the path it records, with the file's own name and not the new
     /// one's, looked up before anything moves.
-    fn bin(&self) -> io::Result<(PathBuf, PathBuf)> {
+    fn bin(&self) -> io::Result<(PathBuf, Origin)> {
         let bins = self.bins.ok_or_else(crate::trash::no_trash)?;
         let (dir, name) = held_at(self.dest)?;
-        let (root, from) = bins.place_for((dir.as_fd(), &name), self.shown, self.any_size)?;
-        Ok((root, from.with_file_name(crate::trash::own_name(self.dest))))
+        let (root, mut from) = bins.place_for((dir.as_fd(), &name), self.shown, self.any_size)?;
+        from.path.set_file_name(crate::trash::own_name(self.dest));
+        Ok((root, from))
     }
 
     fn step(&self, old: Trashed) -> Undoable {
@@ -123,7 +124,7 @@ impl Replace<'_> {
     fn away(
         &self,
         (now, id): (&Path, FileId),
-        bin: Option<&(PathBuf, PathBuf)>,
+        bin: Option<&(PathBuf, Origin)>,
         over: &mut Over,
     ) -> io::Result<()> {
         if self.gone {
@@ -206,7 +207,7 @@ impl Replace<'_> {
     fn binned(
         &self,
         new: &Path,
-        bin: Option<&(PathBuf, PathBuf)>,
+        bin: Option<&(PathBuf, Origin)>,
         stop: &AtomicBool,
         over: &mut Over,
     ) -> Result<(Swap, LeftOut), PutError> {
@@ -743,7 +744,7 @@ fn keep_aside(new: &Path, dir: &Path, name: &OsStr) -> Option<OsString> {
 fn swap_in(
     (new, part): (&Path, Option<&Part>),
     there: &Replace,
-    bin: Option<&(PathBuf, PathBuf)>,
+    bin: Option<&(PathBuf, Origin)>,
     stop: &AtomicBool,
     over: &mut Over,
 ) -> Result<(Swap, LeftOut), PutError> {
@@ -752,7 +753,7 @@ fn swap_in(
     let name = dest.file_name().unwrap_or_default();
     go_on(stop)?;
     let own = id_at(new);
-    let from = bin.map_or(there.shown, |(_, from)| from);
+    let from = bin.map_or(there.shown, |(_, from)| &from.path);
     let note = |at: &Part, ino| Outgoing::note(at, ino, from, bin.is_some());
     let _noted = part.and_then(|part| note(part, expect.1));
     #[cfg(test)]

@@ -144,6 +144,21 @@ impl Target {
 }
 
 impl Held {
+    /// The folder `real`, known as `shown`, opened through no link, with what is missing of it made.
+    pub(crate) fn made(real: PathBuf, shown: PathBuf) -> io::Result<Held> {
+        use crate::bindir::{no_folder, open_steps};
+        #[cfg(test)]
+        crate::testfs::dead::at("looked", &shown);
+        let there = real.ancestors().find(|a| a.symlink_metadata().is_ok()).unwrap_or(&real);
+        let top = open_unlinked(cwd(), &c_path(there)?).map_err(|e| match e.raw_os_error() {
+            Some(libc::ELOOP | libc::ENOTDIR) => no_folder(),
+            _ => e,
+        })?;
+        let missing = real.strip_prefix(there).unwrap_or(Path::new(""));
+        let fd = open_steps(&c_path(&proc_path(top.as_fd()))?, missing, Some(&mut Vec::new()))?;
+        Ok(Held { fd, real, shown })
+    }
+
     /// What its Undo opens again.
     pub(crate) fn target(&self) -> Target {
         let (real, shown) = (self.real.clone(), self.shown.clone());

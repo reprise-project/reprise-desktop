@@ -325,7 +325,7 @@ impl PendingRemoval {
     pub(crate) fn from_bin(items: Vec<AskedItem>) -> Self {
         let (paths, items) = items
             .into_iter()
-            .map(|(BinItem { path, record }, counted)| {
+            .map(|(BinItem { path, record, .. }, counted)| {
                 let erase = Removal::EraseTrashed { files: path.clone(), record, counted };
                 (path, erase)
             })
@@ -346,7 +346,7 @@ impl PendingRemoval {
         let pasted = into.is_some();
         let (paths, items) = items
             .into_iter()
-            .map(|(BinItem { path, record }, over)| {
+            .map(|(BinItem { path, record, agreed }, over)| {
                 let files = path.clone();
                 (
                     path,
@@ -355,6 +355,7 @@ impl PendingRemoval {
                         record,
                         over: over.map(Box::new),
                         into: into.clone(),
+                        agreed,
                     },
                 )
             })

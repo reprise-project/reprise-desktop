@@ -1696,7 +1696,8 @@ mod tests {
             let binned = crate::trash::trash_in(&t.path().join("Trash"), &binned).unwrap();
             FLUSH_FAULT.set(fault);
             let (files, record) = (binned.files.clone(), Some(binned));
-            let item = crate::removal::Removal::Restore { files, record, over: None, into };
+            let item =
+                crate::removal::Removal::Restore { files, record, over: None, into, agreed: None };
             let mut job = crate::removal::RemoveJob::start(vec![item], None, || {});
             until("the item is back", || (job.poll(), job.is_finished()).1);
         };

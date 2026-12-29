@@ -28,7 +28,7 @@ fn drive() -> Drive {
     fs::create_dir_all(&root).unwrap();
     victim.file("keep.txt", "mine");
     victim.file("dir/deep.txt", "mine");
-    let old = trash::trashinfo(Path::new("keep.txt"), 1_000_000);
+    let old = trash::trashinfo(Path::new("keep.txt"), 1_000_000, None);
     victim.file("keep.txt.trashinfo", &old);
     victim.file("dir.trashinfo", &old);
     Drive { t, top, root, victim }
@@ -96,7 +96,7 @@ fn the_daily_purge_never_walks_a_linked_files_or_info() {
     let d = drive();
     symlink(&d.victim, d.root.join("files")).unwrap();
     fs::create_dir(d.root.join("info")).unwrap();
-    let old = trash::trashinfo(Path::new("keep.txt"), 1_000_000);
+    let old = trash::trashinfo(Path::new("keep.txt"), 1_000_000, None);
     d.root.file("info/keep.txt.trashinfo", &old);
     d.root.file("info/dir.trashinfo", &old);
     crate::binage::purge_in(&d.root, 1, 1_800_000_000);
@@ -122,6 +122,7 @@ fn making_room_never_walks_a_linked_files() {
         files: d.root.join("files/keep.txt"),
         info: d.root.join("info/keep.txt.trashinfo"),
         deleted: Some(1_000_000),
+        folder: None,
     };
     crate::bincap::took(&d.root, &keep, 4, 0);
     assert_eq!(crate::bincap::used(&d.root), 4);
@@ -146,7 +147,8 @@ fn every_record_is_handed_to_the_drive_as_it_is_written() {
     fs::write(&x, "x").unwrap();
     let dir = fs::File::open(t.path()).unwrap();
     let id = fs::metadata(&x).map(|m| (m.dev(), m.ino())).unwrap();
-    bins.trash_beneath(&bins.home, (dir.as_fd(), c"x.txt"), &x, id).unwrap();
+    let origin = trash::Origin { path: x, folder: None };
+    bins.trash_beneath(&bins.home, (dir.as_fd(), c"x.txt"), &origin, id).unwrap();
     assert_eq!(super::RECORDS_HANDED.get(), 2, "a replaced file");
 }
 
@@ -297,7 +299,7 @@ fn the_size_cache_is_never_read_or_written_through_a_link() {
     let d = drive();
     d.root.file("files/dir/a", "abc");
     fs::create_dir(d.root.join("info")).unwrap();
-    let old = trash::trashinfo(Path::new("dir"), 1_000_000);
+    let old = trash::trashinfo(Path::new("dir"), 1_000_000, None);
     d.root.file("info/dir.trashinfo", old);
     let sizes = d.root.join("directorysizes");
     symlink(d.victim.join("keep.txt"), &sizes).unwrap();
@@ -343,7 +345,7 @@ fn empty_removes_a_tree_thousands_of_folders_deep() {
     fs::create_dir_all(root.join("info")).unwrap();
     let levels = deep_tree(&root.join("files"), "deep", 10_000);
     assert!(levels >= 4_000, "only {levels} levels");
-    let info = trash::trashinfo(Path::new("deep"), 1_000_000);
+    let info = trash::trashinfo(Path::new("deep"), 1_000_000, None);
     root.file("info/deep.trashinfo", info);
     // Depth must cost heap, not stack: a small stack overflows on a walk that recurses.
     let emptied = std::thread::Builder::new()

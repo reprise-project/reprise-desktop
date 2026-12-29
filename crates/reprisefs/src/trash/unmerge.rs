@@ -31,7 +31,7 @@ pub(crate) fn list_again(t: &Trashed, mode: u32) -> io::Result<()> {
     let stored = (topdir_of(root).and_then(|top| t.original.strip_prefix(top).ok()))
         .filter(|rel| !rel.as_os_str().is_empty())
         .unwrap_or(&t.original);
-    let body = super::trashinfo(stored, super::now());
+    let body = super::trashinfo(stored, super::now(), t.folder.as_deref());
     let (bin, name) = (BinDir::open_made(root)?, item_name(&t.files)?);
     let there = std::fs::symlink_metadata(&t.files).is_ok_and(|m| m.is_dir());
     let _old = keep_open(&t.info);

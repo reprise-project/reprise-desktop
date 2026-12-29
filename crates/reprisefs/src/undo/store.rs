@@ -47,7 +47,7 @@ const LOOK: Duration = Duration::from_millis(if cfg!(test) { 30_000 } else { 50 
 /// For `.putting`, held alone only while a history is read.
 const PUT_PATIENCE: Duration = Duration::from_secs(5);
 
-const MAGIC: &[u8] = b"reprise-undo 16";
+const MAGIC: &[u8] = b"reprise-undo 17";
 
 /// Holds [`MAGIC`] and twice the longest [`Label::name`] and [`EntryId`], the history's and Redo's.
 const HEAD: u64 = 256;
@@ -1032,6 +1032,7 @@ mod tests {
             files: "/T/files/D.2".into(),
             info: "/T/info/D.2.trashinfo".into(),
             deleted: None,
+            folder: Some(odd.clone()),
         };
         vec![
             Undoable::Move {
@@ -1057,6 +1058,7 @@ mod tests {
                 files: "/T/files/t.txt".into(),
                 info: "/T/info/t.txt.trashinfo".into(),
                 deleted: Some(-5),
+                folder: None,
             }),
             Undoable::Emptied("/a/Reports".into(), 0o750),
             Undoable::Batch(
@@ -1252,6 +1254,7 @@ mod tests {
             files: "/T/files/t.txt".into(),
             info: "/T/info/t.txt.trashinfo".into(),
             deleted: None,
+            folder: None,
         };
         let kinds = [
             Undoable::Move {

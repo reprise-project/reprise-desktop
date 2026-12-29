@@ -488,8 +488,14 @@ pub(crate) fn open_beneath(top: &Path, path: &Path) -> io::Result<OwnedFd> {
     open_steps(&c_path(top)?, &rel, None)
 }
 
+/// Why an item cannot go back into its folder where a link or a file is in its place or above it.
+pub(crate) fn no_folder() -> io::Error {
+    let text = reprisekit::tr!("restore-folder-not-a-folder");
+    io::Error::new(io::ErrorKind::InvalidData, text)
+}
+
 /// With `made`, a missing folder is made and noted there with its parent.
-fn open_steps(
+pub(crate) fn open_steps(
     top: &CStr,
     rel: &Path,
     mut made: Option<&mut Vec<(OwnedFd, std::ffi::CString)>>,
@@ -508,10 +514,7 @@ fn open_steps(
         }
         let step = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
         at = open_at(at.as_fd(), &part, step).map_err(|e| match e.raw_os_error() {
-            Some(libc::ELOOP | libc::ENOTDIR) => io::Error::new(
-                io::ErrorKind::InvalidData,
-                reprisekit::tr!("restore-folder-not-a-folder"),
-            ),
+            Some(libc::ELOOP | libc::ENOTDIR) => no_folder(),
             _ => e,
         })?;
         if stat_fd(at.as_fd())?.st_dev != dev {
