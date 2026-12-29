@@ -114,7 +114,10 @@ const JOB: &str = "org.freedesktop.systemd1.Job";
 pub fn session_running() -> bool {
     let running = || -> zbus::Result<bool> {
         let conn = crate::session()?;
-        let target = unit_props(&conn, SESSION_TARGET, "Unit")?;
+        let target = match unit_props(&conn, SESSION_TARGET, "Unit") {
+            Err(e) if unloaded(&e) => return Ok(false),
+            r => r?,
+        };
         if prop::<String>(&target, "ActiveState").as_deref() != Some("active") {
             return Ok(false);
         }
@@ -295,14 +298,14 @@ fn follow_jobs(back: &mut Restore, publish: &mut dyn FnMut() -> bool) -> zbus::R
 
 const ALREADY_SUBSCRIBED: &str = "org.freedesktop.systemd1.AlreadySubscribed";
 
-/// An inactive unit nothing loaded names is unloaded, and `GetUnit` answers this.
-const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
+/// `GetUnit`'s answer for an inactive unit that nothing loaded names.
+fn unloaded(e: &zbus::Error) -> bool {
+    crate::error::name(e).is_some_and(|n| n == "org.freedesktop.systemd1.NoSuchUnit")
+}
 
 fn graphical(conn: &zbus::Connection) -> zbus::Result<Graphical> {
     let unit = match unit_props(conn, GRAPHICAL_SESSION, "Unit") {
-        Err(e) if crate::error::name(&e).is_some_and(|n| n == NO_SUCH_UNIT) => {
-            return Ok(Graphical::Down);
-        }
+        Err(e) if unloaded(&e) => return Ok(Graphical::Down),
         r => r?,
     };
     Ok(match prop::<String>(&unit, "ActiveState").unwrap_or_default().as_str() {
