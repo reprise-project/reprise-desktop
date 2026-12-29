@@ -2893,6 +2893,29 @@ fn cancel_ends_a_change_of_several_items_and_undo_takes_back_what_it_wrote() {
 }
 
 #[test]
+fn the_window_of_a_sheet_read_again_waits_for_the_box_over_the_sheet() {
+    use crate::copydlg::PROPERTIES;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let paths = [dir.file("a.txt", "a"), dir.file("b.txt", "b")];
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.open_paths_properties(&paths, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let sheet = ex.props.as_ref().expect("the sheet").id;
+    ex.message_over(Some(sheet), "Properties", "It reached 1 item.", &mut ctx);
+    let held = crate::tests::Held::reads(&mut ex);
+    ex.insides_written(&paths, &mut ctx);
+    let look = ex.acting[0].progress.as_mut().expect("its progress");
+    look.started -= reprisekit::controls::copyprogress::SHOW_AFTER;
+    let up = |ex: &crate::Explorer| ex.children().iter().any(|c| c.id == PROPERTIES);
+    ex.show_progress_dialogs();
+    assert!(!up(&ex), "it would cover the box");
+    ex.dismiss_up(&mut ctx);
+    assert!(up(&ex));
+    held.let_go(&mut ex);
+    ex.finish_puts(&mut ctx);
+}
+
+#[test]
 fn what_a_change_of_everything_inside_left_is_told_over_the_sheet_that_asked() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let full = dir.folder("Reports");
