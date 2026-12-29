@@ -6,7 +6,7 @@ use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::style::{Style, frame as style_frame, taskbar as style_taskbar};
 use crate::taskbar::{StateDamage, TaskbarLayout, TaskbarState};
 use crate::text::TextRenderer;
-use crate::theme::{Color, FontConfig, Theme};
+use crate::theme::{Color, FontConfig, Metrics, Theme};
 use crate::wallpapers::Builtin;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -238,6 +238,15 @@ pub fn taskbar_damage(
         Rect::new(r.x - pad, 0, r.width + 2 * pad, layout.height)
     };
     Some(across.intersect(&Rect::new(0, 0, layout.width, layout.height)))
+}
+
+/// The scale-1 `theme`'s sizes for a bar: Classic's Start button is no narrower than its label.
+pub fn bar_metrics(theme: &Theme, text: &TextRenderer) -> Metrics {
+    let mut m = theme.metrics.clone();
+    if matches!(theme.look, Look::Classic) {
+        m.start_button_width = m.start_button_width.max(classic::taskbar::start_width(theme, text));
+    }
+    m
 }
 
 /// Start's cell, the orb's rows and Classic's focus ring.

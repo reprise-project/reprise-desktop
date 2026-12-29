@@ -1392,6 +1392,19 @@ fn a_sandboxed_x11_programs_group_and_jump_list_go_by_its_entry() {
 }
 
 #[test]
+fn classics_start_button_holds_its_label_in_a_larger_font() {
+    for edge in ["bottom", "left"] {
+        let toml = format!("[fonts]\nsize_px = 20\n[taskbar]\nposition = \"{edge}\"\n");
+        let mut h = crate::harness::Harness::with_toml(&toml);
+        h.output("TEST-1", 1600, 900);
+        h.dispatch();
+        let label = h.state.text.measure("Start", true, 20);
+        let start = h.state.bars[0].layout.start;
+        assert!(label > 33 && start.width >= 21 + label, "{edge}: {label} px in {start:?}");
+    }
+}
+
+#[test]
 fn a_middle_click_starts_the_program_of_a_button_without_a_pin_again() {
     for (interface, pinned) in [("glass", true), ("blue", false), ("classic", false)] {
         let (mut h, _c, one, two) = pager_desk(interface, pinned);

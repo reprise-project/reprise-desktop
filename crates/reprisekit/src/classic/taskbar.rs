@@ -10,8 +10,12 @@ use super::widgets::draw_focus_ring;
 /// On a side bar too narrow for the whole button, Start shows its picture alone, centred.
 fn start_labelled(theme: &Theme, text: &TextRenderer, layout: &TaskbarLayout) -> bool {
     let room = layout.start.width - 21 * theme.scale;
-    layout.start.width >= theme.metrics.start_button_width
-        || !text.cuts(&tr!("classic-taskbar-start"), room, true, theme.fonts.size_px)
+    !text.cuts(&tr!("classic-taskbar-start"), room, true, theme.fonts.size_px)
+}
+
+/// The Start button's width for its label and the dotted ring round it, at scale 1.
+pub(crate) fn start_width(theme: &Theme, text: &TextRenderer) -> i32 {
+    text.measure(&tr!("classic-taskbar-start"), true, theme.fonts.size_px) + 25
 }
 
 /// The dotted ring of a focused Start; it may reach past Start's cell.
