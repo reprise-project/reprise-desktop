@@ -28,6 +28,11 @@ pub const TRUSTED: &str = "org.gnome.Orca.KeyboardMonitor";
 /// The keys a reader may take as its own modifier: Insert, KP_Insert and Caps_Lock.
 pub const READER_KEYS: [u32; 3] = [0xff63, 0xff9e, 0xffe5];
 
+/// Chooses the letter that the next key types: Shift, and the level shifts, AltGr among them.
+pub fn picks_letter(sym: u32) -> bool {
+    matches!(sym, 0xffe1 | 0xffe2 | 0xfe02..=0xfe05 | 0xfe11..=0xfe13 | 0xff7e)
+}
+
 /// A slow bus loses presses past this rather than holding them.
 pub const QUEUE: usize = 256;
 const MAX_MODIFIERS: usize = 16;
@@ -157,17 +162,19 @@ impl Grabs {
         self.client(name).grab_all = on;
     }
 
-    /// Drops modifiers outside [`READER_KEYS`]. The error is the bus reply's text.
+    /// Drops modifiers outside [`READER_KEYS`] and grabs of [`picks_letter`] keys, which would hear
+    /// them in a password field and leave what is typed whole. The error is the bus reply's text.
     pub fn set_key_grabs(
         &mut self,
         name: &str,
         mut modifiers: Vec<u32>,
-        keystrokes: Vec<(u32, u32)>,
+        mut keystrokes: Vec<(u32, u32)>,
     ) -> Result<(), &'static str> {
         if modifiers.len() > MAX_MODIFIERS || keystrokes.len() > MAX_KEYSTROKES {
             return Err("TooManyGrabs");
         }
         modifiers.retain(|m| READER_KEYS.contains(m));
+        keystrokes.retain(|&(sym, _)| !picks_letter(sym));
         let c = self.client(name);
         c.modifiers = modifiers;
         c.keystrokes = keystrokes;
@@ -716,6 +723,12 @@ mod tests {
             "a capital is not grabbed"
         );
         assert_eq!(g.key(&key(true, CAPS, 0, 20), DELAY).0, Verdict::Tapped);
+
+        let grabs = [(SHIFT_L, 0), (S, SHIFT)];
+        g.set_key_grabs(":1.7", vec![], grabs.to_vec()).unwrap();
+        let typed = |sym| Key { heard: Heard::ByGrab, ..key(true, sym, 0, 30) };
+        assert!(g.key(&typed(SHIFT_L), DELAY).1.is_empty(), "nor grabbed as a command");
+        assert_eq!(g.key(&key(true, S, SHIFT, 40), DELAY).0, Verdict::Grabbed);
     }
 
     #[test]
