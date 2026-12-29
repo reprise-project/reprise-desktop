@@ -659,7 +659,7 @@ impl Explorer {
     }
 
     /// The open sheet the box up covers.
-    fn box_sheet(&self) -> Option<WinId> {
+    pub(crate) fn box_sheet(&self) -> Option<WinId> {
         self.dialog().and_then(Dialog::sheet).filter(|&sheet| self.sheet_open(sheet))
     }
 
@@ -1890,8 +1890,11 @@ impl Explorer {
                 std::thread::spawn(reprisebus::polkit::withdraw_alone);
                 Reply::none()
             }
-            Dialog::Message { .. }
-            | Dialog::About(..)
+            Dialog::Message { .. } => {
+                self.show_progress_dialogs();
+                Reply::none()
+            }
+            Dialog::About(..)
             | Dialog::ChooseProgram(_)
             | Dialog::Advanced { .. }
             | Dialog::AttrConfirm(_)

@@ -263,8 +263,13 @@ impl Explorer {
         *lock(held) = reason;
     }
 
+    /// One for a sheet waits while a box covers the sheet, as it would map over the box.
     pub(crate) fn show_progress_dialogs(&mut self) {
+        let covered = self.box_sheet();
         for win in WINDOWS {
+            if covered.is_some() && self.sheet_behind(win) == covered {
+                continue;
+            }
             if let Some(p) = self.progress_mut(win) {
                 p.show();
             }
