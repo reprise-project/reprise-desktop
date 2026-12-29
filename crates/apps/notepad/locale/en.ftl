@@ -97,11 +97,11 @@ logout-unsaved = The text has unsaved changes
 # The same, where the file's folder or the first words tell the text from another. $kept is "yes" when
 # Notepad has the text in its recovery file, and offers it again at its next start.
 logout-in-folder = { $kept ->
-        [yes] Kept by Notepad: changes in { $folder }
+        [yes] Kept: changes in { $folder }
        *[no] Not saved: changes in { $folder }
     }
 logout-words = { $kept ->
-        [yes] Kept by Notepad: "{ $words }"
+        [yes] Kept: "{ $words }"
        *[no] Not saved: "{ $words }"
     }
 # A button beside Yes and No of changed-on-disk: saves nothing and opens the file as it is now in a

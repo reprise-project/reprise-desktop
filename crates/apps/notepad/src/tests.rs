@@ -1859,7 +1859,7 @@ fn a_log_off_is_told_which_text_is_unsaved_and_whether_notepad_keeps_it() {
     np.rescue_dir = Some(tmp.path().join("recovery"));
     assert_eq!(np.holds_log_off().unwrap(), "Not saved: \"mine\"");
     np.rescue();
-    assert_eq!(np.holds_log_off().unwrap(), "Kept by Notepad: \"mine\"");
+    assert_eq!(np.holds_log_off().unwrap(), "Kept: \"mine\"");
     np.edit.select_all();
     np.edit.paste("\n  \nA shopping list with a lot of things on it\n");
     assert_eq!(
