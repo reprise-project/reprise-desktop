@@ -368,8 +368,7 @@ struct UdmabufCreate {
     size: u64,
 }
 
-/// `_IOW('u', 0x42, struct udmabuf_create)`.
-const UDMABUF_CREATE: libc::c_ulong = 0x4018_7542;
+const UDMABUF_CREATE: libc::Ioctl = libc::_IOW::<UdmabufCreate>(b'u' as u32, 0x42);
 const UDMABUF_FLAGS_CLOEXEC: u32 = 1;
 
 impl Wrapper {
@@ -759,16 +758,6 @@ mod tests {
         assert_eq!(plan(SEALED, 40000, 40000, d, PAGE), Err(Refusal::FileEnd));
         let span = plan(SEALED, 40960, 40000, d, PAGE).unwrap();
         assert_eq!(span.len, 40960, "a file that holds the whole page is wrapped");
-    }
-
-    #[test]
-    fn the_create_ioctl_number_encodes_its_argument() {
-        let size = std::mem::size_of::<UdmabufCreate>() as libc::c_ulong;
-        assert_eq!(size, 24);
-        assert_eq!(
-            UDMABUF_CREATE,
-            (1 << 30) | (size << 16) | ((b'u' as libc::c_ulong) << 8) | 0x42
-        );
     }
 
     /// `texture`'s pixels as Argb8888 words, row by row from the top.
