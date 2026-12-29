@@ -166,7 +166,7 @@ pub fn file_system_of(path: &Path) -> Option<(u64, PathBuf)> {
 }
 
 /// The mount that leads to `path` on a drive without a journal, as a text that no other mount ever
-/// has: the numbers begin again with each start of the system. None on every other drive.
+/// has: its number, and the start of the system's boot id. None on every other drive.
 pub(crate) fn mounted(path: &Path) -> Option<String> {
     let fs = super::put::fs_type(path)?;
     if !super::put::no_journal(fs) && !super::unfit::fuse_block(path, fs) {
@@ -174,7 +174,7 @@ pub(crate) fn mounted(path: &Path) -> Option<String> {
     }
     let id = super::fileio::unique_mount_id(path)?;
     let boot = crate::archive::boot().ok()?;
-    Some(format!("{id} {}", String::from_utf8_lossy(&boot).trim_end()))
+    Some(format!("{id} {}", String::from_utf8_lossy(boot.get(..8)?)))
 }
 
 /// Whether the drive of `dir`, which had the mount `was` ([`mounted`]), is out or was since.
@@ -280,7 +280,7 @@ impl Drive {
     }
 
     /// Opening `dir` mounted what an automount point stands for.
-    fn holding(dir: &std::fs::File) -> io::Result<Drive> {
+    pub(super) fn holding(dir: &std::fs::File) -> io::Result<Drive> {
         let unknown = || io::Error::other("the mount table does not list it");
         let dot = format!("/proc/self/fd/{}/.", dir.as_raw_fd());
         let id = mount_of(Path::new(&dot))?.1.ok_or_else(unknown)?;

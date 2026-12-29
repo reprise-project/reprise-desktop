@@ -75,6 +75,7 @@ impl Target {
             return Ok((link.open()?, None));
         }
         let (top, name) = (self.open()?, c_name(sub.as_ref())?);
+        super::parts::builds_in(&top.path());
         let made = match mkdir_at(top.as_fd(), &name, 0o777) {
             Ok(()) => true,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,

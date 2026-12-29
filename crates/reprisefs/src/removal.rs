@@ -471,6 +471,8 @@ impl RemoveJob {
         #[cfg(test)]
         let (pulled, fs) =
             (crate::places::PULLED.with_borrow(Clone::clone), crate::ops::FS_TYPE.get());
+        #[cfg(test)]
+        let flush_fault = progress::FLUSH_FAULT.get();
         reprisebus::thread::start("reprisefs-remove", move || {
             #[cfg(test)]
             crate::netshare::silent::ROOT.set(gvfs);
@@ -478,6 +480,8 @@ impl RemoveJob {
             crate::places::PULLED.set(pulled);
             #[cfg(test)]
             crate::ops::FS_TYPE.set(fs);
+            #[cfg(test)]
+            progress::FLUSH_FAULT.set(flush_fault);
             let _settle = settle;
             let mut holds = (history.filter(|_| items.iter().any(Removal::needs_bins)))
                 .map(|undos| undos.hold_bins());
@@ -590,6 +594,7 @@ impl RemoveJob {
                 index += 1;
             }
             // What a bin lets go for its limit is a removal too.
+            progress::metered(&m, crate::ops::end_builds);
             finish(holds.filter(|_| !out));
         });
         RemoveJob { events, meter, finished: false, settled, filled }

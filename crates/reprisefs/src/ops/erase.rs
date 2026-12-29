@@ -34,7 +34,8 @@ pub(crate) fn erase_asked(
     if let Some(m) = meter {
         m.hold()?;
     }
-    erase_tree(path, meter, |now| asked.map_or(Is::Another, |asked| asked.is(now, path)))
+    let is = |now: &Metadata| asked.map_or(Is::Another, |asked| asked.is(now, path));
+    super::parts::erase_warned(path, || erase_tree(path, meter, is))
 }
 
 /// An item as a question about erasing it saw it.

@@ -47,7 +47,7 @@ pub fn copy_newer(
     name: &OsStr,
     tell: &mut dyn FnMut(&Path, CopyNote),
 ) -> (u64, io::Result<()>) {
-    let into = Folder { fd: into.as_fd(), shown };
+    let (drive, into) = (into, Folder { fd: into.as_fd(), shown });
     let mut walk = Walk {
         into: None,
         gadget: fileio::gadget_umask(from),
@@ -62,12 +62,9 @@ pub fn copy_newer(
         walk.into = Some((st.st_dev, st.st_ino));
         walk.folder((&src, from), into, &c_name(name)?, 0)
             .map_err(|e| foreign::shut(unfit::met(e, name, shown), shown))?;
-        // SAFETY: the descriptor is open.
-        match unsafe { libc::syncfs(into.fd.as_raw_fd()) } {
-            0 => Ok(()),
-            _ => Err(io::Error::last_os_error()),
-        }
+        crate::progress::sync_fs(drive)
     })();
+    parts::end_builds();
     (walk.copied, done)
 }
 

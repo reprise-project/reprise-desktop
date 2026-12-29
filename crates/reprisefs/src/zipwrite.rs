@@ -1308,6 +1308,7 @@ fn rewrite_watched(
     let copy = edit.back.as_ref().map(|(copy, _, _)| copy.as_path());
     sweep_temps(dir, zip, stale);
     let mount = crate::ops::mounted(dir);
+    crate::ops::builds_in(dir);
     let (out, tmp) = temp_beside(zip, &before).map_err(io)?;
     let tmp = Temp(tmp, mount);
     if forced.is_none() {
@@ -1453,7 +1454,7 @@ fn rewrite_watched(
     }
     drop(old);
     if let Ok(d) = std::fs::File::open(dir) {
-        let _ = m.flush_wait(|| d.sync_all());
+        let _ = m.flush_wait(|| crate::progress::sync_file(&d));
     }
     m.set_phase(Phase::Finishing);
     let rewrote = Rewrote { read, left: ZipFile::of(&ours) };
@@ -3559,10 +3560,13 @@ mod tests {
             crate::ops::FS_TYPE.set(fs);
             let out = paste(&zip, &["b.txt"]);
             let named = crate::ops::settle_left(&Default::default());
+            crate::ops::end_builds();
             crate::ops::FS_TYPE.set(None);
             assert!(out.is_err());
             assert_eq!(half(&stick).is_some(), fs == fat && replug, "{fs:?} {replug}");
             assert_eq!(named, Vec::from_iter(half(&stick)), "{fs:?} {replug}");
+            let kept = crate::testfs::keeps_a_later_original(&stick, fs);
+            assert_eq!(kept, half(&stick).is_some(), "{fs:?} {replug}");
         }
     }
 

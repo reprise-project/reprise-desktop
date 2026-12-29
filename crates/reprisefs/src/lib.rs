@@ -351,7 +351,12 @@ pub(crate) mod testfs {
 
     /// A drive for a test with mounts of its own, which holds what is in `/run/stick`.
     pub(crate) fn stick() -> std::path::PathBuf {
-        sh("mount -t tmpfs none /run; mkdir -p /run/media/u/STICK /run/stick");
+        stick_from("none")
+    }
+
+    /// [`stick`] with the source `device`.
+    pub(crate) fn stick_from(device: &str) -> std::path::PathBuf {
+        sh(&format!("mount -t tmpfs {device} /run; mkdir -p /run/media/u/STICK /run/stick"));
         sh(PLUG_IN);
         "/run/media/u/STICK".into()
     }
@@ -359,6 +364,43 @@ pub(crate) mod testfs {
     /// Unplugs [`stick`] and mounts it again.
     pub(crate) fn replug() {
         sh(&format!("umount -l /run/media/u/STICK; {PLUG_IN}"));
+    }
+
+    /// The drive `id` as one of the test whose folder `dir` is in: tests that run side by side take
+    /// one disk for their sticks.
+    pub(crate) fn own_drive(dir: &std::fs::File, id: String) -> String {
+        use std::os::fd::AsRawFd;
+        let path = std::fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd())).unwrap();
+        let test = path.strip_prefix(std::env::temp_dir()).ok().and_then(|p| p.iter().next());
+        format!("{id}{}", test.unwrap_or_default().display())
+    }
+
+    /// No job has left a note yet.
+    pub(crate) fn forget_jobs() {
+        let _ = std::fs::remove_dir_all(reprisexdg::state_home().unwrap().join("reprise"));
+    }
+
+    /// The notes of jobs that build on drives without a journal, or did not end there.
+    pub(crate) fn job_notes() -> Vec<std::path::PathBuf> {
+        let notes = std::fs::read_dir(reprisexdg::state_home().unwrap().join("reprise/parts"));
+        let notes = notes.into_iter().flatten().map(|note| note.unwrap().path());
+        notes.filter(|note| note.extension().is_some_and(|e| e == "job")).collect()
+    }
+
+    /// Whether the original of a move by another job onto `stick`, a drive of the `statfs` type
+    /// `fs`, stays.
+    pub(crate) fn keeps_a_later_original(stick: &std::path::Path, fs: Option<u64>) -> bool {
+        let t = tempfile::tempdir().unwrap();
+        let src = reprisebus::testsession::TestDir::file(&t, "later.txt", "new");
+        let put = || {
+            crate::ops::FS_TYPE.set(fs);
+            crate::trash::CROSS_MOUNTS.set(true);
+            let how = crate::ops::DropOp::Move;
+            crate::ops::put_in(&src, "later.txt", false, stick, how, &[], &|_| None).unwrap();
+        };
+        std::thread::scope(|s| s.spawn(put).join().unwrap());
+        std::fs::remove_file(stick.join("later.txt")).unwrap();
+        src.exists()
     }
 
     /// Runs `f` on a drive of the `statfs` type `fs` that takes no flush of a file system or of a

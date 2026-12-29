@@ -7,9 +7,11 @@
 //! exists, before it is filled. A sweep removes only a part recorded on this machine, as the entry
 //! and under the mount it is now: any other stays, its record goes, as does one still empty. Only a
 //! folder's nightly copy goes by the name alone, a day later ([`clear_old`]).
-//! A file that was replaced and waits under a part's name has a note beside them ([`Outgoing`]).
+//! A file that was replaced and waits under a part's name has a note beside them ([`Outgoing`]),
+//! as has each job that builds on a drive without a journal, which a pull leaves suspect as a whole
+//! ([`Noted`]).
 
-use super::mounts::{mounted, out_since};
+use super::mounts::{Drive, mounted, out_since};
 use crate::undo::FileId;
 use reprisebus::mutex::lock;
 use std::cell::{Cell, RefCell};
@@ -20,7 +22,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
@@ -28,6 +30,8 @@ const PREFIX: &str = ".reprise-";
 const SUFFIX: &str = ".part";
 /// Ends the name of an [`Outgoing`] note, which is else that of its part's record.
 const OLD: &str = "old";
+/// Ends the name of a [`Noted`] note.
+const JOB: &str = "job";
 /// Above the 10 ms to which FAT and exFAT keep the time a file was made.
 const SAME_TIME: Duration = Duration::from_millis(20);
 
@@ -137,15 +141,154 @@ fn staged(path: &Path) -> bool {
 thread_local! {
     /// The parts this thread's put gave up that are still there ([`collect_left`]).
     static LEFT: RefCell<Option<Vec<Part>>> = const { RefCell::new(None) };
+    /// The drives without a journal that this thread's job builds on, one entry for each mount.
+    static BUILDS: RefCell<Vec<Noted>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The parts on gvfs shares that ended puts left, for the next put into their folder ([`sweep`]): a
 /// new connection numbers files anew, so no record finds them once this process lets go of them.
 static KEPT: Mutex<Vec<Part>> = Mutex::new(Vec::new());
 
-/// Parts of drives without a journal that this program could not remove or met in a [`sweep`], for
-/// [`cut_off_on`].
-static STAYED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+/// A drive without a journal, looked at while it is in.
+struct Unjournalled {
+    /// Where it is mounted.
+    at: PathBuf,
+    mount: String,
+    /// Empty for a drive without a UUID.
+    id: String,
+    /// Of the folder looked at: a flush through it fails with each error met since it was opened.
+    dir: std::fs::File,
+}
+
+impl Unjournalled {
+    /// None on a drive with a journal.
+    fn of(dir: &Path) -> Option<io::Result<Unjournalled>> {
+        let mount = mounted(dir)?;
+        Some(crate::jobs::open_for_flush(dir).and_then(|dir| {
+            let Drive { at, id } = Drive::holding(&dir)?;
+            #[cfg(test)]
+            let id = crate::testfs::own_drive(&dir, id);
+            Ok(Unjournalled { at, mount, id, dir })
+        }))
+    }
+
+    /// The notes about this drive, each with its mount and whether its program still runs.
+    fn notes(&self) -> io::Result<Vec<(PathBuf, bool, bool)>> {
+        let notes = match records().map(std::fs::read_dir) {
+            Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            notes => notes.into_iter().flatten().flatten().collect::<io::Result<Vec<_>>>()?,
+        };
+        let read = |note: PathBuf| {
+            let says = std::fs::read_link(&note).ok()?;
+            let mut says = says.to_str()?.splitn(3, '/');
+            let (by, mount) = (numbers(says.next()?), says.next()?);
+            let runs = by.is_some_and(|(pid, start)| alive(pid, start));
+            (says.next()? == self.id).then_some((note, mount == self.mount, runs))
+        };
+        let notes = notes.into_iter().map(|note| note.path());
+        Ok(notes.filter(|n| n.extension().is_some_and(|e| e == JOB)).filter_map(read).collect())
+    }
+
+    /// Removes `notes` when the drive holds all that was written, as `flushed` or a flush says, and
+    /// was in all along. Else it stays suspect.
+    fn settle(&self, notes: &[PathBuf], flushed: bool) -> bool {
+        // A flush of a drive that an error made read-only writes nothing and tells nothing.
+        let whole = (flushed
+            || crate::progress::flushing(|| crate::progress::sync_fs(&self.dir)).is_ok())
+            && !out_since(&self.at, Some(&self.mount))
+            && !crate::props::Mount::of(&self.at).read_only;
+        match whole {
+            true => notes.iter().for_each(|note| drop(std::fs::remove_file(note))),
+            false => self.distrust(notes),
+        }
+        whole
+    }
+
+    /// Leaves a note that no flush takes away, in place of `notes`.
+    fn distrust(&self, notes: &[PathBuf]) {
+        let note = named_by(0, 0, self.id.as_bytes()).map(|note| note.with_extension(JOB));
+        match write_note(note, format!("-/-/{}", self.id)) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+                log::warn!("reprisefs: cannot note an unfinished copy: {e}");
+            }
+            _ => notes.iter().for_each(|note| drop(std::fs::remove_file(note))),
+        }
+    }
+}
+
+fn write_note(note: Option<PathBuf>, says: String) -> io::Result<PathBuf> {
+    let note = note.ok_or_else(no_records)?;
+    make_records()?;
+    // A link has its text from the moment it is there, unlike a file.
+    std::os::unix::fs::symlink(says, &note)?;
+    Ok(note)
+}
+
+/// The note `<pid>-<start>/<mount>/<drive>` of a job, there from before its first item on a drive
+/// without a journal until a flush under that mount works. One that stays makes the drive suspect.
+pub(super) struct Noted {
+    drive: Unjournalled,
+    note: PathBuf,
+    /// The [`crate::progress::failed_flushes`] of before the job.
+    failed: usize,
+}
+
+impl Noted {
+    /// None on a drive with a journal, and on a read-only one, where the job makes nothing.
+    pub(super) fn on(dir: &Path) -> Option<Noted> {
+        static JOBS: AtomicU64 = AtomicU64::new(0);
+        if mounted(dir).is_none() || crate::props::Mount::of(dir).read_only {
+            return None;
+        }
+        let noted = Unjournalled::of(dir)?.and_then(|drive| {
+            let job = JOBS.fetch_add(1, Ordering::Relaxed).to_ne_bytes();
+            let (pid, start) = (std::process::id(), own_start().unwrap_or(0));
+            let note = named_by(pid, start, &job).map(|note| note.with_extension(JOB));
+            // A full disk takes it: ext4 keeps a link of up to 59 bytes in its inode.
+            let note = write_note(note, format!("{pid}-{start}/{}/{}", drive.mount, drive.id))?;
+            Ok(Noted { drive, note, failed: crate::progress::failed_flushes() })
+        });
+        noted.inspect_err(|e| log::warn!("reprisefs: cannot note a copy: {e}")).ok()
+    }
+
+    fn failed(&self) -> bool {
+        crate::progress::failed_since(self.failed, &self.drive.dir)
+    }
+
+    /// The job is over. `flushed` tells that its own flushes wrote all it did.
+    pub(super) fn end(self, flushed: bool) {
+        match self.failed() {
+            true => self.drive.distrust(&[self.note]),
+            false => _ = self.drive.settle(&[self.note], flushed),
+        }
+    }
+}
+
+/// This thread's job is about to build an item in the folder `dir`; [`end_builds`] comes after it.
+pub(crate) fn builds_in(dir: &Path) {
+    let Some(mount) = mounted(dir) else { return };
+    BUILDS.with_borrow_mut(|builds| {
+        if builds.iter().all(|on| on.drive.mount != mount) {
+            builds.extend(Noted::on(dir));
+        }
+    });
+}
+
+/// This thread's job is over, also one that was cancelled: waits for the drives it built on.
+pub(crate) fn end_builds() {
+    crate::progress::join_flush();
+    BUILDS.take().into_iter().for_each(|on| on.end(false));
+}
+
+/// Tests: the note of a job on the drive of `dir` whose program was killed.
+#[cfg(test)]
+pub(crate) fn killed_job(dir: &Path) -> PathBuf {
+    let Noted { drive, note, .. } = Noted::on(dir).expect("a drive without a journal");
+    std::fs::remove_file(&note).unwrap();
+    std::os::unix::fs::symlink(format!("{}-1/{}/{}", u32::MAX, drive.mount, drive.id), &note)
+        .unwrap();
+    note
+}
 
 /// Whether the part at `path` is there under the mount `here` ([`mounted`]) and was made under
 /// another. Without a record it was, as the sweep drops an old one and another computer has none.
@@ -164,14 +307,40 @@ fn cut_off(path: &Path, here: &str) -> bool {
         && std::fs::symlink_metadata(path).is_ok()
 }
 
-/// The name of the drive of `dir` while a part on it is [`cut_off`], which this thread's put then
-/// names: what was written since can share its space, and goes with it.
-pub(super) fn cut_off_on(dir: &Path) -> Option<String> {
-    let stayed = lock(&STAYED).clone();
-    let here = (!stayed.is_empty()).then(|| mounted(dir))??;
-    let half = stayed.into_iter().find(|path| cut_off(path, &here))?;
-    name_left(half);
+/// The name of the drive of `dir` while it is suspect: what was written since a job there did not
+/// end can share its space, and goes with it.
+pub(crate) fn cut_off_on(dir: &Path) -> Option<String> {
+    let suspect = Unjournalled::of(dir)?.and_then(|drive| {
+        // This job's own items are lost too once a flush failed, whatever the next one says.
+        crate::progress::join_flush();
+        BUILDS.with_borrow(|builds| {
+            builds.iter().filter(|on| on.failed()).for_each(|on| on.drive.distrust(&[]));
+        });
+        let notes = drive.notes()?;
+        let over: Vec<_> = notes.iter().filter(|(_, _, runs)| !runs).map(|n| n.0.clone()).collect();
+        // Nothing was pulled since a job of this mount, so a flush makes up for the one it missed.
+        Ok(notes.iter().any(|(_, here, _)| !here)
+            || !over.is_empty() && !drive.settle(&over, false))
+    });
+    if !suspect.unwrap_or(true) {
+        return None;
+    }
+    note_left(dir);
     Some(drive_of(dir))
+}
+
+/// Runs `erase` on `path`, whose question told of [`drives_cut_off`]. Its Yes says that the drive
+/// was in all along, so once an unfinished copy went, no earlier job leaves it suspect.
+pub(crate) fn erase_warned<T>(path: &Path, erase: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    let drive = path.parent().filter(|_| holds_cut_off(path)).and_then(Unjournalled::of);
+    let erased = erase()?;
+    if let Some(Ok(drive)) = drive {
+        let notes = drive.notes().unwrap_or_default().into_iter();
+        notes
+            .filter(|(_, here, runs)| !(*here && *runs))
+            .for_each(|n| _ = std::fs::remove_file(n.0));
+    }
+    Ok(erased)
 }
 
 /// The name of the drive that holds `path`.
@@ -239,17 +408,6 @@ fn half(name: &OsStr) -> bool {
         })
 }
 
-/// `from` on a drive without a journal is at `to` now, with the parts in it.
-pub(super) fn moved(from: &Path, to: &Path) {
-    let mut stayed = lock(&STAYED);
-    // `join` of the empty rest of a part that moved itself would end in a slash.
-    let went = |path: PathBuf| match path.strip_prefix(from) {
-        Ok(rest) => to.iter().chain(rest).collect(),
-        Err(_) => path,
-    };
-    *stayed = std::mem::take(&mut *stayed).into_iter().map(went).collect();
-}
-
 /// Has [`settle_left`] name the part `path`, from before its drive was unplugged.
 fn name_left(path: PathBuf) {
     LEFT.with_borrow_mut(|left| {
@@ -266,12 +424,12 @@ pub(crate) fn collect_left() {
     LEFT.set(Some(Vec::new()));
 }
 
-/// Has [`settle_left`] name the parts of this process that folder `dir` holds, as its drive is back
-/// from a pull: one renamed just before can still have its old name on the disk.
+/// Has [`settle_left`] name the parts in `dir` from before its drive was unplugged. The disk can
+/// still have the old name of one renamed just before.
 pub(crate) fn note_left(dir: &Path) {
-    let own = own_start().map(|start| (std::process::id(), start));
-    let names = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name());
-    names.filter(|n| own.is_some() && owner(n) == own).for_each(|n| name_left(dir.join(n)));
+    let Some((here, dir)) = mounted(dir).zip(std::fs::canonicalize(dir).ok()) else { return };
+    let paths = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+    paths.filter(|path| cut_off(path, &here)).for_each(name_left);
 }
 
 /// Removes the file `path` that this thread's job made under the mount `was` ([`mounted`]). Once
@@ -338,20 +496,18 @@ impl Part {
         let at = super::erase::parent_and_name(&path).ok();
         let at = at.map(|(dir, name)| (Arc::new(dir), name));
         let folder = path.parent().unwrap_or(Path::new("."));
-        // A merge's folder is a descriptor's path.
-        let real = folder.starts_with("/proc/self/fd").then(|| std::fs::read_link(folder).ok());
-        let real = real.flatten().unwrap_or_else(|| folder.to_path_buf());
+        let real = super::at::led_to(folder);
         let mount = mounted(folder);
         // Nothing made on a drive that is out gets to it, and `real` may lead nowhere.
         let out = mount.is_some() && out_since(&real, mount.as_deref());
         Part {
             shown: real.join(path.file_name().unwrap_or_default()),
-            mount: mount.filter(|_| !out),
             path,
             at: at.filter(|_| !out),
             id: Cell::new(None),
             held: Cell::new(None),
             record,
+            mount: mount.filter(|_| !out),
             staged: Cell::new(None),
         }
     }
@@ -512,9 +668,6 @@ impl Part {
     /// Leaves the entry to a later put: its record stays past this process, and on a gvfs share the
     /// part too, in [`KEPT`].
     fn keep(mut self) {
-        if self.mount.is_some() {
-            lock(&STAYED).insert(self.shown.clone());
-        }
         let share = |dir: &std::fs::File| super::fileio::on_gvfs(dir);
         if self.at.as_ref().is_some_and(|(dir, _)| share(dir)) {
             let mut kept = lock(&KEPT);
@@ -607,12 +760,20 @@ impl Drop for Part {
     }
 }
 
+fn no_records() -> io::Error {
+    io::Error::other("there is no state folder")
+}
+
+/// Makes the folder [`records`].
+fn make_records() -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = records().ok_or_else(no_records)?;
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
+}
+
 /// Makes the empty record `record`. False when it is there: another part's, never taken over.
 fn new_record(record: &Path) -> std::io::Result<bool> {
-    use std::os::unix::fs::DirBuilderExt;
-    if let Some(dir) = record.parent() {
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
-    }
+    make_records()?;
     let made = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(record);
     match made {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
@@ -801,8 +962,12 @@ pub(crate) fn own() -> OsString {
 /// bin (`.reprise-1-2.3.part`) too.
 fn owner(name: &OsStr) -> Option<(u32, u64)> {
     let stem = name.to_str()?.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
-    let stem = stem.split([' ', '.']).next()?;
-    let (pid, start) = stem.split_once('-')?;
+    numbers(stem.split([' ', '.']).next()?)
+}
+
+/// The pid and start time in `<pid>-<start>`.
+fn numbers(by: &str) -> Option<(u32, u64)> {
+    let (pid, start) = by.split_once('-')?;
     Some((pid.parse().ok()?, start.parse().ok()?))
 }
 
@@ -885,14 +1050,15 @@ pub(super) fn sweep(dir: &Path) {
             continue;
         };
         let path = entry.path();
-        if let (Some(folder), Some(here)) = (&folder, &here) {
-            let part = folder.join(entry.file_name());
-            if cut_off(&part, here) {
-                lock(&STAYED).insert(part);
-            }
-        }
+        // The job of one that runs has its own note.
         if alive(pid, start) {
             continue;
+        }
+        if let (Some(folder), Some(here)) = (&folder, &here)
+            && cut_off(&folder.join(entry.file_name()), here)
+            && let Some(Ok(drive)) = Unjournalled::of(folder)
+        {
+            drive.distrust(&[]);
         }
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
             continue;
@@ -927,7 +1093,9 @@ pub(super) fn sweep(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::extract::{ArchiveEvent, ArchiveJob};
     use crate::ops::DropOp;
+    use crate::progress::{FLUSH_FAULT, FlushFault};
     use crate::trash::TempBin;
     use reprisebus::testbus::until;
     use reprisebus::testsession::TestDir as _;
@@ -1198,7 +1366,371 @@ mod tests {
         assert!(libc::WIFSIGNALED(status), "{step} {drive} {op:?} {bin}: never got there");
     }
 
-    /// The files in `src`, `dest` and the bin of `t`, and the text of each note.
+    #[test]
+    fn a_drive_stays_suspect_until_all_that_a_job_built_there_is_known_to_be_on_it() {
+        use crate::testfs::{job_notes as jobs, replug, sh};
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        sh("mount -t tmpfs none /mnt; touch /mnt/null /mnt/with; mkdir -p /mnt/disk/by-uuid; \
+            mount --bind /dev/null /mnt/null; ln -s ../../with /mnt/disk/by-uuid/11AA-22BB; \
+            mount --move /mnt /dev");
+        let stick = crate::testfs::stick_from("/dev/with");
+        // As on a stick, the new file of a save has a name from the start.
+        crate::flock::tests::on_share(&stick, crate::flock::tests::Share::Numbered);
+        let t = tempfile::tempdir().unwrap();
+        t.file("Letters/a.txt", "a");
+        // What the task cannot copy, and tells.
+        let _socket = std::os::unix::net::UnixListener::bind(t.path().join("Letters/b")).unwrap();
+        let link = t.path().join("Videos");
+        std::os::unix::fs::symlink(&stick, &link).unwrap();
+        let fat = libc::MSDOS_SUPER_MAGIC as u64;
+        let go = AtomicBool::new(false);
+        let land = |dir: &Path| {
+            let make = |part: &Part| fs::write(part, "half");
+            let _ = fs::remove_file(dir.join("a.txt"));
+            super::super::land_part(&dir.join("a.txt"), make, |_| Ok(()), &go).unwrap();
+        };
+        let killed = || {
+            land(&stick);
+            end_builds();
+            killed_job(&stick);
+        };
+        let failed = |how: &dyn Fn()| {
+            let make = |part: &Part| {
+                fs::write(part, "half")?;
+                how();
+                Err(io::Error::other("a bad stick"))
+            };
+            super::super::land_part(&stick.join("a.txt"), make, |_| Ok(()), &go).unwrap_err();
+        };
+        let saved = |how: &dyn Fn(), goes: bool| {
+            let fill = |_: &fs::File| {
+                how();
+                if goes { Ok(()) } else { Err(io::Error::other("no drive")) }
+            };
+            let save = super::super::write_document_with(&stick.join("doc.txt"), None, fill);
+            assert_eq!(save.is_ok(), goes);
+        };
+        let task = |how: &dyn Fn()| {
+            let into = fs::File::open(&stick).unwrap();
+            let (from, name) = (t.path().join("Letters"), OsStr::new("Letters"));
+            let _ = super::super::copy_newer(&from, (&into, &stick), name, &mut |_, _| how());
+            assert!(BUILDS.take().is_empty());
+        };
+        let unfinished = || {
+            let part = stick.file(".reprise-1-1.part", "half");
+            let asked = crate::ops::Marked::at(&part);
+            crate::ops::erase_asked(&part, asked, None).unwrap();
+        };
+        let ended = |job: &dyn Fn()| {
+            job();
+            assert!(jobs().is_empty());
+        };
+        let rows: [(&str, &(dyn Fn() + Sync), bool); 33] = [
+            ("done", &|| land(&stick), false),
+            ("an error", &|| failed(&|| {}), false),
+            ("Cancel", &|| failed(&|| go.store(true, Ordering::Relaxed)), false),
+            ("Cancel once it was pulled", &|| failed(&|| replug()), true),
+            (
+                "a failed flush",
+                &|| crate::testfs::unflushable(fat, || (land(&stick), end_builds()).1),
+                true,
+            ),
+            (
+                "a failed flush before the next item",
+                &|| {
+                    land(&stick);
+                    FLUSH_FAULT.set(Some(FlushFault::After(0)));
+                    let dir = fs::File::open(&stick).unwrap();
+                    crate::progress::sync_file(&dir).unwrap_err();
+                    assert!(cut_off_on(&stick).is_some(), "of the same job");
+                },
+                true,
+            ),
+            (
+                "a failed flush in the background",
+                &|| {
+                    land(&stick);
+                    let m = Arc::<crate::progress::Meter>::default();
+                    let file = fs::File::create(stick.join("b"));
+                    FLUSH_FAULT.set(Some(FlushFault::After(0)));
+                    m.wrote_file(&file.unwrap(), 8 << 20, false);
+                    FLUSH_FAULT.set(None);
+                    crate::progress::metered(&m, end_builds);
+                },
+                true,
+            ),
+            ("a pull before the flush", &|| (land(&stick), replug()).1, true),
+            ("pulled through a link", &|| (land(&link), replug()).1, true),
+            (
+                "read-only after an error",
+                &|| {
+                    land(&stick);
+                    sh(&format!("mount -o remount,bind,ro {}", stick.display()));
+                    end_builds();
+                    sh(&format!("mount -o remount,bind,rw {}", stick.display()));
+                },
+                true,
+            ),
+            (
+                "read-only from the start",
+                &|| {
+                    sh(&format!("mount -o remount,bind,ro {}", stick.display()));
+                    let make = |part: &Part| fs::write(part, "half");
+                    let to = stick.join("a.txt");
+                    super::super::land_part(&to, make, |_| Ok(()), &go).unwrap_err();
+                    end_builds();
+                    sh(&format!("mount -o remount,bind,rw {}", stick.display()));
+                },
+                false,
+            ),
+            (
+                "a stage for later",
+                &|| {
+                    ended(&|| {
+                        drop(super::super::make_stage(&crate::ops::Target::of(&stick)).unwrap())
+                    })
+                },
+                false,
+            ),
+            (
+                "a new folder for photos",
+                &|| {
+                    let photos = crate::ops::Target::of(&stick).open_for(Some("2026-12"));
+                    assert!(photos.unwrap().1.is_some());
+                    replug();
+                },
+                true,
+            ),
+            (
+                "100 folders",
+                &|| {
+                    (0..100).for_each(|n| land(&stick.folder(format!("{n}"))));
+                    let [note] = &jobs()[..] else { panic!("{:?}", jobs()) };
+                    // The UUID of an NTFS drive is 7 bytes longer than this one.
+                    let long = fs::read_link(note).unwrap().as_os_str().len() + 7;
+                    assert!(long < 60, "ext4 on a full disk takes no link of {long} bytes");
+                    replug();
+                },
+                true,
+            ),
+            ("killed", &killed, false),
+            ("killed, then pulled", &|| (killed(), replug()).1, true),
+            (
+                "killed, then a failed flush",
+                &|| {
+                    killed();
+                    crate::testfs::unflushable(fat, || assert!(cut_off_on(&stick).is_some()));
+                },
+                true,
+            ),
+            (
+                "beside a job that runs",
+                &|| {
+                    land(&stick);
+                    assert!(!crate::testfs::keeps_a_later_original(&stick, Some(fat)));
+                    assert_eq!(jobs().len(), 1);
+                    replug();
+                    assert!(crate::testfs::keeps_a_later_original(&stick, Some(fat)));
+                },
+                true,
+            ),
+            ("a save", &|| saved(&|| {}, true), false),
+            (
+                "a new name on ntfs-3g",
+                &|| {
+                    let doc = t.file("doc.txt", "a");
+                    let rename = || crate::trash::rename_free(&doc, &doc.with_extension("md"));
+                    ended(&|| crate::testfs::by_name(libc::ENOENT, rename).unwrap());
+                },
+                false,
+            ),
+            (
+                "a file from Bluetooth",
+                &|| {
+                    let (from, to) = (t.file("photo", "a"), stick.join("photo"));
+                    ended(&|| crate::trash::move_to_free(&from, &to).unwrap());
+                },
+                false,
+            ),
+            ("a save that fails", &|| saved(&|| {}, false), false),
+            ("a save that is pulled", &|| saved(&|| replug(), false), true),
+            ("a task", &|| task(&|| {}), false),
+            ("a task that is pulled", &|| task(&|| replug()), true),
+            (
+                "a task that is pulled after it replaced a file",
+                &|| {
+                    let old = stick.file("Letters/a.txt", "old");
+                    let old = fs::File::options().write(true).open(old).unwrap();
+                    old.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+                    task(&|| replug());
+                },
+                true,
+            ),
+            (
+                "formatted",
+                &|| {
+                    land(&stick);
+                    replug();
+                    end_builds();
+                    sh("mv /dev/disk/by-uuid/11AA-22BB /dev/disk/by-uuid/33CC-44DD");
+                },
+                false,
+            ),
+            (
+                "a drive without a UUID",
+                &|| {
+                    sh("rm /dev/disk/by-uuid/*");
+                    land(&stick);
+                    replug();
+                },
+                true,
+            ),
+            (
+                "another job's note is there",
+                &|| {
+                    land(&stick);
+                    replug();
+                    end_builds();
+                    land(&stick);
+                },
+                true,
+            ),
+            (
+                "Yes to another file",
+                &|| {
+                    land(&stick);
+                    replug();
+                    end_builds();
+                    let file = stick.join("a.txt");
+                    crate::ops::erase_asked(&file, crate::ops::Marked::at(&file), None).unwrap();
+                },
+                true,
+            ),
+            (
+                "Yes",
+                &|| {
+                    land(&stick);
+                    replug();
+                    end_builds();
+                    unfinished();
+                },
+                false,
+            ),
+            (
+                "Yes after a failed flush, then ejected",
+                &|| {
+                    land(&stick);
+                    FLUSH_FAULT.set(Some(FlushFault::After(0)));
+                    end_builds();
+                    unfinished();
+                    replug();
+                },
+                false,
+            ),
+            (
+                "Yes to Empty Recycle Bin",
+                &|| {
+                    land(&stick);
+                    replug();
+                    end_builds();
+                    let bin = stick.join(format!(".Trash-{}", super::super::fileio::euid()));
+                    bin.file("files/docs/.reprise-1-1.part", "half");
+                    sh(&format!("chmod 700 {}", bin.display()));
+                    assert_eq!(crate::trash::empty_in(&bin).unwrap(), 1);
+                },
+                false,
+            ),
+        ];
+        let suspect = |job: &(dyn Fn() + Sync)| {
+            sh("rm -rf /run/stick/* /run/stick/.[!.]*");
+            crate::testfs::forget_jobs();
+            go.store(false, Ordering::Relaxed);
+            let job = || {
+                crate::ops::FS_TYPE.set(Some(fat));
+                job();
+                crate::ops::FS_TYPE.set(Some(fat));
+                end_builds();
+            };
+            std::thread::scope(|s| s.spawn(job).join().unwrap());
+            crate::testfs::keeps_a_later_original(&stick, Some(fat))
+        };
+        for (row, job, stays) in rows {
+            assert_eq!(suspect(job), stays, "{row}");
+            assert_eq!(!jobs().is_empty(), stays || row == "formatted", "{row}");
+        }
+        let put = |op: DropOp| {
+            // Large enough to be flushed as it is written.
+            let new = t.file("new", vec![1; crate::progress::WINDOW as usize + 1]);
+            let items = vec![crate::jobs::PutItem::new(new, "new", op)];
+            let mut job = crate::jobs::PutJob::start(items, stick.clone(), || {});
+            until("the job settles", || job.settled());
+            job.poll();
+        };
+        let archive = |mut job: ArchiveJob| {
+            until("the archive", || matches!(job.poll().last(), Some(ArchiveEvent::Finished)));
+        };
+        let zip = || {
+            let (paths, zip) = (vec![t.path().join("Letters/a.txt")], stick.join("a.zip"));
+            archive(ArchiveJob::compress(crate::compress::Compress { paths, zip }, || {}));
+        };
+        let rename = || {
+            fs::copy(t.path().join("a.zip"), stick.join("a.zip")).unwrap();
+            let (zip, from) = (stick.join("a.zip"), "Letters/a.txt".into());
+            archive(ArchiveJob::rename_in_zip(zip, from, "b.txt".into(), || {}));
+        };
+        let extract = || {
+            let (src, to) = (t.path().join("a.tar"), Some(stick.clone()));
+            let items = vec![crate::extract::Archive { src, here: true, to }.target()];
+            archive(ArchiveJob::extract(items, Default::default(), || {}));
+        };
+        let at = t.path().display();
+        sh(&format!("cd {at}; for to in tar zip; do bsdtar -caf a.$to Letters/a.txt; done"));
+        // Each flush of a job fails in turn, and the one after it says Ok.
+        let save = || _ = super::super::write_document_with(&stick.join("a"), None, |_| Ok(()));
+        let stage = || drop(super::super::make_stage(&crate::ops::Target::of(&stick)));
+        let paste = || {
+            let (binned, into) = (t.file("binned", "a"), Some(crate::ops::Target::of(&stick)));
+            let fault = FLUSH_FAULT.replace(None);
+            let binned = crate::trash::trash_in(&t.path().join("Trash"), &binned).unwrap();
+            FLUSH_FAULT.set(fault);
+            let (files, record) = (binned.files.clone(), Some(binned));
+            let item = crate::removal::Removal::Restore { files, record, over: None, into };
+            let mut job = crate::removal::RemoveJob::start(vec![item], None, || {});
+            until("the item is back", || (job.poll(), job.is_finished()).1);
+        };
+        let entries = || {
+            let from = (t.path().join("a.tar"), Default::default());
+            let to = crate::archive::Scratch::beside(&crate::ops::Target::of(&stick)).unwrap();
+            let picked = vec!["Letters".into()];
+            archive(crate::archive::copy_job(from, picked, (to, None), None, || {}));
+        };
+        let kinds: [(&str, &(dyn Fn() + Sync), u32); 10] = [
+            ("a copy", &|| put(DropOp::Copy), 4),
+            ("a move", &|| put(DropOp::Move), 11),
+            ("a save", &save, 7),
+            ("a task", &|| task(&|| {}), 2),
+            ("a zip", &zip, 2),
+            ("a name in a zip", &rename, 8),
+            ("Extract Here", &extract, 2),
+            ("a stage", &stage, 1),
+            ("entries of an archive", &entries, 2),
+            ("a paste out of the bin", &paste, 7),
+        ];
+        for (row, job, flushes) in kinds {
+            for n in 0..=flushes {
+                let fails = || {
+                    FLUSH_FAULT.set(Some(FlushFault::After(n)));
+                    job();
+                    FLUSH_FAULT.set(None);
+                };
+                assert_eq!(suspect(&fails), n < flushes, "{row}, flush {n}");
+            }
+        }
+    }
+
+    /// The files in `src`, `dest` and the bin of `t`, and the text of each [`Outgoing`] note.
     fn left_in(t: &Path) -> Vec<String> {
         let list = |d: PathBuf| fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path());
         let files = ["src", "dest", "Trash/files"].into_iter().flat_map(|d| list(t.join(d)));
@@ -1213,7 +1745,8 @@ mod tests {
                 Some(format!("{bin}{}: {text}", at.display()))
             })
             .collect();
-        let notes = list(records().unwrap()).filter_map(|note| fs::read_link(note).ok());
+        let notes = list(records().unwrap()).filter(|n| n.extension().is_some_and(|e| e == OLD));
+        let notes = notes.filter_map(|note| fs::read_link(note).ok());
         out.extend(notes.map(|says| says.display().to_string()));
         out.sort();
         out

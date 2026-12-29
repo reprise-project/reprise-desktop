@@ -285,6 +285,7 @@ fn zip(
     m.set_phase(Phase::Copying);
     clear_left(folder);
     let mount = ops::mounted(folder);
+    ops::builds_in(folder);
     let (file, tmp) = ops::create_temp_ending(&c.zip, None, TEMP_SUFFIX).map_err(io_err)?;
     let undo = |e: Failure| {
         ops::remove_made(&tmp, mount.as_deref());
@@ -977,36 +978,66 @@ pub(crate) mod tests {
         if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
-        let stick = crate::testfs::stick();
+        // A /dev with a drive that has a UUID.
+        crate::testfs::sh(
+            "mount -t tmpfs none /mnt; touch /mnt/null /mnt/with; \
+             mount --bind /dev/null /mnt/null; mkdir -p /mnt/disk/by-uuid; \
+             ln -s ../../with /mnt/disk/by-uuid/11AA-22BB; mount --move /mnt /dev",
+        );
         let t = tempfile::tempdir().unwrap();
-        let c = Compress { paths: vec![t.file("a.txt", "a")], zip: stick.join("a.zip") };
         let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
-        for (fs, replug) in [(fat, true), (fat, false), (None, true)] {
-            crate::testfs::sh("rm -rf /run/stick/.a*");
+        for (device, fs, replug, lands) in [
+            ("none", fat, true, false),
+            ("/dev/with", fat, true, false),
+            ("none", fat, false, false),
+            ("none", None, true, false),
+            ("none", fat, true, true),
+            ("none", fat, false, true),
+        ] {
+            let row = format!("{device} {fs:?} {replug} {lands}");
+            crate::testfs::forget_jobs();
+            let stick = crate::testfs::stick_from(device);
+            let c = Compress { paths: vec![t.file("a.txt", "a")], zip: stick.join("a.zip") };
             let (at, plug) = (stick.display(), crate::testfs::PLUG_IN);
-            let then = if replug { format!("umount -l {at}; {plug}") } else { String::new() };
-            let (_bin, path) =
-                fake_bsdtar(&format!("{TARGET}\necho half > \"$f\"\n{then}\nexit 1"));
-            let c = c.clone();
-            ops::FS_TYPE.set(fs);
-            let body = move |m: &Meter, send: &dyn Fn(ArchiveEvent) -> bool| {
-                run(&c, m, Some(&path), send);
+            let then = match (lands, replug) {
+                (true, _) => "printf 'PK\\005\\006%018d' 0 | tr 0 '\\000' > \"$f\"; exit 0".into(),
+                (_, true) => format!("umount -l {at}; {plug}"),
+                (_, false) => String::new(),
             };
-            let mut job = ArchiveJob::on_thread("compress", Arc::default(), || {}, body);
+            let script = "echo half > \"$f\"\necho \"$f\" > /run/half\n";
+            let (_bin, path) = fake_bsdtar(&format!("{TARGET}\n{script}{then}\nexit 1"));
+            ops::FS_TYPE.set(fs);
+            let body = {
+                let c = c.clone();
+                move |m: &Meter, send: &dyn Fn(ArchiveEvent) -> bool| run(&c, m, Some(&path), send)
+            };
+            // The disk can still have the first name of a zip that landed before the pull.
+            let half = || PathBuf::from(std::fs::read_to_string("/run/half").unwrap().trim_end());
+            let wake = move || {
+                if lands && c.zip.exists() && !half().exists() {
+                    std::fs::write(half(), "half").unwrap();
+                    if replug {
+                        crate::testfs::replug();
+                    }
+                }
+            };
+            let mut job = ArchiveJob::on_thread("compress", Arc::default(), wake, body);
             ops::FS_TYPE.set(None);
             let mut got = Vec::new();
             until("the job ends", || {
                 got.extend(job.poll());
                 matches!(got.last(), Some(ArchiveEvent::Finished))
             });
-            assert!(matches!(got[0], ArchiveEvent::Failed { .. }), "{got:?}");
+            assert_eq!(matches!(got[0], ArchiveEvent::Failed { .. }), !lands, "{row}: {got:?}");
             let named = got.into_iter().find_map(|ev| match ev {
                 ArchiveEvent::Unfinished { paths } => Some(paths),
                 _ => None,
             });
-            let left: Vec<_> = names_in(&stick).iter().map(|name| stick.join(name)).collect();
-            assert_eq!(left.is_empty(), fs.is_none() || !replug, "{fs:?} {replug}");
-            assert_eq!(named.unwrap_or_default(), left, "{fs:?} {replug}");
+            let out = fs.is_some() && replug;
+            assert_eq!(crate::testfs::job_notes().is_empty(), !out, "{row}");
+            assert_eq!(half().exists(), out || lands, "{row}");
+            assert_eq!(named, (out && !lands).then(|| vec![half()]), "{row}");
+            assert_eq!(crate::testfs::keeps_a_later_original(&stick, fs), out, "{row}");
         }
     }
 

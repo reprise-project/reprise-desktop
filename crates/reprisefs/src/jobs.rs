@@ -181,7 +181,7 @@ pub(crate) fn open_for_flush(dir: &Path) -> std::io::Result<std::fs::File> {
     let Ok(dev) = std::fs::metadata(dir).map(|m| m.dev()) else {
         return Err(e);
     };
-    (dir.ancestors().skip(1))
+    (ops::at::led_to(dir).ancestors().skip(1))
         .take_while(|a| std::fs::metadata(a).is_ok_and(|m| m.dev() == dev))
         .find_map(|a| std::fs::File::open(a).ok())
         .ok_or(e)
@@ -348,6 +348,10 @@ impl PutJob {
                 let paths = progress::metered(&m, || ops::settle_left(stop));
                 if !paths.is_empty() {
                     let _ = tx.send(PutEvent::Unfinished { paths });
+                }
+                // A Cancel does not wait for the drive. Else the program can end with the event.
+                if !m.cancelled() {
+                    progress::metered(&m, ops::end_builds);
                 }
                 if !ended.swap(true, Ordering::AcqRel) {
                     let _ = tx.send(PutEvent::Finished);
@@ -624,6 +628,7 @@ impl PutJob {
                 let _ = tx.send(PutEvent::Unflushed { error });
             }
             finish();
+            progress::metered(&m, ops::end_builds);
         });
         PutJob { events, meter, finished: false, settled, filled }
     }
@@ -1195,12 +1200,12 @@ mod tests {
             let row = format!("{op:?} {fs:?} {replug} {answer:?}");
             let (out, moves) = (fs.is_some() && replug, op == DropOp::Move);
             crate::testfs::sh("rm -rf /run/stick/* /run/stick/.reprise*");
+            crate::testfs::forget_jobs();
             let t = tempfile::tempdir().unwrap();
             let home = t.folder("home");
-            for file in ["first", "folder/file", "over"] {
+            for file in ["first", "folder/file", "over", "merged/new", "merged/newer"] {
                 home.file(file, "new");
             }
-            home.folder("merged");
             stick.file("over", "old");
             stick.folder("merged");
             let put = |name: &str| PutItem {
@@ -1266,7 +1271,7 @@ mod tests {
             assert_eq!(unsure, named(out && !moves, stick.join("first")), "{row}");
             assert_eq!(parts, named(out, part), "{row}");
             let replaced = out && answer == retry;
-            assert_eq!(kept, if replaced && moves { 3 } else { 0 }, "{row}");
+            assert_eq!(kept, if replaced && moves { 5 } else { 0 }, "{row}");
             assert_eq!(beside, u32::from(replaced), "{row}");
             let mut landed = match answer == retry {
                 true => all.to_vec(),
@@ -1274,8 +1279,10 @@ mod tests {
             };
             landed.extend(replaced.then_some("over (2)"));
             assert_eq!(there(&stick), landed, "{row}");
+            assert_eq!(crate::testfs::job_notes().is_empty(), !out, "{row}");
             until("the job settles", || job.settled());
             assert_eq!(job.filled().is_none(), out, "{row}");
+            assert_eq!(crate::testfs::keeps_a_later_original(&stick, fs), out, "{row}");
         }
     }
 
@@ -1284,7 +1291,8 @@ mod tests {
         if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
-        let (t, stick) = (tempfile::tempdir().unwrap(), crate::testfs::stick());
+        // It has no UUID.
+        let (t, stick) = (tempfile::tempdir().unwrap(), crate::testfs::stick_from("/dev/gone"));
         let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
         let big = t.file("big", "x".repeat(3 << 20));
         let halfway = || {
@@ -1303,12 +1311,15 @@ mod tests {
                 assert!(put.join().unwrap());
             }
         };
+        // The note of another drive.
+        let notes = reprisexdg::state_home().unwrap().folder("reprise/parts");
+        std::os::unix::fs::symlink("-/-/GONE", notes.join("other.job")).unwrap();
         let cancel = halfway();
         // Back as another device, which still has what the job removes on the one that is out.
         let back = format!("umount -l {0}; mount --bind /run/new {0}", stick.display());
-        crate::testfs::sh("mkdir /run/new; mount -t tmpfs none /run/new");
+        crate::testfs::sh("mkdir /run/new; mount -t tmpfs /dev/gone /run/new");
         crate::testfs::sh(&format!("cp -a /run/stick/. /run/new; {back}"));
-        cancel();
+        let mut cancel = Some(cancel);
         ops::FS_TYPE.set(fat);
         let half = stick.join(ops::own_part());
         assert!(half.exists());
@@ -1341,20 +1352,23 @@ mod tests {
             assert!(!path.exists());
             mode
         };
-        let binned = bin.join("files").join(theirs.strip_prefix(&stick).unwrap());
         let merged = stick.join("other").join(theirs.strip_prefix(&stick).unwrap());
-        for (name, dir, met) in [
-            ("a", "docs", Some(&half)),
-            ("b", "", Some(&half)),
-            ("c", "", None),
-            ("d", "docs", Some(&theirs)),
-            ("e", "", Some(&binned)),
-            ("back", "", Some(&theirs)),
-            ("merged", "", Some(&merged)),
-            ("f", "", None),
+        let beside = stick.with_file_name("STICK1");
+        for (name, dir, keeps, met) in [
+            ("a", "docs", true, None),
+            ("b", "", true, Some(&half)),
+            ("c", "", false, None),
+            ("d", "docs", true, Some(&theirs)),
+            ("e", "", true, None),
+            ("back", "docs", true, Some(&theirs)),
+            ("merged", "", true, None),
+            ("beside", "", true, None),
+            ("f", "", false, None),
         ] {
             let mut other = None;
             match name {
+                // The box of the first move was up until here.
+                "b" => cancel.take().unwrap()(),
                 "c" => {
                     assert!(bins.trash(&half, None).is_err());
                     let mode = delete(&half);
@@ -1367,6 +1381,20 @@ mod tests {
                 "d" => {
                     std::fs::write(&theirs, "half").unwrap();
                     crate::testfs::sh(&back);
+                    // An Undo of a move off the stick, the first to meet it.
+                    let undo = |name: &str| {
+                        let to = t.file(name, "new");
+                        let id = crate::undo::item_id(&to);
+                        let from = stick.join("docs").join(name);
+                        let step =
+                            Undoable::Move { from, to, listed: false, id, left: None, link: None };
+                        Removal::Undo(Box::new(crate::undo::Step::alone(step)))
+                    };
+                    let (_, text) = remove(vec![undo("x"), undo("y")]).unmerged_box(None).unwrap();
+                    assert!(["x", "y"].iter().all(|kept| t.path().join(kept).exists()));
+                    assert_eq!(crate::testfs::job_notes().len(), 2, "the Undo is over");
+                    let named = text.whole.matches(theirs.to_str().unwrap()).count();
+                    assert_eq!(named, 1, "{}", text.whole);
                 }
                 "e" => assert!(!delete(&stick.join("docs")).erases()),
                 "back" => {
@@ -1383,37 +1411,40 @@ mod tests {
                     let got = run(PutJob::start(items, stick.join("other"), wake), woke);
                     assert!(merged.exists() && !theirs.exists(), "{got:?}");
                 }
-                "f" => assert!(delete(&merged).erases()),
+                "beside" => {
+                    let (from, to) = (stick.display(), beside.display());
+                    crate::testfs::sh(&format!("umount -l {from}; mkdir {to}"));
+                    crate::testfs::sh(&format!("mount --bind /run/new {to}"));
+                }
+                "f" => {
+                    crate::testfs::sh(&format!("mount --bind /run/new {}", stick.display()));
+                    assert!(delete(&merged).erases());
+                    assert_eq!(crate::testfs::job_notes(), [notes.join("other.job")]);
+                }
                 _ => {}
             }
-            let src = t.file(name, "new");
-            let dir = stick.folder(dir);
+            let srcs = [t.file(name, "new"), t.file(format!("{name}2"), "new")];
+            let on = if name == "beside" { &beside } else { &stick };
+            let dir = on.folder(dir);
             let (wake, woke) = waker();
-            let items = vec![item(src.clone(), DropOp::Move)];
+            let items = srcs.each_ref().map(|src| item(src.clone(), DropOp::Move)).into();
             let got = run(PutJob::start(items, dir.clone(), wake), woke);
             assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"new", "{name}: {got:?}");
-            assert_eq!(src.exists(), met.is_some(), "{name}: {got:?}");
-            let named = got.iter().find_map(|ev| match ev {
-                PutEvent::Unfinished { paths } => Some(paths.clone()),
-                _ => None,
-            });
-            assert_eq!(named, met.map(|half| vec![half.clone()]), "{name}");
-            other.into_iter().for_each(|cancel| cancel());
-            if name != "d" {
-                continue;
+            assert_eq!(srcs.each_ref().map(|src| src.exists()), [keeps; 2], "{name}: {got:?}");
+            let (mut named, mut whys) = (None, vec![]);
+            for ev in &got {
+                match ev {
+                    PutEvent::Unfinished { paths } => named = Some(paths.clone()),
+                    PutEvent::Landed { left, .. } => {
+                        whys.extend(left.named.iter().map(|l| l.why.clone()))
+                    }
+                    _ => {}
+                }
             }
-            // An Undo of a move off the stick.
-            let undo = |name: &str| {
-                let to = t.file(name, "new");
-                let id = crate::undo::item_id(&to);
-                let from = stick.join(name);
-                let step = Undoable::Move { from, to, listed: false, id, left: None, link: None };
-                Removal::Undo(Box::new(crate::undo::Step::alone(step)))
-            };
-            let (_, text) = remove(vec![undo("x"), undo("y")]).unmerged_box(None).unwrap();
-            assert!(["x", "y"].iter().all(|kept| t.path().join(kept).exists()));
-            let named = text.whole.matches(theirs.to_str().unwrap()).count();
-            assert_eq!(named, 1, "{}", text.whole);
+            assert_eq!(named, met.map(|half| vec![half.clone()]), "{name}");
+            let why = ops::Why::Unplugged(crate::trash::drive_name(on));
+            assert_eq!(whys, vec![why; if keeps { 2 } else { 0 }], "{name}");
+            other.into_iter().for_each(|cancel| cancel());
         }
         ops::FS_TYPE.set(None);
     }
@@ -2727,18 +2758,49 @@ mod tests {
     }
 
     #[test]
+    fn the_flush_after_the_last_item_of_a_job_has_the_time_of_a_flush() {
+        ONTO_A_DRIVE.set(Some(false));
+        let release: &'static std::sync::Barrier = Box::leak(Box::new(std::sync::Barrier::new(2)));
+        progress::FLUSH_FAULT.set(Some(progress::FlushFault::Hang(release)));
+        let hangs = |meter: &Meter| {
+            until("a flush", || meter.stirring().1 == progress::Rest::Flushing);
+            release.wait();
+        };
+        let (t, far) = (tempfile::tempdir().unwrap(), tempfile::tempdir_in("/dev/shm").unwrap());
+        let (a, b, stick) = (t.file("a", "a"), far.file("b", "b"), t.folder("stick"));
+        let binned = crate::trash::trash_in(&far.path().join("Trash"), &b).unwrap();
+        ops::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+        let mut put = PutJob::start(vec![item(a, DropOp::Copy)], stick.clone(), || {});
+        until("the copy lands", || !put.poll().is_empty());
+        hangs(put.meter());
+        let back = Removal::Restore {
+            files: binned.files.clone(),
+            record: Some(binned),
+            over: None,
+            into: Some(ops::Target::of(&stick)),
+        };
+        let mut restore = RemoveJob::start(vec![back], None, || {});
+        until("the item is back", || !restore.poll().is_empty());
+        hangs(restore.meter());
+    }
+
+    #[test]
     fn a_drive_folder_that_cannot_be_read_is_flushed_through_the_folder_above() {
         ONTO_A_DRIVE.set(Some(true));
         let t = tempfile::tempdir().unwrap();
         let dest = t.folder("dest");
         t.file("a", "a");
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o300)).unwrap();
-        let got = put(vec![item(t.path().join("a"), DropOp::Copy)], dest.clone());
+        let copy = || put(vec![item(t.path().join("a"), DropOp::Copy)], dest.clone());
+        let got = copy();
+        let fat = libc::MSDOS_SUPER_MAGIC as u64;
+        crate::testfs::unflushable(fat, copy);
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(
             matches!(got.as_slice(), [PutEvent::Landed { index: 0, .. }, PutEvent::Finished]),
             "the item lands and the flush passes: {got:?}"
         );
+        assert!(crate::testfs::keeps_a_later_original(&dest, Some(fat)), "the job was noted");
     }
 
     #[test]

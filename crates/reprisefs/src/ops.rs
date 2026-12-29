@@ -60,12 +60,13 @@ pub use mounts::{
     Drive, file_system_of, is_mount_point, mount_points, mount_root, refuse_holding_mount,
     refuse_mount_point,
 };
-#[cfg(test)]
-pub(crate) use parts::own as own_part;
 pub(crate) use parts::{
-    Dest, Part, collect_left, cut_off_stays, drives_cut_off, finish_replaced, made_at_once,
-    may_be_cut_off, note_left, refuse_cut_off, remove_made, settle_left,
+    Dest, Part, builds_in, collect_left, cut_off_on, cut_off_stays, drives_cut_off, end_builds,
+    erase_warned, finish_replaced, made_at_once, may_be_cut_off, note_left, refuse_cut_off,
+    remove_made, settle_left,
 };
+#[cfg(test)]
+pub(crate) use parts::{killed_job, own as own_part};
 pub(crate) use program::{close_written, full_in, is_full, read_back, sync_written, written};
 pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;

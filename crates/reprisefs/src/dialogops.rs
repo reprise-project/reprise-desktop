@@ -421,7 +421,7 @@ mod tests {
             for path in [&half, &docs, &first.files] {
                 let mode = mode_in(Some(&bins), std::slice::from_ref(path), false);
                 assert!(mode.ask && mode.risks(), "{mode:?}");
-                assert!(mode.lead("Sure?".into()).ends_with("with a disk program. Sure?"));
+                assert!(mode.lead("Sure?".into()).contains("with a disk program."));
             }
             bins.policy.global.max_percent = 1;
             let cap = bins.policy.global.cap(bincap::drive_size(&bins.home));
@@ -429,10 +429,10 @@ mod tests {
             let asker =
                 measure_in(Some(&bins), vec![docs.clone()], vec![bincap::Plan::Trash(None)]);
             assert!(matches!(asker.step(), bincap::TooBigStep::Ask(..)));
-            assert!(asker.text(&docs).contains("with a disk program. 'docs' is too big"));
+            assert!(asker.text(&docs).contains("answer Yes. 'docs' is too big"));
             trash::erase_with_record(&docs, crate::ops::Marked::at(&docs), None).unwrap();
             let counted = bins.counted();
-            assert!(counted.lead("Sure?".into(), true).ends_with("with a disk program. Sure?"));
+            assert!(counted.lead("Sure?".into(), true).ends_with("answer Yes. Sure?"));
             assert_eq!(counted.erase().unwrap(), 2);
             crate::ops::FS_TYPE.set(None);
             assert!(!docs.exists());
