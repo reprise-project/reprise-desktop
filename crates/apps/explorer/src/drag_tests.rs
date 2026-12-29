@@ -535,16 +535,9 @@ fn our_right_drag_asks_with_the_plain_op_first() {
     drop_at(&mut ex, &mut ctx, onto, paths.clone(), DragAction::Ask);
 
     assert!(ex.popup.is_some());
-    assert_eq!(
-        ex.pending_drop,
-        Some(PendingDrop {
-            paths,
-            links: Vec::new(),
-            dir: dir.path().join("Box"),
-            target: Some(reprisefs::ops::Target::of(&dir.path().join("Box"))),
-            source: Actions::ALL,
-        })
-    );
+    let asked = ex.pending_drop.as_ref().expect("the drop menu asks");
+    assert_eq!((&asked.paths, asked.source), (&paths, Actions::ALL));
+    assert_eq!(asked.dir, dir.path().join("Box"));
     assert!(dir.path().join("a.txt").is_file());
 
     let r = ex.run(Command::Drop(DropOp::Copy), &mut ctx);

@@ -3,6 +3,7 @@
 //! between two, and to or from any other program take the same path.
 
 use crate::commands::Command;
+use crate::fileops::AtClick;
 use crate::place::Place;
 use crate::window::Popup;
 use crate::{BTN_LEFT, DRAG_SLOP, Explorer};
@@ -13,7 +14,7 @@ use repriseapp::{
 use repriseapp::{Reply, fielddrop};
 use reprisefs::deadline::Gate;
 use reprisefs::extract::ArchiveEvent;
-use reprisefs::ops::{DropOp, Target as PutInto};
+use reprisefs::ops::DropOp;
 use reprisefs::undo::{ItemId, Undoable, item_id};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::breadcrumb;
@@ -87,8 +88,8 @@ pub struct Landed {
 }
 
 pub enum LandedOn {
-    /// With where it led then, as the data can take long to come; None for a slow drive.
-    Folder(PathBuf, Option<PutInto>),
+    /// With where it led then, as the data can take long to come.
+    Folder(PathBuf, AtClick),
     /// The address field, at this byte of its text.
     Address(usize),
     /// The Recycle Bin, which takes the files as Delete sends them.
@@ -126,12 +127,11 @@ pub(crate) enum Rest {
     Node(crate::foldertree::NodeRef),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingDrop {
     pub paths: Vec<PathBuf>,
     pub links: Vec<Uri>,
     pub dir: PathBuf,
-    pub target: Option<PutInto>,
+    pub target: AtClick,
     pub source: Actions,
 }
 
@@ -754,7 +754,7 @@ impl Explorer {
         }
         let item = self.items.get(i);
         self.menu_paste = item.and_then(|it| match it.shortcut.as_deref() {
-            _ if it.is_dir => Some(PasteTo::Folder(it.path.clone())),
+            _ if it.is_dir => Some(PasteTo::Folder(it.path.clone(), None)),
             _ if self.takes_into_zip(it) => Some(PasteTo::Zip(it.path.clone())),
             Some(reprisefs::apps::Shortcut::App(app)) => {
                 Some(PasteTo::App { app: Box::new(app.clone()), launcher: it.path.clone() })
@@ -762,7 +762,7 @@ impl Explorer {
             _ => None,
         });
         let kind = match (&self.menu_paste, item.and_then(|it| it.program)) {
-            (Some(PasteTo::Folder(_)), _) => ItemKind::Folder,
+            (Some(PasteTo::Folder(..)), _) => ItemKind::Folder,
             (Some(PasteTo::App { app, .. }), _) => {
                 ItemKind::Launcher { takes_files: app.opens_files() }
             }
@@ -925,8 +925,7 @@ impl Explorer {
             return Some(LandedOn::App { path, app: Box::new(app.clone()) });
         }
         let dir = self.target_dir(&over)?;
-        let at = dir.clone();
-        let target = self.read_job(ctx, move || PutInto::of(&at)).ok();
+        let target = self.at_click(&dir, ctx);
         Some(LandedOn::Folder(dir, target))
     }
 
@@ -1227,7 +1226,7 @@ impl Explorer {
         &mut self,
         paths: Vec<PathBuf>,
         links: Vec<Uri>,
-        (dir, target): (&Path, Option<PutInto>),
+        (dir, target): (&Path, AtClick),
         op: DropOp,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -1243,7 +1242,7 @@ impl Explorer {
         if op == DropOp::Move {
             self.dragged = paths.clone();
         }
-        let put = self.drop_into(&paths, (dir, target), op, ctx);
+        let put = self.drop_into(&paths, (dir, Some(target)), op, ctx);
         Reply { redraw: reply.redraw || put.redraw, ..put }
     }
 
@@ -1335,13 +1334,15 @@ impl Explorer {
     pub(crate) fn drop_into(
         &mut self,
         paths: &[PathBuf],
-        (dir, target): (&Path, Option<PutInto>),
+        (dir, target): (&Path, Option<AtClick>),
         op: DropOp,
         ctx: &mut Ctx,
     ) -> Reply {
         if !paths.is_empty() && crate::fileops::all_bin_entries(paths) {
             return match op {
-                DropOp::Move => self.put_paths(op, paths, dir, ctx),
+                DropOp::Move => {
+                    self.paste_from_bin(paths.to_vec(), (dir.to_path_buf(), target), None, ctx)
+                }
                 DropOp::Copy | DropOp::Shortcut => Reply::none(),
             };
         }

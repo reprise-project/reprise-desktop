@@ -51,7 +51,7 @@ fn paste(ex: &mut Explorer, ctx: &mut Ctx) -> Option<Held> {
 
 fn paste_picture(ex: &mut Explorer, ctx: &mut Ctx) -> Option<Held> {
     use reprisefs::stillfile::{Pixels, PngLevel, Still, encode};
-    ex.begin_paste(false);
+    ex.begin_paste(false, ctx);
     let png = encode(Pixels::Rgb(&[255, 0, 0]), 1, 1, &Still::Png(PngLevel::Fast));
     ex.pasted_image(png.expect("a PNG"), ctx);
     Some(Held::reads(ex))

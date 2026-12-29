@@ -50,7 +50,7 @@ fn a_closed_window_writes_the_pasted_picture_and_outlives_no_job_that_crashed() 
     let png = Still::Png(PngLevel::Fast);
     let png = reprisefs::stillfile::encode(Pixels::Rgb(&[255, 0, 0]), 1, 1, &png).expect("a PNG");
     ex.spawn_job(&ctx, || panic!("a job that crashes"));
-    ex.paste = Some(PasteTo::Folder(dir.path().to_path_buf()));
+    ex.paste = Some(PasteTo::Folder(dir.path().to_path_buf(), None));
     ex.pasted_image(png, &mut ctx);
     assert!(!ex.close(&mut ctx).quit, "the window waits for the picture");
     until("the window quits", || ex.wake(&mut ctx).quit);

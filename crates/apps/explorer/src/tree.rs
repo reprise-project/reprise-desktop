@@ -523,8 +523,8 @@ impl Explorer {
             Verb::SortPhotos => self.begin_sort_photos(Some(Files::In(dir)), ctx),
             Verb::Compress => self.zip_paths(vec![dir], ctx),
             Verb::Paste => {
-                self.menu_paste = Some(PasteTo::Folder(dir));
-                self.begin_paste_on_item()
+                self.menu_paste = Some(PasteTo::Folder(dir, None));
+                self.begin_paste_on_item(ctx)
             }
             Verb::CopyAsPath => {
                 Reply { copy: Some(reprisefs::ops::shell_paths([dir.as_path()])), ..Reply::none() }

@@ -15,6 +15,7 @@ use repriseconfine::helper::{self, signal_name};
 use reprisekit::tr;
 
 use crate::icc::Embedded;
+use crate::ops::Target;
 
 reprisexdg::names! {
     /// `[screenshot] png_compression`. Every level is lossless.
@@ -424,10 +425,12 @@ fn encode_or_png(
 }
 
 /// `secs` is the epoch time of the name; a name taken gets a number.
-pub fn write_pasted(dir: &Path, file: &[u8], ext: &str, secs: i64) -> std::io::Result<PathBuf> {
+pub fn write_pasted(to: &Target, file: &[u8], ext: &str, secs: i64) -> std::io::Result<PathBuf> {
     use std::io::Write;
     let name = pasted_name(&crate::locale::localtime(secs), ext);
-    crate::ops::write_numbered(&dir.join(name), |f| f.write_all(file))
+    (to.open())
+        .and_then(|dir| crate::ops::write_numbered(&dir.path().join(name), |f| f.write_all(file)))
+        .map(|landed| to.shown.join(landed.file_name().unwrap_or_default()))
         .map_err(|e| std::io::Error::new(e.kind(), reprisekit::ioerr::why(&e)))
 }
 
@@ -506,8 +509,9 @@ mod tests {
         let (file, ext) = pasted_file(&png, Some("image/png"), &Still::Jpg(90)).unwrap();
         assert!(file.starts_with(&[0xff, 0xd8]) && ext == "jpg");
         let tmp = tempfile::tempdir().unwrap();
-        let a = write_pasted(tmp.path(), &file, ext, 0).unwrap();
-        let b = write_pasted(tmp.path(), &file, ext, 0).unwrap();
+        let to = Target::of(tmp.path());
+        let a = write_pasted(&to, &file, ext, 0).unwrap();
+        let b = write_pasted(&to, &file, ext, 0).unwrap();
         assert!(a.file_name().unwrap().to_string_lossy().starts_with("Pasted image "));
         assert_ne!(a, b, "the second takes a free number");
         assert_eq!(std::fs::read(&b).unwrap(), file);

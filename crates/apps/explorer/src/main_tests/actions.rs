@@ -835,7 +835,7 @@ fn the_tree_folder_menus_rows_take_the_node() {
     assert_eq!(r.copy, Some(path));
     let r = ex.run(Command::Node(Verb::Paste), &mut ctx);
     assert!(r.paste_files || r.paste_image);
-    assert!(matches!(&ex.paste, Some(crate::fileops::PasteTo::Folder(d)) if *d == sub));
+    assert!(matches!(&ex.paste, Some(crate::fileops::PasteTo::Folder(d, _)) if *d == sub));
     let zip_row = (ex.send_to.iter())
         .position(|r| r.dest == reprisefs::sendto::SendTo::Zip)
         .expect("Send To's zip row");

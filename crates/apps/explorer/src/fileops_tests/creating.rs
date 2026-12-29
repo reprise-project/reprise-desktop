@@ -159,7 +159,7 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
     repriseapp::fake_clipboard(|c| c.files = false);
     repriseapp::fake_clipboard(|c| c.image = true);
 
-    let reply = ex.begin_paste(false);
+    let reply = ex.begin_paste(false, &ctx);
     assert!(reply.paste_image && !reply.paste_files);
     let png =
         reprisefs::stillfile::encode(Pixels::Rgb(&[255, 0, 0]), 1, 1, &Still::Png(PngLevel::Fast))

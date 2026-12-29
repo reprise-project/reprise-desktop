@@ -10,6 +10,7 @@ use crate::pane::Plays;
 use crate::place::Place;
 use crate::{AfterRead, Explorer, Focus, Since};
 use repriseapp::iconjobs::IconWaits;
+use repriseapp::listjob::Job;
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{Ctx, CutId, CutMoved, FileClip, Reply};
 use reprisefs::apps::{self, Launch};
@@ -61,13 +62,21 @@ pub struct BinItem {
 /// alone. None for one that was not as listed any more ([`Arrival::of`]).
 pub type AskedItem = (BinItem, Option<Arrival>);
 
+/// Where a folder led at the click that puts into it; a slow drive's answer is still to come.
+pub type AtClick = Result<ops::Target, Job<ops::Target>>;
+
+/// [`AtClick`] for a job, which waits for the answer; without one `dir` is read now.
+fn target_of(at_click: Option<AtClick>, dir: &Path) -> ops::Target {
+    let late = |job: Job<_>| job.wait(std::time::Duration::MAX);
+    (at_click.and_then(|t| t.map_or_else(late, Some))).unwrap_or_else(|| ops::Target::of(dir))
+}
+
 /// Where a paste goes.
-#[derive(Clone, Debug)]
 pub enum PasteTo {
     /// The place on view; dropped if the window has left it by the answer.
-    Place { dir: PathBuf, shortcut: bool },
-    /// A folder entry's Paste.
-    Folder(PathBuf),
+    Place { dir: PathBuf, target: AtClick, shortcut: bool },
+    /// A folder entry's Paste; None until it is picked.
+    Folder(PathBuf, Option<AtClick>),
     /// A launcher's Paste: its program opens the clipboard's files, the launcher itself left out.
     App { app: Box<apps::AppEntry>, launcher: PathBuf },
     /// A zip's Paste, or a Paste in a compressed folder of one: the clipboard's files go into the
@@ -1008,7 +1017,12 @@ impl Explorer {
         Reply { redraw: true, copy_files: Some(FileClip { cut, paths }), ..Default::default() }
     }
 
-    pub fn begin_paste(&mut self, shortcut: bool) -> Reply {
+    pub(crate) fn at_click(&self, dir: &Path, ctx: &Ctx) -> AtClick {
+        let dir = dir.to_path_buf();
+        self.read_job(ctx, move || ops::Target::of(&dir))
+    }
+
+    pub fn begin_paste(&mut self, shortcut: bool, ctx: &Ctx) -> Reply {
         if let Some((zip, inner)) = self.zip_view().filter(|_| !shortcut) {
             self.paste = Some(PasteTo::Zip(crate::place::in_archive(zip, inner)));
             return Reply { paste_files: true, ..Default::default() };
@@ -1019,7 +1033,8 @@ impl Explorer {
         let Some(dir) = self.place.path() else {
             return Reply::none();
         };
-        self.paste = Some(PasteTo::Place { dir, shortcut });
+        let target = self.at_click(&dir, ctx);
+        self.paste = Some(PasteTo::Place { dir, target, shortcut });
         // A picture alone on the clipboard saves as a file of its own.
         let image = !shortcut && !repriseapp::clipboard().files && repriseapp::clipboard().image;
         Reply { paste_files: !image, paste_image: image, ..Default::default() }
@@ -1028,9 +1043,13 @@ impl Explorer {
     /// The clipboard's picture for a Paste, saved in `[screenshot] format`
     /// ([`stillfile::pasted_file`]), then selected and renamed as a new file is.
     pub fn pasted_image(&mut self, bytes: Vec<u8>, ctx: &mut Ctx) -> Reply {
-        let dir = match self.paste.take() {
-            Some(PasteTo::Place { dir, .. }) if self.place.path() == Some(dir.clone()) => dir,
-            Some(PasteTo::Folder(dir)) => dir,
+        let to = match self.paste.take() {
+            Some(PasteTo::Place { dir, target, .. })
+                if self.place.path().as_ref() == Some(&dir) =>
+            {
+                (dir, Some(target))
+            }
+            Some(PasteTo::Folder(dir, target)) => (dir, target),
             _ => return Reply::none(),
         };
         if bytes.is_empty() {
@@ -1039,14 +1058,14 @@ impl Explorer {
         let (how, since) = (repriseconf::current().screenshot.still(), Some(self.touches));
         self.spawn_job(ctx, move || {
             let file = stillfile::pasted_file(&bytes, None, &how);
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| ex.write_pasted(dir, file, since, ctx))
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| ex.write_pasted(to, file, since, ctx))
         });
         Reply::none()
     }
 
     fn write_pasted(
         &mut self,
-        dir: PathBuf,
+        (dir, target): (PathBuf, Option<AtClick>),
         file: std::io::Result<(Vec<u8>, &'static str)>,
         since: Since,
         ctx: &mut Ctx,
@@ -1056,10 +1075,11 @@ impl Explorer {
         let work = move |gate: &Gate| {
             new_undoably(|| {
                 let (file, ext) = file?;
+                let target = target_of(target, &dir);
                 if !gate.change(&dir) {
                     return Err(std::io::ErrorKind::Interrupted.into());
                 }
-                stillfile::write_pasted(&dir, &file, ext, secs)
+                stillfile::write_pasted(&target, &file, ext, secs)
             })
         };
         self.act_undoably(ctx, Action::changes(tr!("paste-title")), work, move |ex, made, ctx| {
@@ -1069,14 +1089,16 @@ impl Explorer {
     }
 
     /// Paste on the folder or launcher the item menu was opened on.
-    pub fn begin_paste_on_item(&mut self) -> Reply {
-        if self.menu_paste.is_none() {
+    pub fn begin_paste_on_item(&mut self, ctx: &Ctx) -> Reply {
+        let Some(mut to) = self.menu_paste.take() else {
             return Reply::none();
+        };
+        let mut image = false;
+        if let PasteTo::Folder(dir, target) = &mut to {
+            *target = Some(self.at_click(dir, ctx));
+            image = !repriseapp::clipboard().files && repriseapp::clipboard().image;
         }
-        self.paste = self.menu_paste.clone();
-        let image = matches!(self.paste, Some(PasteTo::Folder(_)))
-            && !repriseapp::clipboard().files
-            && repriseapp::clipboard().image;
+        self.paste = Some(to);
         Reply { paste_files: !image, paste_image: image, ..Default::default() }
     }
 
@@ -1122,7 +1144,7 @@ impl Explorer {
         if to.is_some() && clip.paths.is_empty() {
             return self.message_box(&tr!("paste-title"), tr!("paste-brought-nothing"), ctx);
         }
-        let (dir, shortcut) = match to {
+        let (dir, target, shortcut) = match to {
             None => return Reply::none(),
             Some(PasteTo::App { app, launcher }) => {
                 let mut paths = clip.paths;
@@ -1132,23 +1154,23 @@ impl Explorer {
                     false => self.open_in_app(&app, &paths, ctx),
                 };
             }
-            Some(PasteTo::Folder(dir)) => (dir, false),
+            Some(PasteTo::Folder(dir, target)) => (dir, target, false),
             Some(PasteTo::Zip(dir)) => {
                 return match self.zip_into(&dir) {
                     Some((zip, inner)) => self.put_in_zip(&clip.paths, (&zip, &inner), None, ctx),
                     None => Reply::none(),
                 };
             }
-            Some(PasteTo::Place { dir, shortcut }) => {
+            Some(PasteTo::Place { dir, target, shortcut }) => {
                 if self.place.read_only() || self.place.path() != Some(dir.clone()) {
                     log::info!("explorer: the paste's folder is gone, dropping it");
                     return Reply::none();
                 }
-                (dir, shortcut)
+                (dir, Some(target), shortcut)
             }
         };
         if clip.cut && all_bin_entries(&clip.paths) {
-            return self.paste_from_bin(clip.paths, dir, read, ctx);
+            return self.paste_from_bin(clip.paths, (dir, target), read, ctx);
         }
         let op = match clip.cut {
             _ if shortcut => DropOp::Shortcut,
@@ -1156,15 +1178,15 @@ impl Explorer {
             false => DropOp::Copy,
         };
         let paths = pasteable(op, clip.paths, &dir);
-        self.put_batch(&paths, (&dir, None), op, Some(self.touches), read, ctx)
+        self.put_batch(&paths, (&dir, target), op, Some(self.touches), read, ctx)
     }
 
     /// Items cut in the Recycle Bin, restored into `dir`. Of this window's cut one restores only
     /// while it holds the record it was cut with.
-    fn paste_from_bin(
+    pub(crate) fn paste_from_bin(
         &mut self,
         paths: Vec<PathBuf>,
-        dir: PathBuf,
+        to: (PathBuf, Option<AtClick>),
         read: Option<CutId>,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -1174,7 +1196,7 @@ impl Explorer {
         let items = (paths.into_iter())
             .map(|path| BinItem { record: self.cut_here.get(&path).cloned().flatten(), path })
             .collect();
-        self.restore_into(items, Some(dir), read, ctx)
+        self.restore_into(items, Some(to), read, ctx)
     }
 
     /// One undo, re-list and error box per batch; one started while another runs waits in
@@ -1195,7 +1217,7 @@ impl Explorer {
     pub(crate) fn put_batch(
         &mut self,
         paths: &[PathBuf],
-        (dir, target): (&Path, Option<ops::Target>),
+        (dir, target): (&Path, Option<AtClick>),
         op: DropOp,
         since: Since,
         cut: Option<CutId>,
@@ -1219,7 +1241,7 @@ impl Explorer {
         let (paths, into) = (paths.to_vec(), dir.to_path_buf());
         let apps_dirs = apps::default_dirs();
         let read = move || {
-            let target = target.unwrap_or_else(|| ops::Target::of(&into));
+            let target = target_of(target, &into);
             // In one pass: a slow server would answer a second one as slowly.
             let mut into_itself = None;
             let mut clashes = replace::BatchClashes::into(&into, paths.len());
@@ -2544,7 +2566,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         if op == DropOp::Move && all_bin_entries(sources) {
-            return self.paste_from_bin(sources.to_vec(), dir.to_path_buf(), None, ctx);
+            return self.paste_from_bin(sources.to_vec(), (dir.to_path_buf(), None), None, ctx);
         }
         self.put_all(&pasteable(op, sources.to_vec(), dir), dir, op, None, ctx)
     }
@@ -2585,7 +2607,7 @@ impl Explorer {
     fn restore_into(
         &mut self,
         mut items: Vec<BinItem>,
-        into: Option<PathBuf>,
+        into: Option<(PathBuf, Option<AtClick>)>,
         read: Option<CutId>,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -2594,9 +2616,9 @@ impl Explorer {
         }
         let after_close = self.closing;
         let work = move |_: &Gate| {
-            let target = into.as_deref().map(ops::Target::of);
-            if let Some(dir) = &into {
-                if let Some(refused) = bin_paste_refused(&items, dir) {
+            let target = into.map(|(dir, target)| target_of(target, &dir));
+            if let Some(into) = &target {
+                if let Some(refused) = bin_paste_refused(&items, &into.shown) {
                     return Err(refused);
                 }
                 let bare = items.iter_mut().filter(|it| it.record.is_none());
@@ -2610,8 +2632,8 @@ impl Explorer {
                 .map(|it| {
                     let listed = reprisefs::trash::check_listed(&it.path, it.record.as_ref());
                     let t = it.record.as_ref().filter(|_| listed.is_ok())?;
-                    Some(match &into {
-                        Some(dir) => dir.join(t.original.file_name()?),
+                    Some(match &target {
+                        Some(into) => into.shown.join(t.original.file_name()?),
                         None => t.original.clone(),
                     })
                 })

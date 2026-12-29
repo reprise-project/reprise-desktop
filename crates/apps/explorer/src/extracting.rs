@@ -746,7 +746,14 @@ impl Explorer {
                     let unwatched = ex.progress.unwatched();
                     self.put_holds.extend(ex.scratch.map(|scratch| (scratch, unwatched)));
                     let dir = target.shown.clone();
-                    self.put_batch(&landed, (&dir, Some(target)), DropOp::Copy, ex.since, None, ctx)
+                    self.put_batch(
+                        &landed,
+                        (&dir, Some(Ok(target))),
+                        DropOp::Copy,
+                        ex.since,
+                        None,
+                        ctx,
+                    )
                 }
             };
             return Some(match boxed {
