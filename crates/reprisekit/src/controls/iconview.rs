@@ -867,7 +867,7 @@ pub fn draw_cell_in(
         mark,
         Some(rename),
         Ground::Wallpaper,
-        shift,
+        |_| shift,
     );
     (c, (x0, y0))
 }
@@ -887,12 +887,14 @@ pub fn draw_cell_at(
     rename: Option<(&TextEdit, Caret)>,
     ground: Ground,
 ) {
-    draw_cell_with(c, pos, cell, theme, text, name, icon, shortcut, mark, rename, ground, (0, 0));
+    draw_cell_with(c, pos, cell, theme, text, name, icon, shortcut, mark, rename, ground, |_| {
+        (0, 0)
+    });
 }
 
-/// [`draw_cell_at`] with the rename box moved by `shift` device px.
+/// [`draw_cell_at`] with the rename box, in `c`'s device px, moved by its `shift`.
 #[allow(clippy::too_many_arguments)]
-fn draw_cell_with(
+pub(crate) fn draw_cell_with(
     c: &mut Canvas,
     pos: (i32, i32),
     cell: Cell,
@@ -904,7 +906,7 @@ fn draw_cell_with(
     mark: CellMark,
     rename: Option<(&TextEdit, Caret)>,
     ground: Ground,
-    shift: (i32, i32),
+    shift: impl Fn(Rect) -> (i32, i32),
 ) {
     let (x0, y0) = pos;
     let s = theme.scale.max(1);
@@ -961,7 +963,9 @@ fn draw_cell_with(
         draw_edit(c, theme, text, own, caret_state, home, |edit, dev| {
             let (px, u) = (theme.fonts.size_px, theme.text);
             let mut lay = edit_layout_at(s, dev, px, u, text, edit, cell);
-            lay.moved(x0 + shift.0, y0 + shift.1);
+            lay.moved(x0, y0);
+            let (dx, dy) = shift(lay.rect);
+            lay.moved(dx, dy);
             lay
         });
         return;

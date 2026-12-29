@@ -1449,6 +1449,34 @@ fn an_icons_rename_box_of_three_lines_or_more_stays_over_the_icon_under_it() {
 }
 
 #[test]
+fn a_long_name_s_rename_box_in_the_bottom_row_ends_in_the_view() {
+    let (text, px) = rend();
+    let theme = Theme::default();
+    for mode in ICON_MODES {
+        let mut sv = view(9);
+        sv.mode = mode;
+        let tall = layout(&sv, Rect::new(0, 0, 400, 3000), &ControlMetrics::CLASSIC);
+        let mut name = String::from("a file");
+        while rename_rect(&sv, &tall, 8, &text, px)
+            .is_none_or(|b| b.bottom() <= tall.cells[8].bottom())
+        {
+            name += " with a long name";
+            sv.edit = Some((8, TextEdit::new(&name, false)));
+        }
+        for cut in [0, 10] {
+            let r = Rect::new(0, 0, 400, tall.cells[8].bottom() + 2 - cut);
+            let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+            let mut c = shot(&sv, &lay, &classic_paint(&theme.colors, 1), &text, px);
+            let spot = c.take_spot().expect("the rename box reports its field");
+            assert_eq!(Some(spot.field), rename_rect(&sv, &lay, 8, &text, px), "{mode:?}");
+            assert_eq!(spot.field.bottom(), lay.cells[8].bottom(), "{mode:?} cut by {cut}");
+            let at = edit_index_at(&sv, &lay, spot.caret.x, spot.caret.y + 2, &text, px);
+            assert_eq!(at, Some(name.len()), "{mode:?}: a press meets the caret");
+        }
+    }
+}
+
+#[test]
 fn renaming_in_details_delegates_to_listview() {
     let mut sv = view(3);
     sv.mode = Mode::Details;
