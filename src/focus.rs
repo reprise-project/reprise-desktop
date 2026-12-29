@@ -25,7 +25,7 @@ pub(crate) enum Keys {
 
 impl State {
     /// Passes over a sticky note that never had the keyboard ([`State::falls_to`]). A next window
-    /// that gets it from the user alone leaves it with nobody ([`State::keys_rest_on`]).
+    /// that gets it from the user alone leaves it with the session end's open box, else nobody.
     pub fn focus_top(&mut self) {
         if self.dialogs.active {
             return;
@@ -45,11 +45,15 @@ impl State {
             None => {
                 self.enter_keyboard(None);
                 self.restack();
+                let end = crate::sessionend::prompt_index(self);
+                if let Some(i) = end.filter(|_| !self.desktop_holds()) {
+                    self.raise_dialog(i);
+                }
             }
         }
     }
 
-    fn next_window(&self) -> Option<WindowId> {
+    pub(crate) fn next_window(&self) -> Option<WindowId> {
         self.next_in_line(|_| true)
     }
 

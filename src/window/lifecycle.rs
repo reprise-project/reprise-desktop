@@ -1077,7 +1077,7 @@ impl State {
             self.park_keyboard(w);
         } else if was_front && self.next_prompt(was_focused) {
         } else if was_focused {
-            self.focus_after(over);
+            self.focus_after(w, over);
         } else if was_back {
             self.bar_back_left(over);
         }
@@ -1283,10 +1283,11 @@ impl State {
         }
     }
 
-    /// The focus after a window that stood `over` a dialog (`Window::over_dialog`) left it: that
-    /// dialog, or what stands over it still, else the top window.
-    fn focus_after(&mut self, over: Option<u64>) {
-        match over.and_then(|id| self.dialog_index(id)) {
+    /// The focus after `w`, which stood `over` a dialog (`Window::over_dialog`), left it: that
+    /// dialog, or what stands over it still, else the session end's box, else the top window.
+    fn focus_after(&mut self, w: WindowId, over: Option<u64>) {
+        let dialog = over.and_then(|id| self.dialog_index(id));
+        match dialog.or_else(|| crate::sessionend::box_after(self, w)) {
             Some(i) => self.raise_dialog(i),
             None => self.focus_top(),
         }
@@ -1331,7 +1332,7 @@ impl State {
             self.park_keyboard(w);
         } else if front && self.next_prompt(focused) {
         } else if focused {
-            self.focus_after(over);
+            self.focus_after(w, over);
         } else if back {
             self.bar_back_left(over);
         }
