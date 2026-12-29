@@ -3428,51 +3428,22 @@ fn dragged(of: (&str, Option<Tool>), d: f64, zoom: Zoom, ctx: &mut Ctx) -> (Pain
 #[test]
 fn the_pointer_over_the_picture_and_a_drag_draw_what_they_change() {
     reprisekit::pins::fonts();
-    for (look, scale, zoom) in
-        [(Interface::Classic, 2, view::ACTUAL), (Interface::Glass, 1, Zoom::over(2))]
-    {
+    for (look, d, zoom) in [
+        (Interface::Classic, 2.0, view::ACTUAL),
+        (Interface::Glass, 1.0, Zoom::over(2)),
+        (Interface::Classic, 1.25, Zoom::times(3)),
+        (Interface::Classic, 1.5, Zoom::over(2)),
+    ] {
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(look);
         for of in DRAGS {
-            let (name, (mut p, evs)) = (of.0, dragged(of, f64::from(scale), zoom, &mut ctx));
-            let target = reprisekit::raster::Target::plain(scale);
-            let mut w = FrameCheck::new(&mut p, MAIN, target, &mut ctx);
+            let (name, (mut p, evs)) = (of.0, dragged(of, d, zoom, &mut ctx));
+            let mut w = FrameCheck::at_scale(&mut p, MAIN, d, &mut ctx);
             let mut last = Frame::None;
             for ev in evs {
                 last = w.event(&mut p, ev, &mut ctx);
             }
-            assert!(matches!(last, Frame::Parts(..)), "{look:?} {name}: {last:?}");
-        }
-    }
-}
-
-#[test]
-fn at_a_fraction_a_drag_names_all_that_it_changes_of_the_layer() {
-    reprisekit::pins::fonts();
-    for (d, zoom) in [(1.25, Zoom::times(3)), (1.5, Zoom::over(2))] {
-        let mut ctx = test_ctx();
-        for of in DRAGS {
-            let (name, (mut p, evs)) = (of.0, dragged(of, d, zoom, &mut ctx));
-            let whole = |p: &mut Paint, ctx: &Ctx| {
-                p.draw(MAIN, &mut Canvas::with_scale(1, 1, 2), ctx);
-                let at = p.layer(MAIN).expect("the picture's layer").scaled_by(d);
-                let mut c = Canvas::new(at.width as u32, at.height as u32);
-                p.draw_layer(MAIN, &mut c, ctx);
-                c
-            };
-            let mut shown = whole(&mut p, &ctx);
-            for (i, ev) in evs.into_iter().enumerate() {
-                let reply = p.event(MAIN, ev, &mut ctx);
-                let now = whole(&mut p, &ctx);
-                if reply.redraw {
-                    shown = now;
-                    continue;
-                }
-                for r in reply.changed {
-                    layer_in(&mut p, &mut shown, r, d, &ctx);
-                }
-                assert!(shown == now, "{d} {name} {i}");
-            }
+            assert!(matches!(last, Frame::Parts(..)), "{look:?} {d} {name}: {last:?}");
         }
     }
 }

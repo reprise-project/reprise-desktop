@@ -265,10 +265,19 @@ impl Viewer {
             }
             _ => {}
         }
-        let lay = self.crop_layout(&self.view_layout(ctx))?;
+        let lay = self.view_layout(ctx);
+        let was = self.crop_layout(&lay)?;
         let held = (k.mods.shift, k.mods.ctrl);
-        let moved = self.crop.as_mut()?.frame.key(k.sym, held, &lay)?;
-        Some(Reply::redraw_if(moved))
+        let moved = self.crop.as_mut()?.frame.key(k.sym, held, &was)?;
+        if moved { self.crop_moved(&was, &lay, ctx) } else { Some(Reply::none()) }
+    }
+
+    /// Draws what the frame changed since `was`, in the same `lay`.
+    fn crop_moved(&self, was: &cropframe::Layout, lay: &Layout, ctx: &Ctx) -> Option<Reply> {
+        let now = self.crop_layout(lay)?;
+        let mut rects = vec![self.crop_bar_rect(ctx)];
+        rects.extend(cropframe::changed(was, &now).map(|r| r.logical_at(lay.d)));
+        Some(Reply::changed(rects))
     }
 
     /// A left press while the frame is up: the bar's, the frame's or the picture's, which the
@@ -292,17 +301,21 @@ impl Viewer {
     }
 
     /// Scrolls the picture while the pointer is past the box; `None` without a drag.
-    pub(crate) fn crop_drag(&mut self, (x, y): (i32, i32), lay: &Layout) -> Option<Reply> {
-        let at = self.crop_layout(lay)?;
+    pub(crate) fn crop_drag(
+        &mut self,
+        (x, y): (i32, i32),
+        lay: &Layout,
+        ctx: &Ctx,
+    ) -> Option<Reply> {
+        let was = self.crop_layout(lay)?;
         let k = self.crop.as_mut().filter(|k| k.frame.dragging())?;
         k.at = (x, y);
         let to = at_device((x, y), lay);
-        Some(Reply {
-            redraw: k.frame.motion(&at, to),
-            tick: !lay.view.contains(x, y) && lay.range() != (0, 0),
-            pointer: k.frame.shape(&at, to),
-            ..Reply::none()
-        })
+        let moved = k.frame.motion(&was, to);
+        let pointer = k.frame.shape(&was, to);
+        let tick = !lay.view.contains(x, y) && lay.range() != (0, 0);
+        let drawn = if moved { self.crop_moved(&was, lay, ctx)? } else { Reply::none() };
+        Some(Reply { tick, pointer, ..drawn })
     }
 
     /// While a drag of the frame rests past the box the picture scrolls toward it.
@@ -319,7 +332,7 @@ impl Viewer {
             return Reply::none();
         }
         let lay = self.view_layout(ctx);
-        let drag = self.crop_drag(at, &lay).unwrap_or_default();
+        let drag = self.crop_drag(at, &lay, ctx).unwrap_or_default();
         Reply { redraw: true, ..drag }
     }
 

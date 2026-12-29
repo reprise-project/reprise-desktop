@@ -657,10 +657,7 @@ impl Paint {
     /// In window px; None while none of it shows.
     fn caret_shown(&self, l: &Lay) -> Option<Rect> {
         let k = l.map.device_rect(self.text_caret()?);
-        let from = |v: i32| (f64::from(v) / l.map.d).floor() as i32;
-        let to = |v: i32| (f64::from(v) / l.map.d).ceil() as i32;
-        let (x, y) = (from(k.x), from(k.y));
-        let r = Rect::new(x, y, to(k.right()) - x, to(k.bottom()) - y).intersect(&l.view);
+        let r = k.logical_at(l.map.d).intersect(&l.view);
         (!k.is_empty() && !r.is_empty()).then_some(r)
     }
 

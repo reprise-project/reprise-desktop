@@ -93,6 +93,14 @@ impl Rect {
         let at = |v: i32| (v as f64 * f).round() as i32;
         Rect::new(at(self.x), at(self.y), at(self.width), at(self.height))
     }
+
+    /// The least logical rect that holds all of `self`, device px at `d` a logical px.
+    pub fn logical_at(&self, d: f64) -> Rect {
+        let from = |v: i32| (f64::from(v) / d).floor() as i32;
+        let to = |v: i32| (f64::from(v) / d).ceil() as i32;
+        let (x, y) = (from(self.x), from(self.y));
+        Rect::new(x, y, to(self.right()) - x, to(self.bottom()) - y)
+    }
 }
 
 /// A picture whose `area` shows moved by (`dx`, `dy`), logical px. The px that came from outside
