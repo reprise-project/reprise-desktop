@@ -9,6 +9,7 @@ use crate::changed::SlotChanged;
 use crate::draw::{
     Stale, changed_rects, copy_pixels, copy_rects, last_frame, stale_copy, surface_damage,
 };
+use crate::layer::{self, parts_in};
 use crate::motion::{self, Drawn, FrameStart, Moving, Only, Sides, SlotMotion};
 use crate::{App, Ctx, Event, KeyInput, MAIN, PointerInput, WinId};
 
@@ -30,10 +31,35 @@ pub struct FrameCheck {
     dirty: bool,
     changed: SlotChanged,
     surface: Surface,
+    fraction: Option<f64>,
+    layer: Option<ShownLayer>,
+}
+
+struct ShownLayer {
+    at: Rect,
+    key: Option<u64>,
+    canvas: Canvas,
 }
 
 impl FrameCheck {
     pub fn new(app: &mut dyn App, win: WinId, target: Target, ctx: &mut Ctx) -> FrameCheck {
+        FrameCheck::with(app, win, target, None, ctx)
+    }
+
+    /// At an output scale of `d`, with the program's layer at a fraction.
+    pub fn at_scale(app: &mut dyn App, win: WinId, d: f64, ctx: &mut Ctx) -> FrameCheck {
+        let fraction = (d.fract() != 0.0).then_some(d);
+        app.follow_fraction(win, fraction);
+        FrameCheck::with(app, win, Target::plain(d.ceil() as i32), fraction, ctx)
+    }
+
+    fn with(
+        app: &mut dyn App,
+        win: WinId,
+        target: Target,
+        fraction: Option<f64>,
+        ctx: &mut Ctx,
+    ) -> FrameCheck {
         let shown = Canvas::with_target(ctx.size.0 as u32, ctx.size.1 as u32, target);
         let mut check = FrameCheck {
             win,
@@ -42,6 +68,8 @@ impl FrameCheck {
             dirty: false,
             changed: SlotChanged::default(),
             surface: Surface::default(),
+            fraction,
+            layer: None,
         };
         check.frame(app, None, ctx);
         check
@@ -92,11 +120,31 @@ impl FrameCheck {
         self.last = drawn;
         self.changed.drawn();
         self.surface.show(&self.shown, &start);
+        self.show_layer(app, start.areas(), ctx);
         match start {
             FrameStart::Redraw(areas) => Frame::Parts(areas, px),
             FrameStart::Scroll(by, areas) => Frame::Scrolled(by, areas, px),
             _ => Frame::Whole,
         }
+    }
+
+    fn show_layer(&mut self, app: &mut dyn App, areas: Option<&[Rect]>, ctx: &Ctx) {
+        let was = self.layer.take();
+        let Some((d, at)) = self.fraction.zip(app.layer(self.win)) else {
+            return;
+        };
+        let key = app.layer_key(self.win, ctx);
+        let was = was.filter(|l| l.at == at && key.is_some());
+        if was.as_ref().is_some_and(|l| l.key == key) {
+            self.layer = was;
+            return;
+        }
+        let parts = was.as_ref().zip(areas).map(|(_, areas)| parts_in(areas, at, d));
+        let mut canvas = was.map_or_else(|| Canvas::new(0, 0), |l| l.canvas);
+        let device = at.scaled_by(d);
+        let draw = |c: &mut Canvas| app.draw_layer(self.win, c, ctx);
+        layer::paint(&mut canvas, (device.width, device.height), parts, draw);
+        self.layer = Some(ShownLayer { at, key, canvas });
     }
 
     /// Panics when the window differs from one drawn whole. Returns the px a whole frame fills.
@@ -117,6 +165,16 @@ impl FrameCheck {
             "{what} at {target:?}: buffer {attached} lags the window"
         );
         assert!(*screen == whole, "{what} at {target:?}: a change lies outside the damage");
+        if let Some(l) = &self.layer {
+            let mut fresh = Canvas::new(l.canvas.width, l.canvas.height);
+            app.draw_layer(self.win, &mut fresh, ctx);
+            assert!(
+                l.canvas.pixels == fresh.pixels,
+                "{what} at {:?}: the layer differs from a whole draw in {:?}",
+                self.fraction,
+                l.canvas.differing_rect(&fresh)
+            );
+        }
         px
     }
 }

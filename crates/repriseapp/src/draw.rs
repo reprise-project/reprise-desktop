@@ -1,7 +1,7 @@
 //! Drawing a window into its shm buffers at the output scale, and the surface and output events.
 
 use crate::changed::Due;
-use crate::layer::{Layer, part_in};
+use crate::layer::Layer;
 use crate::look::CAPTION_FIT;
 use crate::motion::{Drawn, FrameStart, Moving, Only, Sides};
 use crate::runloop::NoEvents;
@@ -484,8 +484,7 @@ impl Host {
             Layer::new(s.window.wl_surface(), sub, &self.compositor, viewporter, qh)
         });
         let (app, ctx) = (&mut self.app, &self.ctx);
-        let part = areas.map(|areas| part_in(areas, at));
-        let shown = layer.show(&self.shm, at, f, key, part, |c| app.draw_layer(id, c, ctx));
+        let shown = layer.show(&self.shm, at, f, key, areas, |c| app.draw_layer(id, c, ctx));
         if shown.is_err() {
             layer.hide();
         }

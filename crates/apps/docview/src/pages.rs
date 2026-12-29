@@ -526,16 +526,8 @@ impl Viewer {
             return doc;
         };
         let d = self.d();
-        let logical = |r: Rect| {
-            let (down, up) = (
-                |v: i32| (f64::from(v) / d).floor() as i32,
-                |v: i32| (f64::from(v) / d).ceil() as i32,
-            );
-            let (x, y) = (down(r.x), down(r.y));
-            Rect::new(x, y, up(r.right()) - x, up(r.bottom()) - y)
-        };
         let shown: Vec<(usize, Rect)> =
-            (f.shown()).map(|i| (i, logical(f.page(i)).intersect(&f.lay.view))).collect();
+            (f.shown()).map(|i| (i, f.page(i).logical_at(d).intersect(&f.lay.view))).collect();
         let doc = pagecolumn::access(tree, ROOT, f.lay.view, &name, &shown, |i| {
             tr!("page-name", number = (i + 1).to_string())
         });

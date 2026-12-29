@@ -52,9 +52,11 @@ fn continues(drawn: Option<Drawn>, now: Option<Drawn>) -> bool {
     drawn.is_some() && drawn.map(place) == now.map(place)
 }
 
-/// What of a layer at `at` may differ from its last draw when `areas` of the window alone changed.
-pub(crate) fn part_in(areas: &[Rect], at: Rect) -> Rect {
-    areas.iter().fold(Rect::default(), |part, a| part.join(&a.intersect(&at)))
+/// What of a layer at `at` may differ from its last draw when `areas` of the window alone changed,
+/// in device px of the layer.
+pub(crate) fn parts_in(areas: &[Rect], at: Rect, fraction: f64) -> Vec<Rect> {
+    let inside = areas.iter().map(|a| a.intersect(&at)).filter(|a| !a.is_empty());
+    inside.map(|a| part_of(a, at, fraction)).collect()
 }
 
 /// In device px of the layer.
@@ -66,18 +68,18 @@ fn part_of(r: Rect, at: Rect, fraction: f64) -> Rect {
     Rect::new(x - origin.x, y - origin.y, right - x, bottom - y)
 }
 
-/// `part` alone over what `c` holds, or all when it holds no draw of `size`. Returns what was
+/// `parts` alone over what `c` holds, or all when it holds no draw of `size`. Returns what was
 /// painted.
-fn paint(
+pub(crate) fn paint(
     c: &mut Canvas,
     size: (i32, i32),
-    part: Option<Rect>,
-    draw: impl FnOnce(&mut Canvas),
-) -> Rect {
+    parts: Option<Vec<Rect>>,
+    mut draw: impl FnMut(&mut Canvas),
+) -> Vec<Rect> {
     let holds = (c.width as i32, c.height as i32) == size;
-    if let Some(part) = part.filter(|_| holds) {
-        redraw_in(c, part, draw);
-        return part.intersect(&c.bounds());
+    if let Some(parts) = parts.filter(|_| holds) {
+        parts.iter().for_each(|&part| redraw_in(c, part, &mut draw));
+        return parts;
     }
     if holds {
         c.pixels.fill(0);
@@ -85,7 +87,7 @@ fn paint(
         *c = Canvas::new(size.0 as u32, size.1 as u32);
     }
     draw(c);
-    c.bounds()
+    vec![c.bounds()]
 }
 
 impl Layer {
@@ -128,8 +130,8 @@ impl Layer {
         at: Rect,
         fraction: f64,
         key: Option<u64>,
-        changed: Option<Rect>,
-        draw: impl FnOnce(&mut Canvas),
+        areas: Option<&[Rect]>,
+        draw: impl FnMut(&mut Canvas),
     ) -> Result<(), String> {
         let drawn = key.map(|key| Drawn { at, fraction_bits: fraction.to_bits(), key });
         if keeps(self.shown, self.drawn, drawn) {
@@ -144,10 +146,10 @@ impl Layer {
             self.size = size;
         }
         let (k, _) = ready_buffer(&mut self.pool, &mut self.buffers, self.attached, shm, size)?;
-        let part = changed
+        let parts = areas
             .filter(|_| self.shown && continues(self.drawn, drawn))
-            .map(|r| part_of(r, at, fraction));
-        let damage = paint(&mut self.canvas, size, part, draw);
+            .map(|areas| parts_in(areas, at, fraction));
+        let damage = paint(&mut self.canvas, size, parts, draw);
         let pool = self.pool.as_mut().expect("ready_buffer made the pool");
         let buffer = self.buffers[k].as_ref().expect("ready_buffer made it");
         let px = pool.canvas(buffer).expect("a released buffer");
@@ -155,7 +157,9 @@ impl Layer {
         self.subsurface.set_position(at.x, at.y);
         self.viewport.set_destination(at.width, at.height);
         buffer.attach_to(&self.surface).map_err(|e| format!("layer attach: {e}"))?;
-        (self.surface).damage_buffer(damage.x, damage.y, damage.width, damage.height);
+        for r in damage {
+            self.surface.damage_buffer(r.x, r.y, r.width, r.height);
+        }
         self.surface.commit();
         self.attached = k;
         self.shown = true;
@@ -209,18 +213,19 @@ mod tests {
         let part = part_of(Rect::new(11, 51, 3, 9), at, 1.25);
         assert_eq!(part, Rect::new(13, 13, 5, 12), "every device px it touches");
         let (below, field) = (Rect::new(0, 100, 80, 20), Rect::new(-4, 30, 24, 30));
-        assert_eq!(part_in(&[below, field], at), Rect::new(0, 40, 20, 20));
-        assert!(part_in(&[below], at).is_empty());
+        let corner = Rect::new(70, 90, 20, 20);
+        let parts = [Rect::new(0, 0, 25, 25), Rect::new(87, 62, 13, 13)];
+        assert_eq!(parts_in(&[below, field, corner], at, 1.25), parts);
         let mut c = Canvas::new(0, 0);
         let fill = |argb: u32| move |c: &mut Canvas| c.fill_rect(c.bounds(), packed(argb));
         let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
         let all = Rect::new(0, 0, size.0, size.1);
-        assert_eq!(paint(&mut c, size, Some(part), fill(red)), all);
-        assert_eq!(paint(&mut c, size, Some(part), fill(blue)), part);
+        assert_eq!(paint(&mut c, size, Some(vec![part]), fill(red)), [all]);
+        assert_eq!(paint(&mut c, size, Some(vec![part]), fill(blue)), [part]);
         for (x, y, want) in [(13, 13, blue), (17, 24, blue), (12, 13, red), (18, 24, red)] {
             assert_eq!(c.get(x, y), want, "({x}, {y})");
         }
-        assert_eq!(paint(&mut c, size, None, fill(blue)), all);
+        assert_eq!(paint(&mut c, size, None, fill(blue)), [all]);
         assert!(c.pixels.iter().all(|&p| p == blue));
 
         let was = Drawn { at, fraction_bits: 1.25f64.to_bits(), key: 7 };
