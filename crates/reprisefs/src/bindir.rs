@@ -625,7 +625,7 @@ pub(crate) fn with_owner_write<T>(
     done
 }
 
-fn fchmod(fd: BorrowedFd, mode: u32) -> io::Result<()> {
+pub(crate) fn fchmod(fd: BorrowedFd, mode: u32) -> io::Result<()> {
     // SAFETY: `fd` is an open descriptor.
     match unsafe { libc::fchmod(fd.as_raw_fd(), mode & 0o7777) } {
         0 => Ok(()),

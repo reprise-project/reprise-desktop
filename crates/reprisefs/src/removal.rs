@@ -155,7 +155,7 @@ impl Removal {
                     Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => {
                         (to, from.parent())
                     }
-                    Undoable::Trash(t, _) | Undoable::Binned { old: t, .. } => {
+                    Undoable::Trash(t, ..) | Undoable::Binned { old: t, .. } => {
                         (&t.files, step.path().parent())
                     }
                     Undoable::Landed(p, ..)
