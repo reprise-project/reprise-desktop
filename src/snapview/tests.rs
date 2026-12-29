@@ -2153,6 +2153,24 @@ fn a_maximized_window_slid_along_the_top_band_onto_another_output_maximizes_ther
     assert!(h.state.layout_box(Some(&right)).contains(r.x, r.y), "on TEST-2: {r:?}");
 }
 
+/// The button stays down.
+fn super_drag_out_of_fullscreen(
+    h: &mut Harness,
+    c: &mut crate::harness::TestClient,
+    w: WindowId,
+    to: (f64, f64),
+) {
+    h.state.set_fullscreen(w, true);
+    h.roundtrip(c);
+    h.key(KEY_LEFTMETA, true);
+    h.pointer_to(512.0, 384.0);
+    h.button(LEFT, true);
+    h.key(KEY_LEFTMETA, false);
+    h.pointer_to(to.0, to.1);
+    h.roundtrip(c);
+    h.state.settle_moves();
+}
+
 #[test]
 fn a_fullscreen_window_dragged_with_super_comes_out_at_its_size_from_before() {
     let (mut h, mut c, t) = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n")
@@ -2160,16 +2178,8 @@ fn a_fullscreen_window_dragged_with_super_comes_out_at_its_size_from_before() {
     h.state.move_to(t.id, 100, 120);
     h.roundtrip(&mut c);
     let before = h.state.win(t.id).expect("window").frame_rect();
-    h.state.set_fullscreen(t.id, true);
-    h.roundtrip(&mut c);
-    h.key(KEY_LEFTMETA, true);
-    h.pointer_to(512.0, 384.0);
-    h.button(crate::harness::LEFT, true);
-    h.pointer_to(600.0, 400.0);
-    h.roundtrip(&mut c);
-    h.state.settle_moves();
-    h.button(crate::harness::LEFT, false);
-    h.key(KEY_LEFTMETA, false);
+    super_drag_out_of_fullscreen(&mut h, &mut c, t.id, (600.0, 400.0));
+    h.button(LEFT, false);
     h.roundtrip(&mut c);
     let win = h.state.win(t.id).expect("window");
     assert!(!win.fullscreen && !win.maximized);
@@ -2179,6 +2189,20 @@ fn a_fullscreen_window_dragged_with_super_comes_out_at_its_size_from_before() {
         (r.x..r.right()).contains(&600) && (r.y..r.bottom()).contains(&400),
         "under the pointer: {r:?}"
     );
+
+    super_drag_out_of_fullscreen(&mut h, &mut c, t.id, (0.0, 400.0));
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    let win = h.state.win(t.id).expect("window");
+    assert_eq!(win.snapped, Some(r), "dropped on an edge");
+
+    let half = win.frame_rect();
+    h.state.close_overview();
+    super_drag_out_of_fullscreen(&mut h, &mut c, t.id, (600.0, 400.0));
+    h.tap_key(KEY_ESC);
+    h.roundtrip(&mut c);
+    let win = h.state.win(t.id).expect("window");
+    assert_eq!((win.frame_rect(), win.snapped), (half, Some(r)), "Escape");
 }
 
 #[test]
@@ -2785,4 +2809,98 @@ fn super_down_puts_a_window_from_the_right_edge_back_where_it_was_before_its_sna
     assert!(h.state.win(t.id).expect("window").snapped.is_some());
     super_arrow(&mut h, &mut c, KEY_DOWN);
     assert_eq!(h.state.win(t.id).expect("window").frame_rect(), before);
+}
+
+/// TEST-2 is smaller than the window, which starts on TEST-1.
+fn on_the_larger() -> (Harness, crate::harness::TestClient, crate::harness::Toplevel, Rect) {
+    let mut h = Harness::with_toml("[effects]\nreduce_motion = true\n");
+    h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+    h.add_output("TEST-2", 960, 600, Some((1920, 0)));
+    h.dispatch();
+    let (mut c, t) = h.client("test.app", 1200, 700);
+    h.state.move_to(t.id, 500, 101);
+    h.roundtrip(&mut c);
+    h.state.focus_window(t.id);
+    let before = h.state.win(t.id).expect("window").frame_rect();
+    (h, c, t, before)
+}
+
+fn double_click_caption(h: &mut Harness, c: &mut crate::harness::TestClient, w: WindowId) {
+    let r = h.state.win(w).expect("window").frame_rect();
+    for _ in 0..2 {
+        h.click(f64::from(r.x + r.width / 2), f64::from(r.y + 10));
+    }
+    h.roundtrip(c);
+}
+
+#[test]
+fn a_snapped_window_comes_out_at_its_place_from_before_whatever_came_between() {
+    type Steps = fn(&mut Harness, &mut crate::harness::TestClient, crate::harness::Toplevel);
+    let rows: [(&str, Steps); 9] = [
+        ("snapped", |h, c, _| super_arrow(h, c, KEY_LEFT)),
+        ("snapped left, then right", |h, c, _| {
+            super_arrow(h, c, KEY_LEFT);
+            super_arrow(h, c, KEY_RIGHT);
+        }),
+        ("dropped into a corner", |h, c, t| {
+            caption_drag(h, c, t.id, &[(700.0, 600.0), (0.0, 1079.0)]);
+        }),
+        ("its inner edge moved", |h, c, t| {
+            super_arrow(h, c, KEY_LEFT);
+            h.pointer_to(959.0, 300.0);
+            h.state.begin_resize(t.id, Edges::RIGHT);
+            h.pointer_to(1100.0, 300.0);
+            h.roundtrip(c);
+            h.state.end_interaction();
+            h.roundtrip(c);
+        }),
+        ("minimized and back", |h, c, t| {
+            super_arrow(h, c, KEY_LEFT);
+            h.state.set_minimized(t.id, true);
+            h.state.set_minimized(t.id, false);
+            h.roundtrip(c);
+        }),
+        ("maximized", |h, c, t| {
+            super_arrow(h, c, KEY_LEFT);
+            double_click_caption(h, c, t.id);
+            assert!(h.state.win(t.id).expect("window").maximized);
+        }),
+        ("maximized and restored", |h, c, t| {
+            super_arrow(h, c, KEY_LEFT);
+            double_click_caption(h, c, t.id);
+            double_click_caption(h, c, t.id);
+            assert!(!h.state.win(t.id).expect("window").maximized);
+        }),
+        ("full screen and back", |h, c, t| {
+            super_arrow(h, c, KEY_LEFT);
+            fullscreen_round_trip(h, c, t);
+        }),
+        ("maximized, full screen and back", |h, c, t| {
+            super_arrow(h, c, KEY_LEFT);
+            super_arrow(h, c, KEY_UP);
+            fullscreen_round_trip(h, c, t);
+        }),
+    ];
+    let mut wrong = Vec::new();
+    for (name, steps) in rows {
+        for dragged in [false, true] {
+            let (mut h, mut c, t, before) = on_the_larger();
+            steps(&mut h, &mut c, t);
+            h.state.close_overview();
+            if dragged {
+                caption_drag(&mut h, &mut c, t.id, &[(700.0, 500.0), (720.0, 520.0)]);
+            } else {
+                if h.state.win(t.id).expect("window").maximized {
+                    super_arrow(&mut h, &mut c, KEY_DOWN);
+                }
+                super_arrow(&mut h, &mut c, KEY_DOWN);
+            }
+            let r = h.state.win(t.id).expect("window").frame_rect();
+            let same = (r.width, r.height) == (before.width, before.height);
+            if !same || (!dragged && r != before) {
+                wrong.push((name, dragged, r));
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::new(), "from {:?}", on_the_larger().3);
 }

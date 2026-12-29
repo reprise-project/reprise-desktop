@@ -136,13 +136,20 @@ impl State {
             false => win.shown_frame(cur),
         };
         let r = if win.maximized || win.fullscreen {
-            let saved = if win.maximized { win.saved } else { win.saved_fullscreen };
+            let own = win.own_frame();
             // Leaving either state cancels the move; it goes on from the new offset.
-            let mv = self.interaction;
+            let mut mv = self.interaction;
+            if let Interaction::Move { start, .. } = &mut mv
+                && win.fullscreen
+            {
+                // Escape and a later restore go here, not back to full screen.
+                start.rect = win.normal_frame();
+            }
             self.set_fullscreen(w, false);
             self.set_maximized(w, false);
             self.interaction = mv;
-            saved.unwrap_or(cur)
+            self.win_mut(w)?.snapped = None;
+            own
         } else {
             self.win_mut(w)?.snapped.take()?
         };
@@ -425,13 +432,11 @@ impl State {
         self.cancel_interaction();
         self.untear(window);
         if start.maximized && self.win(window).is_some_and(|w| !w.maximized) {
-            let kept = self.win(window).and_then(|w| w.snapped);
             self.set_maximized(window, true);
             if let Some(win) = self.win_mut(window)
                 && win.maximized
             {
                 win.saved = start.restore.or(win.saved);
-                win.snapped = kept;
             }
         }
     }
