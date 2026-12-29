@@ -357,7 +357,7 @@ pub fn own<'a>(s: &'a Settings, plug: &Plug, key: OwnKey) -> &'a str {
     own_at(s, plug).map_or("", |i| key.of(&s.output_wallpapers[i]))
 }
 
-/// "" without one of its own, [`PLAIN_WALLPAPER`] for a monitor showing the colour alone.
+/// "" without one of its own, [`PLAIN_WALLPAPER`] for a desktop or monitor showing the colour alone.
 pub fn picked<'a>(s: &'a Settings, target: &Target) -> &'a str {
     match target {
         Target::All => &s.wallpaper,
@@ -589,12 +589,10 @@ impl Listed {
     }
 }
 
-/// A desktop or a monitor can go without a picture of its own; only a monitor can show none.
 fn lead(target: &Target) -> &'static [Row] {
     match target {
         Target::All => &[Row::None],
-        Target::Desktop(_) => &[Row::Shared],
-        Target::Monitor(_) => &[Row::Shared, Row::None],
+        Target::Desktop(_) | Target::Monitor(_) => &[Row::Shared, Row::None],
     }
 }
 
@@ -1247,12 +1245,13 @@ mod tests {
     }
 
     #[test]
-    fn a_monitor_lists_the_shared_picture_and_none_above_the_builtins() {
+    fn a_desktop_or_monitor_lists_the_shared_picture_and_none_above_the_builtins() {
         let mut f = page(Area::MIN);
         let hdmi = Target::Monitor(plug("HDMI-A-1"));
         for (target, picked, want) in [
             (Target::All, "", Row::None),
             (Target::Desktop(0), "", Row::Shared),
+            (Target::Desktop(0), PLAIN_WALLPAPER, Row::None),
             (hdmi.clone(), "", Row::Shared),
             (hdmi.clone(), PLAIN_WALLPAPER, Row::None),
             (hdmi, "reprise:tarn/dusk", Row::Builtin(builtin("reprise:tarn/dusk").unwrap())),

@@ -101,7 +101,7 @@ fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
         ),
         "no slideshow per desktop"
     );
-    pick_row(&mut a, row_of("reprise:ridges/dusk"));
+    pick_row(&mut a, row_of("reprise:ridges/dusk") + 1);
     assert_eq!(a.want.wallpaper, "reprise:tarn/blue");
     assert_eq!(a.want.wallpaper_desktops, ["", "reprise:ridges/dusk"]);
     assert!(a.apply());
@@ -110,7 +110,9 @@ fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
     use_for(&mut a, 0);
     assert_eq!(backgroundpage::selected(&a.sheet.pages[bg]), Some(row_of("reprise:tarn/blue")));
     use_for(&mut a, 2);
-    pick_row(&mut a, row_of("reprise:tarn/blue"));
+    pick_row(&mut a, 1);
+    assert_eq!(a.want.wallpaper_desktops, ["", "none"]);
+    pick_row(&mut a, row_of("reprise:tarn/blue") + 1);
     assert!(a.want.wallpaper_desktops.is_empty());
 }
 
@@ -381,7 +383,7 @@ fn a_desktop_without_its_own_picture_shows_the_slideshow() {
     a.sheet.pages[bg].set_combo(backgroundpage::USE_FOR, 2);
     a.sheet_event(propsheet::Event::Page(bg, form::Event::Changed(backgroundpage::USE_FOR)));
     assert_eq!(settle(&mut a), name(&trips.join("coast.jpg")));
-    let rows = backgroundpage::builtins().len() + 4;
+    let rows = backgroundpage::builtins().len() + 5;
     assert_eq!(backgroundpage::selected(&a.sheet.pages[bg]), Some(0));
     pick_row(&mut a, rows - 1);
     assert_eq!(a.want.wallpaper_desktops, ["", &*name(&wall).unwrap()]);

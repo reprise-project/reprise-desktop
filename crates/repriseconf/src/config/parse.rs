@@ -3,8 +3,8 @@
 use super::file::{AutoFlag, FileAppearance, FileConfig, FileGlass};
 use super::read::over;
 use super::{
-    ClickMethod, Config, DIM_INACTIVE_MAX, EffectsConfig, HIDDEN_FRAME_RATE_MAX, HotCorner,
-    MAX_POSITION, OutputConfig, OutputMode, PointerConfig, SNAP_DISTANCE_MAX,
+    ClickMethod, Config, DIM_INACTIVE_MAX, DesktopWallpaper, EffectsConfig, HIDDEN_FRAME_RATE_MAX,
+    HotCorner, MAX_POSITION, OutputConfig, OutputMode, PointerConfig, SNAP_DISTANCE_MAX,
     STARTMENU_PROGRAMS_MAX, SWITCH_MS_MAX, StartPlace, SwitchStyle, SwitcherConfig, TaskbarConfig,
     TitleDoubleClick, Transform, VrrPolicy, WORKSPACES_MAX, quarter_scale,
 };
@@ -752,10 +752,13 @@ impl Config {
                         list.len()
                     ));
                 }
-                cfg.wallpaper.desktops = list
-                    .iter()
-                    .map(|s| picture(s).map_err(|e| format!("wallpaper.desktops {e}")))
-                    .collect::<Result<_, _>>()?;
+                let own = |s: &String| match s.as_str() {
+                    super::PLAIN_WALLPAPER => Ok(DesktopWallpaper::Plain),
+                    s => picture(s)
+                        .map(|p| p.map_or(DesktopWallpaper::Shared, DesktopWallpaper::Own))
+                        .map_err(|e| format!("wallpaper.desktops {e}")),
+                };
+                cfg.wallpaper.desktops = list.iter().map(own).collect::<Result<_, _>>()?;
             }
             if let Some(p) = w.position {
                 cfg.wallpaper.position =

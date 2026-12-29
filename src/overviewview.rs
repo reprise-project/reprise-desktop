@@ -1652,6 +1652,7 @@ fn assist_offer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::DesktopWallpaper::{Own, Shared};
     use crate::harness::keys::*;
     use crate::wallpaper::Position;
     use crate::wallpaperview::covering;
@@ -2473,7 +2474,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(2);
-        h.state.config.wallpaper.desktops = vec![None, Some(a.clone())];
+        h.state.config.wallpaper.desktops = vec![Shared, Own(a.clone())];
         h.state.open_overview();
         h.until("the still is made", |s| {
             let v = s.overview.view.as_ref().unwrap();
@@ -2531,7 +2532,7 @@ mod tests {
         h.output("TEST-1", 600, 1000);
         h.output("TEST-2", 1024, 768);
         h.state.set_desktop_count(4);
-        h.state.config.wallpaper.desktops = vec![None, Some(a.clone()), Some(a.clone()), Some(a)];
+        h.state.config.wallpaper.desktops = vec![Shared, Own(a.clone()), Own(a.clone()), Own(a)];
         h.state.open_overview();
         h.until("the still is made", |s| {
             let v = s.overview.view.as_ref().unwrap();
@@ -2570,7 +2571,7 @@ mod tests {
         let o = h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(3);
         h.state.config.wallpaper.position = position;
-        h.state.config.wallpaper.desktops = vec![None, Some(a.clone()), Some(a)];
+        h.state.config.wallpaper.desktops = vec![Shared, Own(a.clone()), Own(a)];
         h.state.open_overview();
         h.until("the stills are made", |s| {
             let v = s.overview.view.as_ref().unwrap();
@@ -2639,7 +2640,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(2);
-        h.state.config.wallpaper.desktops = vec![None, Some(bad)];
+        h.state.config.wallpaper.desktops = vec![Shared, Own(bad)];
         h.state.open_overview();
         h.until("the decode fails", |s| {
             let v = s.overview.view.as_ref().unwrap();
