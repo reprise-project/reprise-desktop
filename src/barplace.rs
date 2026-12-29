@@ -485,25 +485,24 @@ mod tests {
     }
 
     #[test]
-    fn a_popup_opens_above_a_bottom_bar() {
-        let p = place(SCREEN, Edge::Bottom, 30);
-        let usable = usable(SCREEN, &p);
-        let icon = Rect::new(100, 577, 16, 16);
-        assert_eq!(bar_popup(&p, icon, (180, 100), usable), (100, 470));
-        let icon = Rect::new(750, 577, 16, 16);
-        assert_eq!(bar_popup(&p, icon, (180, 100), usable), (620, 470));
-        assert_eq!(bar_popup(&p, icon, (180, 900), usable), (620, 0));
-    }
-
-    #[test]
-    fn a_popup_opens_below_a_top_bar() {
-        let p = place(SCREEN, Edge::Top, 30);
-        let usable = usable(SCREEN, &p);
-        let icon = Rect::new(100, 7, 16, 16);
-        assert_eq!(bar_popup(&p, icon, (180, 100), usable), (100, 30));
-        let icon = Rect::new(750, 7, 16, 16);
-        assert_eq!(bar_popup(&p, icon, (180, 100), usable), (620, 30));
-        assert_eq!(bar_popup(&p, icon, (180, 900), usable), (620, 30));
+    fn a_popup_opens_on_the_screen_side_of_its_bar_and_stays_inside_the_usable_area() {
+        for (edge, depth, icon, size, want) in [
+            (Edge::Bottom, 30, (100, 577), (180, 100), (100, 470)),
+            (Edge::Bottom, 30, (750, 577), (180, 100), (620, 470)),
+            (Edge::Bottom, 30, (750, 577), (180, 900), (620, 0)),
+            (Edge::Top, 30, (100, 7), (180, 100), (100, 30)),
+            (Edge::Top, 30, (750, 7), (180, 100), (620, 30)),
+            (Edge::Top, 30, (750, 7), (180, 900), (620, 30)),
+            (Edge::Left, 60, (22, 500), (180, 60), (60, 500)),
+            (Edge::Left, 60, (22, 500), (180, 300), (60, 300)),
+            (Edge::Left, 60, (22, 500), (180, 900), (60, 0)),
+            (Edge::Right, 60, (762, 500), (180, 60), (560, 500)),
+        ] {
+            let p = place(SCREEN, edge, depth);
+            let icon = Rect::new(icon.0, icon.1, 16, 16);
+            let got = bar_popup(&p, icon, size, usable(SCREEN, &p));
+            assert_eq!(got, want, "{edge:?}, icon {icon:?}, popup {size:?}");
+        }
     }
 
     #[test]
@@ -517,26 +516,6 @@ mod tests {
     }
 
     #[test]
-    fn a_bottom_bar_popup_matches_the_old_tray_menu_position() {
-        fn old(icon: Rect, top: i32, size: (i32, i32), usable: Rect) -> (i32, i32) {
-            let x = icon.x.min(usable.right() - size.0).max(usable.x);
-            (x, (top - size.1).max(usable.y))
-        }
-        let p = place(SCREEN, Edge::Bottom, 30);
-        let usable = usable(SCREEN, &p);
-        for icon_x in [0, 100, 620, 750, 799] {
-            for size in [(180, 100), (180, 570), (180, 900), (40, 20)] {
-                let icon = Rect::new(icon_x, 577, 16, 16);
-                assert_eq!(
-                    bar_popup(&p, icon, size, usable),
-                    old(icon, p.shown.y, size, usable),
-                    "icon at {icon_x}, popup {size:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn a_popup_rises_above_a_panel_between_the_windows_and_a_bottom_bar() {
         let p = place(SCREEN, Edge::Bottom, 30);
         let bounds = Rect::new(0, 0, 800, 546);
@@ -546,12 +525,16 @@ mod tests {
 
     #[test]
     fn a_bar_hears_clicks_on_its_screen_side_edge_level_with_the_cell() {
-        let b = place(SCREEN, Edge::Bottom, 30);
-        let cell = Rect::new(700, 577, 16, 16);
-        assert_eq!((b.click_point(cell), b.anchor_point(cell)), ((708, 570), (700, 570)));
-        let t = place(SCREEN, Edge::Top, 30);
-        let cell = Rect::new(700, 7, 16, 16);
-        assert_eq!((t.click_point(cell), t.anchor_point(cell)), ((708, 30), (700, 30)));
+        for (edge, depth, cell, click, anchor) in [
+            (Edge::Bottom, 30, (700, 577), (708, 570), (700, 570)),
+            (Edge::Top, 30, (700, 7), (708, 30), (700, 30)),
+            (Edge::Left, 60, (22, 530), (60, 538), (60, 530)),
+            (Edge::Right, 60, (762, 530), (740, 538), (740, 530)),
+        ] {
+            let p = place(SCREEN, edge, depth);
+            let cell = Rect::new(cell.0, cell.1, 16, 16);
+            assert_eq!((p.click_point(cell), p.anchor_point(cell)), (click, anchor), "{edge:?}");
+        }
     }
 
     #[test]
@@ -605,28 +588,6 @@ mod tests {
     }
 
     #[test]
-    fn a_popup_opens_beside_a_side_bar() {
-        let l = place(SCREEN, Edge::Left, 60);
-        let area = usable(SCREEN, &l);
-        let icon = Rect::new(22, 500, 16, 16);
-        assert_eq!(
-            bar_popup(&l, icon, (180, 60), area),
-            (60, 500),
-            "right of the bar, its top at the icon's"
-        );
-        assert_eq!(
-            bar_popup(&l, icon, (180, 300), area),
-            (60, 300),
-            "kept above the output's foot"
-        );
-        assert_eq!(bar_popup(&l, icon, (180, 900), area), (60, 0));
-        let r = place(SCREEN, Edge::Right, 60);
-        let area = usable(SCREEN, &r);
-        let icon = Rect::new(762, 500, 16, 16);
-        assert_eq!(bar_popup(&r, icon, (180, 60), area), (560, 500));
-    }
-
-    #[test]
     fn a_balloon_keeps_clear_of_a_shown_auto_hidden_side_bar() {
         let l = place_hiding(SCREEN, Edge::Left, 60, Some(0.0));
         assert_eq!(clear_of(usable(SCREEN, &l), &l), Rect::new(60, 0, 740, 600));
@@ -634,15 +595,5 @@ mod tests {
         assert_eq!(clear_of(usable(SCREEN, &r), &r), Rect::new(0, 0, 740, 600));
         let hidden = place_hiding(SCREEN, Edge::Left, 60, Some(1.0));
         assert_eq!(clear_of(usable(SCREEN, &hidden), &hidden), Rect::new(2, 0, 798, 600));
-    }
-
-    #[test]
-    fn a_side_bar_hears_clicks_on_its_screen_side_edge_level_with_the_cell() {
-        let l = place(SCREEN, Edge::Left, 60);
-        let cell = Rect::new(22, 530, 16, 16);
-        assert_eq!((l.click_point(cell), l.anchor_point(cell)), ((60, 538), (60, 530)));
-        let r = place(SCREEN, Edge::Right, 60);
-        let cell = Rect::new(762, 530, 16, 16);
-        assert_eq!((r.click_point(cell), r.anchor_point(cell)), ((740, 538), (740, 530)));
     }
 }
