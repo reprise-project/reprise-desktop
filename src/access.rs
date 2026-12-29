@@ -86,11 +86,11 @@ impl Slot {
         }
     }
 
-    /// A reader took the surface's tree, or let it go; the next [`publish`] sends a full one.
+    /// A reader took the surface's tree, or let it go and the next [`publish`] sends a full one.
     fn held(&mut self, by_reader: bool) {
-        self.published.reset();
         self.active = by_reader;
         if !by_reader {
+            self.published.reset();
             self.window_focus(false);
         }
     }

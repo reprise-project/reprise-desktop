@@ -43,11 +43,12 @@ impl SlotAccess {
         }
     }
 
-    /// Either way the next update is a full one.
+    /// A reader that took the tree may have been sent it by a draw since: only one that left, or an
+    /// adapter that starts over ([`Published::handler`]), makes the next update a full one.
     fn held(&mut self, by_reader: bool) {
-        self.state.published.reset();
         self.state.active = by_reader;
         if !by_reader {
+            self.state.published.reset();
             self.window_focus(false);
         }
     }
