@@ -285,6 +285,10 @@ impl Host {
     }
 
     pub(crate) fn apply(&mut self, win: WinId, mut reply: Reply) {
+        // First: a resize below hears its own reply, which takes the box down.
+        if let Some(w) = reply.withdrawn.and_then(|w| self.toplevel(w)) {
+            send_tag(self.tag_manager.as_ref(), w, reprisebus::tagmark::WITHDRAWN);
+        }
         let named = reply.names();
         for s in &mut self.slots {
             let named = named && s.id == win;

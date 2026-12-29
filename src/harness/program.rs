@@ -43,6 +43,9 @@ struct Shared {
     answered: usize,
     flyout: Option<Flyout>,
     children: Vec<Child>,
+    /// The next event takes every child down, with this [`Reply::withdrawn`], and widens the main
+    /// window.
+    drops: Option<Option<WinId>>,
     /// Where the last tile of the file dialog is.
     last_place: Option<(i32, i32)>,
     /// The document, never saved.
@@ -56,6 +59,9 @@ type Link = Arc<(Mutex<Shared>, Condvar)>;
 const QUESTION: WinId = WinId::named("question");
 /// A window beside the main one.
 const SECOND: WinId = WinId::named("second");
+
+/// A password box.
+const PASSWORD: WinId = WinId::named("password");
 
 type Picker = (filedlg::Host, FileDlg);
 
@@ -103,8 +109,12 @@ impl App for TestApp {
                 shared.told.push(Told::Event(win, ev));
             }
         }
-        let reply = match driven {
-            Some(Driven::Reply(reply)) => *reply,
+        let reply = match (driven, shared.drops.take()) {
+            (Some(Driven::Reply(reply)), _) => *reply,
+            (_, Some(withdrawn)) => {
+                shared.children.clear();
+                Reply { withdrawn, size: Some((450, 250)), ..Reply::none() }
+            }
             _ => Reply::none(),
         };
         Reply { quit: shared.quit, ..reply }
@@ -118,6 +128,9 @@ impl App for TestApp {
 impl Extended for TestApp {
     fn flyout(&self) -> Option<Flyout> {
         lock(&self.0.0).flyout.clone()
+    }
+    fn takes_password(&self, win: WinId) -> bool {
+        win == PASSWORD
     }
     fn parent(&self, win: WinId) -> Option<WinId> {
         (win == QUESTION).then_some(SECOND)
@@ -486,6 +499,23 @@ mod tests {
             assert!(p.take().contains(&Told::Event(QUESTION, Event::CloseRequest)), "at {scale}");
             assert_eq!(h.state.windows.iter().map(|w| w.id).collect::<Vec<_>>(), [main]);
             assert_eq!(h.state.focused, Some(main), "at {scale}");
+        }
+    }
+
+    #[test]
+    fn a_password_box_gives_the_keyboard_back_unless_its_reply_calls_it_withdrawn() {
+        for (withdrawn, back) in [(None, true), (Some(PASSWORD), false)] {
+            let mut h = Harness::with_toml("[keyboard]\nrepeat_rate = 0\n");
+            h.output("TEST-1", 1920, 1080);
+            let (p, main) = h.program_as(Some(TEST_SETTINGS_PID), || None);
+            p.show_children(vec![Child::modal(PASSWORD, "Password".into(), (200, 100))]);
+            h.settle(&p);
+            assert_ne!(h.state.focused, Some(main));
+            lock(&p.link.0).drops = Some(withdrawn);
+            p.waker.wake();
+            h.settle(&p);
+            assert_eq!(h.state.windows.len(), 1, "it went");
+            assert_eq!(h.state.focused, back.then_some(main));
         }
     }
 

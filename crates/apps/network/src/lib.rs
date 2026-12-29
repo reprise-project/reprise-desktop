@@ -38,7 +38,9 @@ use std::sync::mpsc::Receiver;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host, path_text};
 use repriseapp::formscroll;
-use repriseapp::keys::{dialog_input, has_password_field, sheet_dialog_input, show_caps_note};
+use repriseapp::keys::{
+    dialog_input, has_password_field, password_typed, sheet_dialog_input, show_caps_note,
+};
 use repriseapp::listjob::Job;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{
@@ -1867,9 +1869,13 @@ impl App for NetApp {
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         if matches!(ev, Event::Wake) {
+            use repriseapp::Extended;
+            let typed = [KEY, EAP, PROPS]
+                .into_iter()
+                .find(|&w| self.drop_form(w).is_some_and(|d| password_typed(d.form)));
             let reply = self.wake();
             self.withdraw_orphans();
-            return reply;
+            return Reply { withdrawn: typed.filter(|&w| self.reader_form(w).is_none()), ..reply };
         }
         if let Event::Handoff(handoff) = ev {
             if let Some(mut cmd) = self.starting.pop_front() {
@@ -3610,6 +3616,36 @@ mod tests {
     }
 
     #[test]
+    fn a_half_typed_key_box_that_goes_with_its_adapter_is_called_withdrawn() {
+        for (win, text, cut) in [(KEY, "hun", true), (KEY, "", false), (PROPS, "hun", true)] {
+            let (mut app, _sent) = with_radios(&["/dev/1"]);
+            key_prompt(&mut app);
+            if win == KEY {
+                type_key(&mut app, &mut test_ctx(keydlg::CLIENT), text);
+            } else {
+                app.event(KEY, Event::CloseRequest, &mut test_ctx(keydlg::CLIENT));
+                let mut saved = radios(&["/dev/1"]);
+                saved.devices[0].wifi.as_mut().unwrap().aps = vec![nm::AccessPoint {
+                    ssid: "Lab".into(),
+                    profiles: vec![nm::SavedProfile {
+                        key_mgmt: "wpa-psk".into(),
+                        remembered: true,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }];
+                scanned(&mut app, saved);
+                app.chooser_outcome(chooser::Outcome::Properties("Lab".into()));
+                app.props.as_mut().unwrap().form.focus_id("key");
+                typed_in(&mut app, &mut test_ctx(keydlg::CLIENT), PROPS, text);
+            }
+            let reply = scanned(&mut app, radios(&[]));
+            assert!(app.key.is_none() && app.props.is_none());
+            assert_eq!(reply.withdrawn, cut.then_some(win), "{text:?}");
+        }
+    }
+
+    #[test]
     fn the_key_prompt_pins_its_pixels_in_every_look() {
         reprisekit::pins::fonts();
         let mut got = Vec::new();
@@ -3759,11 +3795,11 @@ mod tests {
         s
     }
 
-    fn scanned(app: &mut NetApp, s: nm::Snapshot) {
+    fn scanned(app: &mut NetApp, s: nm::Snapshot) -> Reply {
         let (tx, rx) = std::sync::mpsc::channel();
         app.nm_rx = Some(rx);
         tx.send(nm::NmMsg::Snapshot(s)).unwrap();
-        app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT));
+        app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT))
     }
 
     #[test]

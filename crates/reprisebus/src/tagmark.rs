@@ -7,6 +7,9 @@ pub struct Mark(&'static str);
 pub const PASSWORD: Mark = Mark("password-box");
 /// Its program put it up by itself, as the progress of a job.
 pub const UNASKED: Mark = Mark("unasked");
+/// A whole tag, sent right before the window goes and leaving its last tag as it was: a half typed
+/// password goes with it, and nobody at the keyboard closed it.
+pub const WITHDRAWN: &str = "withdrawn-box";
 
 impl Mark {
     /// Window tag `tag` with the mark behind it.

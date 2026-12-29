@@ -274,6 +274,9 @@ pub struct Reply {
     /// Drops every paste out, for any window, and the input waiting on them but for releases; this
     /// reply's own pastes are asked after. For a box reused for the next request.
     pub drop_pastes: bool,
+    /// The password box this reply takes down half typed, for no act of the person's: the
+    /// compositor hears [`reprisebus::tagmark::WITHDRAWN`], so what is typed on goes nowhere.
+    pub withdrawn: Option<WinId>,
     pub copy_primary: Option<String>,
     /// Arrives as `Event::PastedPrimary`, as `paste` does.
     pub paste_primary: bool,
@@ -414,6 +417,7 @@ impl Reply {
             copy,
             paste,
             drop_pastes,
+            withdrawn,
             copy_primary,
             paste_primary,
             spawn,
@@ -473,6 +477,7 @@ impl Reply {
             copy: self.copy.or(copy),
             paste: self.paste || paste,
             drop_pastes: self.drop_pastes || drop_pastes,
+            withdrawn: self.withdrawn.or(withdrawn),
             copy_primary: self.copy_primary.or(copy_primary),
             paste_primary: self.paste_primary || paste_primary,
             spawn,
