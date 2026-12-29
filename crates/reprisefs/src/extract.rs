@@ -4724,9 +4724,12 @@ pub(crate) mod tests {
             let _bin = crate::trash::TempBin::at(t.path());
             let src = t.folder("src");
             src.file("docs/a.txt", "new");
+            // As in the copy of a CD.
+            let shut = std::fs::Permissions::from_mode(0o500);
+            std::fs::set_permissions(src.folder("shut"), shut).unwrap();
             t.file("real/docs/a.txt", "old");
             let pack = t.path().join("pack.tar");
-            bsdtar(&src, &["-cf", pack.to_str().unwrap(), "docs"]);
+            bsdtar(&src, &["-cf", pack.to_str().unwrap(), "docs", "shut"]);
             let d = t.path().join("d");
             match linked {
                 true => std::os::unix::fs::symlink(t.path().join("real"), &d).unwrap(),
