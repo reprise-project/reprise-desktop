@@ -1148,6 +1148,7 @@ impl TaskMgr {
                 listview::Row {
                     branch,
                     ..listview::Row::new(icon.and_then(|n| self.icon(&n, ctx)), cells)
+                        .keyed(&self.lines[i].key)
                 }
             })
             .collect();
@@ -1278,6 +1279,7 @@ impl TaskMgr {
                     None,
                     self.columns.order.iter().map(|&c| columns::text(c, p)).collect(),
                 )
+                .keyed(p.pid)
             })
             .collect();
         self.proc_rows = rows;

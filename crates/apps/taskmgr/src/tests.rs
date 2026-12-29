@@ -371,11 +371,19 @@ fn a_selection_follows_its_process_across_samples() {
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 1);
     assert_eq!(t.selected_proc().unwrap().pid, 40);
+    let heard = |t: &mut TaskMgr, ctx: &Ctx| {
+        let mut tree = Tree::window("Task Manager", ctx.size);
+        Extended::access(t, MAIN, &mut tree, ctx);
+        assert_eq!(tree.get(tree.focus()).and_then(|n| n.label()), Some("notepad"));
+        tree.focus()
+    };
+    let before = heard(&mut t, &ctx);
     let mut s = snapshot();
     s.procs[1].cpu = 50.0;
     t.take(s, &mut ctx);
     assert_eq!(t.proc_rows[0].pid, 40, "it rose to the top");
     assert_eq!(t.selected_proc().unwrap().pid, 40);
+    assert_eq!(heard(&mut t, &ctx), before, "a reader reads a new node out again");
 }
 
 #[test]

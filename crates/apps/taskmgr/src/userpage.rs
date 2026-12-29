@@ -115,8 +115,9 @@ impl TaskMgr {
         } else {
             rows.sort_by_cached_key(|r| Reverse(users::sort_key(r, col)));
         }
-        self.users.list.view.rows =
-            (rows.iter()).map(|r| listview::Row::new(None, r.cells())).collect();
+        self.users.list.view.rows = (rows.iter())
+            .map(|r| listview::Row::new(None, r.cells()).keyed(&r.session.id))
+            .collect();
         let at = keep.and_then(|id| rows.iter().position(|r| r.session.id == id));
         self.users.list.view.selection.set_only(at);
         let n = rows.len();

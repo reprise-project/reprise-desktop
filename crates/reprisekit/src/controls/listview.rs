@@ -146,11 +146,17 @@ pub struct Row {
     pub keep: usize,
     pub greyed: bool,
     pub branch: Option<Branch>,
+    pub id: Option<u64>,
 }
 
 impl Row {
     pub fn new(icon: Option<std::rc::Rc<Canvas>>, cells: Vec<String>) -> Row {
         Row { icon, cells, ..Default::default() }
+    }
+
+    /// For a list that is filled again as it shows: `key` tells the row's item in every filling.
+    pub fn keyed(self, key: impl std::hash::Hash) -> Row {
+        Row { id: Some(Tree::id_of(access::ROOT, key).0), ..self }
     }
 }
 
@@ -195,6 +201,11 @@ pub trait Rows {
     fn greyed(&self, row: usize) -> bool {
         let _ = row;
         false
+    }
+    /// The item of row `row` ([`Row::keyed`]); None (the default) where a row is its place.
+    fn id(&self, row: usize) -> Option<u64> {
+        let _ = row;
+        None
     }
     /// Row `row`'s place in a tree; None for every row of a flat list (the default).
     fn branch(&self, row: usize) -> Option<Branch> {
@@ -260,6 +271,9 @@ impl Rows for Vec<Row> {
     fn greyed(&self, row: usize) -> bool {
         self.get(row).is_some_and(|r| r.greyed)
     }
+    fn id(&self, row: usize) -> Option<u64> {
+        self.get(row).and_then(|r| r.id)
+    }
     fn branch(&self, row: usize) -> Option<Branch> {
         self.get(row).and_then(|r| r.branch)
     }
@@ -313,6 +327,9 @@ impl Rows for IconRows {
     }
     fn keep(&self, row: usize, col: usize) -> usize {
         self.0.keep(row, col)
+    }
+    fn id(&self, row: usize) -> Option<u64> {
+        Rows::id(&self.0, row)
     }
     fn branch(&self, row: usize) -> Option<Branch> {
         self.0.branch(row)
@@ -2253,7 +2270,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         let mut under = id;
         for (i, row) in rows {
             if let Some((_, g, n)) = heads.next_if(|h| h.0 == i) {
-                under = tree.push(id, ("group", g), n);
+                under = tree.push(id, ("group", &groups[g].title), n);
             }
             let mut o = Node::new(Role::ListBoxOption);
             o.set_label(self.rows.cell(i, 0).into_owned());
@@ -2298,11 +2315,16 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
                 access::expander(&self.rows.cell(i, 0), open, access::row_bounds(lay.body, cell))
             });
             o.set_bounds(access::row_bounds(lay.body, row));
-            let oid = tree.push(under, (i, self.rows.cell(i, 0)), o);
+            let item = self.rows.id(i);
+            let oid = match item {
+                Some(item) => tree.push(under, item, o),
+                None => tree.push(under, (i, self.rows.cell(i, 0)), o),
+            };
             if let Some(t) = expander {
                 tree.push(oid, "expander", t);
             }
-            if sel.focus == Some(i) {
+            // Until a pick the caret keeps its place, where each filling may put another item.
+            if sel.focus == Some(i) && !(sel.placed && item.is_some()) {
                 focus = oid;
             }
             if let (Some((text, px)), Some((k, ed))) = (edit_text, &self.edit)

@@ -326,7 +326,7 @@ impl TaskMgr {
                         c => r.text(c),
                     })
                     .collect();
-                listview::Row::new(None, cells)
+                listview::Row::new(None, cells).keyed(r.key())
             })
             .collect();
         view.groups = groups;
