@@ -1003,7 +1003,6 @@ pub fn write_set(
     // One item is chosen by itself; among others a hidden one may be there with all the rest.
     let several = moves.allow.as_ref().filter(|_| paths.len() > 1);
     let mut out = SetWrite::default();
-    let mut undos = Vec::new();
     let m = crate::progress::current().unwrap_or_default();
     m.add_totals(Totals { bytes: 0, items: paths.len() as u64 });
     m.set_phase(Phase::Copying);
@@ -1011,7 +1010,6 @@ pub fn write_set(
         if m.hold().is_err() {
             out.cut.get_or_insert(out.now.len() as u64);
             out.now.push(path);
-            undos.push(None);
             continue;
         }
         m.removed();
@@ -1020,7 +1018,6 @@ pub fn write_set(
         if let Err(e) = checked {
             out.failed.push((path.clone(), reprisekit::ioerr::why(&e)));
             out.now.push(path);
-            undos.push(None);
             continue;
         }
         if let Some(icon) = icon.filter(|_| is_real_dir(&path))
@@ -1038,7 +1035,7 @@ pub fn write_set(
         }
         let whole = moves.whole(&path);
         let mut inside = tree.then(|| Inside::of(&path, &moves, hidden)).flatten();
-        undos.push(moves.before(&path).filter(|_| inside.is_none()));
+        let before = moves.before(&path).filter(|_| inside.is_none());
         if inside.is_none()
             && let Err(e) = write_item(&path, &moves, hidden)
         {
@@ -1072,11 +1069,10 @@ pub fn write_set(
         if let (Some(inside), Some(now)) = (&mut inside, now) {
             inside.path.clone_from(now);
         }
+        out.allowed.extend(before.zip(now).and_then(|(b, now)| b.undo(now)));
         out.whole.extend(now.filter(|_| whole).cloned());
         out.inside.extend(inside);
     }
-    let undos = undos.iter().zip(&out.now);
-    out.allowed = undos.filter_map(|(b, now)| b.as_ref()?.undo(now)).collect();
     // Both name the same folders, which get no more after a cancel than the icon they have.
     let waiting = out.inside.len().max(out.whole.len()) as u64;
     if waiting > 0 && m.hold().is_err() {
