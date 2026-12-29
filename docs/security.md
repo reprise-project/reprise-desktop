@@ -333,6 +333,8 @@ Typing never waits for the bus. Reprise drops presses when 256 are waiting, or w
 
 A new window opens behind the one you are in and flashes its task button, except in the cases below. Most of them need something you did just before. When the one in front closes, the keyboard goes back to one you used before, if any is left. A window that opened behind it from the same start that Reprise made through Wine, such as the program that an installer opens at its end, counts as used. While the desktop is locked no window takes the keyboard.
 
+During Log Off, Restart and Turn Off, once you answered one program's question, the next program's question comes in front, if it is a window of its own on this desktop. It gets the keyboard only when the answered program's window closes, and ignores clicks for its first half second.
+
 This page uses two words for that:
 
 - **A turn.** You turn when a press, touch, pen tap or key goes to another program than the last one did, or to Reprise itself: the taskbar, the tray, Start, Alt+Tab, a shortcut, a media, volume or screenshot key, a pen pad button, a window's frame, the on-screen keyboard, or a drop on the desktop or taskbar. Every press on the desktop, a switch of desktops and a pick in the overview are turns too. It is no turn when the keyboard falls back to a window because another one closed, when you use a dialog of `reprise-portal`, or when you move between two X11 programs, which share one connection.
