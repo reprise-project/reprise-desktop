@@ -3,7 +3,7 @@
 //! session reaches one only where [`State::app_may_answer`] lets it, and else a notice at the prompt
 //! says so ([`crate::promptnotice`]); the area overlay and colour picker a program asked for count
 //! as prompts such a session may always cancel.
-//! The keyring prompt a grant gave the keyboard is armed too ([`crate::mapfocus::KeyringGrant`]).
+//! The keyring's prompt is armed too ([`crate::mapfocus::KeyringGrant`]).
 
 use std::time::Instant;
 
@@ -48,7 +48,7 @@ impl State {
     }
 
     /// Whether window `w` may hold a prompt that arms when the keyboard enters it: a portal prompt,
-    /// the keyring prompt a grant focused, or one [`crate::mapfocus::arms_on_enter`] named at map.
+    /// the keyring's prompt, or one [`crate::mapfocus::arms_on_enter`] named at map.
     pub fn prompt_window(&self, w: WindowId) -> bool {
         self.win(w).is_some_and(|x| x.consent || x.prompt)
             || self.keyring_grant.arm_ref(w).is_some()
@@ -112,14 +112,13 @@ impl State {
         }
     }
 
-    /// The arm of the keyring prompt a grant focused, while it holds the keyboard.
+    /// The arm of the focused keyring prompt or listed program's box.
     fn keyring_arm(&mut self) -> Option<&mut Arm> {
         let w = self.focused?;
         self.keyring_grant.arm_of(w)
     }
 
-    /// The keyboard just moved to the window of `surface`: a keyring prompt a grant focused starts
-    /// its arm again.
+    /// The keyboard just moved to the window of `surface`: one with an arm starts it again.
     pub fn follow_keyring_keyboard(&mut self, surface: Option<&WlSurface>) {
         let Some(w) = surface.and_then(|s| self.window_for_surface(s)) else {
             return;
@@ -277,13 +276,13 @@ impl State {
     }
 
     /// Whether text typed as a whole (an emoji pick, a remote client's text or Unicode key) stays
-    /// away from the keyring prompt a grant focused, as a key does while its arm is shut.
+    /// away from the keyring's prompt, as a key does while its arm is shut.
     pub fn keyring_refuses_text(&mut self) -> bool {
         (self.keyring_arm()).is_some_and(|a| !a.key(0, Instant::now()))
     }
 
-    /// Whether a drag's drop on `surface` stays away from it: the keyring prompt a grant gave the
-    /// keyboard, while its arm is shut.
+    /// Whether a drag's drop on `surface` stays away from it: the keyring's prompt, while its arm
+    /// is shut.
     pub fn keyring_refuses_drop(&self, surface: &WlSurface) -> bool {
         let w = self.window_for_surface(&crate::constraint::root_of(surface));
         w.and_then(|w| self.keyring_grant.arm_ref(w))
@@ -1827,19 +1826,6 @@ pub(crate) mod tests {
         h.roundtrip(&mut gcr);
         assert_eq!(gcr.side.keys, []);
         age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
-        tap(&mut h, InputSource::Physical, KEY_A);
-        h.roundtrip(&mut gcr);
-        assert_eq!(gcr.side.keys, [(KEY_A, true), (KEY_A, false)]);
-    }
-
-    #[test]
-    fn an_unarmed_keyring_prompt_takes_keys_at_once() {
-        let mut h = Harness::new();
-        h.output("o", 800, 600);
-        let mut gcr = h.connect_as(crate::mapfocus::TEST_PROMPTER_PID);
-        let prompt = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(h.state.focused, Some(prompt.id));
-        assert!(h.state.keyring_grant.arm_ref(prompt.id).is_none());
         tap(&mut h, InputSource::Physical, KEY_A);
         h.roundtrip(&mut gcr);
         assert_eq!(gcr.side.keys, [(KEY_A, true), (KEY_A, false)]);

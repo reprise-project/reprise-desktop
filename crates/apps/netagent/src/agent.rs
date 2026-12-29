@@ -375,9 +375,8 @@ impl Expectations {
         Ok(uuid.len() <= model::UUID_MAX && lock(&self.expected).expects(&uuid, Instant::now()))
     }
 
-    /// For Saved Network Keys, as the compositor gives the keyboard only to the prompts this agent
-    /// shows ([`keyring::unlock`]). Calls wait their turn. False while no box could open here, and
-    /// for [`UNLOCK_REST`] after a prompt left the keyring locked.
+    /// For Saved Network Keys ([`keyring::unlock`]). Calls wait their turn. False while no box
+    /// could open here, and for [`UNLOCK_REST`] after a prompt left the keyring locked.
     async fn unlock_keyring(
         &self,
         #[zbus(header)] hdr: Header<'_>,

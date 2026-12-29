@@ -48,12 +48,12 @@ pub async fn owner(conn: &zbus::Connection, name: &str, pid: u32) -> Result<Stri
 /// start the prompter first.
 pub const KEYRING_GRANT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// How long a call waits for the compositor, which answers from its main loop. Past it, an arm's
-/// prompt shows without the keyboard.
+/// How long a call waits for the compositor, which answers from its main loop. Past it, the
+/// window of an arm's prompt stays up when the prompt is withdrawn.
 const CALL_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Asks the compositor at unique name `name` ([`owner`]) to let the keyring's next prompt window
-/// take the keyboard; returns the grant's serial. Only reprise-netagent may ask.
+/// Asks the compositor at unique name `name` ([`owner`]) to note the keyring's next prompt window
+/// as the caller's; returns the grant's serial. Only reprise-netagent may ask.
 pub async fn arm_keyring_prompt(conn: &zbus::Connection, name: &str) -> zbus::Result<u64> {
     let call = conn.call_method(Some(name), PATH, Some(INTERFACE), "ArmKeyringPrompt", &());
     crate::within(CALL_WAIT, call).await?.body().deserialize()

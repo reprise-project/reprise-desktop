@@ -2374,6 +2374,7 @@ mod compose_tests {
     fn a_shortcut_in_the_keyrings_prompt_leaves_the_sequence_waiting() {
         let (mut h, mut c) = window_of(|h| h.connect_as(crate::mapfocus::TEST_PROMPTER_PID));
         enable(&mut h, &mut c);
+        crate::harness::clock::advance(reprisekit::controls::form::CONSENT_ARM);
         assert!(waits_through_a_chord(&mut h, &mut c));
     }
 

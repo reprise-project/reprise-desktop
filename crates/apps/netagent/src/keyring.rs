@@ -361,7 +361,8 @@ pub async fn unlock(conn: &zbus::Connection, stop: impl Future<Output = ()> + Se
 
 static VIEW: OnceLock<secrets::Arming> = OnceLock::new();
 
-/// The compositor, process `compositor`, gives the prompts the keyboard ([`Secrets::arming`]).
+/// The compositor, process `compositor`, closes the windows of withdrawn prompts
+/// ([`Secrets::arming`]).
 pub fn arm_prompts_at(view: String, compositor: u32) {
     let _ = VIEW.set(secrets::Arming::new(view, compositor));
 }
