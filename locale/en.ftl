@@ -410,6 +410,7 @@ start-failed-said =
 
     { $line }
 # After a click on Launch Web Browser, or on a menu entry or shortcut that opens a web address.
+start-no-browser-title = Web Browser
 start-no-browser = No web browser is installed. Install one, such as Firefox, then try again.
 start-failed = { $name } ended with an error right after it started.
 # The box for a program that was never run.
