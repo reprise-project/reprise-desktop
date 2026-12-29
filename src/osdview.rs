@@ -1,8 +1,8 @@
 //! The on-screen panel of the media keys, the lock keys, the keyboard layout and the screen reader
 //! switch: one `reprisekit::controls::osd` box at the bottom centre of the desktop icons' output,
-//! replaced on every key and gone [`HOLD`] after the last. A key while it fades redraws it at the
-//! opacity it had reached. The pointer hits the panel only (the shadow passes it through); a click
-//! removes it. It stays hidden while locked, though the key still acted.
+//! replaced on every key and gone [`Shown::hold`] after the last. A key while it fades redraws it
+//! at the opacity it had reached. The pointer hits the panel only (the shadow passes it through); a
+//! click removes it. It stays hidden while locked, though the key still acted.
 
 use std::time::Duration;
 
@@ -26,6 +26,8 @@ use crate::popupfade::PopupKey;
 use crate::raster::{Canvas, Rect};
 
 const HOLD: Duration = Duration::from_millis(1500);
+/// As long as a balloon: for a sentence to act on.
+const HOLD_TO_ACT: Duration = Duration::from_millis(crate::notifyview::DEFAULT_MS as u64);
 const GAP: i32 = 24;
 
 #[derive(Default)]
@@ -43,6 +45,16 @@ pub enum Shown {
     LockKey(LockKey, bool),
     /// One line per display for its brightness.
     Lines,
+}
+
+impl Shown {
+    fn hold(&self) -> Duration {
+        use crate::screenreader::Switched::{Failed, Missing, Stuck};
+        match self {
+            Shown::Report(Report::ScreenReader(Missing | Failed | Stuck)) => HOLD_TO_ACT,
+            _ => HOLD,
+        }
+    }
 }
 
 impl OsdView {
@@ -230,20 +242,21 @@ impl State {
     /// In place, keeping the hide timer.
     pub fn update_display_osd(&mut self) {
         if matches!(self.osd.showing, Some(Shown::Lines)) {
-            self.draw_panel(&Shown::Lines, false);
+            self.draw_panel(&Shown::Lines);
         }
     }
 
     /// In place, keeping the hide timer.
     pub fn redraw_osd(&mut self) {
         if let Some(shown) = self.osd.showing.clone() {
-            self.draw_panel(&shown, false);
+            self.draw_panel(&shown);
         }
     }
 
     fn show_panel(&mut self, shown: Shown) {
         let spoken = self.osd.spoken().is_some();
-        if self.draw_panel(&shown, true) {
+        if self.draw_panel(&shown) {
+            self.restart_osd_timer(shown.hold());
             self.osd.showing = Some(shown);
         }
         if spoken || self.osd.spoken().is_some() {
@@ -259,7 +272,7 @@ impl State {
     }
 
     /// Put up `shown`'s panel; false when it has none or stays hidden ([`Self::show_canvas`]).
-    fn draw_panel(&mut self, shown: &Shown, restart_timer: bool) -> bool {
+    fn draw_panel(&mut self, shown: &Shown) -> bool {
         let Some((theme, target)) = self.osd_theme() else {
             return false;
         };
@@ -287,7 +300,7 @@ impl State {
             }
         };
         self.note_icon_waits(waits, IconWaiter::Osd);
-        self.show_canvas(canvas, size, restart_timer)
+        self.show_canvas(canvas, size)
     }
 
     fn osd_theme(&self) -> Option<(reprisekit::theme::Theme, crate::raster::Target)> {
@@ -297,7 +310,7 @@ impl State {
     }
 
     /// `size` is at scale 1. False under the output's side's lock, where the panel stays hidden.
-    fn show_canvas(&mut self, canvas: Canvas, size: (i32, i32), restart_timer: bool) -> bool {
+    fn show_canvas(&mut self, canvas: Canvas, size: (i32, i32)) -> bool {
         let Some(out) = self.first_output().filter(|o| !self.locked_on(o)) else {
             self.hide_osd();
             return false;
@@ -336,18 +349,15 @@ impl State {
         if crate::popupfade::fades(self) && from < 1.0 {
             crate::popupfade::arrive(self, tree, out, from);
         }
-        if restart_timer || self.osd.timer.is_none() {
-            self.restart_osd_timer();
-        }
         self.redraw_nodes(Vec::new(), &[tree.into()]);
         true
     }
 
-    fn restart_osd_timer(&mut self) {
+    fn restart_osd_timer(&mut self, hold: Duration) {
         if let Some(t) = self.osd.timer.take() {
             self.handle.remove(t);
         }
-        self.osd.timer = Some(crate::timers::once(&self.handle, HOLD, |state| {
+        self.osd.timer = Some(crate::timers::once(&self.handle, hold, |state| {
             state.osd.timer = None;
             state.hide_osd();
         }));
@@ -568,6 +578,10 @@ mod tests {
         assert!(h.state.osd.is_up());
         h.run_for(HOLD.as_millis() as u64 + 100);
         assert!(!h.state.osd.is_up());
+
+        h.state.show_osd(&Report::ScreenReader(crate::screenreader::Switched::Missing));
+        h.run_for(HOLD.as_millis() as u64 + 100);
+        assert!(h.state.osd.is_up(), "a sentence to act on stays for longer");
     }
 
     #[test]

@@ -54,7 +54,7 @@ use stack::{Arrivals, Item, close_dropped, display_next, enqueue, fold, foldable
 
 /// How long a balloon stays up, ms. A request of 0 ("never") is held to `MAX_MS`, a time the sender
 /// names to `ASKED_MAX_MS`; a critical one that names none stays until dealt with.
-const DEFAULT_MS: i32 = 7000;
+pub(crate) const DEFAULT_MS: i32 = 7000;
 const MIN_MS: i32 = 3000;
 const MAX_MS: i32 = 20000;
 const ASKED_MAX_MS: i32 = 30000;
