@@ -53,6 +53,8 @@ pub struct Row {
     pub name: String,
     pub detail: String,
     pub icon: Option<Canvas>,
+    /// A message in place of hits, which its heading does not count.
+    pub note: bool,
 }
 
 /// At most [`MAX_FILES`] rows.
@@ -92,7 +94,7 @@ pub enum Pick {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Line {
     Row(Pick),
-    /// The title and how many rows are under it.
+    /// The title and how many hits are under it.
     Heading(String, usize),
     /// [`no_results`], when nothing matches.
     NoMatch,
@@ -214,8 +216,11 @@ impl Launcher {
             }
         }
         for (s, section) in self.found.iter().enumerate() {
-            let title = Some(section.heading.clone());
-            put(&mut v, title, section.rows.len(), |i| Pick::Found(s, i));
+            if !section.rows.is_empty() {
+                let hits = section.rows.iter().filter(|r| !r.note).count();
+                v.push(Line::Heading(section.heading.clone(), hits));
+            }
+            put(&mut v, None, section.rows.len(), |i| Pick::Found(s, i));
         }
         if m.loose {
             apps(&mut v);
@@ -240,7 +245,7 @@ impl Launcher {
         self.lines().iter().position(|l| *l == Line::Row(p))
     }
 
-    /// Line `i`'s title and how many rows are under it, if it is a heading.
+    /// Line `i`'s title and how many hits are under it, if it is a heading.
     fn heading(&self, i: usize) -> Option<(String, usize)> {
         match self.lines().into_iter().nth(i)? {
             Line::Heading(title, rows) => Some((title, rows)),
@@ -825,8 +830,11 @@ fn glass_body(
     draw_pane(c, style, pane, s);
     for (i, r) in lay.rows.iter().enumerate().filter(|(_, r)| r.width > 0) {
         let r = r.scaled(s);
-        if let Some((title, rows)) = l.heading(i) {
-            let title = format!("{title} ({rows})");
+        if let Some((title, hits)) = l.heading(i) {
+            let title = match hits {
+                0 => title,
+                _ => format!("{title} ({hits})"),
+            };
             search::header(c, style, &face, r, pane, &title, g);
             continue;
         }
@@ -1198,7 +1206,7 @@ mod tests {
         assert_eq!(t.get(focus).unwrap().label(), Some(search().as_str()));
         typed(&mut l, "n");
         show(&mut l, &["Notepad", "Notion"]);
-        set_files(&mut l, vec![Row { name: "notes.txt".into(), detail: "~".into(), icon: None }]);
+        set_files(&mut l, files(&[("notes.txt", "~")]));
         let mut t = crate::access::Tree::window("", (W, 300));
         let focus = access(&l, &text, 11, &mut t, crate::access::ROOT, &Theme::default());
         assert_eq!(t.get(focus).unwrap().label(), Some("Notepad"));
@@ -1269,7 +1277,7 @@ mod tests {
         });
         l.key(Key::Down);
         let selected = l.list.selected;
-        set_files(&mut l, vec![Row { name: "x.txt".into(), detail: "~".into(), icon: None }]);
+        set_files(&mut l, files(&[("x.txt", "~")]));
         let icon = |p: Pick| match p {
             Pick::Calc => Some(Canvas::new(2, 2)),
             Pick::App(1) => Some(Canvas::new(16, 16)),
@@ -1401,10 +1409,7 @@ mod tests {
         assert_eq!(l.pick(0), None);
         assert_eq!(l.key(Key::Menu), Event::None);
         assert_eq!(l.key(Key::Enter), Event::Close);
-        l.set_found(vec![Section {
-            heading: "Files".into(),
-            rows: vec![Row { name: "zzqx.txt".into(), detail: "~".into(), icon: None }],
-        }]);
+        l.set_found(vec![Section { heading: "Files".into(), rows: files(&[("zzqx.txt", "~")]) }]);
         assert_eq!(l.list.items, ["Files", "zzqx.txt"], "found rows replace it");
     }
 
@@ -1607,7 +1612,7 @@ mod tests {
 
     fn files(rows: &[(&str, &str)]) -> Vec<Row> {
         rows.iter()
-            .map(|(n, f)| Row { name: n.to_string(), detail: f.to_string(), icon: None })
+            .map(|(n, f)| Row { name: n.to_string(), detail: f.to_string(), ..Row::default() })
             .collect()
     }
 
@@ -1715,13 +1720,18 @@ mod tests {
             name: "Calculator".into(),
             detail: detail.into(),
             icon: Some(Canvas::new(16, 16)),
+            ..Row::default()
         };
         let apps = vec![row("Scientific calculator"), row("org.kde.kcalc")];
         details.set_matches(Matches { apps, ..Matches::default() });
+        let mut note = Launcher::new();
+        typed(&mut note, "milk");
+        set_files(&mut note, vec![Row { note: true, ..row("") }]);
         for (pin, l) in [
             ("controls/launcher_sections", sections),
             ("controls/launcher_no_match", no_match),
             ("controls/launcher_app_details", details),
+            ("controls/launcher_note", note),
         ] {
             let mut got = Vec::new();
             for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
