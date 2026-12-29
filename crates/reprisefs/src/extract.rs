@@ -1812,7 +1812,10 @@ fn put_answered(
 }
 
 /// Folder `rel` under `base`, each step opened without following a link.
-fn steps(base: std::os::fd::BorrowedFd, rel: &Path) -> std::io::Result<std::os::fd::OwnedFd> {
+pub(crate) fn steps(
+    base: std::os::fd::BorrowedFd,
+    rel: &Path,
+) -> std::io::Result<std::os::fd::OwnedFd> {
     use crate::ops::at::{c_name, open_dir};
     let mut at = open_dir(base, c".", false)?;
     for part in rel.components() {

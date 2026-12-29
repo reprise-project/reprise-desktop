@@ -6,7 +6,7 @@
 
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, Fence, MAX_ENTRIES, climbs_out};
 use crate::flock::Locked;
-use crate::ops::at::proc_path;
+use crate::ops::at::{self, c_name, c_path, create_at, cwd, mkdir_at, open_at, path_in, proc_path};
 use crate::ops::{Dest as _, Target};
 use crate::progress::Meter;
 use crate::subprocess::wait_group;
@@ -14,9 +14,9 @@ use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
-use std::ffi::{OsStr, OsString};
+use std::ffi::{CString, OsStr, OsString};
 use std::io::{Read, Write};
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -261,7 +261,6 @@ fn limit_in_c(cmd: &mut std::process::Command, cpu_secs: u64) {
 /// `archive` held for a child, which opens it by the descriptor: its [`Fence::Read`] is of this
 /// file, and a share may show another one under the name by then.
 pub(crate) fn hold(archive: &Path) -> Result<std::fs::File, String> {
-    use crate::ops::at::{c_path, cwd, open_at};
     let held = c_path(archive).and_then(|p| open_at(cwd(), &p, libc::O_PATH));
     held.map(std::fs::File::from).map_err(|_| tr!("archive-missing"))
 }
@@ -1911,7 +1910,7 @@ struct Held {
     path: PathBuf,
     dir: Option<Locked>,
     /// The folder itself for one [`Scratch::beside`] made, open, which has no lock and goes whole.
-    stage: Mutex<Option<(std::os::fd::OwnedFd, crate::ops::Part)>>,
+    stage: Mutex<Option<(OwnedFd, crate::ops::Part)>>,
 }
 
 /// How many threads are emptying a folder nothing holds any more ([`erasing`]).
@@ -2217,7 +2216,6 @@ fn copy_out_within(
     if entry.size > room {
         return Err(store::no_room(into, entry.size, room));
     }
-    let to = into.join(name);
     m.add_totals(Totals { bytes: entry.size, items: 1 });
     m.set_phase(Phase::Copying);
     m.set_current(name);
@@ -2227,7 +2225,7 @@ fn copy_out_within(
         (&held, archive.1),
         (&open_argv(&proc_path(held.as_fd()), &entry.path), 1),
         into,
-        &[(entry, to.clone())],
+        &[(entry, name.into())],
         |_| 0o400,
         m,
         |put| {
@@ -2237,7 +2235,7 @@ fn copy_out_within(
             }
         },
     )?;
-    Ok(to)
+    Ok(into.join(name))
 }
 
 /// What a copy out did to the file at an index of its list.
@@ -2247,8 +2245,21 @@ enum Put {
     Landed(usize),
 }
 
-/// Splits what `argv` makes bsdtar write, out of `among` entries, into `files` in archive order.
-/// None is left when their sizes are not the listed ones or `m` stops it.
+/// The scratch folder `into`, or the one that a [`Scratch::stage`] leads to.
+fn open_top(into: &Path) -> Result<OwnedFd, String> {
+    let top = c_path(into).and_then(|path| at::open_dir(cwd(), &path, true));
+    top.map_err(io)
+}
+
+/// The folder in `top` that the copy `rel` goes into, opened through no link, and its name there:
+/// others may write in the folder that [`Scratch::beside`] fills.
+fn parent_in(top: BorrowedFd, rel: &Path) -> std::io::Result<(OwnedFd, CString)> {
+    let dir = extract::steps(top, rel.parent().unwrap_or(Path::new("")))?;
+    Ok((dir, c_name(rel.file_name().unwrap_or_default())?))
+}
+
+/// Splits what `argv` makes bsdtar write, out of `among` entries, into `files` of `into` in archive
+/// order. None is left when their sizes are not the listed ones or `m` stops it.
 fn write_entries(
     (archive, key): (&std::fs::File, Option<&Key>),
     (argv, among): (&[OsString], usize),
@@ -2258,7 +2269,9 @@ fn write_entries(
     m: &Meter,
     mut landed: impl FnMut(Put),
 ) -> Result<(), String> {
+    let top = open_top(into)?;
     let mut to = Landing {
+        top: top.as_fd(),
         memory: store::in_memory(into).then_some(into),
         files,
         mode,
@@ -2268,7 +2281,8 @@ fn write_entries(
     };
     let failed = |made: usize, why: String| {
         for (_, path) in &files[..made] {
-            let _ = std::fs::remove_file(path);
+            let _ = parent_in(top.as_fd(), path)
+                .and_then(|(dir, name)| crate::ops::unlink_at(dir.as_fd(), &name, 0));
         }
         why
     };
@@ -2331,6 +2345,7 @@ fn write_entries(
 
 /// The files [`write_entries`] fills from one stream, each taking its listed size in turn.
 struct Landing<'a> {
+    top: BorrowedFd<'a>,
     /// The scratch folder when it is in memory, which others fill at the same time.
     memory: Option<&'a Path>,
     files: &'a [(&'a Entry, PathBuf)],
@@ -2346,7 +2361,6 @@ impl Landing<'_> {
     /// Gives the file made last its date once it is full, and makes the next ones until one still
     /// takes bytes or none is left.
     fn step(&mut self, landed: &mut impl FnMut(Put)) -> Result<(), String> {
-        use std::os::unix::fs::OpenOptionsExt;
         loop {
             if self.file.is_some() && self.left > 0 {
                 return Ok(());
@@ -2355,21 +2369,19 @@ impl Landing<'_> {
                 let (entry, to) = &self.files[self.made - 1];
                 crate::ops::written(&file).map_err(io)?;
                 set_listed_time(&file, entry);
-                crate::ops::close_written(file, to, false).map_err(io)?;
+                let (dir, name) = parent_in(self.top, to).map_err(io)?;
+                let at = path_in(dir.as_fd(), &name);
+                crate::ops::close_written(file, &at, false).map_err(io)?;
                 landed(Put::Landed(self.made - 1));
             }
             let Some((entry, to)) = self.files.get(self.made) else {
                 return Ok(());
             };
-            let file = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode((self.mode)(entry))
-                .custom_flags(libc::O_NOFOLLOW)
-                .open(to)
+            let file = parent_in(self.top, to)
+                .and_then(|(dir, name)| create_at(dir.as_fd(), &name, (self.mode)(entry)))
                 .map_err(io)?;
             self.made += 1;
-            self.file = Some(file);
+            self.file = Some(file.into());
             self.left = entry.size;
         }
     }
@@ -2559,7 +2571,6 @@ fn copy_tree_within(
     m: &Meter,
 ) -> Result<Vec<PathBuf>, String> {
     use crate::progress::{Phase, Totals};
-    use std::os::unix::fs::DirBuilderExt;
     let room = (libc::PATH_MAX as usize).saturating_sub(into.as_os_str().len() + 2);
     let limits = store::limits(into);
     let TreePlan { nodes, bytes, passed } = tree_plan(entries, picked, room, limits.entries, m)?;
@@ -2588,7 +2599,7 @@ fn copy_tree_within(
     // Where the files of each picked name start.
     let mut starts = Vec::new();
     let mut folders = Vec::new();
-    let mut path = into.to_path_buf();
+    let (root, mut path) = (open_top(into)?, PathBuf::new());
     // Each folder being filled, with the next of its names to make.
     let mut open = vec![(0, 0)];
     while let Some(top) = open.last_mut() {
@@ -2613,9 +2624,11 @@ fn copy_tree_within(
         }
         let own = nodes[kid].folder;
         let mode = own.map_or(0o755, copied_mode);
-        (std::fs::DirBuilder::new().mode(mode).create(&path)).map_err(io)?;
+        parent_in(root.as_fd(), &path)
+            .and_then(|(dir, name)| mkdir_at(dir.as_fd(), &name, mode))
+            .map_err(io)?;
         folders.extend(own.map(|e| (path.clone(), e)));
-        m.set_current(path.strip_prefix(into).unwrap_or(&path).as_os_str());
+        m.set_current(path.as_os_str());
         done.items += 1;
         m.settle(done);
         open.push((kid, 0));
@@ -2653,8 +2666,7 @@ fn copy_tree_within(
                     k
                 }
             };
-            let path = &batch[k].1;
-            m.set_current(path.strip_prefix(into).unwrap_or(path).as_os_str());
+            m.set_current(batch[k].1.as_os_str());
             m.settle(done);
         })
     };
@@ -2696,8 +2708,8 @@ fn copy_tree_within(
     }
     // Each file landing moved its folder's date; a folder comes after the folders inside it.
     for (path, e) in folders.iter().rev() {
-        if let Ok(dir) = std::fs::File::open(path) {
-            set_listed_time(&dir, e);
+        if let Ok(dir) = extract::steps(root.as_fd(), path) {
+            set_listed_time(&dir.into(), e);
         }
     }
     Ok((picked.iter()).filter_map(|p| Some(into.join(p.file_name()?))).collect())
@@ -4489,6 +4501,35 @@ pub(crate) mod tests {
         let events = job_events(job, woke);
         assert_eq!(std::fs::read_dir(away.join(stage)).unwrap().count(), 0, "{events:?}");
         assert!(t.path().join("aside").join(stage).join("big").exists(), "{events:?}");
+    }
+
+    #[test]
+    fn copies_beside_a_folder_keep_out_of_a_link_put_in_the_place_of_a_folder_among_them() {
+        for (swapped, cancelled) in [("next", false), ("docs", true)] {
+            let t = tempfile::tempdir().unwrap();
+            let work = t.path().join("work");
+            work.file("docs/big", vec![0u8; 64 << 20]);
+            work.file("next/last.txt", "last");
+            bsdtar(&work, &["-czf", "../a.tar.gz", "docs/big", "next/last.txt"]);
+            let (to, mine) = (t.folder("to"), t.folder("mine"));
+            mine.file("big", "mine");
+            let scratch = Scratch::beside(&Target::of(&to)).unwrap();
+            let copies = scratch.path().to_path_buf();
+            let (wake, woke) = crate::testfs::waker();
+            let (from, into) = ((t.path().join("a.tar.gz"), Listings::default()), (scratch, None));
+            let job = copy_job(from, vec!["docs".into(), "next".into()], into, None, wake);
+            job.meter().set_paused(true);
+            until("the first file is being written", || copies.join("docs/big").exists());
+            std::fs::rename(copies.join(swapped), t.path().join("aside")).unwrap();
+            std::os::unix::fs::symlink(&mine, copies.join(swapped)).unwrap();
+            match cancelled {
+                true => job.meter().cancel(),
+                false => job.meter().set_paused(false),
+            }
+            let events = job_events(job, woke);
+            assert_eq!(std::fs::read_to_string(mine.join("big")).unwrap(), "mine", "{events:?}");
+            assert!(!mine.join("last.txt").exists(), "{events:?}");
+        }
     }
 
     /// `docs/a.txt` in `dir`, as the copy of a folder that its owner may not write.
