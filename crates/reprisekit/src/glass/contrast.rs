@@ -891,7 +891,7 @@ mod tests {
     }
 
     #[test]
-    fn task_buttons_and_fields_keep_their_ground_with_distinct_states_and_clear_corners() {
+    fn task_buttons_and_fields_keep_their_ground_and_parts_double_at_scale_2() {
         for look in [Style::Glass, Style::Onyx] {
             for c in Contrast::ALL {
                 let cs = c.colors();

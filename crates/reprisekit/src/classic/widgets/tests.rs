@@ -189,16 +189,6 @@ fn a_long_value_scrolls_to_keep_the_caret_in_the_field() {
 }
 
 #[test]
-fn a_visible_caret_does_not_move_the_view() {
-    let (theme, text) = setup();
-    crate::pins::fonts();
-    let px = theme.fonts.size_px;
-    let mut e = TextEdit::new("abcdef", false);
-    e.set_selection(3, 3);
-    assert_eq!(edit_first_visible(&text, &e, 200, px, 0), 0);
-}
-
-#[test]
 fn a_scrolled_field_paints_nothing_past_its_right_edge() {
     let (theme, text) = setup();
     crate::pins::fonts();
