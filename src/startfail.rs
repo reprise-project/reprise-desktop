@@ -235,11 +235,11 @@ fn told_box(name: &str, output: &str) -> (String, String) {
     let Some(address) = address else {
         return (name.to_string(), text(name, output));
     };
+    if address.starts_with("http://") || address.starts_with("https://") {
+        return (tr!("start-no-browser-title"), tr!("start-no-browser"));
+    }
     let shown = reprisefs::names::shown_line(address, LINE_MAX);
-    let text = match address.starts_with("http://") || address.starts_with("https://") {
-        true => tr!("start-no-browser"),
-        false => tr!("dlg-run-no-opener", address = shown.as_str()),
-    };
+    let text = tr!("dlg-run-no-opener", address = shown.as_str());
     (shown, text)
 }
 
@@ -746,11 +746,12 @@ mod tests {
             let tried = "/usr/bin/xdg-open: line 1045: x-www-browser: command not found\n";
             format!("{tried}xdg-open: no method available for opening '{address}'\n")
         };
-        for (address, text) in [
-            ("https://example.com/", tr!("start-no-browser")),
-            ("steam://run/1", tr!("dlg-run-no-opener", address = "steam://run/1")),
+        let steam = "steam://run/1";
+        for (address, title, text) in [
+            ("https://example.com/", "Web Browser", tr!("start-no-browser")),
+            (steam, steam, tr!("dlg-run-no-opener", address = steam)),
         ] {
-            assert_eq!(told_box("xdg-open", &said(address)), (address.to_string(), text));
+            assert_eq!(told_box("xdg-open", &said(address)), (title.to_string(), text));
         }
         let h = crate::harness::Harness::new();
         let app = AppId::new("xdg-open").unwrap();
