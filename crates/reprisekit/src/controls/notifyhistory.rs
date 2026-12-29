@@ -63,9 +63,6 @@ const ROW_BUTTON_GAP: i32 = 4;
 const ROW_BUTTON_LEAD: i32 = 4;
 /// An action button's label keeps this far in from each side.
 const ROW_BUTTON_PAD: i32 = 4;
-fn dnd_text() -> String {
-    tr!("notifyhistory-dnd-label")
-}
 fn clear_label() -> String {
     tr!("notifyhistory-clear-label")
 }
@@ -839,10 +836,8 @@ fn neighbour_group(
 
 fn dnd_label(h: &History) -> String {
     match &h.dnd_until {
-        Some(t) if h.dnd => {
-            tr!("notifyhistory-dnd-until", dnd = dnd_text().as_str(), time = t.as_str())
-        }
-        _ => dnd_text(),
+        Some(t) if h.dnd => tr!("notifyhistory-dnd-until", time = t.as_str()),
+        _ => tr!("notifyhistory-dnd-label"),
     }
 }
 

@@ -1366,6 +1366,7 @@ tooltip-app-said = { $app }: { $text }
 tooltip-answer-with = Válasz: { $key }
 projection-extend = Kiterjesztés
 projection-duplicate = Megkettőzés
+# $display is the number of the display.
 projection-only = Csak { $display }.
 projection-row-extend = A kijelzők kiterjesztése
 projection-row-duplicate = A kijelzők megkettőzése
@@ -1443,7 +1444,7 @@ openwith-file-line = { $target ->
     }
 notifyhistory-replied-at = { $replied }, { $time }
 notifyhistory-note-detail = { $body }, { $time }
-notifyhistory-dnd-until = { $dnd } eddig: { $time }
+notifyhistory-dnd-until = Ne zavarjanak eddig: { $time }
 
 ## A ribbon: its name, the quick access toolbar, a split command's arrow
 ribbon-name = Menüszalag
@@ -1537,7 +1538,6 @@ deskwidget-cpu = CPU
 deskwidget-memory = Memória
 
 ## Copy, move and delete progress
-copyprogress-items = { $count } elem
 # What a finished job dealt with, as $what in the lines below it: $name is its first item and
 # $more how many others there were. A balloon says "Copied 3 items", then "'a.txt' and 2 more to Pictures".
 copyprogress-done-what =
@@ -1545,35 +1545,33 @@ copyprogress-done-what =
         [0] „{ $name }”
        *[other] „{ $name }” és még { $more }
     }
-copyprogress-done-copy = { $items } átmásolva
+# $doing says what the job did. rename, restore and delete stand for the same in a compressed folder.
+copyprogress-done =
+    { $count } { $doing ->
+        [copy] elem átmásolva
+        [move] elem áthelyezve
+        [restore] elem visszaállítva
+        [extract] elem kibontva
+        [compress] elem tömörítve
+        [shortcut] parancsikon létrehozva
+        [rotate] elem elforgatva
+        [rename] elem átnevezve
+        [rights] elem jogosultságai módosítva
+        [attrs] elem attribútumai módosítva
+        [new] elem létrehozva
+       *[delete] elem törölve
+    }
 copyprogress-done-copy-body = { $what } ide: { $to }
-copyprogress-done-move = { $items } áthelyezve
-copyprogress-done-delete = { $items } törölve
 copyprogress-done-delete-body = { $what } innen: { $from }
-copyprogress-done-restore = { $items } visszaállítva
-copyprogress-done-extract = { $items } kibontva
-copyprogress-done-compress = { $items } tömörítve
 copyprogress-done-compress-body = Ide: { $to }
-copyprogress-shortcuts = { $count } parancsikon
-copyprogress-done-shortcut = { $shortcuts } létrehozva
 copyprogress-done-shortcut-body = { $what } itt: { $to }
-copyprogress-done-rotate = { $items } elforgatva
 copyprogress-done-rotate-body = { $what } itt: { $from }
-copyprogress-done-rename = { $items } átnevezve
-copyprogress-done-rights = { $items } jogosultságai módosítva
-copyprogress-done-attrs = { $items } attribútumai módosítva
 copyprogress-done-password = { $doing ->
     [remove] Jelszó eltávolítva
     [change] Jelszó módosítva
    *[add] Jelszó hozzáadva
 }
-# $doing is what a job did to $items in a compressed folder: delete, rename, new or restore.
-copyprogress-done-in-zip = { $doing ->
-    [rename] { $items } átnevezve
-    [new] { $items } létrehozva
-    [restore] { $items } visszaállítva
-   *[delete] { $items } törölve
-}
+# $doing is what a job did to items in a compressed folder: delete, rename, new or restore.
 copyprogress-done-in-zip-body = { $doing ->
     [delete] Innen: { $zip }
    *[other] Itt: { $zip }
@@ -1603,39 +1601,34 @@ copyprogress-title-in-zip = { $doing ->
    *[delete] Törlés...
 }
 copyprogress-title-properties = Tulajdonságok beolvasása...
-copyprogress-verb-copy = másolása
-copyprogress-verb-move = áthelyezése
-copyprogress-verb-delete = törlése
-copyprogress-verb-empty = végleges törlése
-copyprogress-verb-restore = visszaállítása
-copyprogress-verb-extract = kibontása
-copyprogress-verb-compress = tömörítése
-copyprogress-verb-shortcut = parancsikonjának létrehozása
-copyprogress-verb-rotate = forgatása
-copyprogress-verb-rename = átnevezése
-copyprogress-verb-rights = jogosultságainak módosítása
-copyprogress-verb-attrs = attribútumainak módosítása
-copyprogress-verb-password = { $doing ->
-    [remove] visszafejtése
-    [change] újratitkosítása
-   *[add] titkosítása
-}
-copyprogress-verb-in-zip = { $doing ->
-    [rename] átnevezése
-    [new] létrehozása
-    [restore] visszaállítása
-   *[delete] törlése
-}
-copyprogress-verb-properties = tulajdonságainak beolvasása
-# $dest is "no" for a job that has no folder to write to, such as Delete.
-copyprogress-header = { $dest ->
-    [no] { $items } { $verb } innen: { $from }
-   *[yes] { $items } { $verb } innen: { $from }, ide: { $to }
-}
-copyprogress-header-size = { $dest ->
-    [no] { $items } ({ $size }) { $verb } innen: { $from }
-   *[yes] { $items } ({ $size }) { $verb } innen: { $from }, ide: { $to }
-}
+# $doing is as in copyprogress-done, and add, change and remove are a password job. $size is "none"
+# for a job counted in items alone. $dest is "no" for one that has no folder to write to, such as Delete.
+copyprogress-header =
+    { $count } elem{ $size ->
+        [none] {""}
+       *[other] { " " }({ $size })
+    } { $doing ->
+        [copy] másolása
+        [move] áthelyezése
+        [empty] végleges törlése
+        [restore] visszaállítása
+        [extract] kibontása
+        [compress] tömörítése
+        [shortcut] parancsikonjának létrehozása
+        [rotate] forgatása
+        [rename] átnevezése
+        [rights] jogosultságainak módosítása
+        [attrs] attribútumainak módosítása
+        [add] titkosítása
+        [change] újratitkosítása
+        [remove] visszafejtése
+        [new] létrehozása
+        [properties] tulajdonságainak beolvasása
+       *[delete] törlése
+    } innen: { $from }{ $dest ->
+        [no] {""}
+       *[yes] , ide: { $to }
+    }
 copyprogress-finishing-to = Befejezés: írás ide: { $to }...
 copyprogress-finishing = Befejezés...
 copyprogress-cancelling = Megszakítás...
@@ -1670,13 +1663,19 @@ copyprogress-fewer-details = Kevesebb &részlet
 copyprogress-more-details = Több &részlet
 copyprogress-resume = &Folytatás
 copyprogress-pause = &Szünet
-copyprogress-remaining = { $body } van hátra
-copyprogress-about = Kb. { $span }
-copyprogress-few-seconds = Néhány másodperc
-copyprogress-seconds = { $count } másodperc
-copyprogress-minutes = { $count } perc
-copyprogress-hours = { $count } óra
-copyprogress-hours-minutes = { $hours } { $minutes }
+# How long a job still takes. $span says which of $hours, $minutes and $seconds are told; $place is
+# "row" behind copyprogress-time-remaining, else "line" for a line of its own.
+copyprogress-left =
+    { $span ->
+        [few] Néhány másodperc
+        [seconds] Kb. { $seconds } másodperc
+        [minutes] Kb. { $minutes } perc
+        [hours] Kb. { $hours } óra
+       *[hours-minutes] Kb. { $hours } óra { $minutes } perc
+    }{ $place ->
+        [row] {""}
+       *[line] { " " }van hátra
+    }
 
 ## folderopts tabs
 folderopts-tab-view = Nézet
@@ -1719,9 +1718,45 @@ addfinger-start = &Kezdés
 addfinger-retry = Újra&próbálás
 addfinger-scans = Beolvasások
 addfinger-count = { $done } / { $of } beolvasás
-addfinger-how-press = Helyezze az olvasóra, majd emelje fel ezt az ujját: { $finger }. Ismételje meg, valahányszor a sáv továbblép, amíg meg nem telik.
-addfinger-how-swipe = Húzza végig az olvasón ezt az ujját: { $finger }. Ismételje meg, valahányszor a sáv továbblép, amíg meg nem telik.
-addfinger-added = Ujjlenyomat felvéve: { $finger }. Mostantól a képernyő is feloldható vele.
+addfinger-how-press =
+    Helyezze a { $finger ->
+        [left-thumb] bal hüvelykujját
+        [left-index-finger] bal mutatóujját
+        [left-middle-finger] bal középső ujját
+        [left-ring-finger] bal gyűrűsujját
+        [left-little-finger] bal kisujját
+        [right-thumb] jobb hüvelykujját
+        [right-index-finger] jobb mutatóujját
+        [right-middle-finger] jobb középső ujját
+        [right-ring-finger] jobb gyűrűsujját
+       *[right-little-finger] jobb kisujját
+    } az olvasóra, majd emelje fel. Ismételje meg, valahányszor a sáv továbblép, amíg meg nem telik.
+addfinger-how-swipe =
+    Húzza végig a { $finger ->
+        [left-thumb] bal hüvelykujját
+        [left-index-finger] bal mutatóujját
+        [left-middle-finger] bal középső ujját
+        [left-ring-finger] bal gyűrűsujját
+        [left-little-finger] bal kisujját
+        [right-thumb] jobb hüvelykujját
+        [right-index-finger] jobb mutatóujját
+        [right-middle-finger] jobb középső ujját
+        [right-ring-finger] jobb gyűrűsujját
+       *[right-little-finger] jobb kisujját
+    } az olvasón. Ismételje meg, valahányszor a sáv továbblép, amíg meg nem telik.
+addfinger-added =
+    A { $finger ->
+        [left-thumb] bal hüvelykujj
+        [left-index-finger] bal mutatóujj
+        [left-middle-finger] bal középső ujj
+        [left-ring-finger] bal gyűrűsujj
+        [left-little-finger] bal kisujj
+        [right-thumb] jobb hüvelykujj
+        [right-index-finger] jobb mutatóujj
+        [right-middle-finger] jobb középső ujj
+        [right-ring-finger] jobb gyűrűsujj
+       *[right-little-finger] jobb kisujj
+    } lenyomata felvéve. Mostantól a képernyő is feloldható vele.
 addfinger-again-press = Emelje fel az ujját, majd helyezze ismét az olvasóra.
 addfinger-again-swipe = Húzza végig újra.
 addfinger-hint-retry = A beolvasás nem sikerült. Próbálja újra.
@@ -1760,19 +1795,6 @@ finger-name =
         [right-middle-finger] Jobb középső ujj
         [right-ring-finger] Jobb gyűrűsujj
        *[right-little-finger] Jobb kisujj
-    }
-finger-name-mid =
-    { $finger ->
-        [left-thumb] bal hüvelykujj
-        [left-index-finger] bal mutatóujj
-        [left-middle-finger] bal középső ujj
-        [left-ring-finger] bal gyűrűsujj
-        [left-little-finger] bal kisujj
-        [right-thumb] jobb hüvelykujj
-        [right-index-finger] jobb mutatóujj
-        [right-middle-finger] jobb középső ujj
-        [right-ring-finger] jobb gyűrűsujj
-       *[right-little-finger] jobb kisujj
     }
 
 detailspane-name = Részletek panel

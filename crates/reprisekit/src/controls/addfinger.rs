@@ -186,10 +186,9 @@ impl AddFinger {
     }
 
     fn how(&self, f: Finger) -> String {
-        let finger = f.mid_sentence();
         match self.scan {
-            Scan::Press => tr!("addfinger-how-press", finger = finger),
-            Scan::Swipe => tr!("addfinger-how-swipe", finger = finger),
+            Scan::Press => tr!("addfinger-how-press", finger = f.key()),
+            Scan::Swipe => tr!("addfinger-how-swipe", finger = f.key()),
         }
     }
 
@@ -201,7 +200,7 @@ impl AddFinger {
                 self.progress(&self.how(*finger), Some(*done), hint.as_deref())
             }
             Step::Added(f) => {
-                let text = tr!("addfinger-added", finger = f.mid_sentence());
+                let text = tr!("addfinger-added", finger = f.key());
                 self.progress(&text, Some(self.stages), None)
             }
             Step::Failed(_, why) => self.progress(why, None, None),
