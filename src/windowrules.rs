@@ -213,6 +213,10 @@ impl Remembered {
 /// The English titles Firefox and Chromium give a picture-in-picture video's window.
 const PICTURE_IN_PICTURE: [&str; 2] = ["Picture-in-Picture", "Picture in picture"];
 
+pub fn is_picture_in_picture(title: &str) -> bool {
+    PICTURE_IN_PICTURE.contains(&title)
+}
+
 /// The rules before the config's own: a picture-in-picture window stays on top on every desktop.
 fn built_in() -> impl Iterator<Item = WindowRule> {
     PICTURE_IN_PICTURE.into_iter().map(|title| WindowRule {
