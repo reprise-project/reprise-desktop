@@ -1803,16 +1803,10 @@ mod tests {
         let now = f.bump();
         assert!(!f.accepts(g));
         assert!(f.accepts(now));
-    }
-
-    #[test]
-    fn an_answer_for_a_closed_search_box_fits_no_later_one() {
-        let mut first = FileSearch::new(true, Vec::new());
-        let stale = first.bump();
         let mut second = FileSearch::new(true, Vec::new());
-        assert!(!second.accepts(stale));
+        assert!(!second.accepts(now), "a closed box's answer");
         second.bump();
-        assert!(!second.accepts(stale), "after the second's own bump too");
+        assert!(!second.accepts(now), "after the second's own bump too");
     }
 
     fn found(ps: &[&str]) -> Vec<Found> {
