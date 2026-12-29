@@ -5,6 +5,7 @@
 
 use crate::compositor::State;
 use crate::tray::settings::Appearance;
+use reprisekit::cursortheme::Theme;
 use smithay::xwayland::{X11Wm, xwm::settings::Value};
 
 /// `Gdk/UnscaledDPI` at the base of 96 dpi, in 1024ths.
@@ -77,19 +78,33 @@ impl State {
             log::warn!("XSETTINGS: {e}");
         }
         self.xwayland.look = Some(look);
-        // The root window's cursor shows over an X11 window that sets none.
-        let set = self.cursors.arrow(|i| {
-            let (x, y) = i.hotspot;
-            let size = (i.width as u16, i.height as u16);
-            let mut set = || wm.set_cursor(i.pixels, size.into(), (x as u16, y as u16).into());
-            match &self.xwayland.guard {
+    }
+
+    /// Gives the root window the theme's arrow, which shows over an X11 window that sets none.
+    pub fn sync_x11_cursor(&mut self) {
+        if self.xwayland.wm.is_none() {
+            return;
+        }
+        let read = |theme: &Theme, size| {
+            crate::cursor::first(theme, "default", size, |images| {
+                let i = &images[0];
+                let (size, (x, y)) = ((i.width as u16, i.height as u16), i.hotspot);
+                (i.pixels.to_vec(), size, (x as u16, y as u16))
+            })
+        };
+        crate::cursor::with_theme(self, read, |state, arrow| {
+            let (Some((pixels, size, hotspot)), Some(wm)) = (arrow, &mut state.xwayland.wm) else {
+                return;
+            };
+            let mut set = || wm.set_cursor(&pixels, size.into(), hotspot.into());
+            let set = match &state.xwayland.guard {
                 Some(guard) => guard.over(set),
                 None => set(),
+            };
+            if let Err(e) = set {
+                log::warn!("X11 root cursor: {e}");
             }
         });
-        if let Some(Err(e)) = set {
-            log::warn!("X11 root cursor: {e}");
-        }
     }
 }
 
@@ -142,6 +157,7 @@ mod tests {
             (config, ((3, 2), (2, 1), pixels))
         });
         let mut h = crate::harness::Harness::with_config(themes[0].0.clone());
+        crate::cursor::load(&mut h.state);
         h.output("TEST-1", 640, 480);
         let x = h.connect_x11();
         let w = h.map_x11(&x, "gitk", 300, 200);
