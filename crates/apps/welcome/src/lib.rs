@@ -21,7 +21,7 @@ use repriseapp::formscroll;
 use repriseapp::keys::form_input;
 use repriseapp::oneshot::NoticeBox;
 use repriseapp::thumbs::Thumbs;
-use repriseapp::{App, Caption, Child, Ctx, Event, FileDrop, MAIN, Reply, WinId};
+use repriseapp::{App, Caption, Child, Ctx, Event, FileDrop, Reply, WinId};
 use reprisebus::mutex::lock;
 use repriseconf::displays::Plug;
 use reprisefs::apps::AppEntry;
@@ -959,10 +959,6 @@ impl repriseapp::Extended for WelcomeApp {
         Caption::Fixed
     }
 
-    fn parent(&self, win: WinId) -> Option<WinId> {
-        (win == BROWSE).then_some(MAIN)
-    }
-
     fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         match &self.browse {
             Some((_, d)) if win == BROWSE => Some(d.min_client()),
@@ -1026,6 +1022,7 @@ pub fn main(args: Vec<OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use repriseapp::MAIN;
     use reprisekit::controls::form;
     use std::sync::mpsc::Receiver;
 
@@ -1506,6 +1503,7 @@ mod tests {
             userpicture::picked(&w.wizard.form).is_none()
         });
         assert!(app.error.is_shown(), "and says why");
+        assert!(!repriseapp::reaches(&app, MAIN, &key('a'), &ctx), "in a box over the page");
     }
 
     #[test]
