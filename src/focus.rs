@@ -2856,11 +2856,12 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unanswered_drop_or_a_note_takes_no_keyboard() {
-        let untaken = [
-            ("never answered", crate::harness::drop_from_a_onto_b_taking(false)),
-            ("declined", crate::harness::drop_from_a_onto_b_declined()),
-        ];
-        for (how, (mut h, _a, mut b, target)) in untaken {
+        // One desktop at a time: two of them side by side overflow a test thread's stack.
+        for how in ["never answered", "declined"] {
+            let (mut h, _a, mut b, target) = match how {
+                "declined" => crate::harness::drop_from_a_onto_b_declined(),
+                _ => crate::harness::drop_from_a_onto_b_taking(false),
+            };
             let source = h.state.focused;
             h.map_modal(&mut b, "target.app", target, (200, 100));
             assert_eq!(h.state.focused, source, "{how}");
