@@ -3,10 +3,11 @@
 //!
 //! A label is a string literal with an `&` access key, or a `tr!`/`kit_tr!` id. Labels side by side
 //! are those in one array or `vec![]`; outside one, those a function adds to one receiver or builds
-//! in its own statements. Each `if`/`else` branch is apart, and `match` arms are left out: a
-//! branch's label replaces another's.
+//! in its own statements. Each `if`/`else` branch is apart. So are the arms of a `match`, but each
+//! stands beside the labels around the `match`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use reprisekit::text::access_key;
@@ -53,13 +54,20 @@ fn the_scan_finds_a_shared_key_in_one_list_and_keeps_menus_and_branches_apart() 
             let s = match on { true => "&Stop", false => "&Start" };
             m.row(row("&Close"));
             n.row(row("&Copy"));
+            let more = [item("&Up"), match on { true => item("&Undo"), false => item("&Under") }];
         }
         #[cfg(test)]
         mod tests { fn t() { let v = vec!["&Ab", "&Ac"]; } }
     "#;
     let (labels, found) = shared_keys(src, &ftl, &BTreeMap::new());
-    assert_eq!(labels, 11);
-    assert_eq!(found, ["'r' on \"P&roperties\" (3), \"&Run Now\" (3)"]);
+    assert_eq!(labels, 16);
+    assert_eq!(
+        found,
+        [
+            "'r' on \"P&roperties\" (3), \"&Run Now\" (3)",
+            "'u' on \"&Up\" (9), \"&Undo\" (9), \"&Under\" (9)",
+        ]
+    );
 }
 
 /// How many labels `text` has, and each access key that labels side by side share, with their text
@@ -70,7 +78,7 @@ fn shared_keys(
     kit: &BTreeMap<String, String>,
 ) -> (usize, Vec<String>) {
     let mut labels = 0;
-    let mut groups: BTreeMap<Group, BTreeMap<char, Vec<(String, usize)>>> = BTreeMap::new();
+    let mut groups: BTreeMap<Group, BTreeMap<char, Vec<Placed>>> = BTreeMap::new();
     for l in scan(text) {
         let label = match l.lookup {
             Lookup::Kit => kit.get(&l.text).cloned().unwrap_or(l.text),
@@ -84,26 +92,27 @@ fn shared_keys(
             continue;
         }
         labels += 1;
-        let same = groups.entry(l.group).or_default().entry(key).or_default();
-        if same.iter().all(|(t, _)| *t != label) {
-            same.push((label, l.line));
-        }
+        groups.entry(l.group).or_default().entry(key).or_default().push((label, l.line, l.arms));
     }
     // The sheet adds Apply to each of its pages.
     let sheet = ["PropSheet::new(", "PropSheet::with_list("].iter().any(|made| text.contains(made));
     let apply = kit.get("apply").filter(|_| sheet);
     if let Some((apply, key)) = apply.and_then(|label| Some((label, access_key(label)?))) {
         for same in groups.values_mut().filter_map(|keys| keys.get_mut(&key)) {
-            same.push((apply.clone(), 0));
+            same.push((apply.clone(), 0, Arms::new()));
         }
     }
     let found = groups
         .values()
         .flatten()
-        .filter(|(_, same)| same.len() > 1)
-        .map(|(key, same)| {
-            let all: Vec<String> = same.iter().map(|(t, n)| format!("{t:?} ({n})")).collect();
-            format!("'{key}' on {}", all.join(", "))
+        .filter_map(|(key, same)| {
+            let mut all: Vec<_> = (same.iter())
+                .filter(|(a, _, of)| same.iter().any(|(b, _, on)| a != b && !apart(of, on)))
+                .collect();
+            let mut seen = BTreeSet::new();
+            all.retain(|(label, ..)| seen.insert(label));
+            let all: Vec<_> = all.iter().map(|(t, n, _)| format!("{t:?} ({n})")).collect();
+            (!all.is_empty()).then(|| format!("'{key}' on {}", all.join(", ")))
         })
         .collect();
     (labels, found)
@@ -149,18 +158,31 @@ fn domain(dir: &Path) -> Option<String> {
     if dir.ends_with("reprisekit") {
         return Some("reprisekit".into());
     }
-    let lib = std::fs::read_to_string(dir.join("src/lib.rs")).ok()?;
-    let rest = &lib[lib.find("strings!(\"")? + "strings!(\"".len()..];
-    Some(rest[..rest.find('"')?].to_string())
+    ["src/lib.rs", "src/main.rs"].iter().find_map(|root| {
+        let text = std::fs::read_to_string(dir.join(root)).ok()?;
+        let (_, rest) = text.split_once("strings!(\"")?;
+        Some(rest.split_once('"')?.0.to_string())
+    })
 }
 
 fn strings(ftl: &Path) -> BTreeMap<String, String> {
     let text = std::fs::read_to_string(ftl).unwrap_or_default();
-    text.lines()
-        .filter(|l| l.starts_with(|c: char| c.is_ascii_lowercase()))
-        .filter_map(|l| l.split_once(" = "))
-        .map(|(id, value)| (id.trim().to_string(), value.to_string()))
-        .collect()
+    let mut all = BTreeMap::new();
+    let mut last = None;
+    for line in text.lines() {
+        if line.starts_with(|c: char| c.is_ascii_lowercase())
+            && let Some((id, value)) = line.split_once(" =")
+        {
+            all.insert(id.to_string(), value.trim_start().to_string());
+            last = Some(id);
+        } else if line.starts_with([' ', '}'])
+            && let Some(value) = last.and_then(|id| all.get_mut(id))
+        {
+            value.push(' ');
+            value.push_str(line.trim_start());
+        }
+    }
+    all
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -177,6 +199,21 @@ enum Open {
 /// The offset of a label's array or block, and the receiver its statement adds to.
 type Group = (usize, Option<String>);
 
+/// The offset of each `match` a label is in, up to its group, and which of the arms holds it.
+type Arms = Vec<(usize, usize)>;
+
+/// A label's text and line, and its arms.
+type Placed = (String, usize, Arms);
+
+struct Frame {
+    open: Open,
+    at: usize,
+    /// Where the statement that it stands in starts.
+    stmt: usize,
+    /// The `=>` seen so far in a `match`.
+    arms: usize,
+}
+
 enum Lookup {
     None,
     Own,
@@ -187,13 +224,14 @@ struct Label {
     text: String,
     lookup: Lookup,
     group: Group,
+    arms: Arms,
     line: usize,
 }
 
 /// Outside `#[cfg(test)]` items.
 fn scan(text: &str) -> Vec<Label> {
     let b = text.as_bytes();
-    let mut stack: Vec<(Open, usize)> = Vec::new();
+    let mut stack: Vec<Frame> = Vec::new();
     let mut out = Vec::new();
     // Just past the last `;`, `{` or `}`.
     let mut stmt = 0;
@@ -209,8 +247,8 @@ fn scan(text: &str) -> Vec<Label> {
             test_item = true;
             i += "#[cfg(test)]".len();
         } else if let Some((value, len)) = string(rest, i > 0 && is_ident(b[i - 1])) {
-            if !stack.iter().any(|(o, _)| *o == Open::Test)
-                && let Some(group) = group(&stack, &text[stmt..i])
+            if !stack.iter().any(|f| f.open == Open::Test)
+                && let Some((group, arms)) = group(&stack, text, stmt..i)
             {
                 let before = text[stmt..i].trim_end();
                 let lookup = if before.ends_with("kit_tr!(") {
@@ -224,6 +262,7 @@ fn scan(text: &str) -> Vec<Label> {
                     text: value,
                     lookup,
                     group,
+                    arms,
                     line: text[..i].matches('\n').count() + 1,
                 });
             }
@@ -231,16 +270,22 @@ fn scan(text: &str) -> Vec<Label> {
         } else if b[i] == b'\'' {
             i += char_literal(rest).unwrap_or(1);
         } else {
+            let frame = |open| Frame { open, at: i, stmt, arms: 0 };
             match b[i] {
-                b'(' => stack.push((Open::Paren, i)),
-                b'[' => stack.push((Open::Bracket, i)),
+                b'(' => stack.push(frame(Open::Paren)),
+                b'[' => stack.push(frame(Open::Bracket)),
+                b'=' if rest.starts_with("=>") => {
+                    if let Some(f) = stack.last_mut() {
+                        f.arms += 1;
+                    }
+                }
                 b'{' => {
                     let open = if std::mem::take(&mut test_item) {
                         Open::Test
                     } else {
                         block(&text[stmt..i])
                     };
-                    stack.push((open, i));
+                    stack.push(frame(open));
                     stmt = i + 1;
                 }
                 b')' | b']' => {
@@ -293,17 +338,26 @@ fn block(head: &str) -> Open {
     }
 }
 
-/// `head` is the label's statement so far; `None` in a `match` arm or outside any function.
-fn group(stack: &[(Open, usize)], head: &str) -> Option<Group> {
-    for &(open, at) in stack.iter().rev() {
-        match open {
-            Open::Bracket => return Some((at, None)),
-            Open::Branch | Open::Fn => return Some((at, receiver(head))),
-            Open::Match => return None,
+/// `stmt` is the label's statement so far; `None` outside any function.
+fn group(stack: &[Frame], text: &str, stmt: Range<usize>) -> Option<(Group, Arms)> {
+    let (mut head, mut arms) = (&text[stmt], Arms::new());
+    for f in stack.iter().rev() {
+        match f.open {
+            Open::Bracket => return Some(((f.at, None), arms)),
+            Open::Branch | Open::Fn => return Some(((f.at, receiver(head)), arms)),
+            Open::Match => {
+                arms.push((f.at, f.arms));
+                head = &text[f.stmt..f.at];
+            }
             Open::Paren | Open::Brace | Open::Test => {}
         }
     }
     None
+}
+
+/// Whether the two stand in different arms of one `match`.
+fn apart(a: &Arms, b: &Arms) -> bool {
+    a.iter().any(|(at, arm)| b.iter().any(|(of, other)| at == of && arm != other))
 }
 
 /// `file` in `file.row(..`, `self.items` in `self.items.push(..`.
