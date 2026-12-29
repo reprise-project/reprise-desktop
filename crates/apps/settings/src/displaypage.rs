@@ -371,15 +371,18 @@ impl Display {
         self.pick_monitor(a.selected);
     }
 
-    /// After a pick parted or overlapped the outputs, the others close up around the shown one on
-    /// their old sides ([`arrange::resize`]). Outputs that already overlapped (mirrored by hand)
-    /// stay.
+    /// A pick that parts or overlaps the outputs has the others close up on their old sides, or
+    /// take the nearest edge where they stood apart. Ones that overlapped before stay.
     fn resettle(&mut self, before: &[Tile]) {
         let mut tiles = self.tiles();
         if arrange::whole(before) && !arrange::whole(&tiles) {
             arrange::resize(before, &mut tiles, self.monitor);
-            self.places = tiles.iter().map(|t| t.pos).collect();
+        } else if !arrange::overlapping(before) && arrange::overlapping(&tiles) {
+            arrange::settle(&mut tiles, self.monitor);
+        } else {
+            return;
         }
+        self.places = tiles.iter().map(|t| t.pos).collect();
     }
 
     fn moved(&self) -> bool {
@@ -1470,17 +1473,20 @@ mod tests {
 
     #[test]
     fn a_pick_that_grows_an_output_back_keeps_it_in_place_and_moves_its_neighbour_right() {
-        let mut a = test_head("DP-1");
-        a.scale = 2.0;
-        let mut b = test_head("HDMI-A-1");
-        b.position = (960, 0);
-        let mut d = Display::with_heads(vec![a, b]);
-        d.pick_scale(scale_row(1.0));
-        let t = d.tiles();
-        assert_eq!((t[0].pos, t[0].size, t[1].pos), ((0, 0), (1920, 1080), (1920, 0)));
-        let ch = d.changes().unwrap();
-        assert_eq!(ch.set[0].1.position, Some((0, 0)));
-        assert_eq!(ch.set[1].1.position, Some((1920, 0)));
+        for (x, to) in [(960, 1920), (1200, 1920), (3000, 3000)] {
+            let mut a = test_head("DP-1");
+            a.scale = 2.0;
+            let mut b = test_head("HDMI-A-1");
+            b.position = (x, 0);
+            let mut d = Display::with_heads(vec![a, b]);
+            d.pick_scale(scale_row(1.0));
+            let t = d.tiles();
+            assert_eq!((t[0].pos, t[0].size, t[1].pos), ((0, 0), (1920, 1080), (to, 0)));
+            let ch = d.changes().unwrap();
+            let asked = |i: usize| ch.set.get(i).and_then(|(_, c)| c.position);
+            let want = [(0, 0), (to, 0)].map(|at| (x != to).then_some(at));
+            assert_eq!([asked(0), asked(1)], want);
+        }
     }
 
     #[test]
