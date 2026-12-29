@@ -861,6 +861,31 @@ fn an_undo_tells_an_item_made_anew_on_the_old_ones_number_by_its_birth() {
 }
 
 #[test]
+fn an_undo_leaves_rights_that_changed_while_the_rest_of_the_set_was_written() {
+    use crate::testfs::dead;
+    let t = tempfile::tempdir().unwrap();
+    let at = |name: &str| t.path().join(name);
+    let paths = ["a", "b"].map(at);
+    paths.iter().for_each(|p| file(p, 0o600));
+    let read = paths.each_ref().map(|p| as_read(&std::fs::symlink_metadata(p).unwrap()));
+    let picked = Picked {
+        inside: false,
+        items: Arc::new(read.into()),
+        ..pick(&paths[0], others(Access::Open))
+    };
+    let moves = AttrMoves { allow: Some(picked), ..Default::default() };
+    let written = at(".a");
+    let another = dead::during("rename", &at(".b"), move || chmod(&written, 0o640));
+    let w = crate::props::write_set(paths.to_vec(), None, moves, Some(true), false);
+    another.join().unwrap();
+    let undone = |undo: &Undoable| {
+        let _ = undo.reverse(None, false, Since::Copied, &mut Default::default());
+    };
+    w.allowed.iter().for_each(undone);
+    assert_eq!([".a", ".b"].map(|name| mode(&at(name))), [0o640, 0o600]);
+}
+
+#[test]
 fn a_choice_made_with_read_only_keeps_what_the_choice_did_not_move() {
     let t = tempfile::tempdir().unwrap();
     let f = t.path().join("plan");
