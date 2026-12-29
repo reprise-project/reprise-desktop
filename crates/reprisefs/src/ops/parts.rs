@@ -542,6 +542,10 @@ fn clear_kept(folder: &Path) {
 /// it exists.
 pub(crate) trait Dest {
     fn path(&self) -> &Path;
+    /// [`Dest::path`] as the host names it.
+    fn shown(&self) -> &Path {
+        self.path()
+    }
     /// The top entry now exists, open as `fd`, with the device and inode `id`.
     fn made_as(&self, _fd: BorrowedFd, _id: FileId) {}
     /// Moves `from` here when it lies in a folder of [`staging`]; false when a copy has to be made.
@@ -565,6 +569,9 @@ impl Dest for PathBuf {
 impl Dest for Part {
     fn path(&self) -> &Path {
         &self.path
+    }
+    fn shown(&self) -> &Path {
+        &self.shown
     }
     fn made_as(&self, fd: BorrowedFd, id: FileId) {
         Part::made_as(self, fd, id);
@@ -1133,8 +1140,9 @@ mod tests {
         });
         let (bins, stop) = (crate::trash::Bins::system(), AtomicBool::new(false));
         let (over, bins) = (over.as_ref(), bins.as_ref());
+        let dest = &super::super::Target::of(&dest).open().unwrap();
         let put = super::super::put_in_until;
-        put(&src, "a.txt", false, None, &dest, op, &[], &|_| None, over, bins, None, &stop).is_ok()
+        put(&src, "a.txt", false, None, dest, op, &[], &|_| None, over, bins, None, &stop).is_ok()
     }
 
     /// Runs `f` on a `drive` that lacks swaps (`link`), links (`no link`) or both (`bare`), or has
@@ -1323,13 +1331,14 @@ mod tests {
             ("swap", "exchange", true, false),
             ("swap", "exchange", false, true),
             ("swap", "exchange", true, true),
+            ("link", "rename", true, true),
         ] {
             crate::testfs::sh("rm -rf /run/stick/* /run/stick/.reprise*");
             stick.file("src/a.txt", "new");
             let at = stick.file("dest/a.txt", "old");
             if lives {
                 let out = crate::testfs::dead::during(step, &at, out);
-                put_over(&stick, DropOp::Copy, bin);
+                on_drive(drive, || put_over(&stick, DropOp::Copy, bin));
                 out.join().unwrap();
             } else {
                 killed(&stick, step, drive, DropOp::Copy, bin);
@@ -1353,10 +1362,11 @@ mod tests {
                 (hidden.len(), seen)
             };
             let mut seen = vec!["dest/a.txt: new".to_string(), "src/a.txt: new".into()];
-            if bin && drive == "swap" {
+            let ended = lives || drive == "swap";
+            if bin && ended {
                 seen.insert(0, "bin dest/a.txt: old".into());
             }
-            let ends = (usize::from(drive != "swap"), seen);
+            let ends = (usize::from(!ended), seen);
             if lives {
                 until("the drive's file ends", || now() == ends);
             }

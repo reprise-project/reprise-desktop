@@ -64,11 +64,13 @@ pub struct Batch {
     /// Where the host records what the put did. Until it has, nothing in `bins` makes room
     /// ([`PutJob::filled`]).
     pub history: Option<SharedUndo>,
+    /// The put's folder as its question had it; else as the put begins.
+    pub target: Option<ops::Target>,
 }
 
 impl From<Vec<PutItem>> for Batch {
     fn from(items: Vec<PutItem>) -> Batch {
-        Batch { items, bins: None, history: None }
+        Batch { items, bins: None, history: None, target: None }
     }
 }
 
@@ -280,7 +282,7 @@ impl PutJob {
         clock: Clock,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> PutJob {
-        let Batch { items, bins, history } = batch.into();
+        let Batch { items, bins, history, target } = batch.into();
         let (tx, events) = mpsc::channel();
         let wake = Arc::new(wake);
         let ended = Arc::new(AtomicBool::new(false));
@@ -368,6 +370,7 @@ impl PutJob {
                 return;
             };
             m.set_phase(Phase::Copying);
+            let target = target.unwrap_or_else(|| ops::Target::of(&dir));
             let mut flush_dir = open_for_flush(&dir);
             let mut drive = drive_of(&dir);
             let mut any_landed = false;
@@ -406,11 +409,15 @@ impl PutJob {
                 m.set_at(index);
                 m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
                 let into = it.folder(&dir);
-                let made = progress::metered(&m, || make_folder(it, &into));
-                wrote |= writes(it, &into);
                 let folder = folders.entry(it.sub.as_deref()).or_default();
+                let opened = progress::metered(&m, || target.open_for(it.sub.as_deref()));
+                let (held, made) =
+                    opened.map_or_else(|e| (Err(e), None), |(h, made)| (Ok(h), made));
+                // What the put reads and notes of the folder is of the one it holds.
+                let there = held.as_ref().map_or(into.clone(), |held| held.path());
+                wrote |= writes(it, &into);
                 if it.op == DropOp::Shortcut && folder.existing.is_none() {
-                    let names = progress::metered(&m, || existing_names(&into));
+                    let names = progress::metered(&m, || existing_names(&there));
                     folder.existing = Some(names);
                 }
                 let retook = retaken.take();
@@ -418,13 +425,13 @@ impl PutJob {
                 let seen = retook.as_ref().filter(|(at, _)| *at == index).map(|(_, r)| r);
                 let over = seen.or(it.replace.as_ref()).filter(|_| !folder.ours.contains(&name));
                 let anew = over.filter(|_| answered.is_back()).zip(name.as_ref());
-                let anew = anew.map(|(over, name)| over.on_again(&into.join(name)));
+                let anew = anew.map(|(over, name)| over.on_again(&there.join(name)));
                 let over = anew.as_ref().or(over);
                 let declined = std::rc::Rc::new(std::cell::Cell::new(false));
                 let ask = entry_ask(it, index, (&into, drive), &m, &failures, &wake, &declined);
                 let mut r = progress::asking_entries(ask, || {
                     progress::metered(&m, || {
-                        made.as_ref().map_err(again)?;
+                        let held = held.as_ref().map_err(again)?;
                         if it.op == DropOp::Shortcut {
                             std::fs::symlink_metadata(&it.src)?;
                         }
@@ -433,13 +440,13 @@ impl PutJob {
                             &it.display_name,
                             it.is_app,
                             it.tell.as_deref(),
-                            &into,
+                            held,
                             it.op,
                             folder.existing.as_deref().unwrap_or_default(),
                             &*it.shortcut,
                             over,
                             bins.as_ref(),
-                            turn.target(&into, &landed_as).as_deref(),
+                            turn.target(&there, &landed_as).as_deref(),
                             stop,
                         )
                     })
@@ -503,10 +510,10 @@ impl PutJob {
                         }
                         folder.ours.insert(Some(landed.clone()));
                         landed_as.insert(index, (landed.clone(), elsewhere));
-                        let at = into.join(&landed);
                         if it.op == DropOp::Copy {
-                            copied.push(at.clone());
+                            copied.push(into.join(&landed));
                         }
+                        let at = there.join(&landed);
                         #[cfg(test)]
                         crate::testfs::dead::at("landed", &at);
                         let landed = PutEvent::Landed {
@@ -525,14 +532,15 @@ impl PutJob {
                             over,
                             relinked,
                         };
-                        if let (Some(sub), Ok(Some(id))) = (&it.sub, &made) {
-                            let sub = sub.clone();
-                            let _ = tx.send(PutEvent::Made { sub, id: *id });
+                        if let Some((sub, made)) = it.sub.clone().zip(made) {
+                            let _ = tx.send(PutEvent::Made { sub, id: made.id });
                         }
                         landed
                     }
                     Err(ops::Unlanded { error, .. }) if stop.load(Ordering::Relaxed) => {
-                        unmake(&into, &made);
+                        if let Some(made) = made {
+                            made.unmake();
+                        }
                         if stays_binned {
                             let _ = tx.send(PutEvent::Failed {
                                 index,
@@ -549,7 +557,9 @@ impl PutJob {
                         break;
                     }
                     Err(ops::Unlanded { error, merged, .. }) => {
-                        unmake(&into, &made);
+                        if let Some(made) = made {
+                            made.unmake();
+                        }
                         PutEvent::Failed { index, error: met(error), merged, inside: false }
                     }
                 };
@@ -831,30 +841,7 @@ struct Folder {
     ours: std::collections::HashSet<Option<OsString>>,
 }
 
-/// Makes `into` for an item with a [`PutItem::sub`] when it is missing: the made folder's id. What
-/// else holds the name is left to the put, which fails on anything but a folder.
-fn make_folder(it: &PutItem, into: &Path) -> std::io::Result<Option<crate::undo::FileId>> {
-    if it.sub.is_none() {
-        return Ok(None);
-    }
-    match std::fs::create_dir(into) {
-        Ok(()) => Ok(crate::undo::file_id(into)),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
-        Err(e) => Err(e),
-    }
-}
-
-/// Takes away the folder just `made` for an item that did not land; one that holds anything stays.
-fn unmake(into: &Path, made: &std::io::Result<Option<crate::undo::FileId>>) {
-    if let Ok(Some(id)) = made
-        && crate::undo::file_id(into) == Some(*id)
-        && let Err(e) = std::fs::remove_dir(into)
-    {
-        log::info!("reprisefs: {} stays: {e}", into.display());
-    }
-}
-
-/// A failed [`make_folder`] as the item's own failure.
+/// The error of the item's folder as the item's own failure.
 fn again(e: &std::io::Error) -> ops::Unlanded {
     let e = match e.raw_os_error() {
         Some(code) => std::io::Error::from_raw_os_error(code),
@@ -935,6 +922,51 @@ mod tests {
         assert!(matches!(got[3], PutEvent::Failed { index: 2, .. }), "{got:?}");
         assert!(!a.exists() && t.path().join("2024/b.jpg").exists());
         assert!(!t.path().join("2023").exists());
+    }
+
+    #[test]
+    fn a_date_folder_that_became_a_link_since_the_click_gets_nothing() {
+        // What it was at the click, what took its place since, and where the photo lands.
+        for (was, then, lands) in [
+            ("missing", "", "d/2026-12"),
+            ("folder", "", "d/2026-12"),
+            ("link", "", "there"),
+            ("missing", "link", ""),
+            ("folder", "link", ""),
+            ("link", "link", ""),
+            ("folder", "anew", "d/2026-12"),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let p = |n: &str| t.path().join(n);
+            for dir in ["d", "there", "away"] {
+                std::fs::create_dir(p(dir)).unwrap();
+            }
+            let (a, sub) = (t.path().file("a.jpg", "a"), p("d/2026-12"));
+            match was {
+                "folder" => std::fs::create_dir(&sub).unwrap(),
+                "link" => std::os::unix::fs::symlink(p("there"), &sub).unwrap(),
+                _ => {}
+            }
+            let target = ops::Target::of(&p("d")).with(&["2026-12"].into());
+            if !then.is_empty() && was != "missing" {
+                std::fs::rename(&sub, p("aside")).unwrap();
+            }
+            match then {
+                "link" => std::os::unix::fs::symlink(p("away"), &sub).unwrap(),
+                "anew" => std::fs::create_dir(&sub).unwrap(),
+                _ => {}
+            }
+            let items = vec![PutItem { sub: Some("2026-12".into()), ..item(a, DropOp::Move) }];
+            let batch = Batch { items, bins: None, history: None, target: Some(target) };
+            let (wake, woke) = waker();
+            let job = PutJob::start_asking(batch, p("d"), ACTION_DEADLINE, wake);
+            let got = run_held(job, woke, &Clock::Real, |m, _| {
+                m.decide(Decision::Skip);
+                false
+            });
+            assert!(p(lands).join("a.jpg").exists(), "{was}, {then}: {got:?}");
+            assert_eq!(std::fs::read_dir(p("away")).unwrap().count(), 0, "{was}, {then}");
+        }
     }
 
     fn put(items: Vec<PutItem>, dest: PathBuf) -> Vec<PutEvent> {
@@ -1183,6 +1215,7 @@ mod tests {
                 items: ["first", "late", "folder", "over", "merged"].map(put).into(),
                 bins: Some(Bins::new(t.path().join("Trash"), Vec::new())),
                 history: Some(SharedUndo::default()),
+                target: None,
             };
             let (wake, woke) = waker();
             ops::FS_TYPE.set(fs);
@@ -1649,6 +1682,7 @@ mod tests {
                     }],
                     bins: Some(bins.clone()),
                     history: Some(history.clone()),
+                    target: None,
                 };
                 let (wake, woke) = waker();
                 let mut job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, wake);
@@ -1737,7 +1771,7 @@ mod tests {
             }),
             ..item(p("src/a.txt"), DropOp::Copy)
         };
-        let batch = Batch { items: vec![it], bins: Some(bins), history: None };
+        let batch = Batch { items: vec![it], bins: Some(bins), history: None, target: None };
         crate::testfs::slow::set(&files, Duration::ZERO);
         let (wake, woke) = waker();
         let (meter, clock) = (Arc::default(), Clock::Real);
@@ -1832,6 +1866,7 @@ mod tests {
                     }],
                     bins: Some(bins.clone()),
                     history: Some(window()),
+                    target: None,
                 };
                 dead::hold("landed", &at);
                 let (wake, woke) = waker();
@@ -1888,6 +1923,7 @@ mod tests {
                 items: vec![it],
                 bins: Some(Bins::new(p("Trash"), Vec::new())),
                 history: None,
+                target: None,
             };
             let (wake, woke) = waker();
             let job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, wake);
@@ -1960,6 +1996,7 @@ mod tests {
                     items: vec![it],
                     bins: Some(Bins::new(p("Trash"), Vec::new())),
                     history: None,
+                    target: None,
                 };
                 let (wake, woke) = waker();
                 crate::places::PULLED.set(pulled.then(|| p("dest")));

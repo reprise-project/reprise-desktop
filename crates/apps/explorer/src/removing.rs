@@ -333,7 +333,7 @@ impl PendingRemoval {
     /// cut `read`, each over what holds its name when it has a [`Replacing`].
     pub(crate) fn restore(
         items: Vec<(BinItem, Option<Replacing>)>,
-        into: Option<PathBuf>,
+        into: Option<reprisefs::ops::Target>,
         read: Option<CutId>,
         after_close: bool,
     ) -> Self {

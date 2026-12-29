@@ -13,7 +13,7 @@ use repriseapp::{
 use repriseapp::{Reply, fielddrop};
 use reprisefs::deadline::Gate;
 use reprisefs::extract::ArchiveEvent;
-use reprisefs::ops::DropOp;
+use reprisefs::ops::{DropOp, Target as PutInto};
 use reprisefs::undo::{ItemId, Undoable, item_id};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::breadcrumb;
@@ -87,16 +87,14 @@ pub struct Landed {
 }
 
 pub enum LandedOn {
-    Folder(PathBuf),
+    /// With where it led then, as the data can take long to come; None for a slow drive.
+    Folder(PathBuf, Option<PutInto>),
     /// The address field, at this byte of its text.
     Address(usize),
     /// The Recycle Bin, which takes the files as Delete sends them.
     Bin,
     /// A launcher, its `.desktop` file at `path`, whose program opens the files.
-    App {
-        path: PathBuf,
-        app: Box<reprisefs::apps::AppEntry>,
-    },
+    App { path: PathBuf, app: Box<reprisefs::apps::AppEntry> },
 }
 
 /// How long a drop menu waits for the keyboard (the raise it asked for, or its grab) before the
@@ -133,6 +131,7 @@ pub struct PendingDrop {
     pub paths: Vec<PathBuf>,
     pub links: Vec<Uri>,
     pub dir: PathBuf,
+    pub target: Option<PutInto>,
     pub source: Actions,
 }
 
@@ -925,7 +924,10 @@ impl Explorer {
             let path = self.items.get(i)?.path.clone();
             return Some(LandedOn::App { path, app: Box::new(app.clone()) });
         }
-        self.target_dir(&over).map(LandedOn::Folder)
+        let dir = self.target_dir(&over)?;
+        let at = dir.clone();
+        let target = self.read_job(ctx, move || PutInto::of(&at)).ok();
+        Some(LandedOn::Folder(dir, target))
     }
 
     /// Lights the segment of crumb `i` as the drop's target, or none; true when that changed.
@@ -1148,11 +1150,11 @@ impl Explorer {
             ),
             false => (action, source),
         };
-        let dir = match on {
+        let (dir, target) = match on {
             LandedOn::Address(at) => return self.address_drop(&data, at, action, ctx),
             LandedOn::Bin => return self.bin_drop(data, asks, ctx),
             LandedOn::App { path, app } => return self.app_drop(data, &path, &app, asks, ctx),
-            LandedOn::Folder(dir) => dir,
+            LandedOn::Folder(dir, target) => (dir, target),
         };
         let (paths, links) = split_drop(data);
         if paths.is_empty() && links.is_empty() && !own {
@@ -1180,7 +1182,7 @@ impl Explorer {
                 let on_device = self.facts(&paths, &dir, ctx).unwrap_or_default().on_device;
                 let default = ask_default(shortcut, source.move_ && on_device);
                 let menu = crate::menus::drop_menu(default, source);
-                self.pending_drop = Some(PendingDrop { paths, links, dir, source });
+                self.pending_drop = Some(PendingDrop { paths, links, dir, target, source });
                 self.popup = Some(Popup::new((x, y), menu, ctx, false));
                 self.drop_asked = Some(std::time::Instant::now());
                 self.drop_left = false;
@@ -1189,7 +1191,7 @@ impl Explorer {
                 return Reply { raise: Some(crate::MAIN), ..Reply::redraw() };
             }
         };
-        self.land(paths, links, &dir, op, ctx)
+        self.land(paths, links, (&dir, target), op, ctx)
     }
 
     /// Files dropped on the Recycle Bin go there through Delete's Confirm box; its own items stay.
@@ -1225,7 +1227,7 @@ impl Explorer {
         &mut self,
         paths: Vec<PathBuf>,
         links: Vec<Uri>,
-        dir: &Path,
+        (dir, target): (&Path, Option<PutInto>),
         op: DropOp,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -1241,7 +1243,7 @@ impl Explorer {
         if op == DropOp::Move {
             self.dragged = paths.clone();
         }
-        let put = self.drop_into(&paths, dir, op, ctx);
+        let put = self.drop_into(&paths, (dir, target), op, ctx);
         Reply { redraw: reply.redraw || put.redraw, ..put }
     }
 
@@ -1255,7 +1257,10 @@ impl Explorer {
         let Some(answer) = answer else {
             return Reply::answer_drop(None);
         };
-        Reply { answer_drop: Some(Some(answer)), ..self.land(p.paths, p.links, &p.dir, op, ctx) }
+        Reply {
+            answer_drop: Some(Some(answer)),
+            ..self.land(p.paths, p.links, (&p.dir, p.target), op, ctx)
+        }
     }
 
     pub(crate) fn cancel_pending_drop(&mut self) -> Reply {
@@ -1330,7 +1335,7 @@ impl Explorer {
     pub(crate) fn drop_into(
         &mut self,
         paths: &[PathBuf],
-        dir: &Path,
+        (dir, target): (&Path, Option<PutInto>),
         op: DropOp,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -1341,7 +1346,7 @@ impl Explorer {
             };
         }
         let since = (self.place.path().as_deref() == Some(dir)).then_some(self.touches);
-        self.put_all(paths, dir, op, since, ctx)
+        self.put_batch(paths, (dir, target), op, since, None, ctx)
     }
 
     fn drop_links(&mut self, links: Vec<Uri>, dir: &Path, ctx: &mut Ctx) -> Reply {

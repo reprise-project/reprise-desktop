@@ -287,12 +287,12 @@ fn a_bin_item_dragged_onto_a_folder_is_restored_there() {
     assert_eq!(out.paths, std::slice::from_ref(&entry));
     assert!(out.moves_only, "a bin item is never copied");
 
-    ex.drop_into(std::slice::from_ref(&entry), &desk, DropOp::Copy, &mut ctx);
+    ex.drop_into(std::slice::from_ref(&entry), (&desk, None), DropOp::Copy, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(entry.exists(), "a copy drop restores nothing");
     assert!(!desk.join("a.txt").exists());
 
-    ex.drop_into(std::slice::from_ref(&entry), &desk, DropOp::Move, &mut ctx);
+    ex.drop_into(std::slice::from_ref(&entry), (&desk, None), DropOp::Move, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(read(&desk.join("a.txt")), "old");
     assert!(!entry.exists());
@@ -585,7 +585,7 @@ fn the_bin_acts_only_on_the_item_it_listed() {
     ex.run(Command::Properties, &mut ctx);
     ex.run(Command::Delete { erase: false }, &mut ctx);
 
-    reprisefs::trash::restore_free(&listed).expect("put back");
+    reprisefs::trash::restore(&listed).expect("put back");
     reprisefs::trash::trash(&two.join("a.txt")).expect("trash two");
     ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -767,7 +767,7 @@ fn an_item_restored_and_deleted_again_while_the_empty_question_stands_stays() {
     let entry = home.path().join("Trash/files/a.txt");
     let (ex, [files, info]) = emptied_after(home.path(), &mut ctx, |_, _| {
         let listed = reprisefs::trash::trashed(&entry).expect("a record");
-        reprisefs::trash::restore_free(&listed).expect("put back");
+        reprisefs::trash::restore(&listed).expect("put back");
         reprisefs::trash::trash(&a).expect("trash");
     });
     assert_eq!((files, info), (vec!["a.txt".into()], vec!["a.txt.trashinfo".into()]));
@@ -782,7 +782,7 @@ fn an_item_that_went_while_the_question_stood_is_no_error() {
     let entry = home.path().join("Trash/files/a.txt");
     let back = || {
         let listed = reprisefs::trash::trashed(&entry).expect("a record");
-        reprisefs::trash::restore_free(&listed).expect("put back");
+        reprisefs::trash::restore(&listed).expect("put back");
     };
     let (mut ex, _) = emptied_after(home.path(), &mut ctx, |_, _| back());
     assert!(ex.dialog().is_none(), "Empty");

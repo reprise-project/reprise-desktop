@@ -227,6 +227,15 @@ pub(super) fn went(dir: impl AsFd, shown: &Path) -> bool {
     drive_away(shown).is_some() || held.zip(now).is_some_and(|(held, now)| held != now)
 }
 
+/// Whether the open folder `dir` outlived its mount: the drive may come back without its changes.
+pub(super) fn detached(dir: &Path) -> bool {
+    let Ok((_, Some(id))) = mount_of(&dir.join(".")) else {
+        return false;
+    };
+    let table = std::fs::read("/proc/self/mountinfo");
+    table.is_ok_and(|table| crate::places::mount_by_id(&table, id).is_none())
+}
+
 /// The drive a put goes to, for its answers ([`crate::replace::Replacing::on_again`]).
 pub(crate) struct Answered {
     dir: PathBuf,

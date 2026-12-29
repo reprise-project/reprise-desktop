@@ -1683,8 +1683,9 @@ fn retry_mounts_the_stick_of_the_job_that_was_put_back_in_and_no_other() {
         let args = ["--put".into(), "copy".into(), to.into(), "--".into(), from.into()];
         ex.open_alone(crate::parse_args(args).alone.as_ref(), ctx);
     };
-    let extract: Start =
-        |ex, dir, ctx| ex.extract_into(vec![dir.join("STICK/b.tar")], dir.to_path_buf(), ctx);
+    let extract: Start = |ex, dir, ctx| {
+        ex.extract_into(vec![dir.join("STICK/b.tar")], dir.to_path_buf(), ctx);
+    };
     let retry = reprisekit::controls::dlgtemplate::BUTTON_IDS[2];
     let stick = stick_service();
     for (job, start, drives_first, back, mounts, fs) in [

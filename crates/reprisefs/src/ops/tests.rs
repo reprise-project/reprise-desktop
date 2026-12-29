@@ -41,7 +41,7 @@ fn put_in_until(
         display_name,
         is_app,
         tell,
-        dir,
+        &super::Target::of(dir).open()?,
         op,
         existing,
         shortcut,
@@ -5348,6 +5348,29 @@ fn a_skip_once_the_drive_is_back_removes_the_unfinished_file() {
 }
 
 #[test]
+fn a_folder_put_on_a_drive_that_went_fails_whole_without_a_question_for_its_entry() {
+    let b = Binned::new();
+    b.write("src/Project/a.txt", "a");
+    fs::create_dir_all(b.p("dest")).unwrap();
+    let on = b.p("dest");
+    super::copy::BEFORE_READ.set(Some(Box::new(move |_: &Path| {
+        crate::places::PULLED.set(Some(on.clone()));
+        LOST.set(true);
+    })));
+    let ask: crate::progress::EntryAsk = Box::new(|entry, _| panic!("asks about {entry:?}"));
+    let put = asking_entries(Some(ask), || {
+        metered(&std::sync::Arc::<Meter>::default(), || {
+            let target = Target::of(&b.p("dest"));
+            b.put_into(&target, "Project", DropOp::Copy, None, &AtomicBool::new(false))
+        })
+    });
+    super::copy::BEFORE_READ.take();
+    crate::places::PULLED.take();
+    LOST.set(false);
+    assert!(put.is_err());
+}
+
+#[test]
 fn a_retry_writes_the_unfinished_file_again_once_the_drive_is_back() {
     let (t, copied) = cut_copy(|nth, _| {
         LOST.set(nth == 0);
@@ -5584,14 +5607,7 @@ impl Binned {
 
     /// Puts `src/NAME` into `dest` over all that clashes there.
     fn put(&self, name: &str, op: DropOp, stop: &AtomicBool) -> Result<Landing, Unlanded> {
-        let (src, dest) = (self.p("src").join(name), self.p("dest"));
-        let at = dest.join(name);
-        let over = Replacing {
-            seen: Seen::of(&at).unwrap(),
-            files: super::merge_clashes(&src, &at, op == DropOp::Move).into_iter().collect(),
-            ..Replacing::default()
-        };
-        self.put_over(name, op, &over, stop)
+        self.put_over(name, op, &self.all_yes(name, op), stop)
     }
 
     fn put_over(
@@ -5601,20 +5617,40 @@ impl Binned {
         over: &Replacing,
         stop: &AtomicBool,
     ) -> Result<Landing, Unlanded> {
+        self.put_into(&Target::of(&self.p("dest")), name, op, Some(over), stop)
+    }
+
+    fn put_into(
+        &self,
+        target: &Target,
+        name: &str,
+        op: DropOp,
+        over: Option<&Replacing>,
+        stop: &AtomicBool,
+    ) -> Result<Landing, Unlanded> {
         super::put_in_until(
             &self.p("src").join(name),
             name,
             false,
             None,
-            &self.p("dest"),
+            &target.open()?,
             op,
             &[],
             &|_| None,
-            Some(over),
+            over,
             Some(&self.bins),
             None,
             stop,
         )
+    }
+
+    fn all_yes(&self, name: &str, op: DropOp) -> Replacing {
+        let (src, at) = (self.p("src").join(name), self.p("dest").join(name));
+        Replacing {
+            seen: Seen::of(&at).unwrap(),
+            files: super::merge_clashes(&src, &at, op == DropOp::Move).into_iter().collect(),
+            ..Replacing::default()
+        }
     }
 
     /// A Yes to the question about `src/NAME` put into `dest` over a file.
@@ -6294,23 +6330,82 @@ fn a_put_moves_nothing_once_the_link_to_its_folder_was_changed_after_the_questio
             std::os::unix::fs::symlink(b.p(to), b.p("dest")).unwrap();
         };
         lead("asked");
-        let over = b.yes("a.txt", op);
+        let (over, target) = (b.yes("a.txt", op), Target::of(&b.p("dest")));
         let go = AtomicBool::new(false);
         for other in ["full", "empty"] {
             lead(other);
             let before = b.tree();
-            let put = b.put_over("a.txt", op, &over, &go).unwrap_err();
-            assert_eq!(
-                put.error.to_string(),
-                "a link to its folder was changed since you were asked, so nothing was replaced"
-            );
+            let put = b.put_into(&target, "a.txt", op, Some(&over), &go).unwrap_err();
+            assert_eq!(put.error.to_string(), reprisekit::tr!("put-link-changed"));
             assert_eq!(b.tree(), before, "{op:?} {other}");
             assert_eq!(b.read("asked/a.txt"), "old", "{op:?} {other}");
         }
         lead("asked");
-        b.put_over("a.txt", op, &over, &go).unwrap();
+        b.put_into(&target, "a.txt", op, Some(&over), &go).unwrap();
         assert_eq!(b.read("asked/a.txt"), "new", "{op:?}: a Retry");
         assert_eq!(b.binned(), ["dest/a.txt"], "{op:?}");
+
+        // Renamed and made anew: the new folder is the one that the path names.
+        b.write("src/a.txt", "newer");
+        fs::rename(b.p("asked"), b.p("was")).unwrap();
+        fs::create_dir(b.p("asked")).unwrap();
+        b.put_into(&target, "a.txt", op, Some(&over), &go).unwrap();
+        assert_eq!((b.read("asked/a.txt"), b.read("was/a.txt")), ("newer".into(), "new".into()));
+    }
+}
+
+#[test]
+fn a_link_put_in_the_place_of_a_folder_gets_nothing_of_a_put_into_it() {
+    let go = AtomicBool::new(false);
+    for op in [DropOp::Copy, DropOp::Move] {
+        for (name, answer) in [("a.txt", ""), ("a.txt", "both"), ("a.txt", "yes"), ("R", "yes")] {
+            for then in ["asked", "looked", "opened"] {
+                let case = format!("{op:?} {name} {answer} {then}");
+                let b = Binned::new();
+                b.write("src/a.txt", "new");
+                b.write("src/R/in.txt", "new");
+                b.write("src/R/free.txt", "new");
+                b.write("away/R/in.txt", "mine");
+                if !answer.is_empty() {
+                    b.write("dest/a.txt", "old");
+                    b.write("dest/R/in.txt", "old");
+                }
+                let over = (answer == "yes").then(|| b.all_yes(name, op));
+                let target = Target::of(&b.p("dest"));
+                let (dest, away, aside) = (b.p("dest"), b.p("away"), b.p("aside"));
+                let swap = move || {
+                    fs::rename(&dest, &aside).unwrap();
+                    std::os::unix::fs::symlink(&away, &dest).unwrap();
+                };
+                let swapped =
+                    (then != "asked").then(|| dead::during(then, &b.p("dest"), swap.clone()));
+                if swapped.is_none() {
+                    swap();
+                }
+                let put = b.put_into(&target, name, op, over.as_ref(), &go);
+                if let Some(on) = swapped {
+                    on.join().unwrap();
+                }
+                let found = |dir: &str| fs::read_dir(b.p(dir)).unwrap().count();
+                assert_eq!((found("away"), found("away/R")), (1, 1), "{case}");
+                assert_eq!(b.read("away/R/in.txt"), "mine", "{case}");
+                assert_eq!(put.is_ok(), then == "opened", "{case}");
+                if put.is_err() {
+                    assert_eq!(b.read("src/a.txt") + &b.read("src/R/in.txt"), "newnew", "{case}");
+                    continue;
+                }
+                let at = match (name, answer) {
+                    ("R", _) => "aside/R/in.txt",
+                    (_, "both") => "aside/a (2).txt",
+                    _ => "aside/a.txt",
+                };
+                assert_eq!(b.read(at), "new", "{case}");
+                let binned = (answer == "yes").then_some(if name == "R" { "in.txt" } else { name });
+                let names =
+                    b.binned().into_iter().map(|at| at.rsplit('/').next().unwrap().to_owned());
+                assert!(names.eq(binned), "{case}: {:?}", b.binned());
+            }
+        }
     }
 }
 
@@ -6565,7 +6660,8 @@ fn a_copy_out_of_a_folder_staged_beside_it_moves_the_bytes() {
     for taken in ["taken.txt", "docs/taken.txt"] {
         fs::write(dest.join(taken), "old").unwrap();
     }
-    let stage = super::make_stage(&dest).unwrap();
+    let (_fd, made) = super::make_stage(&super::Target::of(&dest)).unwrap();
+    let stage = super::Dest::shown(&made);
     let names = ["a.txt", "taken.txt", "pics/deep/a.png", "docs/a.txt", "docs/taken.txt"];
     let inode = |path: &Path| fs::metadata(path).unwrap().ino();
     let staged = names.map(|name| {
@@ -6597,7 +6693,7 @@ fn a_copy_out_of_a_folder_staged_beside_it_moves_the_bytes() {
         assert_eq!(fs::read_to_string(dest.join(name)).unwrap(), "new", "{name}");
         assert_eq!(inode(&dest.join(name)), was, "{name}");
     }
-    stage.give_up();
+    made.give_up();
     let mut left: Vec<_> =
         (fs::read_dir(&dest).unwrap().flatten()).map(|e| e.file_name()).collect();
     left.sort();

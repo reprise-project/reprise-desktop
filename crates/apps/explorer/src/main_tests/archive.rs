@@ -424,7 +424,7 @@ fn extract_all_picks_a_folder_and_shows_the_archives_folder_made_in_it() {
     ex.run(Command::ExtractAll, &mut ctx);
     assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::Browse(b))
             if b.pick == crate::browse::Pick::Extract && b.items == [zip.clone()]));
-    ex.extract_into(vec![zip], to.clone(), &ctx);
+    ex.extract_into(vec![zip], to.clone(), &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert_eq!(std::fs::read_to_string(to.join("pack/docs/a.txt")).expect("extracted"), "inside");
     assert_eq!(ex.place, Place::Folder(to.join("pack")));
@@ -440,7 +440,7 @@ fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
     }
     let (mut ctx, mut ex) = folder_window(dir.path());
     let all = bad.into_iter().chain([zip]).collect();
-    ex.extract_into(all, to.clone(), &ctx);
+    ex.extract_into(all, to.clone(), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.holds_a_job());
     let skip_all = reprisekit::controls::dlgtemplate::BUTTON_IDS[1];
     ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(skip_all), &mut ctx);
@@ -457,11 +457,47 @@ fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
 }
 
 #[test]
+fn a_queued_extraction_puts_nothing_where_a_link_put_in_the_place_of_its_folder_leads() {
+    for entries in [false, true] {
+        let (dir, zip) = pack();
+        let [first, to, away] = ["first", "to", "away"].map(|n| dir.folder(n));
+        let bad = dir.file("bad.zip", "not a zip");
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        ex.extract_into(vec![bad], first, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.holds_a_job());
+        if entries {
+            let picked = vec!["top.txt".into()];
+            let picks = crate::extracting::Picks { archive: zip, picked, links: 0 };
+            ex.copy_out_to(picks, to.clone(), &mut ctx);
+        } else {
+            ex.extract_into(vec![zip], to.clone(), &mut ctx);
+        }
+        wake_until(&mut ex, &mut ctx, |ex| !ex.extract_queue.is_empty());
+        let aside = dir.path().join("aside");
+        std::fs::rename(&to, &aside).expect("renamed");
+        std::os::unix::fs::symlink(&away, &to).expect("link");
+        // Copies beside the folder are found, as those in the cache folder are.
+        for stage in std::fs::read_dir(&aside).expect("aside").flatten() {
+            std::os::unix::fs::symlink(stage.path(), away.join(stage.file_name())).expect("link");
+        }
+        let skip_all = reprisekit::controls::dlgtemplate::BUTTON_IDS[1];
+        ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(skip_all), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| {
+            let asks = ex.holds_a_job() || ex.job_waits_behind();
+            ex.extract_queue.is_empty() && (asks || ex.extracting.is_none() && ex.puts_idle())
+        });
+        for file in ["top.txt", "pack"] {
+            assert!(!away.join(file).exists(), "{entries} {file}");
+        }
+    }
+}
+
+#[test]
 fn an_extraction_that_left_a_half_folder_names_it_in_a_box_and_its_balloon() {
     use reprisefs::extract::{ArchiveEvent, ArchiveJob};
     let (dir, zip) = pack();
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.extract_into(vec![zip], dir.folder("to"), &ctx);
+    ex.extract_into(vec![zip], dir.folder("to"), &mut ctx);
     let running = ex.extracting.as_mut().expect("the extraction");
     let paths = vec!["/run/media/u/STICK/pack".into()];
     running.job =
@@ -529,7 +565,7 @@ fn an_extract_tells_of_the_first_archive_that_came_out() {
     }
     let [before, after] = bad;
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.extract_into(vec![before, zip, after], to, &ctx);
+    ex.extract_into(vec![before, zip, after], to, &mut ctx);
     let first_out = |ex: &Explorer| ex.extracting.as_ref().map(|e| e.first_out());
     let skip = |ex: &mut Explorer, ctx: &mut Ctx| {
         let id = reprisekit::controls::dlgtemplate::BUTTON_IDS[0];
@@ -551,7 +587,7 @@ fn undo_after_extract_all_asks_then_takes_back_the_folder_it_made_and_nothing_el
     let to = dir.folder("to");
     to.file("kept.txt", "kept");
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.extract_into(vec![zip.clone()], to.clone(), &ctx);
+    ex.extract_into(vec![zip.clone()], to.clone(), &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert!(to.join("pack/docs/a.txt").is_file());
     wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
@@ -873,7 +909,7 @@ fn what_comes_out_of_a_zip_off_an_encrypted_drive_stays_out_of_the_cache_folder(
 
     let picks = ex.archive_picks(&[zip.join("top.txt")]).expect("picked");
     let dest = to.folder("dest");
-    ex.copy_out(picks, crate::extracting::Then::Into(dest.clone()), &mut ctx);
+    ex.copy_out_to(picks, dest.clone(), &mut ctx);
     let staged = copying_into(&ex);
     assert_eq!(staged.parent(), Some(&*dest), "memory may be too small");
     finish_copies(&mut ex, &mut ctx);
@@ -1032,7 +1068,7 @@ fn copy_to_folder_out_of_a_compressed_folder_lets_go_of_its_copies_once_put() {
     let to = dir.folder("to");
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), PathBuf::new()));
     let picks = ex.archive_picks(&[zip.join("docs")]).expect("picked");
-    ex.copy_out(picks, crate::extracting::Then::Into(to.clone()), &mut ctx);
+    ex.copy_out_to(picks, to.clone(), &mut ctx);
     let scratch = copying_into(&ex);
     finish_copies(&mut ex, &mut ctx);
     assert!(scratch.exists(), "the put holds the copies");
@@ -1072,7 +1108,7 @@ fn a_copy_out_of_a_compressed_folder_says_how_many_links_it_left_out() {
 
     let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
     let picks = ex.archive_picks(&[zip.join("docs")]).expect("picked");
-    ex.copy_out(picks, crate::extracting::Then::Into(to.clone()), &mut ctx);
+    ex.copy_out_to(picks, to.clone(), &mut ctx);
     assert_eq!(links_box(&mut ex, &mut ctx), all);
     wake_until(&mut ex, &mut ctx, |_| to.join("docs/a.txt").exists());
 
@@ -1380,7 +1416,7 @@ fn extract_all_of_an_encrypted_zip_asks_its_password_until_one_opens_it() {
     let (dir, zip) = locked();
     let to = dir.folder("to");
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.extract_into(vec![zip], to.clone(), &ctx);
+    ex.extract_into(vec![zip], to.clone(), &mut ctx);
     let asked = |ex: &Explorer, status: &str| matches!(password_box(ex), Some((s, Unlocks::Extract(_))) if s == status);
     wake_until_seen(&mut ex, &mut ctx, |ex| asked(ex, ""), up);
     assert_eq!(ex.parent_of(ex.dialog_win()), crate::MAIN);
@@ -1404,7 +1440,7 @@ fn the_close_box_of_a_password_box_leaves_out_that_zip_alone() {
     pack.current_dir(dir.path()).args(["-a", "-cf", "plain.zip", "b.txt"]);
     assert!(pack.status().expect("bsdtar runs").success());
     let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.extract_into(vec![zip, plain], to.clone(), &ctx);
+    ex.extract_into(vec![zip, plain], to.clone(), &mut ctx);
     wake_until_seen(&mut ex, &mut ctx, |ex| password_box(ex).is_some(), up);
     ex.dialog_event(Event::CloseRequest, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);

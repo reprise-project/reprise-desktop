@@ -13,7 +13,7 @@ use reprisefs::archive::{self, Scratch, Store};
 use reprisefs::compress::{self, Compress};
 use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, ForUndo, Taken};
 use reprisefs::listing::Item;
-use reprisefs::ops::{DropOp, LeftOut, Reason, Told};
+use reprisefs::ops::{DropOp, LeftOut, Reason, Target, Told};
 use reprisefs::progress::Asked;
 use reprisefs::replace::{Asker, Verdict};
 use reprisekit::controls::copyprogress::{InZip, Kind};
@@ -86,15 +86,15 @@ pub(crate) struct Picks {
 }
 
 /// Where the entries a compressed folder's Copy or Copy To Folder... copied out go.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) enum Then {
     Clipboard(CopyLater),
-    Into(PathBuf),
+    Into(Target),
 }
 
 /// One run of the job: archives to extract, or items to zip.
 pub(crate) enum Batch {
-    Extract(Vec<Archive>),
+    Extract(Vec<(Archive, Target)>),
     Compress(Compress),
     /// Picked entries into the folder of `scratch`.
     CopyOut {
@@ -193,14 +193,24 @@ impl Explorer {
             return Reply::none();
         };
         let paths = items.iter().map(|it| it.path.clone()).collect();
-        self.extract_paths(paths, here, ctx);
-        Reply::none()
+        self.extract_paths(paths, here, ctx)
     }
 
     /// Extract Here (`here`) or Extract to on the archives at `paths`, after the job running.
-    fn extract_paths(&mut self, paths: Vec<PathBuf>, here: bool, ctx: &Ctx) {
+    fn extract_paths(&mut self, paths: Vec<PathBuf>, here: bool, ctx: &mut Ctx) -> Reply {
         let batch = (paths.into_iter()).map(|src| Archive { src, here, to: None }).collect();
-        self.queue_archive_job(Batch::Extract(batch), Some(self.touches), ctx);
+        self.queue_extract(batch, ctx)
+    }
+
+    fn queue_extract(&mut self, batch: Vec<Archive>, ctx: &mut Ctx) -> Reply {
+        let work =
+            move |_: &reprisefs::deadline::Gate| batch.into_iter().map(Archive::target).collect();
+        let action = crate::acting::Action::reads(extract::failure_title());
+        let since = Some(self.touches);
+        self.act(ctx, action, work, move |ex, batch, ctx| {
+            ex.queue_archive_job(Batch::Extract(batch), since, ctx);
+            Reply::none()
+        })
     }
 
     /// `--extract`: the row `at` of an archive's menu on the archives at `paths`, with no folder
@@ -212,13 +222,10 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         match at {
-            extract::ExtractAt::All => {
-                return self.browse_items(crate::browse::Pick::Extract, paths, ctx);
-            }
+            extract::ExtractAt::All => self.browse_items(crate::browse::Pick::Extract, paths, ctx),
             extract::ExtractAt::Here => self.extract_paths(paths, true, ctx),
             extract::ExtractAt::Folder => self.extract_paths(paths, false, ctx),
         }
-        Reply::none()
     }
 
     /// Extract All...: the picker for where the selected archives, or the compressed folder
@@ -235,11 +242,16 @@ impl Explorer {
 
     /// The picker's Extract: each archive comes out into a folder of its own in `dir`, after the
     /// job running, and the window then shows the first.
-    pub(crate) fn extract_into(&mut self, archives: Vec<PathBuf>, dir: PathBuf, ctx: &Ctx) {
+    pub(crate) fn extract_into(
+        &mut self,
+        archives: Vec<PathBuf>,
+        dir: PathBuf,
+        ctx: &mut Ctx,
+    ) -> Reply {
         let batch = (archives.into_iter())
             .map(|src| Archive { src, here: false, to: Some(dir.clone()) })
             .collect();
-        self.queue_archive_job(Batch::Extract(batch), Some(self.touches), ctx);
+        self.queue_extract(batch, ctx)
     }
 
     /// Where Extract puts the entries picked in the compressed folder shown, as its listing read
@@ -264,7 +276,7 @@ impl Explorer {
         else {
             return Reply::none();
         };
-        self.copy_out(picks, Then::Into(dir), ctx)
+        self.copy_out_to(picks, dir, ctx)
     }
 
     /// The entries at `items` of the archive on view: what a Copy, Copy To Folder... or drag in
@@ -282,22 +294,30 @@ impl Explorer {
         })
     }
 
-    /// The entries `picks` come out on a job, after the one running, and go where `then` says. What
-    /// may not lie in the cache folder comes out in the target, as memory may be too small.
-    pub(crate) fn copy_out(&mut self, picks: Picks, then: Then, ctx: &mut Ctx) -> Reply {
+    /// The entries `picks` come out on a job, after the one running, for the clipboard.
+    pub(crate) fn copy_out(&mut self, picks: Picks, ctx: &mut Ctx) -> Reply {
+        let scratch = Scratch::new(&self.archives.store(&picks.archive));
+        let then = Then::Clipboard(CopyLater::default());
+        self.copy_out_in(scratch, picks, (then, Some(self.touches)), ctx)
+    }
+
+    /// [`Explorer::copy_out`] for a put into `dir`. What may not lie in the cache folder comes out
+    /// in there, as memory may be too small.
+    pub(crate) fn copy_out_to(&mut self, picks: Picks, dir: PathBuf, ctx: &mut Ctx) -> Reply {
         let store = self.archives.store(&picks.archive);
         let since = Some(self.touches);
-        let dest = match &then {
-            Then::Into(dest) if store != Store::Cache => dest.clone(),
-            _ => return self.copy_out_in(Scratch::new(&store), picks, (then, since), ctx),
-        };
-        // A folder that takes none, like a zip, says why in the put, or takes the copies.
         let make = move |_: &reprisefs::deadline::Gate| {
-            Scratch::beside(&dest).or_else(|_| Scratch::new(&store))
+            let target = Target::of(&dir);
+            let scratch = match store {
+                Store::Cache => Scratch::new(&store),
+                // A folder that takes none, like a zip, says why in the put, or takes the copies.
+                Store::Memory(_) => Scratch::beside(&target).or_else(|_| Scratch::new(&store)),
+            };
+            (target, scratch)
         };
         let action = crate::acting::Action::changes(tr!("archive-open-failed-title"));
-        self.act(ctx, action, make, move |ex, scratch, ctx| {
-            ex.copy_out_in(scratch, picks, (then, since), ctx)
+        self.act(ctx, action, make, move |ex, (target, scratch), ctx| {
+            ex.copy_out_in(scratch, picks, (Then::Into(target), since), ctx)
         })
     }
 
@@ -407,7 +427,7 @@ impl Explorer {
                 .unwrap_or_default()
         };
         let wake = ctx.wake.waking();
-        let show = matches!(&batch, Batch::Extract(b) if b.iter().any(|a| a.to.is_some()))
+        let show = matches!(&batch, Batch::Extract(b) if b.iter().any(|(a, _)| a.to.is_some()))
             .then(|| self.place.clone());
         let (then, scratch) = match &batch {
             Batch::CopyOut { then, scratch, .. } => (Some(then.clone()), Some(scratch.clone())),
@@ -436,8 +456,8 @@ impl Explorer {
         };
         let (sources, paths) = match &batch {
             Batch::Extract(b) => {
-                let paths = b.iter().flat_map(|a| [Some(&a.src), a.to.as_ref()]).flatten();
-                (b.iter().map(|a| a.src.clone()).collect(), paths.cloned().collect())
+                let paths = b.iter().flat_map(|(a, _)| [Some(&a.src), a.to.as_ref()]).flatten();
+                (b.iter().map(|(a, _)| a.src.clone()).collect(), paths.cloned().collect())
             }
             _ => Default::default(),
         };
@@ -457,7 +477,7 @@ impl Explorer {
         };
         let (job, kind, from, to) = match batch {
             Batch::Extract(batch) => {
-                let first = batch.first();
+                let first = batch.first().map(|(a, _)| a);
                 let src = first.map(|a| a.src.as_path());
                 let dir = first.and_then(|a| a.to.as_deref().or(a.src.parent()));
                 let (from, to) = (name(src), name(dir));
@@ -473,7 +493,7 @@ impl Explorer {
                 let from = name(Some(&picks.archive));
                 let (to, dest) = match then {
                     Then::Clipboard(_) => (tr!("extracting-to-clipboard"), None),
-                    Then::Into(dest) => (name(Some(&dest)), Some(dest)),
+                    Then::Into(to) => (name(Some(&to.shown)), Some(to.shown)),
                 };
                 let Picks { archive, picked, links: _ } = picks;
                 let archive = (archive, self.archives.clone());
@@ -722,10 +742,11 @@ impl Explorer {
                     reply
                 }
                 // The put holds the copies until it has read them.
-                Then::Into(dir) => {
+                Then::Into(target) => {
                     let unwatched = ex.progress.unwatched();
                     self.put_holds.extend(ex.scratch.map(|scratch| (scratch, unwatched)));
-                    self.put_all(&landed, &dir, DropOp::Copy, ex.since, ctx)
+                    let dir = target.shown.clone();
+                    self.put_batch(&landed, (&dir, Some(target)), DropOp::Copy, ex.since, None, ctx)
                 }
             };
             return Some(match boxed {

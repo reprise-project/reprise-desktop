@@ -1,0 +1,129 @@
+//! The folder a job puts into. Its real path is read once, at the click, and each item opens that
+//! anew through no link: whoever may write in a folder above it can put a link in its place, and
+//! then nothing lands where that link leads.
+
+use super::at::{c_name, c_path, cwd, id_now, mkdir_at, open_resolved, proc_path};
+use super::resolved;
+use crate::undo::FileId;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::{CStr, CString};
+use std::io;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    /// Where its path led at the click.
+    real: PathBuf,
+    /// Its path, which names it in messages, records and logs.
+    pub shown: PathBuf,
+    /// Of the folders in it that items go into, those that were links at the click.
+    links: BTreeMap<String, Target>,
+}
+
+/// A [`Target`], open for one item.
+#[derive(Debug)]
+pub(crate) struct Held {
+    fd: OwnedFd,
+    pub real: PathBuf,
+    pub shown: PathBuf,
+}
+
+/// A folder made for an item ([`Target::open_for`]).
+pub(crate) struct Made {
+    top: Held,
+    name: CString,
+    pub id: FileId,
+}
+
+impl Target {
+    pub fn of(dir: &Path) -> Target {
+        Target { real: resolved(dir), shown: dir.to_path_buf(), links: BTreeMap::new() }
+    }
+
+    /// Items go into its folders `names` too.
+    pub fn with(mut self, names: &BTreeSet<&str>) -> Target {
+        for &name in names {
+            crate::progress::step();
+            let at = self.shown.join(name);
+            if std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_symlink()) {
+                self.links.insert(name.into(), Target::of(&at));
+            }
+        }
+        self
+    }
+
+    /// Fails once its path leads elsewhere, so that nothing lands where nobody looks for it.
+    pub(crate) fn open(&self) -> io::Result<Held> {
+        if std::fs::canonicalize(&self.shown)? != self.real {
+            return Err(changed());
+        }
+        #[cfg(test)]
+        crate::testfs::dead::at("looked", &self.shown);
+        let fd = open_unlinked(cwd(), &c_path(&self.real)?)?;
+        #[cfg(test)]
+        crate::testfs::dead::at("opened", &self.shown);
+        Ok(Held { fd, real: self.real.clone(), shown: self.shown.clone() })
+    }
+
+    /// [`Target::open`], or its folder `sub`, which is made when it is missing.
+    pub(crate) fn open_for(&self, sub: Option<&str>) -> io::Result<(Held, Option<Made>)> {
+        let Some(sub) = sub else {
+            return Ok((self.open()?, None));
+        };
+        if let Some(link) = self.links.get(sub) {
+            return Ok((link.open()?, None));
+        }
+        let (top, name) = (self.open()?, c_name(sub.as_ref())?);
+        let made = match mkdir_at(top.as_fd(), &name, 0o777) {
+            Ok(()) => true,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,
+            Err(e) => return Err(e),
+        };
+        let fd = open_unlinked(top.as_fd(), &name)?;
+        let held = Held { fd, real: top.real.join(sub), shown: top.shown.join(sub) };
+        let made = match made {
+            true => Some(Made { id: id_now(top.as_fd(), &name)?, top, name }),
+            false => None,
+        };
+        Ok((held, made))
+    }
+}
+
+impl Held {
+    /// A path that names it wherever its own leads by now.
+    pub(crate) fn path(&self) -> PathBuf {
+        proc_path(self.as_fd())
+    }
+}
+
+impl AsFd for Held {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.fd.as_fd()
+    }
+}
+
+impl Made {
+    /// Takes it away for an item that did not land; one that holds anything stays.
+    pub(crate) fn unmake(self) {
+        let at = super::at::path_in(self.top.as_fd(), &self.name);
+        if crate::undo::file_id(&at) == Some(self.id)
+            && let Err(e) = std::fs::remove_dir(&at)
+        {
+            log::info!("reprisefs: {} stays: {e}", at.display());
+        }
+    }
+}
+
+fn changed() -> io::Error {
+    io::Error::other(reprisekit::tr!("put-link-changed"))
+}
+
+/// The folder `path` from `dir`, refusing a link anywhere on it.
+fn open_unlinked(dir: BorrowedFd, path: &CStr) -> io::Result<OwnedFd> {
+    let flags = libc::O_PATH | libc::O_DIRECTORY;
+    open_resolved(dir, path, flags, libc::RESOLVE_NO_SYMLINKS).map_err(|e| match e.raw_os_error() {
+        Some(libc::ELOOP) => changed(),
+        _ => e,
+    })
+}

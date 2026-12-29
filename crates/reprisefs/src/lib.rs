@@ -318,8 +318,8 @@ pub(crate) mod testfs {
             })
         }
 
-        /// `path` with a merge's `/proc/self/fd/N` folder resolved to the folder's own path.
-        fn spelled(path: &Path) -> PathBuf {
+        /// `path` with a held folder's `/proc/self/fd/N` resolved to the folder's own path.
+        pub(super) fn spelled(path: &Path) -> PathBuf {
             let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
                 return path.to_path_buf();
             };
@@ -471,6 +471,7 @@ pub(crate) mod testfs {
 
         /// Logs `path` and sleeps the set time when it lies in a slow folder.
         pub fn crawl(path: &Path) {
+            let path = &super::dead::spelled(path);
             let per = {
                 let mut slow = SLOW.lock().unwrap();
                 let Some(s) = slow.iter_mut().find(|s| path.starts_with(&s.dir)) else {

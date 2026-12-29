@@ -3,10 +3,10 @@
 
 use crate::archive::{Key, Listings};
 use crate::ops::at::proc_path;
-use crate::ops::{DropOp, LeftOut, Why};
+use crate::ops::{DropOp, Held, LeftOut, Target, Why};
 use crate::progress::{Asked, Cause, Decision, Meter, Phase, Totals};
 use crate::replace::{Clashes, FileAt, Found, Seen, Verdict};
-use crate::undo::Undoable;
+use crate::undo::{Label, Undoable};
 use reprisebus::mutex::lock;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
@@ -227,6 +227,18 @@ pub struct Archive {
     pub to: Option<PathBuf>,
 }
 
+impl Archive {
+    fn dir(&self) -> &Path {
+        self.to.as_deref().or(self.src.parent()).unwrap_or(Path::new("/"))
+    }
+
+    /// The folder it comes out in, as it is at the click.
+    pub fn target(self) -> (Archive, Target) {
+        let target = Target::of(self.dir());
+        (self, target)
+    }
+}
+
 #[derive(Debug)]
 pub enum ArchiveEvent {
     /// Archive `index` is out, into `into`; a compression's zip landed at `into`.
@@ -316,8 +328,12 @@ pub enum ForUndo {
 impl ForUndo {
     /// The entry of the folder or zip that the job made at `path`.
     pub(crate) fn made(path: &Path, label: crate::undo::Label) -> ForUndo {
-        crate::undo::landed(path).map_or(ForUndo::Nothing, |l| {
-            ForUndo::Entry(Box::new(Undoable::Landed(path.to_path_buf(), Some(l), label)))
+        ForUndo::made_as(path.to_path_buf(), crate::undo::landed(path), label)
+    }
+
+    fn made_as(path: PathBuf, l: Option<crate::undo::Landed>, label: Label) -> ForUndo {
+        l.map_or(ForUndo::Nothing, |l| {
+            ForUndo::Entry(Box::new(Undoable::Landed(path, Some(l), label)))
         })
     }
 }
@@ -461,7 +477,7 @@ impl ArchiveJob {
     /// Lists every archive before the first comes out. A failed one holds the job for a
     /// [`Decision`]. A zip's password in `archives` goes before any it asks for.
     pub fn extract(
-        items: Vec<Archive>,
+        items: Vec<(Archive, Target)>,
         archives: Listings,
         wake: impl Fn() + Send + 'static,
     ) -> ArchiveJob {
@@ -470,7 +486,7 @@ impl ArchiveJob {
 
     /// [`ArchiveJob::extract`], `limits` saying how much each folder takes.
     pub(crate) fn extract_within(
-        items: Vec<Archive>,
+        items: Vec<(Archive, Target)>,
         archives: Listings,
         limits: fn(&Path) -> Limits,
         wake: impl Fn() + Send + 'static,
@@ -603,7 +619,7 @@ impl Drop for ArchiveJob {
 }
 
 fn run(
-    items: &[Archive],
+    items: &[(Archive, Target)],
     passwords: (&Listings, &Given),
     limits: fn(&Path) -> Limits,
     m: &Meter,
@@ -613,7 +629,7 @@ fn run(
     let mut lists: Vec<Result<Listed, Failure>> = Vec::new();
     let mut keys: Vec<Vec<Key>> = vec![Vec::new(); items.len()];
     let mut apart: Vec<Vec<Apart>> = vec![Vec::new(); items.len()];
-    for (index, a) in items.iter().enumerate() {
+    for (index, (a, _)) in items.iter().enumerate() {
         m.set_current(&name(a));
         let listed = list_unlocked((index, &a.src), &mut keys[index], passwords, m, send);
         if listed == Err(Failure::Cancelled) {
@@ -631,7 +647,7 @@ fn run(
     let mut again = false;
     let mut flushes = Flushes::default();
     let mut halves: Vec<Made> = Vec::new();
-    while let Some(a) = items.get(index) {
+    while let Some((a, target)) = items.get(index) {
         if m.hold().is_err() {
             break;
         }
@@ -643,7 +659,7 @@ fn run(
                 m.add_totals(measure(a, l));
             }
         }
-        let dir = a.to.as_deref().or(a.src.parent()).unwrap_or(Path::new("/"));
+        let dir = a.dir();
         flushes.before(dir);
         [Some(dir), a.src.parent()].into_iter().flatten().for_each(crate::ops::uses);
         let mut half = None;
@@ -651,7 +667,7 @@ fn run(
         let r = match &lists[index] {
             Ok(l) => loop {
                 let mut failed = Vec::new();
-                let on = (a, keys[index].as_slice(), apart[index].as_slice());
+                let on = (a, target, keys[index].as_slice(), apart[index].as_slice());
                 match extract(on, &mut failed, &mut half, m, done, *l, (limits, &ask)) {
                     Err(Failure::WrongKey) if keys[index].len() < MOST_KEYS => {
                         match ask_key(index, Ask::Another, passwords.1, m, send) {
@@ -679,22 +695,13 @@ fn run(
             halves.extend(half);
         }
         let ev = match r {
-            Ok(Extracted { into, made, put, left }) => {
+            Ok(Extracted { into, put, left, undo, .. }) => {
                 let paths = if put.is_empty() { std::slice::from_ref(&into) } else { &put };
                 flushes.landed(dir, paths);
                 if !left.is_empty() && !send(ArchiveEvent::Left { index, left }) {
                     return;
                 }
-                Some(ArchiveEvent::Landed {
-                    undo: match made {
-                        true => ForUndo::made(&into, crate::undo::Label::Extract),
-                        false if put.is_empty() => ForUndo::Nothing,
-                        false => ForUndo::Barrier,
-                    },
-                    index,
-                    into,
-                    put,
-                })
+                Some(ArchiveEvent::Landed { index, into, put, undo })
             }
             Err(_) if m.cancelled() => break,
             Err(Failure::Locked) => None,
@@ -1025,7 +1032,7 @@ fn is_same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 struct Extracted {
     into: PathBuf,
     /// Whether it made `into`.
@@ -1033,11 +1040,17 @@ struct Extracted {
     put: Vec<PathBuf>,
     /// The entries whose names Extract Here found taken, or another entry of the archive took.
     left: LeftOut,
+    undo: ForUndo,
 }
 
 impl Extracted {
-    fn made(into: PathBuf) -> Extracted {
-        Extracted { into, made: true, put: Vec::new(), left: LeftOut::default() }
+    /// At `path`, a name in `to`.
+    fn made(to: &Held, path: &Path) -> Extracted {
+        let name = path.file_name().unwrap_or_default();
+        let into = to.shown.join(name);
+        let landed = crate::undo::landed(&to.path().join(name));
+        let undo = ForUndo::made_as(into.clone(), landed, Label::Extract);
+        Extracted { into, made: true, put: Vec::new(), left: LeftOut::default(), undo }
     }
 }
 
@@ -1050,7 +1063,7 @@ type Made = (PathBuf, std::time::SystemTime);
 /// The bar stands at `before`. Entries of `apart` come out with the one key each names; on
 /// [`Failure::WrongKey`] `failed` holds those for the next key. Rules: docs/security.md.
 fn extract(
-    (a, keys, apart): (&Archive, &[Key], &[Apart]),
+    (a, target, keys, apart): (&Archive, &Target, &[Key], &[Apart]),
     failed: &mut Vec<Vec<u8>>,
     half: &mut Option<Made>,
     m: &Meter,
@@ -1058,15 +1071,17 @@ fn extract(
     listed: Listed,
     (limits, ask): (fn(&Path) -> Limits, &AskTaken),
 ) -> Result<Extracted, Failure> {
-    let dir = (a.to.as_deref())
-        .or(a.src.parent())
-        .ok_or_else(|| Failure::Tool(tr!("extract-no-folder")))?;
+    let io = |e: std::io::Error| Failure::of(&e);
+    let to = target.open().map_err(io)?;
+    let (dir, at) = (&*to.shown, &*to.path());
+    // Of a path in `at`, the one it is known by.
+    let shown = |path: &Path| dir.join(path.file_name().unwrap_or_default());
     limits(dir).admit(listed)?;
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let here = a.here && !kept_apart(listed, dir, home.as_deref());
+    let here = a.here && !kept_apart(listed, at, home.as_deref());
     let name = folder_name(a.src.file_name().unwrap_or_default());
-    let (into, made) = make_folder(dir, &if here { staging(&name) } else { name.clone() })?;
-    *half = crate::ops::born_at(&into).map(|born| (into.clone(), born));
+    let (into, made) = make_folder(at, &if here { staging(&name) } else { name.clone() })?;
+    *half = crate::ops::born_at(&into).map(|born| (shown(&into), born));
     let mount = crate::ops::mounted(dir);
     // On a drive plugged in anew the path and the number can be those of a half folder.
     let remove = |into: &Path| {
@@ -1079,26 +1094,32 @@ fn extract(
         e
     };
     // The walks after bsdtar go by full path; a listed path that cannot fit in one is refused here.
-    if into.as_os_str().len() + 1 + listed.longest >= libc::PATH_MAX as usize {
+    if shown(&into).as_os_str().len() + 1 + listed.longest >= libc::PATH_MAX as usize {
         return Err(undo(Failure::Refused(tr!("extract-path-too-long"))));
     }
-    if let Some(tool) = unpacker(a.src.file_name().unwrap_or_default()) {
-        let file = into.join(&name);
-        unpack(tool, &a.src, &file, limits(dir), (m, before)).map_err(undo)?;
-        if !here {
-            return Ok(Extracted::made(into));
-        }
-        let landed = set_apart(dir, &file, &name, false).map_err(undo)?;
-        remove(&into);
-        return Ok(Extracted::made(landed));
-    }
-    let io = |e: std::io::Error| Failure::of(&e);
+    #[cfg(test)]
+    crate::testfs::dead::at("made", &into);
     let into_fd = crate::ops::at::c_path(&into)
         .and_then(|p| crate::ops::at::open_dir(crate::ops::at::cwd(), &p, false))
+        .map(std::fs::File::from)
+        .and_then(|fd| crate::ops::same_entry(&fd, made).map(|()| fd))
         .map_err(io)
         .map_err(undo)?;
+    let fresh = &*proc_path(into_fd.as_fd());
+    #[cfg(test)]
+    crate::testfs::dead::at("filling", &into);
+    if let Some(tool) = unpacker(a.src.file_name().unwrap_or_default()) {
+        let file = fresh.join(&name);
+        unpack(tool, &a.src, &file, limits(dir), (m, before)).map_err(undo)?;
+        if !here {
+            return Ok(Extracted::made(&to, &into));
+        }
+        let landed = set_apart(at, &file, &name, false).map_err(undo)?;
+        remove(&into);
+        return Ok(Extracted::made(&to, &landed));
+    }
     let held = crate::archive::hold(&a.src).map_err(Failure::Tool).map_err(undo)?;
-    let argv = extract_argv(&proc_path(held.as_fd()), &proc_path(into_fd.as_fd()));
+    let argv = extract_argv(&proc_path(held.as_fd()), fresh);
     let runs = runs(&argv, keys, apart);
     let encrypted = match keys.is_empty() {
         true => Vec::new(),
@@ -1274,10 +1295,10 @@ fn extract(
         let why = and_others(said(&first.unwrap_or_default(), &tr!("archive-unread")), others);
         return Err(undo(Failure::Tool(why)));
     }
-    let modes = open_up(&into).map_err(io).map_err(undo)?;
+    let modes = open_up(fresh).map_err(io).map_err(undo)?;
     // What landed holds whatever the write count or the reported entries missed.
     let full = crate::ops::is_full(&into_fd);
-    let bytes = landed_bytes(&into, full).map_err(io).map_err(undo)?;
+    let bytes = landed_bytes(fresh, full).map_err(io).map_err(undo)?;
     if bytes > listed.bytes {
         return Err(undo(Failure::Refused(tr!("archive-more-than-listed"))));
     }
@@ -1285,7 +1306,7 @@ fn extract(
     if full && bytes < listed.bytes {
         return Err(undo(io(std::io::Error::from_raw_os_error(libc::ENOSPC))));
     }
-    let reach = leads_out(&into).map_err(io).map_err(undo)?;
+    let reach = leads_out(fresh).map_err(io).map_err(undo)?;
     if let Some(entry) = reach.out {
         return Err(undo(Failure::Refused(tr!("extract-link-out", entry = entry))));
     }
@@ -1297,24 +1318,22 @@ fn extract(
         ..listed
     };
     // Merged into `dir`, a link to nothing in the archive could name what `dir` already holds.
-    if !here || reach.dangles || kept_apart(landed, dir, home.as_deref()) {
+    if !here || reach.dangles || kept_apart(landed, at, home.as_deref()) {
         let into = match here {
-            true => set_apart(dir, &into, &name, true).map_err(undo)?,
+            true => set_apart(at, &into, &name, true).map_err(undo)?,
             false => into.clone(),
         };
-        if let Err(e) = set_modes(&into, &modes, |_| true) {
+        if let Err(e) = set_modes(fresh, &modes, |_| true) {
             remove(&into);
             return Err(io(e));
         }
-        return Ok(Extracted { left: replaced, ..Extracted::made(into) });
+        return Ok(Extracted { left: replaced, ..Extracted::made(&to, &into) });
     }
-    let mut items: Vec<PathBuf> =
-        tops.iter().map(|(name, _)| into.join(OsStr::from_bytes(name.to_bytes()))).collect();
+    let mut items: Vec<PathBuf> = tops
+        .iter()
+        .map(|(name, _)| shown(&into).join(OsStr::from_bytes(name.to_bytes())))
+        .collect();
     items.sort();
-    // Not by its path, and before the question: whoever may write there can put links in the
-    // place of folders meanwhile.
-    let dir_fd =
-        crate::ops::at::open_dir(into_fd.as_fd(), c"..", false).map_err(io).map_err(undo)?;
     let moves = || items.iter().map(|it| (it.as_path(), DropOp::Move));
     let found = crate::replace::clashes(moves().map(|(it, op)| (it, op, false)), dir);
     let Clashes { found, gone, bins } = Clashes::read(found, moves(), |_| dir.to_path_buf());
@@ -1329,11 +1348,13 @@ fn extract(
         .filter(|(_, verdict)| *verdict != Verdict::Put)
         .filter_map(|(item, verdict)| Some((item.file_name()?.into(), verdict)))
         .collect();
-    let (from, to) = ((into_fd.as_fd(), &*into), (dir_fd.as_fd(), dir));
-    let merged = merge_into(from, to, (answered, bins.as_deref()), m);
+    // Anew, as the question may have been open for long.
+    let to = target.open().map_err(io).map_err(undo)?;
+    let from = (into_fd.as_fd(), &*shown(&into));
+    let merged = merge_into(from, &to, (answered, bins.as_deref()), m);
     if let Ok((moved, _)) = &merged {
         let landed = |rel: &Path| moved.iter().any(|m| rel.starts_with(m));
-        if let Err(e) = set_modes(&proc_path(dir_fd.as_fd()), &modes, landed) {
+        if let Err(e) = set_modes(&to.path(), &modes, landed) {
             log::warn!("reprisefs: cannot set the folder modes of {}: {e}", a.src.display());
         }
     }
@@ -1345,7 +1366,8 @@ fn extract(
         let tops = moved.iter().filter_map(|m| m.components().next());
         let mut put: Vec<_> = tops.map(|top| dir.join(top)).collect();
         put.dedup();
-        Extracted { into: dir.to_path_buf(), made: false, put, left }
+        let undo = if put.is_empty() { ForUndo::Nothing } else { ForUndo::Barrier };
+        Extracted { into: dir.to_path_buf(), made: false, put, left, undo }
     })
 }
 
@@ -1636,23 +1658,23 @@ type Answered = BTreeMap<PathBuf, Verdict>;
 /// `Kept` says some stayed: what was asked about comes after the last that can.
 fn merge_into(
     (from_fd, from): (BorrowedFd, &Path),
-    (to_fd, to): (BorrowedFd, &Path),
+    to: &Held,
     (answered, bins): (Answered, Option<&crate::trash::Bins>),
     m: &Meter,
 ) -> Result<(Vec<PathBuf>, LeftOut), Failure> {
     use crate::ops::at::rename_free;
     let (mut moved, mut left) = (Vec::new(), LeftOut::default());
     let top = Path::new("");
-    let merged = merge_at(from_fd, to_fd, top, &answered, (&mut moved, &mut left));
+    let merged = merge_at(from_fd, to.as_fd(), top, &answered, (&mut moved, &mut left));
     let Err(why) = merged else {
         let out = (&mut moved, &mut left);
-        put_answered(from_fd, (to_fd, to), answered, bins, m, out);
+        put_answered(from_fd, to, answered, bins, m, out);
         return Ok((moved, left));
     };
     let back = |rel: &Path| -> std::io::Result<()> {
         let parent = rel.parent().unwrap_or(Path::new(""));
         let name = crate::ops::at::c_name(rel.file_name().unwrap_or_default())?;
-        let there = steps(to_fd, parent)?;
+        let there = steps(to.as_fd(), parent)?;
         let here = steps(from_fd, parent)?;
         rename_free(there.as_fd(), &name, here.as_fd(), &name)
     };
@@ -1673,11 +1695,9 @@ fn merge_into(
     })
 }
 
-/// A Yes names `to` by its path, which the bin records; the put checks where that leads
-/// ([`crate::replace::Replacing::folder`]).
 fn put_answered(
     from_fd: BorrowedFd,
-    (to_fd, to): (BorrowedFd, &Path),
+    to: &Held,
     answered: Answered,
     bins: Option<&crate::trash::Bins>,
     m: &Meter,
@@ -1685,18 +1705,23 @@ fn put_answered(
 ) {
     let why = |e: std::io::Error| Why::Failed(reprisekit::ioerr::why(&e));
     for (name, verdict) in answered {
-        let (over, dir) = match &verdict {
+        let over = match &verdict {
             Verdict::Skip => continue,
-            Verdict::Replace(over) => (Some(over), to.to_path_buf()),
-            Verdict::Put | Verdict::Beside => (None, proc_path(to_fd)),
+            Verdict::Replace(over) => Some(over),
+            Verdict::Put | Verdict::Beside => None,
         };
-        let there = std::fs::symlink_metadata(to.join(&name)).map(|meta| Seen::of_meta(&meta));
+        let there =
+            std::fs::symlink_metadata(to.path().join(&name)).map(|meta| Seen::of_meta(&meta));
         let refused = match (over, there) {
             _ if m.hold().is_err() => Some(Why::Stopped),
-            (Some(_), Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Some(why(e)),
-            (Some(over), ref there) if !over.seen.still_as(there.as_ref().ok().copied()) => {
-                Some(Why::Kept)
+            // FAT finds nothing on a drive that was pulled out.
+            (Some(_), Err(e))
+                if e.kind() != std::io::ErrorKind::NotFound
+                    || crate::ops::drive_gone(&to.shown).is_some() =>
+            {
+                Some(why(e))
             }
+            (Some(over), Ok(there)) if !over.seen.still_as(Some(there)) => Some(Why::Kept),
             _ => None,
         };
         let src = proc_path(from_fd).join(&name);
@@ -1708,7 +1733,7 @@ fn put_answered(
                 "",
                 false,
                 None,
-                &dir,
+                to,
                 DropOp::Move,
                 &[],
                 &|_| None,
@@ -1733,7 +1758,7 @@ fn put_answered(
                 landing.over.steps
             }
             Err((why, steps)) => {
-                let why = match crate::ops::drive_gone(to) {
+                let why = match crate::ops::drive_gone(&to.shown) {
                     _ if m.cancelled() => Why::Stopped,
                     Some(e) => Why::Failed(reprisekit::ioerr::why(&e)),
                     None => why,
@@ -1744,7 +1769,7 @@ fn put_answered(
         };
         moved.extend(steps.iter().filter_map(|step| match step {
             Undoable::Move { to: at, .. } | Undoable::Landed(at, ..) => {
-                at.strip_prefix(to).ok().map(Path::to_path_buf)
+                at.strip_prefix(&to.shown).ok().map(Path::to_path_buf)
             }
             _ => None,
         }));
@@ -2488,6 +2513,7 @@ pub(crate) mod tests {
     use crate::archive::tests::{Raw, SECRET_BY_PW, garbling_zip, raw_zip, two_password_zip};
     use crate::progress::{FLUSH_FAULT, FlushFault};
     use crate::replace::Step;
+    use crate::testfs::dead;
     use reprisebus::testsession::TestDir as _;
     use reprisekit::controls::replacebox::Answer::{self, Cancel, KeepBoth, No, Yes};
     use std::io::Write;
@@ -2578,7 +2604,8 @@ pub(crate) mod tests {
         let a = Archive { src, here: false, to: None };
         let listed = Listed { entries: 1, bytes: 4 << 20, longest: 7, ..Listed::default() };
         let before = Totals { bytes: 100, items: 5 };
-        let on = (&a, &[][..], &[][..]);
+        let to = Target::of(a.dir());
+        let on = (&a, &to, &[][..], &[][..]);
         let out =
             extract(on, &mut Vec::new(), &mut None, &m, before, listed, (Limits::of, &unasked));
         assert!(out.is_ok(), "{out:?}");
@@ -2722,10 +2749,10 @@ pub(crate) mod tests {
         let zip = stick.file("a.zip", "cut");
         let extract = |from: &Path, to: &Path| {
             let archive = Archive { src: cut(from), here: false, to: Some(to.into()) };
-            ArchiveJob::extract(vec![archive], Listings::default(), || {})
+            ArchiveJob::extract(vec![archive.target()], Listings::default(), || {})
         };
         let copy = |from: &Path, to: &Path| {
-            let to = (Scratch::beside(to).unwrap(), Some(to.to_path_buf()));
+            let to = (Scratch::beside(&Target::of(to)).unwrap(), Some(to.to_path_buf()));
             copy_job((cut(from), Listings::default()), vec!["big.bin".into()], to, None, || {})
         };
         let compress = || {
@@ -3058,6 +3085,17 @@ pub(crate) mod tests {
         Ok(Vec::new())
     }
 
+    fn run(
+        items: &[Archive],
+        passwords: (&Listings, &Given),
+        limits: fn(&Path) -> Limits,
+        m: &Meter,
+        send: &dyn Fn(ArchiveEvent) -> bool,
+    ) {
+        let items: Vec<_> = items.iter().cloned().map(Archive::target).collect();
+        super::run(&items, passwords, limits, m, send);
+    }
+
     fn run_job(items: Vec<Archive>, pick: Decision) -> Vec<ArchiveEvent> {
         run_keyed(items, pick, &[])
     }
@@ -3088,6 +3126,7 @@ pub(crate) mod tests {
         over: &dyn Fn(Taken) -> Option<Vec<Verdict>>,
     ) -> (Vec<ArchiveEvent>, Arc<Meter>) {
         let (wtx, woke) = mpsc::channel();
+        let items = items.into_iter().map(Archive::target).collect();
         let mut job = ArchiveJob::extract(items, archives, move || {
             let _ = wtx.send(());
         });
@@ -3394,7 +3433,7 @@ pub(crate) mod tests {
             let listed = Listed { entries: 1, bytes: 5, ..Listed::default() };
             let limits = |_: &Path| Limits::from_free(u64::MAX, None);
             drop(extract(
-                (&a, &[], &[]),
+                (&a, &Target::of(a.dir()), &[], &[]),
                 &mut Vec::new(),
                 &mut None,
                 m,
@@ -3678,14 +3717,15 @@ pub(crate) mod tests {
             let lying = Listed { entries: files, bytes: listed, ..Listed::default() };
             assert_eq!(
                 extract(
-                    (&a, &[], &[]),
+                    (&a, &Target::of(a.dir()), &[], &[]),
                     &mut Vec::new(),
                     &mut None,
                     &Meter::default(),
                     Totals::default(),
                     lying,
                     (room, &unasked)
-                ),
+                )
+                .map(drop),
                 Err(Failure::Refused("it holds more than its listing says.".into())),
                 "{files} files, write counts read: {counts}"
             );
@@ -3715,14 +3755,15 @@ pub(crate) mod tests {
         let m = Meter::default();
         assert_eq!(
             extract(
-                (&a, &[], &[]),
+                (&a, &Target::of(a.dir()), &[], &[]),
                 &mut Vec::new(),
                 &mut None,
                 &m,
                 Totals::default(),
                 lying,
                 (|_| Limits::from_free(u64::MAX, None), &unasked)
-            ),
+            )
+            .map(drop),
             Err(Failure::Refused("it holds more than its listing says.".into()))
         );
         IO_COUNTS_LEFT.with(|c| c.set(u32::MAX));
@@ -4247,7 +4288,7 @@ pub(crate) mod tests {
         let room = |_: &Path| Limits::from_free(u64::MAX, None);
         let m = Meter::default();
         extract(
-            (&a, &[], &[]),
+            (&a, &Target::of(a.dir()), &[], &[]),
             &mut Vec::new(),
             &mut None,
             &m,
@@ -4300,7 +4341,7 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(d.join("src")).unwrap();
         for here in [false, true] {
             let (wtx, woke) = mpsc::channel();
-            let items = vec![Archive { src: d.join("pack.tar"), here, to: None }];
+            let items = vec![Archive { src: d.join("pack.tar"), here, to: None }.target()];
             let mut job = ArchiveJob::extract_within(
                 items,
                 Listings::default(),
@@ -4640,11 +4681,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_link_put_in_the_place_of_a_folder_after_the_question_leads_no_file_out_or_in() {
+    fn a_link_put_in_the_place_of_a_folder_leads_no_file_out_or_in() {
         for file in [KeepBoth, Yes] {
-            for (swapped, merging) in
-                [("d/docs", false), ("d/docs", true), ("d/.pack.extracting", false), ("d", false)]
-            {
+            for (swapped, when) in [
+                ("d/docs", "answered"),
+                ("d/docs", "merging"),
+                ("d/.pack.extracting", "answered"),
+                ("d", "answered"),
+                ("d", "looked"),
+                ("d", "opened"),
+            ] {
                 let t = tempfile::tempdir().unwrap();
                 let (pack, d) = packed_over(t.path());
                 let away = t.path().join("away");
@@ -4659,20 +4705,110 @@ pub(crate) mod tests {
                         std::os::unix::fs::symlink(&to, &at).unwrap();
                     }
                 };
-                if merging {
-                    let swap = swap.clone();
-                    crate::ops::BEFORE_ENTRY.set(Some(Box::new(move |_: &Path| swap())));
+                if when == "merging" {
+                    let hook = swap.clone();
+                    crate::ops::BEFORE_ENTRY.set(Some(Box::new(move |_: &Path| hook())));
                 }
-                let got = run_here((&pack, &d), file, &|| {
-                    if !merging {
-                        swap();
+                let swapping = std::cell::Cell::new(None);
+                let got = run_here((&pack, &d), file, &|| match when {
+                    "answered" => swap(),
+                    "looked" | "opened" => {
+                        swapping.set(Some(dead::during(when, &d, swap.clone())));
                     }
+                    _ => {}
                 });
                 crate::ops::BEFORE_ENTRY.set(None);
+                if let Some(on) = swapping.take() {
+                    on.join().unwrap();
+                }
                 assert!(d.with_file_name("aside").exists(), "{swapped} was swapped");
-                assert_eq!(tree(&away), before, "{file:?}, {swapped}, {merging}: {got:?}");
+                assert_eq!(tree(&away), before, "{file:?}, {swapped}, {when}: {got:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_link_put_in_the_place_of_the_folder_or_of_the_fresh_one_in_it_gets_nothing() {
+        for (name, here) in [("docs.tar", false), ("a.txt.gz", false), ("a.txt.gz", true)] {
+            for (swapped, when) in
+                [("", "asked"), ("", "filling"), ("fresh", "filling"), ("fresh", "made")]
+            {
+                let case = format!("{name} {here} {swapped} {when}");
+                let t = tempfile::tempdir().unwrap();
+                t.path().file("src/docs/a.txt", "new");
+                std::fs::set_permissions(
+                    t.path().join("src/docs"),
+                    PermissionsExt::from_mode(0o750),
+                )
+                .unwrap();
+                bsdtar(&t.path().join("src"), &["-cf", "../docs.tar", "docs"]);
+                lone(t.path(), "a.txt.gz", "gzip", b"new");
+                let (d, away) = (t.path().folder("d"), t.path().join("away"));
+                let own = folder_name(OsStr::new(name));
+                away.join(&own).file("docs/mine.txt", "mine");
+                away.file("docs/mine.txt", "mine");
+                let mode = |p: &str| std::fs::metadata(away.join(p)).unwrap().permissions().mode();
+                let (before, modes) = (tree(&away), [mode("docs"), mode(own.to_str().unwrap())]);
+                let queued =
+                    Archive { src: t.path().join(name), here, to: Some(d.clone()) }.target();
+                let fresh = d.join(if here { staging(&own) } else { own.clone() });
+                let at = if swapped.is_empty() { d.clone() } else { fresh.clone() };
+                let (aside, to) = (t.path().join("aside"), away.clone());
+                // Another folder of mine takes the name of the one just made.
+                let mine = when == "made";
+                let away = if mine { fresh.clone() } else { away };
+                let swap = move || {
+                    std::fs::rename(&at, &aside).unwrap();
+                    match mine {
+                        true => std::fs::rename(&to, &at).unwrap(),
+                        false => std::os::unix::fs::symlink(&to, &at).unwrap(),
+                    }
+                };
+                let swapping = (when != "asked").then(|| dead::during(when, &fresh, swap.clone()));
+                if swapping.is_none() {
+                    swap();
+                }
+                let (wake, woke) = crate::testfs::waker();
+                let mut job = ArchiveJob::extract(vec![queued], Listings::default(), wake);
+                let mut got = Vec::new();
+                while !job.is_finished() {
+                    woke.recv_timeout(Duration::from_secs(30)).expect("a wake");
+                    job.meter().decide(Decision::Skip);
+                    got.extend(job.poll());
+                }
+                if let Some(on) = swapping {
+                    on.join().unwrap();
+                }
+                assert_eq!(tree(&away), before, "{case}: {got:?}");
+                let mode = |p: &str| std::fs::metadata(away.join(p)).unwrap().permissions().mode();
+                assert_eq!([mode("docs"), mode(own.to_str().unwrap())], modes, "{case}");
+                let landed = got.iter().find_map(|ev| match ev {
+                    ArchiveEvent::Landed { undo: ForUndo::Entry(undo), .. } => Some(undo),
+                    _ => None,
+                });
+                assert_eq!(landed.is_some(), when == "filling", "{case}: {got:?}");
+                if let (Some(undo), "") = (landed, swapped) {
+                    let out = crate::undo::landed(&t.path().join("aside").join(&own));
+                    assert!(
+                        matches!(&**undo, Undoable::Landed(at, l, _) if *at == d.join(&own) && *l == out),
+                        "{case}: {undo:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_folder_renamed_and_made_anew_during_the_question_gets_what_comes_out() {
+        let t = tempfile::tempdir().unwrap();
+        let (pack, d) = packed_over(t.path());
+        let (aside, old) = (t.path().join("aside"), tree(&d));
+        let got = run_here((&pack, &d), Yes, &|| {
+            std::fs::rename(&d, &aside).unwrap();
+            std::fs::create_dir(&d).unwrap();
+        });
+        assert_eq!(tree(&d), ["docs/a.txt=new", "docs/b.txt=new", "top.txt=new"], "{got:?}");
+        assert_eq!(tree(&aside), old);
     }
 
     #[test]

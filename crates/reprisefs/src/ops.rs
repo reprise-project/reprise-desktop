@@ -12,6 +12,7 @@ mod mounts;
 mod parts;
 mod program;
 mod put;
+mod target;
 pub mod unfit;
 
 pub use copy::copy_dir_all;
@@ -19,7 +20,7 @@ pub use copy::copy_dir_all;
 pub(crate) use copy::{BEFORE_ENTRY, BEFORE_READ};
 pub(crate) use copy::{
     Declined, Ident, Top, build_dir, copy_dir_until, copy_new, copy_read, in_tree, of_entry,
-    open_source,
+    open_source, same_entry,
 };
 #[cfg(test)]
 pub(crate) use cut::LOST;
@@ -62,7 +63,7 @@ pub use mounts::{
 #[cfg(test)]
 pub(crate) use parts::own as own_part;
 pub(crate) use parts::{
-    Part, collect_left, cut_off_stays, drives_cut_off, finish_replaced, made_at_once,
+    Dest, Part, collect_left, cut_off_stays, drives_cut_off, finish_replaced, made_at_once,
     may_be_cut_off, note_left, refuse_cut_off, remove_made, settle_left,
 };
 pub(crate) use program::{close_written, full_in, is_full, read_back, sync_written, written};
@@ -82,6 +83,8 @@ pub(crate) use put::{
     merge_restoring, put_in_until, put_restored, refuse_stuck_move, remove_moved, sync_each,
     sync_landed, unjournalled, unsupported,
 };
+pub(crate) use target::Held;
+pub use target::Target;
 
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};

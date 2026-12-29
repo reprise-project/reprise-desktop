@@ -17,7 +17,7 @@ use reprisefs::hidden::Listed;
 use reprisefs::jobs::PutItem;
 use reprisefs::listing::Item;
 use reprisefs::ops::unfit::{self, Picky};
-use reprisefs::ops::{DropOp, Told};
+use reprisefs::ops::{DropOp, Target, Told};
 use reprisefs::replace::{self, Asker, Clashes, Found};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::sortphotos as sortbox;
@@ -339,10 +339,9 @@ fn read(
     Some(Ok((photos, beside)))
 }
 
-fn clashes(dir: &Path, moves: &[Move]) -> Vec<Option<Found>> {
+fn clashes(dir: &Path, moves: &[Move], subs: &BTreeSet<&str>) -> Vec<Option<Found>> {
     let mut out = vec![None; moves.len()];
-    let subs: BTreeSet<&str> = moves.iter().map(|m| m.folder.as_str()).collect();
-    for sub in subs {
+    for &sub in subs {
         // A folder yet to be made holds nothing to ask about.
         if std::fs::symlink_metadata(dir.join(sub)).is_err() {
             continue;
@@ -580,7 +579,9 @@ impl Explorer {
                 self.take_up();
                 let (at, first) = (dir.clone(), moves[0].path.clone());
                 let check = move || -> JobDone {
-                    let found = clashes(&dir, &moves);
+                    let subs = moves.iter().map(|m| m.folder.as_str()).collect();
+                    let target = Target::of(&dir).with(&subs);
+                    let found = clashes(&dir, &moves, &subs);
                     let (go, stay) = go_or_stay(moves, found);
                     let (moves, found): (Vec<_>, Vec<_>) = go.into_iter().unzip();
                     let sources = moves.iter().map(|m| (m.path.as_path(), DropOp::Move));
@@ -593,7 +594,12 @@ impl Explorer {
                     Box::new(move |ex, ctx| {
                         let told =
                             told.map(|(title, text)| ex.warning_over(None, &title, text, ctx));
-                        told.unwrap_or_default().and(ex.sort_photos(dir, moves, found, ctx))
+                        told.unwrap_or_default().and(ex.sort_photos(
+                            (dir, target),
+                            moves,
+                            found,
+                            ctx,
+                        ))
                     })
                 };
                 let sorting = self.check_put((&first, DropOp::Move, &at), &title(), check, ctx);
@@ -606,7 +612,7 @@ impl Explorer {
 
     fn sort_photos(
         &mut self,
-        dir: PathBuf,
+        (dir, target): (PathBuf, Target),
         moves: Vec<Move>,
         found: Clashes,
         ctx: &mut Ctx,
@@ -625,7 +631,7 @@ impl Explorer {
                 sub: Some(m.folder),
             })
             .collect();
-        let pending = Pending::Put(PendingPut::sorting(items, dir, found.bins));
+        let pending = Pending::Put(PendingPut::sorting(items, dir, found.bins, target));
         self.ask_replace(pending, asker, ctx)
     }
 }
@@ -1372,7 +1378,7 @@ pub(crate) mod tests {
             sub: Some("elsewhere".into()),
             ..PutItem::new(src.clone(), "late.jpg", DropOp::Move)
         };
-        let pending = PendingPut::sorting(vec![item], t.path().into(), None);
+        let pending = PendingPut::sorting(vec![item], t.path().into(), None, Target::of(t.path()));
         let items = pending.items();
         ex.start_put(pending, items, &ctx);
         sub.file("late.jpg", "late");
