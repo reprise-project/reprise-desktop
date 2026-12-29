@@ -641,13 +641,11 @@ pub(super) enum Change {
 }
 
 impl Window {
-    /// Maximizing or going fullscreen drops the snap and the carry memory; fullscreen keeps
-    /// `maximized` underneath and saves the frame only over a normal window. Returns the frame a
-    /// state that ends gives back, and marks a [`Window::bare_restore`].
+    /// Fullscreen saves the frame only over a normal window. Returns the frame a state that ends
+    /// gives back, and marks a [`Window::bare_restore`].
     pub(super) fn enter(&mut self, change: Change) -> Option<Rect> {
         let back = match change {
             Change::Maximize(on) => {
-                self.snapped = None;
                 self.carried = None;
                 self.resize_anchor = None;
                 self.maximized = on;
@@ -661,7 +659,6 @@ impl Window {
                 back.filter(|_| !on)
             }
             Change::Fullscreen(on) => {
-                self.snapped = None;
                 self.carried = None;
                 self.resize_anchor = None;
                 self.fullscreen = on;

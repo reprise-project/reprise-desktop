@@ -992,23 +992,8 @@ impl State {
                     }
                 }
             }
-            KeyStep::Maximize => {
-                // The pre-snap rect survives the maximize.
-                let kept = self.win(w).and_then(|x| x.snapped);
-                self.set_maximized(w, true);
-                if let Some(win) = self.win_mut(w)
-                    && win.maximized
-                {
-                    win.snapped = kept;
-                }
-            }
-            KeyStep::Unmaximize => {
-                let kept = self.win(w).and_then(|x| x.snapped);
-                self.set_maximized(w, false);
-                if let Some(win) = self.win_mut(w) {
-                    win.snapped = kept;
-                }
-            }
+            KeyStep::Maximize => self.set_maximized(w, true),
+            KeyStep::Unmaximize => self.set_maximized(w, false),
             KeyStep::Unsnap => self.unsnap(w),
             KeyStep::Minimize if self.win(w).is_some_and(|x| x.down_minimizes()) => {
                 self.set_minimized(w, true)
@@ -1245,23 +1230,18 @@ impl State {
         let Some(win) = self.win(w) else {
             return;
         };
-        // A maximized frame keeps its size until the client commits.
-        let before = win.snapped.or(if win.maximized { win.saved } else { None });
-        // Kept with its rect: the unmaximize hands the maximize's way to the snap, which would put
-        // the restore back where the maximize began.
-        let way = win.snapped.is_some().then(|| win.restore_ways[2].clone());
         if win.maximized {
+            let saved = win.saved;
             self.set_maximized(w, false);
-        }
-        self.snap_commit(w, zone);
-        if let Some(b) = before
-            && let Some(win) = self.win_mut(w)
-        {
-            win.snapped = Some(b);
-            if let Some(way) = way {
-                win.restore_ways[2] = way;
+            // Its frame keeps the maximized size until the client commits.
+            if let Some(win) = self.win_mut(w)
+                && win.snapped.is_none()
+            {
+                win.snapped = saved;
+                win.restore_ways[2] = win.way.take();
             }
         }
+        self.snap_commit(w, zone);
         self.focus_family(w);
     }
 }

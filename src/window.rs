@@ -320,6 +320,7 @@ pub struct Window {
     /// text size change alone resizes no window, so the kept size is stamped with this one. A
     /// layout change's cut is no size of its own ([`way::Way::cut`]).
     pub sized_at: Option<((i32, i32), u32)>,
+    /// The frame from before the snap, which maximized and fullscreen leave as it is.
     pub snapped: Option<Rect>,
     /// Where the last Cascade or Tile put it, and the frame kept for its program as if it had
     /// closed just before ([`State::kept_entry`]), until the user sizes it.
@@ -548,6 +549,11 @@ impl Window {
             _ => None,
         }
         .unwrap_or_else(|| self.unshaded_frame())
+    }
+
+    /// The frame it has in no state and no zone.
+    pub fn own_frame(&self) -> Rect {
+        self.snapped.unwrap_or_else(|| self.normal_frame())
     }
 
     /// The frame as it is when rolled down: [`Window::frame_rect`] with the client's height back.

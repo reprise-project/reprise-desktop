@@ -1829,7 +1829,6 @@ fn state_faults(h: &crate::harness::Harness, w: super::WindowId) -> Vec<&'static
     });
     let frame = win.frame_rect();
     [
-        (win.fullscreen && win.snapped.is_some(), "a fullscreen window is not snapped"),
         (
             win.maximized != win.saved.is_some(),
             "a maximized window, and only it, keeps a frame to restore",
