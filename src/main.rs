@@ -604,7 +604,7 @@ fn run(
     darkmode::config_changed(&mut state);
     reprisefs::binage::start();
     if let Some(notice) = config_notice {
-        event_loop.handle().insert_idle(move |state| configwatch::announce(state, Some(notice)));
+        event_loop.handle().insert_idle(move |state| startread::tell(state, notice));
     }
     if !after_crash {
         state.event_sound(repriseaudio::sounds::Event::Login);

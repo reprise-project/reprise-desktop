@@ -31,6 +31,9 @@ static QUICK: LazyLock<Worker> = LazyLock::new(|| Worker::new("quick launch"));
 const RETRY: Duration = Duration::from_secs(5);
 const RETRY_MOST: Duration = Duration::from_secs(60);
 
+/// How much longer home may stay silent before [`tell`] says so.
+const TELL_AFTER: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 5000 });
+
 pub struct Saved {
     pub persisted: Persisted,
     pub kept: KeptFrames,
@@ -313,9 +316,25 @@ pub fn config(path: &Path) -> (Stamp, (Config, Option<Notice>, toml::Table)) {
     let at = path.to_path_buf();
     before_loop(move || (crate::configwatch::stamp(&at), Config::load(&at))).unwrap_or_else(|| {
         log::warn!("config {}: home does not answer; using defaults", path.display());
-        let notice = Notice::plain(tr!("misc-config-late-at-start"));
-        (Stamp::default(), (Config::unread(), Some(notice), toml::Table::new()))
+        (Stamp::default(), (Config::unread(), Some(unanswered()), toml::Table::new()))
     })
+}
+
+fn unanswered() -> Notice {
+    Notice::plain(tr!("misc-config-late-at-start"))
+}
+
+/// Shows the notice of [`config`] once the desktop is up. A home that was only slow, as on a cold
+/// disk, is not told of: `configwatch` reads the file, if there is one, when it answers.
+pub fn tell(state: &mut State, notice: Notice) {
+    if notice != unanswered() {
+        return crate::configwatch::announce(state, Some(notice));
+    }
+    crate::timers::once(&state.handle, TELL_AFTER, move |state| {
+        if READS.stuck() {
+            crate::configwatch::announce(state, Some(notice));
+        }
+    });
 }
 
 /// Whether this start marked a first login within [`WAIT`]. Past it the job goes on, and the reads
@@ -544,7 +563,7 @@ mod tests {
         let stopped = [&dir, &settings, &quick].map(|d| StoppedMount::over(d));
         let (stamp, (read, notice, _)) = super::config(&config);
         assert_eq!(read, crate::config::Config::unread());
-        assert!(notice.is_some());
+        let notice = notice.expect("a notice");
         let mut h = Harness::with_host(crate::config::Config::default(), Host::Session);
         h.output("TEST-1", 1024, 768);
         assert!(h.state.state_read().is_none(), "the state file is owed");
@@ -560,10 +579,20 @@ mod tests {
         h.state.config_path = config;
         crate::fsjobs::setup(&mut h.state);
         crate::configwatch::setup(&mut h.state, stamp);
+        tell(&mut h.state, notice.clone());
+        h.until("the notice", |s| s.config_notice.is_some());
         drop(stopped);
         h.until("the settings of the home that answers", |s| {
             s.config.window_snapping.distance == 15
         });
+        h.until("the state folder too", |_| !READS.stuck());
+        h.state.config_notice = None;
+        tell(&mut h.state, notice);
+        let later = std::rc::Rc::new(std::cell::Cell::new(false));
+        let mark = later.clone();
+        crate::timers::once(&h.state.handle, TELL_AFTER * 2, move |_| mark.set(true));
+        h.until("a later timer", |_| later.get());
+        assert_eq!(h.state.config_notice, None);
     }
 
     #[test]
