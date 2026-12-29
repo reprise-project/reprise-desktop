@@ -212,15 +212,17 @@ impl Paint {
         }
     }
 
-    /// At scale `s` or the last drawn one; rebuilds only when what the ribbon shows changed.
-    pub(crate) fn sync_ribbon(&mut self, ctx: &Ctx, s: Option<i32>) {
+    /// At scale `s` or the last drawn one; rebuilds only when what the ribbon shows changed, and is
+    /// true then.
+    pub(crate) fn sync_ribbon(&mut self, ctx: &Ctx, s: Option<i32>) -> bool {
         let s = s.or(self.ribbon_seen.as_ref().map(|k| k.scale)).unwrap_or(1).max(1);
         let inputs = self.ribbon_inputs(s);
         if self.ribbon_seen.as_ref() == Some(&inputs) {
-            return;
+            return false;
         }
         self.ribbon_seen = Some(inputs);
         self.build_ribbon(ctx, s);
+        true
     }
 
     fn build_ribbon(&mut self, ctx: &Ctx, s: i32) {

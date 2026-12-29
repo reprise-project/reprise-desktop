@@ -504,7 +504,8 @@ impl App for Paint {
             }
             return Reply::none();
         }
-        let reply = match win {
+        let cued = self.focus_cue;
+        let mut reply = match win {
             _ if self.zip_save.owns(win) => self.zip_save.event(&ev, ctx),
             _ if self.printing.owns(win) => self.print_event(win, ev, ctx),
             _ if self.prompt.owns(win) => self.prompt_event(win, ev, ctx),
@@ -519,8 +520,10 @@ impl App for Paint {
         };
         self.sync_menus();
         if ribbon::shown(&ctx.theme) {
-            self.sync_ribbon(ctx, None);
+            reply.redraw |= self.sync_ribbon(ctx, None);
         }
+        // The first key marks the tool and the colour that the keys are on.
+        reply.redraw |= cued != self.focus_cue;
         *reprisebus::mutex::lock(&self.unsaved) = self.holds_log_off();
         reply
     }

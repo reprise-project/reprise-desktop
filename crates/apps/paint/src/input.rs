@@ -189,7 +189,7 @@ impl Paint {
             }
         }
         let boxed = self.doc.text_box.is_some();
-        if boxed && let Some(r) = self.text_key(&k) {
+        if boxed && let Some(r) = self.text_key(&k, ctx) {
             return r;
         }
         if let Some(r) = self.accel(&k, ctx) {
@@ -270,7 +270,7 @@ impl Paint {
     }
 
     /// None when the text box has no use for the key.
-    fn text_key(&mut self, k: &KeyInput) -> Option<Reply> {
+    fn text_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         if k.sym == keysym::ESCAPE {
             // It belongs to the text being composed, even when the input method passes it on.
             if self.text.composing() {
@@ -281,7 +281,8 @@ impl Paint {
             return Some(Reply::redraw());
         }
         let key = textbox::key_of(k)?;
-        let mut reply = Reply::redraw();
+        let was = self.text_shown(ctx);
+        let mut reply = Reply::none();
         match &key {
             MultiKey::Edit(EditKey::Copy | EditKey::Cut) => {
                 reply.copy = Some(self.text.edit.selected_text()).filter(|s| !s.is_empty());
@@ -291,7 +292,8 @@ impl Paint {
         }
         let w = self.doc.text_box.map_or(1, |b| self.text.fit(b).width);
         self.text.key(key, w);
-        Some(reply)
+        let changed = was.zip(self.text_shown(ctx)).and_then(|(was, now)| now.changed(&was, ctx));
+        Some(reply.and(changed.map_or_else(Reply::redraw, Reply::changed)))
     }
 
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
@@ -301,9 +303,10 @@ impl Paint {
         }
         if !matches!(k.sym, keysym::ALT_L | keysym::ALT_R) {
             self.alt_arm.interrupt();
-            let boxed = shift && self.doc.text_box.is_some();
+            let boxed = self.doc.text_box.is_some();
             return Reply {
-                copy_primary: boxed.then(|| self.text.edit.settle_pick()).flatten(),
+                unchanged: boxed,
+                copy_primary: (boxed && shift).then(|| self.text.edit.settle_pick()).flatten(),
                 ..Reply::none()
             };
         }

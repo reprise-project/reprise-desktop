@@ -103,6 +103,21 @@ pub struct Lay {
     pub map: Map,
 }
 
+/// What typing in the text box changes of the window.
+pub(crate) struct TextShown {
+    /// The box with its ring, cut to the view.
+    field: Rect,
+    status: Option<(StatusBar, Rect)>,
+}
+
+impl TextShown {
+    /// `None` when the window has to draw whole.
+    pub(crate) fn changed(&self, was: &TextShown, ctx: &Ctx) -> Option<Vec<Rect>> {
+        let status = statusbar::changed(was.status.as_ref(), self.status.as_ref(), ctx.theme.text)?;
+        Some([vec![was.field, self.field], status].concat())
+    }
+}
+
 /// At one scale, kept until the scale changes.
 #[derive(Default)]
 pub struct Glyphs(pub(crate) RefCell<Option<(i32, Vec<Canvas>)>>);
@@ -592,6 +607,15 @@ impl Paint {
     pub(crate) fn text_ink_box(&self) -> Option<Rect> {
         let b = self.doc.text_box?;
         Some(self.text.fit(b).intersect(&self.doc.img.bounds()))
+    }
+
+    /// `None` without a text box, and while none of it is in the view.
+    pub(crate) fn text_shown(&self, ctx: &Ctx) -> Option<TextShown> {
+        let l = self.lay(ctx);
+        // Its ring, and the px that a fraction rounds off.
+        let field = self.on_window(&l, self.text.fit(self.doc.text_box?)).inset(-2);
+        let field = field.intersect(&l.view);
+        (!field.is_empty()).then(|| TextShown { field, status: self.status(&l, ctx) })
     }
 
     /// The place in the open box's text by picture px `at`.
