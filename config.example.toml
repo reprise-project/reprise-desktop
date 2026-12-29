@@ -138,7 +138,7 @@ interface = "classic"        # classic | blue | glass
 #                            # have a dark form of their own
 
 # [wallpaper]                # the picture under the desktop icons, over [colors] background
-# image = "/usr/share/backgrounds/picture.jpg" # bmp, jpg, png, dib, jxl or avif; "" shows the colour alone
+# image = "/usr/share/backgrounds/picture.jpg" # bmp, jpg, png, dib, webp, jxl or avif; "" shows the colour alone
 # image = "reprise:tarn/dusk" # a built-in picture, which always fills the screen; unset, Classic shows the colour
 #                            # alone, Blue tarn/blue, Glass flow/glass. caustic, reeded, panes (sky ruby green violet
 #                            # dark), ridges, tarn (dawn day dusk night blue), terraces (spring harvest dusk frost

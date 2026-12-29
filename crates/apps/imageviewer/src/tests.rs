@@ -1468,7 +1468,7 @@ fn the_context_menu_has_the_image_menus_flips_resize_and_crop() {
 #[test]
 fn a_picture_of_a_type_the_desktop_does_not_show_greys_its_background_row_and_says_what_to_do() {
     let dir = folder(&[("a.bmp", 4, 4)]);
-    std::fs::copy(dir.path().join("a.bmp"), dir.path().join("b.webp")).unwrap();
+    std::fs::copy(dir.path().join("a.bmp"), dir.path().join("b.gif")).unwrap();
     let background = |path: Option<PathBuf>| {
         let mut v = path.map_or_else(|| Viewer::new(None), opened);
         v.sync_menus();
@@ -1479,7 +1479,7 @@ fn a_picture_of_a_type_the_desktop_does_not_show_greys_its_background_row_and_sa
     };
     assert_eq!(background(Some(dir.path().join("a.bmp"))), (true, None));
     let first = Some("Save as PNG or JPEG first".to_string());
-    assert_eq!(background(Some(dir.path().join("b.webp"))), (false, first));
+    assert_eq!(background(Some(dir.path().join("b.gif"))), (false, first));
     assert_eq!(background(None), (false, None), "no picture");
 }
 

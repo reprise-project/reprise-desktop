@@ -13,7 +13,7 @@ pub const MAX_SIDE: u32 = 16384;
 /// same one.
 pub const MAX_BYTES: u64 = 512 << 20;
 
-/// For one JPEG XL or AVIF wallpaper in reprise-decode.
+/// For one JPEG XL, AVIF or WebP wallpaper in reprise-decode.
 pub const DECODE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
 reprisexdg::names! {

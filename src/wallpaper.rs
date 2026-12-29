@@ -1,6 +1,6 @@
-//! Decodes a wallpaper file and composes it for an output by its Position. JPEG XL and AVIF decode
-//! in the confined reprise-decode, BMP, JPEG and PNG here; the screen saver's photos may be HEIC,
-//! TIFF, WebP or GIF too, decoded in reprise-decode alone.
+//! Decodes a wallpaper file and composes it for an output by its Position. JPEG XL, AVIF and WebP
+//! decode in the confined reprise-decode, BMP, JPEG and PNG here; the screen saver's photos may be
+//! HEIC, TIFF or GIF too, decoded in reprise-decode alone.
 
 use crate::raster::{Canvas, grown_size};
 use std::io::{Read, Seek};
@@ -256,11 +256,11 @@ fn load_fit_with(
 
 /// [`decoded`], and the formats of photos no wallpaper has ([`pictures::PHOTO_EXTS`]).
 fn photo_decoded(path: &Path, helper: &Helper, wanted: Wanted) -> Result<Decoded, Missed> {
-    use image::ImageFormat::{Gif, Tiff, WebP};
+    use image::ImageFormat::{Gif, Tiff};
     let head = head_of(path).ok_or(Missed::Undecoded)?;
     let format = match image::guess_format(&head) {
         _ if reprisefs::imagesize::is_heic(&head) => Format::Heic,
-        Ok(Tiff | WebP | Gif) => Format::Photo,
+        Ok(Tiff | Gif) => Format::Photo,
         _ => return decoded(path, helper, wanted).ok_or(Missed::Undecoded),
     };
     helper.decoded(path, format, wanted).map_err(|no| match no {
@@ -310,10 +310,11 @@ fn decoded(path: &Path, helper: &Helper, wanted: Wanted) -> Option<Decoded> {
     match pictures::Format::of(&head_of(path)?) {
         Some(pictures::Format::Jxl) => helper.decoded(path, Format::Jxl, wanted).ok(),
         Some(pictures::Format::Avif) => helper.decoded(path, Format::Avif, wanted).ok(),
+        Some(pictures::Format::WebP) => helper.decoded(path, Format::Photo, wanted).ok(),
         Some(_) => image_decoded(path),
         None => {
             log::warn!(
-                "wallpaper {}: not a BMP, JPEG, PNG, JPEG XL or AVIF picture",
+                "wallpaper {}: not a BMP, JPEG, PNG, WebP, JPEG XL or AVIF picture",
                 path.display()
             );
             None
@@ -836,13 +837,14 @@ mod tests {
     /// A JPEG XL codestream's first bytes, stating no size `imagesize` reads.
     const JXL: &[u8] = &[0xff, 0x0a, 0, 0];
     const AVIF: &[u8] = b"\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf\0\0\x01\x0ameta";
+    const WEBP: &[u8] = b"RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\0\0\0\0";
 
     #[test]
-    fn jpeg_xl_and_avif_decode_in_the_helper_and_other_formats_here() {
+    fn jpeg_xl_avif_and_webp_decode_in_the_helper_and_other_formats_here() {
         let dir = folder("routing");
         let helper = fake_helper(&dir, PICTURE_REPLY, 1 << 20);
         let ran = dir.join("ran");
-        for (name, bytes) in [("a.jxl", JXL), ("a.avif", AVIF)] {
+        for (name, bytes) in [("a.jxl", JXL), ("a.avif", AVIF), ("a.webp", WEBP)] {
             let path = dir.join(name);
             std::fs::write(&path, bytes).unwrap();
             let loaded = load_with(&path, ROOMY, &helper, Wanted::WHOLE).expect(name);
@@ -872,7 +874,6 @@ mod tests {
         for (name, bytes) in [
             ("a.heic", &heic[..]),
             ("a.tif", b"II*\0\x08\0\0\0\0\0"),
-            ("a.webp", b"RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\0\0\0\0"),
             ("a.gif", b"GIF89a\x01\0\x01\0\0\0\0;"),
         ] {
             let path = dir.join(name);
@@ -938,10 +939,9 @@ mod tests {
     fn a_file_of_no_format_the_desktop_shows_is_refused_undecoded() {
         let dir = folder("formats");
         let helper = fake_helper(&dir, PICTURE_REPLY, 1 << 20);
-        for (name, bytes) in [
-            ("a.gif", &b"GIF89a\x01\0\x01\0\0\0\0;"[..]),
-            ("a.webp", b"RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\0\0\0\0"),
-        ] {
+        for (name, bytes) in
+            [("a.gif", &b"GIF89a\x01\0\x01\0\0\0\0;"[..]), ("a.tif", b"II*\0\x08\0\0\0\0\0")]
+        {
             let path = dir.join(name);
             std::fs::write(&path, bytes).unwrap();
             assert!(load_with(&path, ROOMY, &helper, Wanted::WHOLE).is_none(), "{name}");

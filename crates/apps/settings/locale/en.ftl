@@ -1043,7 +1043,7 @@ shortcutdlg-key-loses =
     "{ $what }".
 shortcutdlg-only-default = Only a default shortcut can be set to "{ $what }".
 
-wallpapers-background-files-bmp-jpg-jpeg-dib = Background Files (*.bmp;*.jpg;*.jpeg;*.dib;*.png;*.jxl;*.avif)
+wallpapers-background-files-bmp-jpg-jpeg-dib = Background Files (*.bmp;*.jpg;*.jpeg;*.dib;*.png;*.webp;*.jxl;*.avif)
 wallpapers-not-a-picture = '{ $name }' is not a picture.
 
 model-io-the-night-lights-from-and-to = The night light's From and To times must differ.
@@ -1162,7 +1162,7 @@ import-quick-launch-as-task-buttons = Quick Launch as task buttons
 import-none = None
 import-sunset-to-sunrise = Sunset to sunrise
 import-the-sessions = The session's
-import-reprise-shows-jpeg-png-bmp-jpeg = Reprise shows JPEG, PNG, BMP, JPEG XL and AVIF pictures
+import-reprise-shows-jpeg-png-bmp-jpeg = Reprise shows JPEG, PNG, BMP, WebP, JPEG XL and AVIF pictures
 import-the-file-is-missing = the file is missing
 import-not-installed = not installed
 import-there-is-no-quick-launch-folder = there is no Quick Launch folder
