@@ -17,10 +17,14 @@ pub struct Flash {
 impl State {
     pub fn ask_attention(&mut self, w: WindowId) {
         let now = Instant::now();
-        let Some(win) = self.win_mut(w) else {
-            return;
-        };
-        win.attention = Some(now);
+        // A box of another window has no button: that window's flashes, unless its family is in use.
+        let home = self.home(w);
+        let used = self.focused.is_some_and(|f| self.home(f) == home);
+        for w in [w, home].into_iter().take(if used { 1 } else { 2 }) {
+            if let Some(win) = self.win_mut(w) {
+                win.attention = Some(now);
+            }
+        }
         arm(self, now);
     }
 

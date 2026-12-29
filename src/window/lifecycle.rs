@@ -721,7 +721,7 @@ impl State {
         let revealed = answers && self.minimized_along_chain(w);
         if revealed {
             match self.desktop_locked() {
-                true => self.ask_attention(self.home(w)),
+                true => self.ask_attention(w),
                 false => self.reveal_owners(w),
             }
         }
@@ -821,7 +821,6 @@ impl State {
             on if waits => {
                 match on {
                     OnMap::Locked => {}
-                    OnMap::Elsewhere if here => self.ask_attention(self.home(w)),
                     _ => self.ask_attention(w),
                 }
                 self.place_waiting(w);
@@ -831,10 +830,9 @@ impl State {
                 self.raise_children(w);
             }
             OnMap::Elsewhere => {
-                // Its desktop's pager button asks for attention instead, unless a rule sent it
-                // there; under a hidden owner, the owner's task button asks.
+                // Its desktop's pager button asks for attention instead, unless a rule sent it there.
                 if !ruled && !self.win(w).is_some_and(Window::is_note) {
-                    self.ask_attention(if here { self.home(w) } else { w });
+                    self.ask_attention(w);
                 }
                 self.place_behind_focus(w);
             }

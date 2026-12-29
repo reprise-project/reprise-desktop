@@ -329,7 +329,7 @@ impl State {
             }
             s.queue_focus(w, front);
         });
-        self.ask_attention(self.home(w));
+        self.ask_attention(w);
         self.redraw_taskbars();
     }
 

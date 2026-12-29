@@ -1073,18 +1073,23 @@ fn a_window_back_late_goes_over_none_the_user_used_since() {
 }
 
 #[test]
-fn the_question_of_a_restored_window_that_another_comes_over_flashes_its_button() {
-    let (mut h, _c) = restoring_apps(&["alpha", "bravo", "charlie"], 2, |_| true, |_| false);
-    let (mut b, bravo) = back_alone(&mut h, "bravo");
-    let asks = h.map_modal(&mut b, "bravo", bravo, (200, 100));
-    assert_eq!(h.state.focused, Some(asks.id));
-    let (_a, alpha) = back_alone(&mut h, "alpha");
-    assert!(crate::window::tests::above(&h, bravo.id, alpha.id));
-    assert_eq!(h.state.focused, Some(asks.id));
-    assert!(h.state.win(asks.id).unwrap().attention.is_none());
-    let (_c, charlie) = back_alone(&mut h, "charlie");
-    assert_eq!(h.state.focused, Some(charlie.id));
-    assert!(h.state.win(asks.id).unwrap().attention.is_some());
+fn a_question_of_a_restored_window_under_another_flashes_the_button_of_its_window() {
+    for charlie_first in [false, true] {
+        let (mut h, _c) = restoring_apps(&["alpha", "bravo", "charlie"], 2, |_| true, |_| false);
+        let mut charlie = charlie_first.then(|| back_alone(&mut h, "charlie"));
+        let (mut b, bravo) = back_alone(&mut h, "bravo");
+        let asks = h.map_modal(&mut b, "bravo", bravo, (200, 100));
+        let (_a, alpha) = back_alone(&mut h, "alpha");
+        assert!(crate::window::tests::above(&h, bravo.id, alpha.id));
+        let lit = |h: &Harness| h.state.win(bravo.id).unwrap().attention.is_some();
+        if charlie.is_none() {
+            assert_eq!((h.state.focused, lit(&h)), (Some(asks.id), false), "in front so far");
+            charlie = Some(back_alone(&mut h, "charlie"));
+        }
+        assert_eq!(h.state.focused, charlie.map(|(_, t)| t.id), "{charlie_first}");
+        assert!(lit(&h), "{charlie_first}");
+        assert!(crate::window::tests::above(&h, asks.id, bravo.id));
+    }
 }
 
 #[test]
