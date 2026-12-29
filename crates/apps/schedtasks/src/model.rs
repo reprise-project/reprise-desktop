@@ -2,6 +2,7 @@
 
 use crate::units::Schedule;
 use reprisefs::locale;
+use reprisekit::i18n::Value;
 use reprisekit::tr;
 
 /// systemd's `USEC_INFINITY`: no time set.
@@ -256,41 +257,33 @@ fn seconds(us: u64) -> String {
     if out.is_empty() { "0".into() } else { out.join(" ") }
 }
 
-/// A span in words: "1 day 2 h", "15 min", "30 s".
-fn span(us: u64) -> String {
-    let s = us / 1_000_000;
-    let (d, h, m, sec) = (s / 86_400, s % 86_400 / 3_600, s % 3_600 / 60, s % 60);
-    let mut out = Vec::new();
-    if d > 0 {
-        out.push(tr!("span-days", n = d as i64));
-    }
-    if h > 0 {
-        out.push(tr!("span-hours", n = h as i64));
-    }
-    if m > 0 {
-        out.push(tr!("span-minutes", n = m as i64));
-    }
-    if sec > 0 || out.is_empty() {
-        out.push(tr!("span-seconds", n = sec as i64));
-    }
-    out.join(" ")
-}
-
 /// A monotonic setting in words: `base` is its `TimersMonotonic` name, `OnStartupUSec`.
 pub fn after(base: &str, us: u64) -> String {
-    let span = span(us);
     match base {
-        "OnBootUSec" => tr!("after-boot", span = span),
-        "OnStartupUSec" => tr!("after-startup", span = span),
-        "OnActiveUSec" => tr!("after-start", span = span),
-        "OnUnitActiveUSec" => tr!("every", span = span),
-        "OnUnitInactiveUSec" => tr!("after-finish", span = span),
-        _ => format!("{base}={span}"),
+        "OnBootUSec" => counted("boot", us),
+        "OnStartupUSec" => counted("login", us),
+        "OnActiveUSec" => counted("start", us),
+        "OnUnitActiveUSec" => counted("every", us),
+        "OnUnitInactiveUSec" => counted("finish", us),
+        _ => format!("{base}={}", seconds(us)),
     }
 }
 
 pub fn once_per_startup(us: u64) -> String {
-    tr!("after-startup-once", span = span(us))
+    counted("once", us)
+}
+
+/// `from` is the `$from` of the message `after`, or "every" for that message.
+fn counted(from: &str, us: u64) -> String {
+    let s = us / 1_000_000;
+    let (d, h, m, sec) = (s / 86_400, s % 86_400 / 3_600, s % 3_600 / 60, s % 60);
+    let part = |n: u64, told: bool| if told { Value::from(n as i64) } else { "none".into() };
+    let (days, hours, minutes) = (part(d, d > 0), part(h, h > 0), part(m, m > 0));
+    let seconds = part(sec, sec > 0 || s == 0);
+    if from == "every" {
+        return tr!("every", days = days, hours = hours, minutes = minutes, seconds = seconds);
+    }
+    tr!("after", from = from, days = days, hours = hours, minutes = minutes, seconds = seconds)
 }
 
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -506,6 +499,7 @@ mod tests {
         assert_eq!(t.settings(), ["OnBootSec=15min", "OnUnitActiveSec=1d 2h"]);
         assert_eq!(after("OnUnitInactiveUSec", 30 * S), "30 s after each run finishes");
         assert_eq!(after("OnStartupUSec", 2 * 86_400 * S), "2 days after logging on");
+        assert_eq!(after("OnActiveUSec", 0), "0 s after the timer starts");
     }
 
     #[test]

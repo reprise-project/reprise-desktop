@@ -63,18 +63,82 @@ schedule-minutes = { $n ->
    *[other] { $n } percenként
 }
 days-range = { $first }-{ $last }
-after-boot = Rendszerindítás után: { $span }
-after-startup = Bejelentkezés után: { $span }
-after-startup-once = Rendszerindításonként egyszer, bejelentkezés után: { $span }
-after-start = Az időzítő indulása után: { $span }
-every = Ismétlődés: { $span }
-after-finish = Minden futás vége után: { $span }
-
-## Spans of time
-span-days = { $n } nap
-span-hours = { $n } óra
-span-minutes = { $n } perc
-span-seconds = { $n } mp
+# "15 min after startup". $days, $hours, $minutes and $seconds add up to the time between, and one
+# that is not told is "none". $from is what the time counts from; "once" is logging on, for a task
+# that runs once per startup.
+after =
+    { $from ->
+        [once] Rendszerindításonként egyszer,{ " " }
+       *[other] {""}
+    }{ $days ->
+        [none] {""}
+       *[other] { $days } { $hours ->
+            [none] { $minutes ->
+                [none] { $seconds ->
+                    [none] nappal
+                   *[other] nap
+                }
+               *[other] nap
+            }
+           *[other] nap
+        }{ " " }
+    }{ $hours ->
+        [none] {""}
+       *[other] { $hours } { $minutes ->
+            [none] { $seconds ->
+                [none] órával
+               *[other] óra
+            }
+           *[other] óra
+        }{ " " }
+    }{ $minutes ->
+        [none] {""}
+       *[other] { $minutes } { $seconds ->
+            [none] perccel
+           *[other] perc
+        }{ " " }
+    }{ $seconds ->
+        [none] {""}
+       *[other] { $seconds } másodperccel{ " " }
+    }{ $from ->
+        [boot] a rendszerindítás után
+        [start] az időzítő indulása után
+        [finish] minden futás vége után
+       *[login] a bejelentkezés után
+    }
+# "Every 1 day 2 h", with the time as in after.
+every =
+    { $days ->
+        [none] {""}
+       *[other] { $days } { $hours ->
+            [none] { $minutes ->
+                [none] { $seconds ->
+                    [none] naponként
+                   *[other] nap{ " " }
+                }
+               *[other] nap{ " " }
+            }
+           *[other] nap{ " " }
+        }
+    }{ $hours ->
+        [none] {""}
+       *[other] { $hours } { $minutes ->
+            [none] { $seconds ->
+                [none] óránként
+               *[other] óra{ " " }
+            }
+           *[other] óra{ " " }
+        }
+    }{ $minutes ->
+        [none] {""}
+       *[other] { $minutes } { $seconds ->
+            [none] percenként
+           *[other] perc{ " " }
+        }
+    }{ $seconds ->
+        [none] {""}
+       *[other] { $seconds } másodpercenként
+    }
 
 ## Runs
 when-never = Soha
