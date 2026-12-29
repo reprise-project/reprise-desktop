@@ -1512,11 +1512,10 @@ pub fn draw(t: &TaskMgr, c: &mut Canvas, ctx: &Ctx, lay: &Layout, p: &Paint) {
 pub fn column_access(t: &TaskMgr, tree: &mut Tree, lay: &Layout) -> Option<NodeId> {
     let col = lay.column.filter(|c| c.view.bar.is_some())?;
     let id = (t.perf.figs).access(&col.frame, &col.view, tree, ROOT, "figures");
-    if let Some(n) = tree.get_mut(id) {
-        n.set_label(tr!("figures-column"));
-        if t.pane_part(lay) == Some(PanePart::Figures(col)) {
-            n.add_action(access::accesskit::Action::Focus);
-        }
+    if let Some(n) = tree.get_mut(id)
+        && t.pane_part(lay) == Some(PanePart::Figures(col))
+    {
+        n.add_action(access::accesskit::Action::Focus);
     }
     Some(id)
 }

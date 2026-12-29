@@ -19,14 +19,10 @@ impl PropSheet {
     ) -> (NodeId, Option<NodeId>) {
         let l = self.layout(text, px);
         let open = self.tabs.open;
-        let role = match (&self.nav, &l.list) {
-            (Nav::List(_), Some(_)) => Role::Group,
-            _ => Role::TabPanel,
-        };
         // A reader hit-tests children last to first, so the tabs and nav row, pushed after the
         // page, win a point over a control scrolled out of view under them; they read after it.
         // Keyed by the page, so a switch replaces the panel whole.
-        let panel = tree.push(parent, ("page", open), access::node(role, l.page));
+        let panel = tree.push(parent, ("page", open), access::node(Role::Group, l.page));
         let cleared = self.resting_link().is_some();
         let view = (self.scrolls() && !cleared).then(|| {
             let lay = self.page_view(l.page);
@@ -79,8 +75,13 @@ impl PropSheet {
         }
         let keep = |it: &Item| !cleared || super::kept_cleared(it);
         // OK, Cancel and Apply sit below the page, so they hang under the sheet, not its panel.
+        let from = tree.pushed();
         let focus =
             (self.open()).access_only(tree, parent, Some(view.unwrap_or(panel)), text, px, &keep);
+        let texts = tree.loose_texts(from);
+        if let Some(n) = tree.get_mut(panel).filter(|_| l.list.is_none() && !texts.is_empty()) {
+            n.set_description(texts);
+        }
         let nav = nav.filter(|_| self.tabs.focused);
         let field = field.filter(|_| self.search_focused);
         (panel, address.or(field).or(nav).or(focus))

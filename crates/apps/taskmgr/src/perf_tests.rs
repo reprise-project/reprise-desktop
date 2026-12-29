@@ -392,7 +392,9 @@ fn the_figures_take_the_keyboard_while_they_scroll_and_the_keys_scroll_them() {
     let mut tree = Tree::window("Task Manager", ctx.size);
     Extended::access(&mut t, MAIN, &mut tree, &ctx);
     let n = tree.get(tree.focus()).unwrap();
-    assert_eq!((n.role(), n.label()), (Role::ScrollView, Some("Figures")));
+    let (figure, name) = (text(&t, "disk_temp"), n.label().unwrap_or_default());
+    assert_eq!(n.role(), Role::ScrollView);
+    assert!(name.starts_with("Figures\n") && name.contains(&figure), "{figure}: {name}");
     assert!(n.supports_action(Action::Focus));
     assert!(
         !n.supports_action(Action::Click),

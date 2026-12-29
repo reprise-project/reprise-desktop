@@ -108,6 +108,7 @@ fn the_sheet_buttons_hang_under_the_sheet_outside_the_page_panel() {
     s.set_apply_enabled(true);
     let mut tree = Tree::window("T", s.size);
     let (panel, _) = s.access(&mut tree, ROOT, &text, 11);
+    assert_eq!(tree.get(panel).unwrap().description(), Some("Type:"), "its texts");
     let children = |id| tree.get(id).unwrap().children().to_vec();
     for (role, name) in
         [(Role::DefaultButton, "OK"), (Role::Button, "Cancel"), (Role::Button, "Apply")]
