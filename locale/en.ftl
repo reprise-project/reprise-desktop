@@ -108,6 +108,11 @@ desk-paste-brought-nothing =
     Nothing was pasted. The other program did not hand over the files.
 
     Open the folder they are in and copy them from there.
+# A paste on the desktop, when the clipboard got something else before a slow folder answered.
+desk-paste-clipboard-changed =
+    Nothing was pasted. The clipboard changed before the folder answered.
+
+    Copy what you want to paste again, then paste it.
 desk-paste-picture-failed = Cannot save the pasted picture: { $error }
 desk-new-folder = New Folder
 desk-new-text-document = New Text Document

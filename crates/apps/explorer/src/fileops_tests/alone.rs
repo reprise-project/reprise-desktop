@@ -15,6 +15,12 @@ fn started(args: &[&std::ffi::OsStr]) -> Lazy {
     app
 }
 
+/// The desktop's put of `from` into `dest`, a folder that is no link.
+fn put(op: &str, dest: &Path, from: &Path) -> Lazy {
+    let dest = dest.as_os_str();
+    started(&["--put".as_ref(), op.as_ref(), dest, dest, "--".as_ref(), from.as_os_str()])
+}
+
 /// Wakes `app` until `done` or its process ends; true once it ends.
 fn run(app: &mut Lazy, ctx: &mut repriseapp::Ctx, done: impl Fn(&Explorer) -> bool) -> bool {
     let mut quit = false;
@@ -53,11 +59,7 @@ fn put_copies_moves_and_links_into_its_target_and_ends_with_it() {
     }
     let mut ctx = test_ctx();
     for (op, name) in [("copy", "a.txt"), ("move", "b.txt"), ("link", "c.txt")] {
-        let from = src.join(name);
-        let args =
-            ["--put".as_ref(), op.as_ref(), dest.as_os_str(), "--".as_ref(), from.as_os_str()];
-        let mut app = started(&args);
-        run_out(&mut app, &mut ctx);
+        run_out(&mut put(op, &dest, &src.join(name)), &mut ctx);
     }
     assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "a.txt");
     assert!(src.join("a.txt").exists(), "a copy leaves its source");
@@ -68,16 +70,18 @@ fn put_copies_moves_and_links_into_its_target_and_ends_with_it() {
         .collect();
     assert_eq!(links.len(), 1, "one shortcut: {links:?}");
     assert!(src.join("c.txt").exists(), "a shortcut leaves its source");
+
+    let mut late = put("copy", &dest, &src.join("c.txt"));
+    let away = swap_for_a_link(&dest);
+    assert!(!run(&mut late, &mut ctx, Explorer::holds_a_job), "a box tells of the link");
+    assert_eq!(std::fs::read_dir(away).unwrap().count(), 0);
 }
 
 #[test]
 fn a_put_onto_a_taken_name_asks_and_the_process_waits_for_the_answer() {
     let _guard = lock(&TRASH_ENV);
     let (_t, src, dest) = two_folders(&[("a.txt", "new")], &[("a.txt", "old")]);
-    let from = src.join("a.txt");
-    let args =
-        ["--put".as_ref(), "copy".as_ref(), dest.as_os_str(), "--".as_ref(), from.as_os_str()];
-    let mut app = started(&args);
+    let mut app = put("copy", &dest, &src.join("a.txt"));
     let mut ctx = test_ctx();
     let ended = run(&mut app, &mut ctx, |ex| asked(ex).is_some());
     assert!(!ended);
@@ -301,9 +305,7 @@ fn a_failure_box_up_before_the_progress_dialog_keeps_it_from_coming_up() {
     let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[]);
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let from = src.join("a.txt");
-    let args =
-        ["--put".as_ref(), "move".as_ref(), dest.as_os_str(), "--".as_ref(), from.as_os_str()];
-    let mut app = started(&args);
+    let mut app = put("move", &dest, &from);
     let mut ctx = test_ctx();
     assert!(!run(&mut app, &mut ctx, Explorer::holds_a_job));
     std::thread::sleep(reprisekit::controls::copyprogress::SHOW_AFTER);
@@ -320,10 +322,7 @@ fn a_failure_box_up_before_the_progress_dialog_keeps_it_from_coming_up() {
 fn a_failure_box_with_no_folder_window_has_a_task_button_and_asks_to_come_up() {
     let (_t, src, dest) = two_folders(&[("a.txt", "a")], &[]);
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
-    let from = src.join("a.txt");
-    let args =
-        ["--put".as_ref(), "copy".as_ref(), dest.as_os_str(), "--".as_ref(), from.as_os_str()];
-    let mut app = started(&args);
+    let mut app = put("copy", &dest, &src.join("a.txt"));
     let mut ctx = test_ctx();
     let mut raised = crate::Reply::none();
     until("the copy fails", || {

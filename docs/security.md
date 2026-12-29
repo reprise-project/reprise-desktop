@@ -723,10 +723,10 @@ A new session removes what an earlier one kept, except what an Undo still uses. 
 
 **Recycle Bins on drives.** Reprise uses only a real `.Trash-$uid` or sticky `.Trash/$uid` folder on the drive, never a symlink. Restore and Undo refuse `..`, a link on the way back and a path to another drive. A replaced file goes there, and an item is deleted for good, only while it is still the one the question was about.
 
-**The folder a job puts into.** A paste and a drop of files in an Explorer window, also out of the Recycle Bin, a move, Sort into Folders by Date and an extraction, also of single entries, read where their folder is once, at the click, before any question or wait. Each item then opens that folder through no link. When somebody who may write in a folder above it puts a link in its place, nothing lands where that link leads: the item is refused, or lands in the folder that it had opened. A date folder that was a link at the click is followed to where it led then.
+**The folder a job puts into.** A paste and a drop on the desktop or in an Explorer window, also of a web link or a picture and out of the Recycle Bin, a move, Sort into Folders by Date and an extraction, also of single entries, read where their folder is once, at the click, before any question or wait. Each item then opens that folder through no link. When somebody who may write above it puts a link in its place, nothing lands where that link leads: the item is refused, or lands in the folder that it had opened. A date folder that was a link at the click is followed to where it led then.
 
 - Single entries of an archive on an encrypted drive first come out into a hidden folder in that folder. A link put among them there is not followed either.
-- This does not hold for a paste or a drop on the desktop, nor for a web link or picture dropped in an Explorer window. Their folder is read once their data has come, so a link put in its place before that is followed.
+- Accepted: a program that notices a drop or a paste before a slow drive has answered can put a link there in that moment, and it is followed.
 
 **Copies.** A copy off a drive under `/run/media` or `/media` loses extended attributes, ACLs and the marker of a trusted launcher. Other copies keep them, except for a file's capabilities. A copied file, and a file moved to another drive, loses its set-user-ID and set-group-ID bits. A copied folder keeps set-group-ID.
 

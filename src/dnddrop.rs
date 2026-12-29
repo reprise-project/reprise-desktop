@@ -18,6 +18,8 @@ use std::time::Duration;
 use reprisefs::{
     dragpicture,
     dropdata::{self, Browser, Dropped},
+    ops,
+    progress::Steps,
 };
 use reprisekit::tr;
 use smithay::{
@@ -250,6 +252,8 @@ pub struct Receiving {
     /// The drop menu is asking about this drop: Some(true) once it closed with its pick (if any)
     /// due.
     waiting: Option<bool>,
+    /// Read before its program hears of the drop.
+    into: Option<ops::Target>,
     links: Vec<Dropped>,
     in_place: bool,
     /// A read waiting for a drop thread holds a `Weak` of it and is dropped once the drop is.
@@ -662,10 +666,10 @@ impl State {
         let offered = source.metadata().unwrap_or_default().mime_types;
         let id = self.dnd.drops.next;
         self.dnd.drops.next += 1;
-        source.drop_performed();
+        let dir = self.drop_dir(&over.target);
         self.dnd.drops.receiving.push(Receiving {
             id,
-            source: source.clone(),
+            source,
             mime,
             uris: offered.iter().any(|m| m == dropdata::URI_LIST),
             browser: dropdata::from_browser(&offered).is_some(),
@@ -674,12 +678,28 @@ impl State {
             allowed: over.allowed,
             at: over.at,
             waiting: None,
+            into: None,
             links: Vec::new(),
             in_place: false,
             alive: std::sync::Arc::new(()),
         });
         let peeked = peeked.filter(|_| mime == dropdata::URI_LIST);
-        self.receive_drop(id, &source, mime, peeked);
+        let deadline = self.fsjobs.deadline();
+        let late = self.give_up_after(deadline, Steps::default(), move |s| s.drop_gave_up(id));
+        self.spawn_fs_job(move || {
+            let into = dir.as_deref().map(ops::Target::of);
+            Box::new(move |state| {
+                state.handle.remove(late);
+                let mut drops = state.dnd.drops.receiving.iter_mut();
+                let Some(r) = drops.find(|r| r.id == id) else {
+                    return;
+                };
+                r.into = into;
+                let source = r.source.clone();
+                source.drop_performed();
+                state.receive_drop(id, &source, mime, peeked);
+            })
+        });
     }
 
     /// Reads the drop as `mime`, from the source unless `peeked` holds what it reads.
@@ -716,7 +736,7 @@ impl State {
         // A copy out of a compressed folder writes its files while the drop waits for them.
         let staged = is_staged(source);
         let dir = self.drop_dir(&target);
-        let steps = reprisefs::progress::Steps::default();
+        let steps = Steps::default();
         let watched = steps.clone();
         let wait = if staged { dropdata::STAGED_WAIT } else { READ_TIMEOUT };
         let work = move || -> crate::fsjobs::OnLoop {
@@ -742,18 +762,6 @@ impl State {
             self.fsjobs.deadline()
         };
         self.give_up_after(deadline, watched, move |state| state.drop_gave_up(id));
-    }
-
-    fn drop_dir(&self, target: &DropTarget) -> Option<std::path::PathBuf> {
-        match target {
-            DropTarget::Folder(dir) => Some(dir.clone()),
-            DropTarget::Desktop(_) => self.desktop.as_ref().map(|v| v.dir.clone()),
-            DropTarget::Quick(_)
-            | DropTarget::Pin { .. }
-            | DropTarget::Trash
-            | DropTarget::Zip(_)
-            | DropTarget::Launch { .. } => None,
-        }
     }
 
     /// Within the deadline [`State::receive_drop`] set.
@@ -840,12 +848,12 @@ impl State {
                 }
             }
             Settle::Put(op) => {
-                let action = report(op, in_place, allowed);
+                let (action, into) = (report(op, in_place, allowed), r.into.take());
                 end(r, action);
                 if action.is_some() {
-                    self.put_links(links, &target);
+                    self.put_links(links, &target, into.clone());
                     if !files.is_empty() {
-                        self.put_all(&files, &target, op, &found);
+                        self.put_all(&files, &target, into, op, &found);
                     }
                 }
             }
@@ -854,9 +862,9 @@ impl State {
                 self.cancel_waiting_drop();
                 r.links = links;
                 r.in_place = in_place;
-                let at = r.at;
+                let (at, into) = (r.at, r.into.clone());
                 self.dnd.drops.receiving.push(r);
-                self.drags.pending_drop = Some((files, target));
+                self.drags.pending_drop = Some((files, target, into));
                 self.open_drop_menu(at, default, menu_rows(allowed));
                 let drops = &mut self.dnd.drops.receiving;
                 match drops.iter().position(|r| r.id == id) {
@@ -888,9 +896,10 @@ impl State {
         let action =
             op.filter(|_| r.source.alive()).and_then(|op| report(op, r.in_place, r.allowed));
         let (links, target) = (std::mem::take(&mut r.links), r.target.clone());
+        let into = r.into.take();
         end(r, action);
         if action.is_some() {
-            self.put_links(links, &target);
+            self.put_links(links, &target, into);
         }
         action.is_some()
     }
@@ -1319,7 +1328,68 @@ mod tests {
             "a link"
         );
         let (desk, file) = (dir.display().to_string(), &exported["file://".len()..]);
-        assert_eq!(h.job_args(), [["--put", "copy", &desk, "--", file]]);
+        assert_eq!(h.job_args(), [["--put", "copy", &desk, &desk, "--", file]]);
+    }
+
+    #[test]
+    fn a_program_hears_of_its_drop_once_the_folder_is_read_and_a_link_put_there_gets_nothing() {
+        crate::spawn::record();
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        crate::fsjobs::setup(&mut h.state);
+        let link: Vec<u8> =
+            "https://example.org/\nExample".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let list = b"file:///srv/report.txt\r\n".to_vec();
+        let (put, ask) = (Plan::Put(Some(DropOp::Copy)), Plan::Ask(Some(DropOp::Copy)));
+        let ways = [(URI_LIST, &list, put), (URI_LIST, &list, ask), (MOZ_URL, &link, Plan::Link)];
+        for ((mime, data, plan), swapped) in ways.into_iter().flat_map(|w| [(w, false), (w, true)])
+        {
+            let (dir, away, swap) = crate::harness::folder_to_swap();
+            let mut c = h.connect();
+            let theirs = c.data_source(&[mime], data);
+            theirs.set_actions(WcAction::Copy | WcAction::Move | WcAction::Ask);
+            h.roundtrip(&mut c);
+            let source = SeatSource::new(crate::dnd::Origin::Client(h.server_object(&c, &theirs)));
+            if swapped {
+                c.side.before_answer = Some(Box::new(swap));
+            }
+            let over = Over {
+                at: (0, 0),
+                target: DropTarget::Folder(dir.clone()),
+                mime: Some(mime),
+                answer: Some(Answer { action: COPY, plan }),
+                allowed: ALL,
+            };
+            h.state.fsjobs.hold(Queue::Files, true);
+            h.state.drop_released(source, over, None);
+            h.roundtrip(&mut c);
+            assert_eq!((c.side.source_drops, c.side.source_sends.len()), (0, 0), "not read yet");
+            h.state.fsjobs.hold(Queue::Files, false);
+            if plan == ask {
+                h.until_heard(&mut c, "the menu", |s, _| s.drags.pending_drop.is_some());
+                h.state.desktop_command(crate::desktopview::DesktopCommand::DropCopy, None);
+            }
+            h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
+            let landed = || std::fs::read_dir(&dir).unwrap().count();
+            h.until("the put", |s| match plan {
+                Plan::Link => landed() == 1 || !s.dialogs.views.is_empty(),
+                _ => !s.filejobs.jobs.is_empty(),
+            });
+            h.until("its work ends", |s| {
+                [Queue::Files, Queue::Actions].map(|q| s.fsjobs.idle(q)) == [true; 2]
+            });
+            if plan == Plan::Link {
+                assert_eq!(
+                    (landed(), close_boxes(&mut h.state)),
+                    if swapped { (0, 1) } else { (1, 0) }
+                );
+                assert_eq!(std::fs::read_dir(&away).unwrap().count(), 0);
+            } else {
+                let at = dir.display().to_string();
+                assert_eq!(h.job_args(), [["--put", "copy", &at, &at, "--", "/srv/report.txt"]]);
+                h.state.filejobs.jobs.clear();
+            }
+        }
     }
 
     #[test]
@@ -1515,7 +1585,7 @@ mod tests {
                     !s.filejobs.jobs.is_empty()
                 });
                 let (desk, key) = (desk.display().to_string(), key.display().to_string());
-                assert_eq!(h.job_args(), [["--put", "move", &desk, "--", &key]]);
+                assert_eq!(h.job_args(), [["--put", "move", &desk, &desk, "--", &key]]);
             }
         }
     }
@@ -1809,7 +1879,7 @@ mod tests {
             allowed: W_MOVE,
         };
         h.state.drop_released(source, over, None);
-        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 1);
+        h.until("the read waits", |s| s.fsjobs.waiting(Queue::Drops) == 1);
 
         h.pointer_to(500.0, 400.0);
         h.state.open_dialog(crate::dialog::Dialog::run(&[]));
@@ -1842,7 +1912,7 @@ mod tests {
             allowed: W_MOVE,
         };
         h.state.drop_released(source, over, None);
-        assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 1);
+        h.until("the read waits", |s| s.fsjobs.waiting(Queue::Drops) == 1);
         let id = h.state.dnd.drops.receiving[0].id;
         h.state.drop_gave_up(id);
         assert_eq!(h.state.fsjobs.waiting(Queue::Drops), 0);

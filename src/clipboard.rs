@@ -65,7 +65,7 @@ pub struct Clip {
     pick_field: Option<PasteTarget>,
     paste: Option<Paste>,
     /// Clipboard changes, so a paste read in steps reads all from one selection.
-    changes: u64,
+    pub(crate) changes: u64,
     dirty: bool,
     #[cfg(test)]
     relayouts: usize,

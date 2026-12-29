@@ -3138,31 +3138,45 @@ fn recycle_bin_properties_start_explorer_and_open_no_dialog() {
     assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
 }
 
+/// [`State::put_all`] with the folder read here.
+fn put_now(
+    h: &mut crate::harness::Harness,
+    sources: &[DragSource],
+    target: &DropTarget,
+    op: DropOp,
+    found: &crate::dragview::Found,
+) {
+    let into = h.state.drop_dir(target).map(|dir| reprisefs::ops::Target::of(&dir));
+    h.state.put_all(sources, target, into, op, found);
+}
+
 #[test]
 fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let desk = crate::harness::scratch_dir("desktop-drop-cell");
+    let real = crate::harness::scratch_dir("desktop-drop-cell");
+    let desk = real.with_extension("link");
+    std::os::unix::fs::symlink(&real, &desk).unwrap();
     create(&mut h.state, desk.clone(), Default::default(), None);
     let report = PathBuf::from("/srv/report.txt");
     let none = crate::dragview::Found::default();
     let file = [DragSource::file(report.clone())];
     let folder = DropTarget::Folder(PathBuf::from("/srv/Reports"));
-    h.state.put_all(&file, &folder, DropOp::Move, &none);
-    h.state.put_all(&file, &DropTarget::Desktop((3, 2).into()), DropOp::Copy, &none);
+    put_now(&mut h, &file, &folder, DropOp::Move, &none);
+    put_now(&mut h, &file, &DropTarget::Desktop((3, 2).into()), DropOp::Copy, &none);
     let keyed = PathBuf::from("/srv/keyed.txt");
     reprisefs::dropdata::keep_keyed(std::slice::from_ref(&keyed));
     for target in [folder, DropTarget::Zip("/srv/box.zip".into())] {
-        h.state.put_all(&[DragSource::file(keyed.clone())], &target, DropOp::Copy, &none);
+        put_now(&mut h, &[DragSource::file(keyed.clone())], &target, DropOp::Copy, &none);
     }
-    let d = desk.display().to_string();
+    let (d, real) = (desk.display().to_string(), real.display().to_string());
     assert_eq!(
         h.job_args(),
         [
-            vec!["--put", "move", "/srv/Reports", "--", "/srv/report.txt"],
-            vec!["--put", "copy", &d, "--", "/srv/report.txt"],
-            vec!["--put", "copy", "/srv/Reports", "--keyed", "/srv/keyed.txt"],
+            vec!["--put", "move", "/srv/Reports", "/srv/Reports", "--", "/srv/report.txt"],
+            vec!["--put", "copy", &d, &real, "--", "/srv/report.txt"],
+            vec!["--put", "copy", "/srv/Reports", "/srv/Reports", "--keyed", "/srv/keyed.txt"],
             vec!["--add-to-zip", "/srv/box.zip", "--keyed", "/srv/keyed.txt"],
         ]
     );
@@ -3471,7 +3485,7 @@ fn a_paste_beside_its_source_selects_the_copy_once_the_desktop_lists_it() {
     let view = h.state.desktop.as_ref().unwrap();
     let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&a));
     let here = crate::dragview::Found { here: HashSet::from([a.clone()]), ..Default::default() };
-    h.state.put_all(&sources, &DropTarget::Desktop((0, 3).into()), DropOp::Copy, &here);
+    put_now(&mut h, &sources, &DropTarget::Desktop((0, 3).into()), DropOp::Copy, &here);
     desk.file("Copy of a (2).txt", "");
     h.state.rescan_desktop();
 
@@ -3491,7 +3505,7 @@ fn a_pasted_file_that_keep_both_numbers_lands_beside_the_old_one_and_is_selected
     h.state.desktop.as_mut().unwrap().selection.set_only(Some(old));
     let files = ["a.txt", "b.txt"].map(|n| DragSource::file(desk.join("../elsewhere").join(n)));
     let target = DropTarget::Desktop((3, 1).into());
-    h.state.put_all(&files, &target, DropOp::Copy, &Default::default());
+    put_now(&mut h, &files, &target, DropOp::Copy, &Default::default());
     for landed in ["a (2).txt", "b.txt"] {
         std::fs::write(desk.join(landed), "").unwrap();
     }
@@ -3525,7 +3539,7 @@ fn a_pasted_folder_or_a_name_two_files_want_lands_beside_the_old_icon_and_is_sel
     let found = crate::dragview::in_folder(paths.to_vec(), &desk);
     let target = DropTarget::Desktop((3, 1).into());
     let sources = paths.map(DragSource::file);
-    h.state.put_all(&sources, &target, DropOp::Copy, &found);
+    put_now(&mut h, &sources, &target, DropOp::Copy, &found);
     let landed = ["photos.2024 (2)", "a (3).txt", "a (2).txt"];
     for name in landed {
         std::fs::write(desk.join(name), "").unwrap();
@@ -3562,7 +3576,7 @@ fn a_new_file_on_a_full_desktop_leaves_the_old_icon_on_its_cell() {
     let old = cell_of(&h, "a.txt");
     let file = DragSource::file(desk.join("../elsewhere/a.txt"));
     let target = DropTarget::Desktop((3, 1).into());
-    h.state.put_all(&[file], &target, DropOp::Copy, &Default::default());
+    put_now(&mut h, &[file], &target, DropOp::Copy, &Default::default());
     desk.file("a (2).txt", "");
     h.state.rescan_desktop();
     assert_eq!(cell_of(&h, "a.txt"), old, "Keep Both");
@@ -3573,7 +3587,8 @@ fn a_new_file_on_a_full_desktop_leaves_the_old_icon_on_its_cell() {
     h.state.relayout_desktop();
     assert_eq!(cell_of(&h, "a.txt"), old, "New");
     let link = Dropped::Url { url: "https://example.org/".into(), title: None };
-    h.state.put_links(vec![link], &DropTarget::Desktop(at));
+    let into = Some(reprisefs::ops::Target::of(&desk));
+    h.state.put_links(vec![link], &DropTarget::Desktop(at), into);
     h.state.rescan_desktop();
     assert_eq!(cell_of(&h, "a.txt"), old, "a link");
 }
@@ -3587,7 +3602,7 @@ fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
         let view = h.state.desktop.as_ref().unwrap();
         let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&src));
         let here = crate::dragview::Found { here: HashSet::from([src]), ..Default::default() };
-        h.state.put_all(&sources, &DropTarget::Desktop((0, 3).into()), DropOp::Copy, &here);
+        put_now(h, &sources, &DropTarget::Desktop((0, 3).into()), DropOp::Copy, &here);
     };
     let selected = |h: &crate::harness::Harness| -> Vec<String> {
         let view = h.state.desktop.as_ref().unwrap();
@@ -3632,7 +3647,7 @@ fn delete_on_an_icon_picked_again_leaves_the_file_that_landed_after_it() {
         let (mut h, desk) = desktop_in(&format!("desktop-land-then-{row}"), &[]);
         let files = ["a.txt", "b.txt"].map(|n| DragSource::file(desk.join("../elsewhere").join(n)));
         let target = DropTarget::Desktop((3, 1).into());
-        h.state.put_all(&files, &target, DropOp::Copy, &Default::default());
+        put_now(&mut h, &files, &target, DropOp::Copy, &Default::default());
         let a = desk.file("a.txt", "");
         h.state.rescan_desktop();
         assert_eq!(picked_names(&h), ["a.txt"], "{row}");
@@ -3658,7 +3673,7 @@ fn a_pasted_launcher_beside_its_source_is_selected_once_the_desktop_lists_it() {
     let view = h.state.desktop.as_ref().unwrap();
     let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&src));
     let here = crate::dragview::Found { here: HashSet::from([src.clone()]), ..Default::default() };
-    h.state.put_all(&sources, &DropTarget::Desktop((0, 3).into()), DropOp::Copy, &here);
+    put_now(&mut h, &sources, &DropTarget::Desktop((0, 3).into()), DropOp::Copy, &here);
     std::fs::copy(&src, desk.join("Copy of editor.desktop")).unwrap();
     h.state.rescan_desktop();
     let copy = icon(&h, "Copy of editor.desktop");
@@ -3680,7 +3695,7 @@ fn a_cut_file_leaves_the_clipboard_once_its_move_has_ended_and_only_if_it_moved(
     h.state.clip_offer_each(file_offers(&cut).unwrap(), Mark::Host);
     let files = [DragSource::file(moved.clone()), DragSource::file(kept.clone())];
     let folder = DropTarget::Folder(root.join("dest"));
-    h.state.put_all(&files, &folder, DropOp::Move, &Default::default());
+    put_now(&mut h, &files, &folder, DropOp::Move, &Default::default());
     assert_eq!(h.job_args().len(), 1, "one move in Explorer");
     assert_eq!(
         h.state.own_file_clip(),
@@ -3715,7 +3730,7 @@ fn a_start_menu_program_dropped_on_the_desktop_is_copied_there_without_explorer(
         file,
     };
     let target = DropTarget::Desktop((0, 0).into());
-    h.state.put_all(&[app], &target, DropOp::Copy, &Default::default());
+    put_now(&mut h, &[app], &target, DropOp::Copy, &Default::default());
     h.until("the launcher lands", |_| desk.join("vim.desktop").exists());
     assert!(h.state.filejobs.jobs.is_empty(), "no Explorer job");
 }
@@ -4035,6 +4050,76 @@ fn a_pasted_picture_lands_in_its_rename_unless_an_icon_was_picked_since() {
         let renames = act.is_none().then_some(i);
         assert_eq!(view.rename.as_ref().map(|r| r.0), renames, "{row}");
     }
+}
+
+#[test]
+fn a_program_is_asked_for_its_copy_once_the_folder_is_read_and_a_link_put_there_gets_nothing() {
+    use reprisefs::stillfile::{Pixels, PngLevel, Still, encode};
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.config.clipboard.history = false;
+    crate::fsjobs::setup(&mut h.state);
+    let png = encode(Pixels::Rgb(&[0, 128, 255]), 1, 1, &Still::Png(PngLevel::Fast)).unwrap();
+    let list = b"file:///srv/report.txt\r\n".to_vec();
+    let ways = [(reprisefs::dropdata::URI_LIST, &list), ("image/png", &png)];
+    for (mime, data) in ways {
+        let mut c = h.connect();
+        c.control_copy(&[mime], data);
+        h.roundtrip(&mut c);
+        h.state.fsjobs.hold(Queue::Actions, true);
+        h.state.paste_files(DropTarget::Folder(crate::harness::folder_to_swap().0), false);
+        c.control_copy(&[mime], data);
+        h.roundtrip(&mut c);
+        h.state.fsjobs.hold(Queue::Actions, false);
+        h.until("a newer copy ends the paste with a box", |s| !s.dialogs.views.is_empty());
+        assert_eq!(c.side.source_sends, [""; 0], "{mime}");
+        h.state.close_dialog_at(0);
+    }
+    for ((mime, data), swapped) in ways.into_iter().flat_map(|w| [(w, false), (w, true)]) {
+        let (dir, away, swap) = crate::harness::folder_to_swap();
+        let mut c = h.connect();
+        c.control_copy(&[mime], data);
+        h.roundtrip(&mut c);
+        if swapped {
+            c.side.before_answer = Some(Box::new(swap));
+        }
+        h.state.fsjobs.hold(Queue::Actions, true);
+        h.state.paste_files(DropTarget::Folder(dir.clone()), false);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.source_sends, [""; 0], "the folder is not read yet, {mime} {swapped}");
+        h.state.fsjobs.hold(Queue::Actions, false);
+        let picture = mime == "image/png";
+        let landed = || std::fs::read_dir(&dir).map_or(0, |list| list.count());
+        h.until_heard(&mut c, "the paste ends", |s, _| match picture {
+            true => landed() == 1 || !s.dialogs.views.is_empty(),
+            false => !s.filejobs.jobs.is_empty(),
+        });
+        h.until("its work ends", |s| s.fsjobs.idle(Queue::Actions));
+        if picture {
+            let boxes = h.state.dialogs.views.len();
+            assert_eq!((landed(), boxes), if swapped { (0, 1) } else { (1, 0) });
+            assert_eq!(std::fs::read_dir(&away).unwrap().count(), 0);
+        } else {
+            let at = dir.display().to_string();
+            assert_eq!(h.job_args(), [["--put", "copy", &at, &at, "--", "/srv/report.txt"]]);
+            h.state.filejobs.jobs.clear();
+        }
+    }
+}
+
+#[test]
+fn the_folder_of_a_right_drag_is_read_at_the_drop_and_not_at_the_menus_answer() {
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let (dir, _, swap) = crate::harness::folder_to_swap();
+    let sources = vec![DragSource::file("/srv/report.txt".into())];
+    h.state.ask_drop(sources, DropTarget::Folder(dir.clone()), (50, 50), DropOp::Move);
+    swap();
+    h.state.desktop_command(DesktopCommand::DropMove, None);
+    let at = dir.display().to_string();
+    assert_eq!(h.job_args(), [["--put", "move", &at, &at, "--", "/srv/report.txt"]]);
 }
 
 #[test]

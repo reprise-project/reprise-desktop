@@ -306,10 +306,9 @@ impl State {
         allowed: crate::dragview::Allowed,
     ) {
         self.close_menu();
-        let system =
-            self.drags.pending_drop.as_ref().is_some_and(|(sources, _)| {
-                sources.iter().any(crate::dragview::DragSource::is_system)
-            });
+        let system = self.drags.pending_drop.as_ref().is_some_and(|(sources, ..)| {
+            sources.iter().any(crate::dragview::DragSource::is_system)
+        });
         let (items, commands) = split(crate::desktopview::drop_menu(system, default, allowed));
         let kind = MenuKind::Desktop { commands, target: None };
         self.push_context_menu(at, items, kind, MenuFrom::Elsewhere);

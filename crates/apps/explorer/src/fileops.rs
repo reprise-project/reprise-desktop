@@ -39,6 +39,7 @@ use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
 
 /// The chooser's "Always use" writes of `mimeapps.list`, run in the order they were chosen, so
 /// the last choice for a type is the one that stays.
@@ -62,13 +63,22 @@ pub struct BinItem {
 /// alone. None for one that was not as listed any more ([`Arrival::of`]).
 pub type AskedItem = (BinItem, Option<Arrival>);
 
-/// Where a folder led at the click that puts into it; a slow drive's answer is still to come.
-pub type AtClick = Result<ops::Target, Job<ops::Target>>;
+/// Where a folder led at the click that puts into it. Read by a job alone, since it waits for a
+/// slow drive's answer.
+pub type AtClick = Arc<LazyLock<ops::Target, Box<dyn FnOnce() -> ops::Target + Send>>>;
 
-/// [`AtClick`] for a job, which waits for the answer; without one `dir` is read now.
+/// `read` is the answer for `dir`, or a slow drive's that is still to come.
+pub(crate) fn clicked(read: Result<ops::Target, Job<ops::Target>>, dir: &Path) -> AtClick {
+    let dir = dir.to_path_buf();
+    Arc::new(LazyLock::new(Box::new(move || {
+        (read.map_or_else(|late| late.wait(std::time::Duration::MAX), Some))
+            .unwrap_or_else(|| ops::Target::of(&dir))
+    })))
+}
+
+/// [`AtClick`] for a job; without one `dir` is read now.
 fn target_of(at_click: Option<AtClick>, dir: &Path) -> ops::Target {
-    let late = |job: Job<_>| job.wait(std::time::Duration::MAX);
-    (at_click.and_then(|t| t.map_or_else(late, Some))).unwrap_or_else(|| ops::Target::of(dir))
+    at_click.map_or_else(|| ops::Target::of(dir), |target| (**target).clone())
 }
 
 /// Where a paste goes.
@@ -1018,8 +1028,8 @@ impl Explorer {
     }
 
     pub(crate) fn at_click(&self, dir: &Path, ctx: &Ctx) -> AtClick {
-        let dir = dir.to_path_buf();
-        self.read_job(ctx, move || ops::Target::of(&dir))
+        let at = dir.to_path_buf();
+        clicked(self.read_job(ctx, move || ops::Target::of(&at)), dir)
     }
 
     pub fn begin_paste(&mut self, shortcut: bool, ctx: &Ctx) -> Reply {
@@ -2555,20 +2565,21 @@ impl Explorer {
         })
     }
 
-    /// `--put`: `sources` copied, moved or linked into `dir` as a paste puts them, with no folder
-    /// window; a source moved into the folder that holds it stays. A move of Recycle Bin items
-    /// restores them as a paste of a bin cut does.
+    /// `--put`, with no folder window. As in a paste, a source stays in the folder that holds it
+    /// already, and moved Recycle Bin items are restored.
     pub(crate) fn put_paths(
         &mut self,
         op: DropOp,
         sources: &[PathBuf],
-        dir: &Path,
+        target: &ops::Target,
         ctx: &mut Ctx,
     ) -> Reply {
+        let dir = &*target.shown;
+        let into = Some(clicked(Ok(target.clone()), dir));
         if op == DropOp::Move && all_bin_entries(sources) {
-            return self.paste_from_bin(sources.to_vec(), (dir.to_path_buf(), None), None, ctx);
+            return self.paste_from_bin(sources.to_vec(), (dir.to_path_buf(), into), None, ctx);
         }
-        self.put_all(&pasteable(op, sources.to_vec(), dir), dir, op, None, ctx)
+        self.put_batch(&pasteable(op, sources.to_vec(), dir), (dir, into), op, None, None, ctx)
     }
 
     /// Yes on [`Explorer::confirm_empty_bin`]'s question: what it `counted` goes, and with it the

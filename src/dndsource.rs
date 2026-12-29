@@ -18,7 +18,7 @@ use crate::{
     compositor::State,
     dnd::{DragSource as SeatSource, Origin},
     dnddrop::{Answer, Plan},
-    dragview::{Allowed, DragSource, DropOp, DropTarget},
+    dragview::{DragSource, DropOp, DropTarget},
     input::{BTN_RIGHT, Hit, Interaction},
     keys,
 };
@@ -270,9 +270,7 @@ impl State {
         let at = (pos.x as i32, pos.y as i32);
         match answer.plan {
             Plan::Ask(default) => {
-                self.cancel_waiting_drop();
-                self.drags.pending_drop = Some((sources, target));
-                self.open_drop_menu(at, default.unwrap_or(DropOp::Move), Allowed::ALL);
+                self.ask_drop(sources, target, at, default.unwrap_or(DropOp::Move));
             }
             Plan::Put(op) => self.perform_all(&sources, &target, op.unwrap_or(DropOp::Move)),
             Plan::Link => {}

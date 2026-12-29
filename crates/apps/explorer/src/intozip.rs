@@ -10,7 +10,7 @@ use crate::place::Place;
 use repriseapp::{Ctx, Reply, Uri};
 use reprisefs::archive::{self, Entry, Kind, Scratch};
 use reprisefs::listing::Item;
-use reprisefs::ops::{DropOp, LeftOut, PutError};
+use reprisefs::ops::{DropOp, LeftOut, PutError, Target};
 use reprisefs::replace::{Asker, Clash, Found, KeepBoth, Seen};
 use reprisefs::zipwrite::{Adding, Made, Over};
 use reprisekit::controls::copyprogress;
@@ -163,7 +163,7 @@ impl Explorer {
         let title = reprisefs::dropdata::made_by(&links).failure_title();
         let write = move |_: &reprisefs::deadline::Gate| {
             let stage = Scratch::new(&store).map_err(|e| reprisekit::ioerr::why_ended(&e))?;
-            let (files, written) = crate::drag::write_links(&links, stage.path());
+            let (files, written) = crate::drag::write_links(&links, &Target::of(stage.path()));
             let files: Vec<PathBuf> = files.into_iter().map(|(path, _)| path).collect();
             written.map(|()| (files, stage))
         };

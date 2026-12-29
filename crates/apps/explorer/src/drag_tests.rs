@@ -950,7 +950,7 @@ fn a_dropped_web_link_is_a_trusted_link() {
     let links =
         [Uri::Url { url: "https://example.org/page".into(), title: Some("Example Page".into()) }];
     let file = dir.path().join("Example Page.desktop");
-    let (made, result) = write_links(&links, dir.path());
+    let (made, result) = write_links(&links, &PutTarget::of(dir.path()));
     assert_eq!(result, Ok(()));
     assert_eq!(made, [(file.clone(), item_id(&file))]);
     let meta = std::fs::metadata(&file).expect("written");
@@ -967,17 +967,17 @@ fn write_links_keeps_going_past_a_failure() {
         Uri::Url { url: "https://a.org/".into(), title: Some("..hidden".into()) },
         Uri::Url { url: "https://b.org/".into(), title: None },
     ];
-    let (made, result) = write_links(&links, dir.path());
+    let (made, result) = write_links(&links, &PutTarget::of(dir.path()));
     assert_eq!((made.len(), result), (2, Ok(())));
     assert!(dir.path().join("hidden.desktop").is_file());
     assert!(dir.path().join("b.org.desktop").is_file());
     let gone = dir.path().join("gone");
     let picture = Uri::Picture { name: "cat.png".into(), bytes: b"x"[..].into() };
-    let (made, result) = write_links(&[picture], &gone);
+    let (made, result) = write_links(&[picture], &PutTarget::of(&gone));
     assert!(made.is_empty());
     let err = result.expect_err("no folder");
     assert!(err.starts_with("Cannot copy 'cat.png': "), "{err}");
-    let err = write_links(&links, &gone).1.expect_err("no folder");
+    let err = write_links(&links, &PutTarget::of(&gone)).1.expect_err("no folder");
     assert!(err.starts_with("Cannot create hidden.desktop"), "{err}");
 }
 
@@ -2558,18 +2558,32 @@ fn a_drop_whose_data_failed_is_forgotten() {
 
 #[test]
 fn a_drop_puts_nothing_where_a_link_that_took_the_place_of_its_folder_leads() {
-    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
-    let (far, away) = (other.file("far.txt", "x"), other.folder("away"));
-    let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
-    ex.drag_enter(onto.0, onto.1, FILES, false, &ctx);
-    ex.drag_landed(onto.0, onto.1, DropId(0), &ctx);
-    std::fs::rename(dir.path().join("Box"), other.path().join("aside")).expect("renamed");
-    std::os::unix::fs::symlink(&away, dir.path().join("Box")).expect("a link");
-    let data = Dropped::Files(vec![far]);
-    ex.drag_drop(onto, data, DragAction::Copy, Actions::ALL, DropId(0), &mut ctx);
-    ex.finish_puts(&mut ctx);
-    assert_eq!(std::fs::read_dir(&away).expect("away").count(), 0);
+    let file = || Uri::File(other.file("far.txt", "x"));
+    let web = || Uri::Url { url: "https://example.org/".into(), title: None };
+    let picture = || Uri::Picture { name: "cat.png".into(), bytes: b"x"[..].into() };
+    for items in [vec![file()], vec![web()], vec![picture()], vec![file(), web()]] {
+        for swapped in [false, true] {
+            let (mut ctx, dir, mut ex) = explorer(test_ctx());
+            let (boxed, away) = (dir.path().join("Box"), dir.folder("away"));
+            let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
+            ex.drag_enter(onto.0, onto.1, FILES, false, &ctx);
+            ex.drag_landed(onto.0, onto.1, DropId(0), &ctx);
+            if swapped {
+                std::fs::rename(&boxed, dir.path().join("aside")).expect("renamed");
+                std::os::unix::fs::symlink(&away, &boxed).expect("a link");
+            }
+            let data = Dropped::Uris(items.clone());
+            ex.drag_drop(onto, data, DragAction::Copy, Actions::ALL, DropId(0), &mut ctx);
+            if swapped {
+                wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+                ex.dismiss_up(&mut ctx);
+            }
+            ex.finish_puts(&mut ctx);
+            let landed = std::fs::read_dir(&boxed).expect("Box").count();
+            assert_eq!(landed, if swapped { 0 } else { items.len() }, "{items:?}");
+        }
+    }
 }
 
 /// `pack.tar.gz` holding `a.txt`, open as a compressed folder in Icons view, with the point

@@ -14,7 +14,7 @@ use repriseapp::{
 use repriseapp::{Reply, fielddrop};
 use reprisefs::deadline::Gate;
 use reprisefs::extract::ArchiveEvent;
-use reprisefs::ops::DropOp;
+use reprisefs::ops::{DropOp, Target as PutTarget};
 use reprisefs::undo::{ItemId, Undoable, item_id};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::breadcrumb;
@@ -262,15 +262,15 @@ pub fn split_drop(data: Dropped) -> (Vec<PathBuf>, Vec<Uri>) {
 /// The files [`write_links`] made, each with its id, and the first error.
 type Written = (Vec<(PathBuf, Option<ItemId>)>, Result<(), String>);
 
-/// Writes a link file for each web link of `links` and a file for each picture into `dir`, none
+/// Writes a link file for each web link of `links` and a file for each picture into `to`, none
 /// over a file there. A failure leaves the rest to be written.
-pub fn write_links(links: &[Uri], dir: &Path) -> Written {
+pub fn write_links(links: &[Uri], to: &PutTarget) -> Written {
     let (mut files, mut failed) = (Vec::new(), None);
     for link in links {
         let (name, made) = match link {
             Uri::File(_) => continue,
             Uri::Picture { name, bytes } => {
-                let made = reprisefs::dragpicture::save(dir, name, bytes);
+                let made = to.make(|dir| reprisefs::dragpicture::save(dir, name, bytes));
                 (name.clone(), made)
             }
             Uri::Url { url, title } => {
@@ -278,7 +278,7 @@ pub fn write_links(links: &[Uri], dir: &Path) -> Written {
                 let Some(text) = reprisefs::apps::link_text(&label, url) else {
                     continue;
                 };
-                let made = reprisefs::apps::write_link(dir, &label, &text);
+                let made = to.make(|dir| reprisefs::apps::write_link(dir, &label, &text));
                 (format!("{label}.desktop"), made)
             }
         };
@@ -1168,7 +1168,7 @@ impl Explorer {
             if links.is_empty() {
                 return nothing(asks);
             }
-            let reply = self.drop_links(links, &dir, ctx);
+            let reply = self.drop_links(links, (&dir, target), ctx);
             return answered(reply, asks, DragAction::Copy);
         }
         let op = match action {
@@ -1232,7 +1232,7 @@ impl Explorer {
     ) -> Reply {
         let mut reply = Reply::redraw();
         if !links.is_empty() {
-            reply = self.drop_links(links, dir, ctx);
+            reply = self.drop_links(links, (dir, target.clone()), ctx);
         }
         if op == DropOp::Move && self.in_place(&paths, dir, ctx) {
             return reply;
@@ -1350,7 +1350,12 @@ impl Explorer {
         self.put_batch(paths, (dir, target), op, since, None, ctx)
     }
 
-    fn drop_links(&mut self, links: Vec<Uri>, dir: &Path, ctx: &mut Ctx) -> Reply {
+    fn drop_links(
+        &mut self,
+        links: Vec<Uri>,
+        (dir, target): (&Path, AtClick),
+        ctx: &mut Ctx,
+    ) -> Reply {
         if let Some(into) = self.zip_into(dir) {
             return self.put_links_in_zip(links, into, ctx);
         }
@@ -1362,7 +1367,7 @@ impl Explorer {
             if !gate.change(&at) {
                 return ((Vec::new(), Ok(())), Vec::new());
             }
-            let (files, result) = write_links(&links, &at);
+            let (files, result) = write_links(&links, &target);
             let made = files.iter().map(|(path, _)| path.clone()).collect();
             let news = files.into_iter().map(|(path, id)| Undoable::New(path, id)).collect();
             ((made, result), vec![news])

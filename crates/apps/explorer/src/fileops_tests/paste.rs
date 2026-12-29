@@ -254,7 +254,7 @@ fn a_link_put_in_the_place_of_the_folder_before_the_clipboards_data_comes_gets_n
             "on a slow drive" => {
                 let (answer, job) = Job::pair();
                 answer.send(ops::Target::of(&dest)).expect("the paste waits");
-                ex.paste = Some(PasteTo::Folder(dest.clone(), Some(Err(job))));
+                ex.paste = Some(PasteTo::Folder(dest.clone(), Some(clicked(Err(job), &dest))));
             }
             _ => drop(ex.run(Command::Paste, &mut ctx)),
         }
@@ -1461,7 +1461,9 @@ fn what_looks_at_files_that_answer_late_has_its_progress_window_up_from_the_look
             let binned = [home.path().join("Trash/files/b.txt")];
             match kind {
                 Kind::Erase => ex.confirm_delete(true, &mut ctx),
-                Kind::Restore => ex.put_paths(DropOp::Move, &binned, &dest, &mut ctx),
+                Kind::Restore => {
+                    ex.put_paths(DropOp::Move, &binned, &ops::Target::of(&dest), &mut ctx)
+                }
                 Kind::Properties => ex.properties(&mut ctx),
                 Kind::Compress => ex.put_in_zip(&from, (&zip, Path::new("")), None, &mut ctx),
                 _ => {

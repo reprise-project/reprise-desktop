@@ -748,7 +748,7 @@ impl Explorer {
                     let dir = target.shown.clone();
                     self.put_batch(
                         &landed,
-                        (&dir, Some(Ok(target))),
+                        (&dir, Some(crate::fileops::clicked(Ok(target), &dir))),
                         DropOp::Copy,
                         ex.since,
                         None,

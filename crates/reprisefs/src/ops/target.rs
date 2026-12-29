@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     /// Where its path led at the click.
-    real: PathBuf,
+    pub real: PathBuf,
     /// Its path, which names it in messages, records and logs.
     pub shown: PathBuf,
     /// Of the folders in it that items go into, those that were links at the click.
@@ -38,7 +38,12 @@ pub(crate) struct Made {
 
 impl Target {
     pub fn of(dir: &Path) -> Target {
-        Target { real: resolved(dir), shown: dir.to_path_buf(), links: BTreeMap::new() }
+        Target::led(dir.to_path_buf(), resolved(dir))
+    }
+
+    /// `shown`, which led to `real` at a click in another process.
+    pub fn led(shown: PathBuf, real: PathBuf) -> Target {
+        Target { real, shown, links: BTreeMap::new() }
     }
 
     /// Items go into its folders `names` too.
@@ -64,6 +69,17 @@ impl Target {
         #[cfg(test)]
         crate::testfs::dead::at("opened", &self.shown);
         Ok(Held { fd, real: self.real.clone(), shown: self.shown.clone() })
+    }
+
+    /// The file that `make` makes in the folder, given a path to that; the path back is the shown
+    /// one.
+    pub fn make<E: From<io::Error>>(
+        &self,
+        make: impl FnOnce(&Path) -> Result<PathBuf, E>,
+    ) -> Result<PathBuf, E> {
+        let dir = self.open()?;
+        let made = make(&dir.path())?;
+        Ok(self.shown.join(made.file_name().unwrap_or_default()))
     }
 
     /// [`Target::open`], or its folder `sub`, which is made when it is missing.

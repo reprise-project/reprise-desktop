@@ -256,7 +256,8 @@ fn a_put_move_of_a_bin_item_restores_it() {
     let numbered = bin.join("files/a.2.txt");
     assert!(numbered.exists(), "the second sits in the bin numbered");
 
-    ex.put_paths(DropOp::Move, &[bin.join("files/a.txt")], &bin.join("files"), &mut ctx);
+    let into = ops::Target::of(&bin.join("files"));
+    ex.put_paths(DropOp::Move, &[bin.join("files/a.txt")], &into, &mut ctx);
     ex.finish_puts(&mut ctx);
     let text = match ex.dialog() {
         Some(Dialog::Message { text, .. }) => text.to_string(),
@@ -266,7 +267,7 @@ fn a_put_move_of_a_bin_item_restores_it() {
     assert!(bin.join("info/a.txt.trashinfo").exists());
 
     let mut ex = crate::tests::test_explorer(Place::Folder(desk.clone()), &mut ctx);
-    ex.put_paths(DropOp::Move, std::slice::from_ref(&numbered), &desk, &mut ctx);
+    ex.put_paths(DropOp::Move, std::slice::from_ref(&numbered), &ops::Target::of(&desk), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(read(&desk.join("a.txt")), "new");
     assert!(!numbered.exists() && !desk.join("a.2.txt").exists());
