@@ -24,6 +24,7 @@ const COMMANDS: [Command; 3] = [
             None,
             Some((title::EDIT, row::COPY)),
             Some((title::EDIT, row::DELETE)),
+            Some((title::FILE, row::PROPERTIES)),
             None,
             Some((title::LAYOUT, row::MENU_BAR)),
             None,
