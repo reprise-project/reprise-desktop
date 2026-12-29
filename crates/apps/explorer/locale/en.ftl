@@ -443,6 +443,11 @@ fileops-undo-copies = { $count ->
     [one] Undo removes only the copy in '{ $folder }'. { $question }
    *[other] Undo removes only the copies. { $question }
 }
+# Undo of a copy or an extraction over $count files that were there, before the same question.
+fileops-undo-replaced = { $count ->
+    [one] Undo puts back the file that was replaced. { $question }
+   *[other] Undo puts back the { $count } files that were replaced. { $question }
+}
 undo-failed-title = Error Undoing File Operation
 redo-failed-title = Error Redoing File Operation
 # $e is the reason, a sentence without its full stop.

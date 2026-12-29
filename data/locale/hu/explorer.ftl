@@ -437,6 +437,11 @@ fileops-undo-copies = { $count ->
     [one] A visszavonás csak azt a másolatot távolítja el, amely ebben a mappában van: „{ $folder }”. { $question }
    *[other] A visszavonás csak a másolatokat távolítja el. { $question }
 }
+# Undo of a copy or an extraction over $count files that were there, before the same question.
+fileops-undo-replaced = { $count ->
+    [one] A visszavonás a lecserélt fájlt visszateszi a helyére. { $question }
+   *[other] A visszavonás { $count } lecserélt fájlt visszatesz a helyére. { $question }
+}
 undo-failed-title = Hiba a fájlművelet visszavonásakor
 redo-failed-title = Hiba a fájlművelet megismétlésekor
 # $e is the reason, a sentence without its full stop.
