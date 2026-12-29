@@ -75,14 +75,12 @@ encoding-label = &Encoding:
 encoding-auto = Auto-Detect
 # The heading over the encodings the status bar's encoding opens: a pick reads the file again.
 read-again-heading = Read the file again as
-# An encoding's name in the Encoding rows, the status bar and sentences; $encoding is utf-8,
-# utf-8-bom, utf-16-le, utf-16-be, utf-16 (either byte order), cp1252, cp1250 or iso-8859-2.
+# An encoding's name in the Encoding rows and the status bar.
 encoding-name =
     { $encoding ->
         [utf-8-bom] UTF-8 with BOM
         [utf-16-le] UTF-16 LE
         [utf-16-be] UTF-16 BE
-        [utf-16] UTF-16
         [cp1252] Western (CP1252)
         [cp1250] Central European (CP1250)
         [iso-8859-2] Central European (ISO 8859-2)
@@ -117,10 +115,17 @@ saveas-recovery-file =
     { $path } holds this unsaved text until it is saved to another file.
     Choose another name.
 undecodable =
-    { $path } is not a { $encoding } text file.
+    { $path } is not a { $encoding ->
+        [utf-16] UTF-16
+       *[utf-8] UTF-8
+    } text file.
     Do you want to open a copy with the unreadable characters replaced?
 cannot-hold =
-    { $name } has characters that { $encoding } cannot hold.
+    { $name } has characters that { $encoding ->
+        [cp1250] Central European (CP1250)
+        [iso-8859-2] Central European (ISO 8859-2)
+       *[cp1252] Western (CP1252)
+    } cannot hold.
     Do you want to save it as UTF-8 instead?
 not-saved = { $name } was not saved.
 # After a change of the font, a view or the page setup. $file is the settings file's path, $why one of
@@ -139,7 +144,10 @@ recovered-gone = The unsaved text of { $name } is no longer kept: another Notepa
 # A path given to open as recovered text that is not one of Notepad's recovery files.
 recovered-refused = Notepad recovers only the text it kept itself, and { $path } is not such a file.
 recovered-undecodable =
-    The unsaved text of { $name } is not { $encoding } text.
+    The unsaved text of { $name } is not { $encoding ->
+        [utf-16] UTF-16
+       *[utf-8] UTF-8
+    } text.
     Do you want to open a copy with the unreadable characters replaced?
 recovered-unread =
     Notepad cannot read the unsaved text of { $name }: { $error }

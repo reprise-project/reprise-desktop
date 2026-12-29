@@ -304,7 +304,7 @@ impl Notepad {
 
     pub(crate) fn unheld_box(&self, path: &Path, format: Format) -> MsgBox {
         let name = names::of(path);
-        let encoding = encoding_name(format.encoding);
+        let encoding = encoding_id(format.encoding);
         self.warn_box(tr!("cannot-hold", name = name, encoding = encoding)).yes_no(0)
     }
 
@@ -353,7 +353,7 @@ impl Notepad {
             let text = tr!(
                 "undecodable",
                 path = reprisefs::netshare::shown_path(path),
-                encoding = encoding_name(bad.encoding)
+                encoding = encoding_id(bad.encoding)
             );
             let lossy = PendingAction::Lossy(bad.lossy.clone(), None, beside);
             self.ask(self.lossy_box(text), Ask::Lossy(lossy, no));
@@ -699,7 +699,7 @@ impl Notepad {
         let name = unread_name(claim.path());
         if let Some(bad) = e.get_ref().and_then(|e| e.downcast_ref::<Undecodable>()) {
             let text =
-                tr!("recovered-undecodable", name = name, encoding = encoding_name(bad.encoding));
+                tr!("recovered-undecodable", name = name, encoding = encoding_id(bad.encoding));
             let lossy = PendingAction::Lossy(bad.lossy.clone(), Some(claim), None);
             let (b, k) = (self.lossy_box(text), Ask::Lossy(lossy, None));
             match at_once {
