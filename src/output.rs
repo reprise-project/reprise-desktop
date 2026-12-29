@@ -292,6 +292,21 @@ pub fn place(outputs: &[Slot]) -> Vec<(i32, i32)> {
         .collect()
 }
 
+/// Moves outputs that touch no other up to the rest: the pointer crosses no gap. Outputs that show
+/// one part of the desktop twice stay.
+fn close_gaps(outputs: &[Slot], places: &mut [(i32, i32)]) {
+    let mut tiles: Vec<arrange::Tile> = (outputs.iter().zip(places.iter()))
+        .map(|(&(_, size), &pos)| arrange::Tile { number: 0, name: String::new(), pos, size })
+        .collect();
+    if arrange::overlapping(&tiles) || arrange::whole(&tiles) {
+        return;
+    }
+    arrange::settle(&mut tiles, 0);
+    for (at, tile) in places.iter_mut().zip(tiles) {
+        *at = tile.pos;
+    }
+}
+
 /// The asked positions shifted as a block, its top-left corner at `origin`.
 pub fn place_block(origin: (i32, i32), asked: &[(i32, i32)]) -> Vec<(i32, i32)> {
     let left = asked.iter().map(|p| p.0).min().unwrap_or(0);
@@ -454,17 +469,38 @@ impl State {
             return Some(m.position);
         }
         let name = output.name();
-        let others: Vec<_> = (self.scene.outputs().iter())
-            .filter(|o| *o != output && !crate::backend::is_virtual(o))
-            .map(placed_rect)
-            .collect();
-        let configured = match saved {
-            Some(_) => None,
-            None => entry_of(&self.config.outputs, output).and_then(|o| o.position),
-        };
         // One that was not lit yet has no size.
         let size = reprisescene::output_rect(output).size;
-        let size = (size.w.max(1), size.h.max(1)).into();
+        let size: Size<i32, Logical> = (size.w.max(1), size.h.max(1)).into();
+        let shown = || {
+            (self.scene.outputs().iter())
+                .filter(|o| *o != output && !crate::backend::is_virtual(o))
+                .map(|o| (o, spot(o).placement.get()))
+        };
+        // Not where `close_gaps` shows them: they go back once the gap is filled.
+        let others: Vec<_> = shown()
+            .map(|(o, at)| {
+                at.map_or_else(|| placed_rect(o), |at| Rectangle::new(at, placed_rect(o).size))
+            })
+            .collect();
+        // Settings writes places of several arrangements, so two may lie over each other. Two that
+        // the file puts at one corner show the same on purpose.
+        let set = |o: &Output| entry_of(&self.config.outputs, o).and_then(|o| o.position);
+        let clashes = |at: &(i32, i32)| {
+            let there = Rectangle::new(Point::from(*at), size);
+            shown()
+                .filter(|(o, _)| set(o) != Some(*at))
+                // One pixel is no clash: a size at a fractional scale is rounded, up or down.
+                .filter_map(|(o, p)| {
+                    let inside = placed_rect(o).size - Size::from((2, 2));
+                    Some(Rectangle::new(p? + Point::from((1, 1)), inside))
+                })
+                .any(|o| o.overlaps(there))
+        };
+        let configured = match saved {
+            Some(_) => None,
+            None => set(output).filter(|at| !clashes(at)),
+        };
         self.output_places.back(&name, size, configured, &others).or_else(|| {
             let at = saved?.position;
             let there = Rectangle::new(at.into(), size);
@@ -563,6 +599,7 @@ impl State {
         // Before `asked_on`, which has the layout say that the monitor is on.
         let at = req.position.or_else(|| self.back_place(output));
         set_placement(output, at.map(Point::from));
+        self.saved_layouts.loose &= req.position.is_none();
         self.saved_layouts.asked_on(&name);
         if driven {
             if let Some(i) = req.mode {
@@ -746,6 +783,7 @@ impl State {
                 self.sync_vrr();
             }
             if change.position {
+                self.saved_layouts.loose = false;
                 set_placement(&output, entry.position.map(Point::from));
                 geometry_changed = true;
             }
@@ -923,7 +961,10 @@ impl State {
                 (spot(o).placement.get().map(|p| (p.x, p.y)), (size.w, size.h))
             })
             .collect();
-        let places = place(&asked);
+        let mut places = place(&asked);
+        if self.saved_layouts.loose {
+            close_gaps(&asked, &mut places);
+        }
         // X11 has no coordinate below 0: its programs' windows get no pointer there.
         let by = places.iter().fold((0, 0), |by: (i32, i32), at| {
             (by.0.max(at.0.saturating_neg()), by.1.max(at.1.saturating_neg()))
