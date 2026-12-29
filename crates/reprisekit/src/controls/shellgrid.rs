@@ -409,12 +409,17 @@ pub(crate) fn draw_grid(
     let Paint { cs, s, .. } = *p;
     let u = lay.controls.text;
     let body = lay.body.scaled(s);
-    let mut bc = c.scratch(body.width.max(0) as u32, body.height.max(0) as u32);
-    bc.clip_as_part(c, body);
-    let all = Rect::new(0, 0, body.width, body.height);
-    bc.fill_rect(all, cs.window);
+    let seen = c.area().intersect(&body);
+    // A dotted mark inks every other px by position, so the canvas starts whole pairs into the body.
+    let pairs = |v: i32| v / (2 * s) * 2 * s;
+    let (x, y) = (body.x + pairs(seen.x - body.x), body.y + pairs(seen.y - body.y));
+    let part = Rect::new(x, y, (seen.right() - x).max(0), (seen.bottom() - y).max(0));
+    let mut bc = c.scratch(part.width as u32, part.height as u32);
+    bc.clip_as_part(c, part);
     // Device px moved into the scratch canvas' own space; `off` scales a logical rect first.
-    let moved = |r: Rect| Rect::new(r.x - body.x, r.y - body.y, r.width, r.height);
+    let moved = |r: Rect| Rect::new(r.x - part.x, r.y - part.y, r.width, r.height);
+    let all = moved(body);
+    bc.fill_rect(all, cs.window);
     let off = |r: Rect| moved(r.scaled(s));
     for (h, g) in lay.headers.iter().zip(&sv.groups) {
         let r = off(*h);
@@ -519,7 +524,7 @@ pub(crate) fn draw_grid(
                 );
                 if editing {
                     let room = label_room(Mode::Tiles, at.width, u);
-                    draw_wrapped_rename(&mut bc, text, &theme, sv, i, label, room, cell);
+                    draw_wrapped_rename(&mut bc, text, &theme, sv, i, label, room, (cell, all));
                 }
             }
             _ => {
@@ -538,7 +543,7 @@ pub(crate) fn draw_grid(
                 );
                 if editing {
                     let room = label_room(sv.mode, at.width, u);
-                    draw_wrapped_rename(&mut bc, text, &theme, sv, i, label, room, cell);
+                    draw_wrapped_rename(&mut bc, text, &theme, sv, i, label, room, (cell, all));
                 }
             }
         }
@@ -549,7 +554,7 @@ pub(crate) fn draw_grid(
             crate::look::widgets::draw_marquee(&mut bc, p, m, cs.window_text);
         }
     }
-    c.blit_canvas(body.x, body.y, &bc);
+    c.blit_canvas(part.x, part.y, &bc);
 }
 
 /// An Icons view's `cell` (logical) at text size `u` as [`iconview`] draws it.

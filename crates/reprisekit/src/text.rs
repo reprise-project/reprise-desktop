@@ -691,7 +691,9 @@ pub struct CaretBar {
     x: i32,
     s: i32,
     want: i32,
-    /// Every place it may take in device pixels, as it was before the text.
+    /// Every place it may take in device pixels, also past the canvas.
+    places: Rect,
+    /// `places` on the canvas, and in `ground` as it was before the text.
     area: Rect,
     ground: Vec<u32>,
     /// Device pixels.
@@ -719,11 +721,11 @@ impl CaretBar {
         };
         let (lo, hi) = (lo.max(s * clip.x), hi.min(s * clip.right() - w));
         let (dw, dh) = c.device_size();
-        let area = Rect::new(lo, b.y, (hi + w - lo).max(0), b.height)
-            .intersect(&Rect::new(0, 0, dw as i32, dh as i32));
+        let places = Rect::new(lo, b.y, (hi + w - lo).max(0), b.height);
+        let area = places.intersect(&Rect::new(0, 0, dw as i32, dh as i32));
         let ground = rows(area).map(|(x, y)| pixel(c, x, y)).collect();
         let hl = hl.unwrap_or_default().scaled(s);
-        CaretBar { bar, x, s, want, area, ground, hl }
+        CaretBar { bar, x, s, want, places, area, ground, hl }
     }
 
     /// Whether the text drew this pixel since [`CaretBar::ground`].
@@ -775,7 +777,7 @@ impl CaretBar {
     pub fn reach(&self) -> Rect {
         let s = self.s;
         let b = Rect { x: self.x, ..self.bar.scaled(s) };
-        let dev = self.area.join(&b);
+        let dev = self.places.join(&b);
         let (x0, x1) = (dev.x.div_euclid(s), (dev.right() + s - 1).div_euclid(s));
         Rect::new(x0, self.bar.y, x1 - x0, self.bar.height)
     }
