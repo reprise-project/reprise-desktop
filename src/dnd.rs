@@ -1443,7 +1443,7 @@ impl State {
         self.own_drag_ended(dropped, own_drop);
         self.drop_drag_ended(&d.source, own_drop);
         if let Some(source) = d.source.data_source() {
-            self.carry_end(source);
+            self.carry_end(source, dropped.then_some(d.at));
         }
         if let Some(t) = d.timer {
             self.handle.remove(t);
