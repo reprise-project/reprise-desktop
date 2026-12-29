@@ -4,6 +4,7 @@ use super::copy::Ident;
 use super::unfit::fuse_block;
 #[cfg(test)]
 use crate::flock::tests::{Share, remembered, remembered_as};
+use crate::replace::Seen;
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::{File, Metadata};
 use std::io;
@@ -222,8 +223,31 @@ fn rename_over_own(
     if !done.as_ref().is_err_and(refused) || !empty().is_ok_and(|now| now == Some(own)) {
         return done;
     }
-    super::unlink_at(dir, to, 0)?;
+    if let Err(e) = super::unlink_at(dir, to, 0) {
+        let left = super::stat_now(&path).ok().filter(|now| (now.len(), now.ino()) == (0, own));
+        let left = left.zip(hold(dir).ok());
+        OWN_LEFT.set(left.map(|(now, dir)| (dir, to.to_owned(), Seen::of_meta(&now))));
+        return Err(e);
+    }
     rename(free)
+}
+
+thread_local! {
+    /// The empty file that [`rename_over_own`] could not remove again: its folder, name and look.
+    static OWN_LEFT: std::cell::Cell<Option<(OwnedFd, CString, Seen)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Removes the empty file that a refused rename left on this thread, while nobody changed it: a
+/// Retry would take the name for another's.
+pub(crate) fn remove_own_left() {
+    let Some((dir, name, left)) = OWN_LEFT.take() else { return };
+    let now = super::stat_now(&path_in(dir.as_fd(), &name)).map(|now| Seen::of_meta(&now));
+    if now.is_ok_and(|now| left.renamed(now).is_some())
+        && super::unlink_at(dir.as_fd(), &name, 0).is_err()
+    {
+        OWN_LEFT.set(Some((dir, name, left)));
+    }
 }
 
 /// Whether a rename over a file failed with `e` as the drive replaces none.

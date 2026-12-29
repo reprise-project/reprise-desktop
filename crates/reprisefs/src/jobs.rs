@@ -2093,6 +2093,46 @@ mod tests {
     }
 
     #[test]
+    fn a_retry_on_a_share_removes_only_the_empty_file_that_its_refused_rename_left() {
+        use crate::testfs::dead;
+        for theirs in [None, Some("theirs"), Some("")] {
+            let t = tempfile::tempdir().unwrap();
+            let (src, dest) = (t.file("s9.bin", "new"), t.folder("dest"));
+            crate::flock::tests::on_share(&dest, crate::flock::tests::Share::Numbered);
+            let to = dest.join("s9.bin");
+            let mode = |mode| {
+                std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(mode)).unwrap();
+            };
+            let (wake, woke) = waker();
+            dead::hold("name held", &to);
+            let items = vec![item(src, DropOp::Copy)];
+            let job = PutJob::start_asking(items, dest.clone(), ACTION_DEADLINE, wake);
+            dead::reached_soon("name held", &to);
+            mode(0o555);
+            dead::let_go("name held", &to);
+            let got = run_deciding(job, woke, |job| {
+                assert_eq!(std::fs::read(&to).unwrap(), b"");
+                mode(0o755);
+                if let Some(text) = theirs {
+                    // An empty one is another file, on ext4 with the number of ours.
+                    if text.is_empty() {
+                        std::fs::remove_file(&to).unwrap();
+                    }
+                    std::fs::write(&to, text).unwrap();
+                }
+                job.meter().decide(Decision::Retry);
+            });
+            let read = |name| std::fs::read_to_string(dest.join(name)).ok();
+            let now = [read("s9.bin"), read("s9 (2).bin")];
+            let want = match theirs {
+                None => [Some("new"), None],
+                Some(_) => [theirs, Some("new")],
+            };
+            assert_eq!(now.each_ref().map(Option::as_deref), want, "{theirs:?}: {got:?}");
+        }
+    }
+
+    #[test]
     fn a_large_copy_hears_of_what_a_drive_hides_before_its_end() {
         let t = tempfile::tempdir().unwrap();
         let src = t.file("big.bin", vec![1; 5 << 20]);
