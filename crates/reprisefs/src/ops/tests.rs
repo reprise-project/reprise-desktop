@@ -4484,15 +4484,21 @@ fn a_rename_on_an_smb_share_replaces_no_file_though_the_share_would() {
     let refused = rename_free_by(asked, (here.as_fd(), &name), (there.as_fd(), &name), false);
     assert_eq!(refused.unwrap_err().raw_os_error(), Some(libc::EXDEV));
 
+    // A server that refuses the rename leaves no empty file under the name.
+    let dir = fs::File::open(t.path()).unwrap();
+    let to = c_name(OsStr::new("to")).unwrap();
+    let refuses = |_| Err(io::Error::from_raw_os_error(libc::EBUSY));
+    let refused = rename_free_by(refuses, (dir.as_fd(), &to), (dir.as_fd(), &name), false);
+    assert_eq!(refused.unwrap_err().raw_os_error(), Some(libc::EBUSY));
+    assert_eq!(names_in(t.path()), ["to"]);
+
     // No file can take the name first, so the share looks at least.
     fs::set_permissions(t.path(), fs::Permissions::from_mode(0o500)).unwrap();
-    let dir = fs::File::open(t.path()).unwrap();
     let flags = std::cell::Cell::new(0);
     let asked = |with| {
         flags.set(with);
         Err(io::Error::from_raw_os_error(libc::EACCES))
     };
-    let to = c_name(OsStr::new("to")).unwrap();
     rename_free_by(asked, (dir.as_fd(), &to), (dir.as_fd(), &name), false).unwrap_err();
     fs::set_permissions(t.path(), fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(flags.get(), libc::RENAME_NOREPLACE);
