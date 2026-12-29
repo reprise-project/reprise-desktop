@@ -3418,6 +3418,10 @@ fn dragged(of: (&str, Option<Tool>), d: f64, zoom: Zoom, ctx: &mut Ctx) -> (Pain
     if name == "airbrush" {
         evs.push(Event::Tick);
     }
+    if name == "hover" && l.ribbon.is_none() {
+        let (x, y) = tool_point(&p, ctx, Tool::Brush);
+        evs.splice(1..1, [motion(x, y), Event::Pointer(PointerInput::Leave)]);
+    }
     (p, evs)
 }
 
@@ -5005,6 +5009,42 @@ fn the_ribbon_picks_tools_colours_and_the_size() {
     click(&mut p, &mut ctx, centre(r), BTN_RIGHT);
     assert_eq!(p.doc.secondary, 0xFFFF_0000, "a right click sets the second colour");
     assert_eq!(p.doc.primary, 0xFF00_00FF);
+}
+
+#[test]
+fn the_ribbons_cut_copy_and_paste_act_on_the_text_of_the_text_box() {
+    reprisekit::pins::fonts();
+    let mut ctx = glass_ctx((1200, 600));
+    let mut p = typing(&mut ctx, view::ACTUAL);
+    let live = |p: &Paint| {
+        [menu::row::CUT, menu::row::COPY].map(|r| {
+            matches!(p.bar.menus[menu::title::EDIT][r], MenuItem::Entry { enabled: true, .. })
+        })
+    };
+    assert_eq!(live(&p), [false, false]);
+    for (label, left) in [(tr!("menu-copy"), "Hi"), (tr!("menu-cut"), "")] {
+        p.event(MAIN, ctrl(0x61, false), &mut ctx);
+        assert_eq!(live(&p), [true, true], "{label}");
+        let label = label.replace('&', "");
+        let t = command_target(&mut p, &mut ctx, &label, Piece::Main);
+        let (x, y) = centre(p.ribbon.target_rect(&ribbon_layout(&p, &ctx), t).unwrap());
+        let replies =
+            [press(x, y, BTN_LEFT), release(x, y, BTN_LEFT)].map(|ev| p.event(MAIN, ev, &mut ctx));
+        let copied: Vec<String> = replies.into_iter().filter_map(|r| r.copy).collect();
+        assert_eq!((copied, p.text.edit.text()), (vec!["Hi".to_string()], left.to_string()));
+        assert!(p.doc.text_box.is_some());
+    }
+    assert_eq!(live(&p), [false, false]);
+
+    repriseapp::fake_clipboard(|c| (c.text, c.image) = (true, true));
+    let paste = tr!("menu-paste").replace('&', "");
+    let t = command_target(&mut p, &mut ctx, &paste, Piece::Main);
+    let (x, y) = centre(p.ribbon.target_rect(&ribbon_layout(&p, &ctx), t).unwrap());
+    p.event(MAIN, motion(x, y), &mut ctx);
+    p.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
+    let reply = p.event(MAIN, release(x, y, BTN_LEFT), &mut ctx);
+    repriseapp::fake_clipboard(|c| (c.text, c.image) = (false, false));
+    assert!(reply.paste && !reply.paste_image && p.doc.text_box.is_some());
 }
 
 #[test]
