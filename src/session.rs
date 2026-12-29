@@ -142,6 +142,10 @@ pub struct SavedWindow {
     /// Its task button's rank in the row among the saved windows, from 0.
     #[serde(default)]
     pub task: usize,
+    /// Its place in the stack among the saved windows, 0 the lowest. A minimized one lies under
+    /// all that showed, a hidden tab where its group's shown one does.
+    #[serde(default)]
+    pub stack: usize,
     /// It was the active window.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub active: bool,
@@ -462,6 +466,8 @@ struct Holder {
     guessed: Option<Instant>,
     /// Where it stood once it mapped or a title moved it: elsewhere, the user moved it.
     put: Option<Standing>,
+    /// The user used it since: it no longer lies where the restore put it.
+    used: bool,
 }
 
 impl Awaited {
@@ -756,7 +762,7 @@ impl Pending {
             }
         }
         let (i, sure) = taken?;
-        let holder = Holder { id, guessed: (!sure).then_some(now), put: None };
+        let holder = Holder { id, guessed: (!sure).then_some(now), put: None, used: false };
         if let Some(out) = self.windows[i].holder.replace(holder) {
             self.moved.push((out.id, self.windows[i].saved.place));
             if let Some((j, _)) = self.taken(app_id, &Shown::default(), now) {
@@ -793,6 +799,19 @@ impl Pending {
         for (_, h) in self.holders().filter(|(_, h)| h.id == w) {
             h.put = Some(at);
         }
+    }
+
+    /// The user uses `w`.
+    pub fn used(&mut self, w: WindowId) {
+        for (_, h) in self.holders().filter(|(_, h)| h.id == w) {
+            h.used = true;
+        }
+    }
+
+    /// [`SavedWindow::stack`] of `w` until the user uses it.
+    pub fn stack_of(&self, w: WindowId) -> Option<usize> {
+        let a = &self.windows[self.held(w)?];
+        a.holder.as_ref().is_some_and(|h| !h.used).then_some(a.saved.stack)
     }
 
     /// `w` stays with the saved window it took, but for a tab, whose group the user moves.
@@ -1024,8 +1043,8 @@ pub struct Session {
     skipped: Option<Lists>,
     /// The window back from the last session that was active at its end.
     pub active: Option<crate::window::WindowId>,
-    /// The user's turn count as the restore began: until it moves, the window active at the
-    /// last session's end takes the keyboard as it maps.
+    /// The user's turn count as the restore began: until it moves, the restored window that lay
+    /// over the others takes the keyboard as it maps.
     pub restore_turns: u64,
     /// The save `settle` armed.
     pub save_timer: Option<RegistrationToken>,
@@ -1130,7 +1149,12 @@ pub fn save(state: &mut State) {
         let mut row: Vec<&crate::window::Window> =
             state.windows.iter().filter(|w| saving(w)).collect();
         row.sort_by_key(|w| row_key(state, w));
-        let task = |w: &crate::window::Window| row.iter().position(|x| x.id == w.id).unwrap_or(0);
+        let mut pile: Vec<&crate::window::Window> =
+            crate::window::stacked(&state.scene, &state.windows).filter(|w| saving(w)).collect();
+        pile.sort_by_key(|w| !w.minimized);
+        let rank = |all: &[&crate::window::Window], w: WindowId| {
+            all.iter().position(|x| x.id == w).unwrap_or(0)
+        };
         let active = state.focused.map(|f| state.home(f));
         let restoring = &state.session.restoring;
         let out: Vec<(String, SavedWindow)> = (restoring.out(Instant::now()))
@@ -1175,7 +1199,8 @@ pub fn save(state: &mut State) {
                 desktop: w.desktop,
                 frame: state.frame_of(w.id),
                 place: place(w.id),
-                task: task(w),
+                task: rank(&row, w.id),
+                stack: rank(&pile, state.tabs.groups.shown_of(w.id)),
                 active: active == Some(w.id),
             };
             (w.app(), saved)
@@ -1558,11 +1583,11 @@ pub(crate) fn took_back(state: &mut State, w: crate::window::WindowId, b: Back) 
 /// How a window of the last session weighs the keyboard as it maps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RestoredFocus {
-    /// It was active at the end and the user has not turned since the restore began: it takes
-    /// the keyboard.
-    Active,
-    /// The window active at the end, or one of its dialogs, holds the keyboard: it maps behind,
-    /// unflagged, unless the user started or activated it.
+    /// The user has not turned since the restore began, and it was active at the end or lay over
+    /// the restored window with the keyboard: it takes the keyboard.
+    Front,
+    /// The window active at the end, or one of its dialogs, holds the keyboard, or a restored one
+    /// in sight lay over it: it maps behind, unflagged, unless the user started or activated it.
     Behind,
 }
 
@@ -1583,6 +1608,57 @@ impl State {
     pub(crate) fn restored_stands(&mut self, w: WindowId) {
         if let Some(at) = self.standing(w) {
             self.session.restoring.put(w, at);
+        }
+    }
+
+    /// The keyboard goes to `to` or leaves its window: once the user has turned since the restore
+    /// began, both are in use, and no window that comes back later goes over them.
+    pub(crate) fn restored_used(&mut self, to: Option<WindowId>) {
+        if restore_unturned(self) {
+            return;
+        }
+        for w in [self.focused, to].into_iter().flatten() {
+            let home = self.home(w);
+            self.session.restoring.used(home);
+        }
+    }
+
+    /// Puts restored `w` right over the highest window it lay over that is not `used` since, else
+    /// under all, also in `focus_order`. Only a sticky note goes over the window with the keyboard.
+    pub(crate) fn stack_restored(&mut self, w: WindowId) {
+        let unturned = restore_unturned(self);
+        let restoring = &self.session.restoring;
+        let front = self.keyed_window().map(|f| self.home(f));
+        let Some((rank, tree)) = restoring.stack_of(w).zip(self.win(w).map(|x| x.tree)) else {
+            return;
+        };
+        let layer = self.scene.parent(tree);
+        let pile = || {
+            crate::window::stacked(&self.scene, &self.windows)
+                .filter(|x| x.id != w && self.scene.parent(x.tree) == layer)
+        };
+        if front == Some(w) {
+            let notes: Vec<WindowId> = pile()
+                .filter(|x| unturned && x.is_note() && restoring.stack_of(x.id) > Some(rank))
+                .map(|x| x.id)
+                .collect();
+            notes.into_iter().for_each(|n| self.raise_over_focus(n));
+            return;
+        }
+        let under = |x: WindowId| restoring.stack_of(x).is_some_and(|r| r <= rank);
+        let over_front = unturned && self.win(w).is_some_and(crate::window::Window::is_note);
+        let floor =
+            pile().rfind(|x| under(x.id) && (over_front || front != Some(x.id))).map(|x| x.tree);
+        let order: Vec<WindowId> = self.focus_order.iter().copied().filter(|&x| x != w).collect();
+        let next = (order.iter()).rposition(|&x| front != Some(x) && under(x)).map_or(0, |i| i + 1);
+        match floor {
+            Some(floor) => self.scene.place_above(tree, floor),
+            None => self.scene.lower_to_bottom(tree),
+        }
+        self.queue_focus(w, order.get(next).copied());
+        // The windows used since come after it in `focus_order`; it is no newcomer to the others.
+        if let Some(x) = self.win_mut(w) {
+            x.behind = false;
         }
     }
 
@@ -1640,6 +1716,7 @@ impl State {
             self.restored_stands(w);
             if let Some(b) = self.session.restoring.back(w) {
                 took_back(self, w, b);
+                self.stack_restored(w);
             }
         }
     }
@@ -1657,6 +1734,11 @@ impl State {
     }
 }
 
+/// Whether the user has not turned since the restore began.
+fn restore_unturned(state: &State) -> bool {
+    state.turns.count() == state.session.restore_turns
+}
+
 /// How window `w`, taking back `b` as it maps, weighs the keyboard; None as any window.
 pub(crate) fn restored_focus(
     state: &State,
@@ -1668,11 +1750,19 @@ pub(crate) fn restored_focus(
         if state.dialogs.active {
             return Some(RestoredFocus::Behind);
         }
-        return (state.turns.count() == state.session.restore_turns)
-            .then_some(RestoredFocus::Active);
+        return restore_unturned(state).then_some(RestoredFocus::Front);
     }
-    let active = state.session.active.filter(|&a| a != w)?;
-    (state.focused.map(|f| state.home(f)) == Some(active)).then_some(RestoredFocus::Behind)
+    let front = state.focused.map(|f| state.home(f));
+    let lay = |x: WindowId| state.session.restoring.stack_of(x);
+    // A sticky note takes no keyboard by itself, so it keeps none from the window under it.
+    let over =
+        |x: &crate::window::Window| !x.is_note() && state.shown_here(x.id) && lay(x.id) > lay(w);
+    if front.is_some() && front == state.session.active || state.windows.iter().any(over) {
+        return Some(RestoredFocus::Behind);
+    }
+    let note = state.win(w).is_some_and(crate::window::Window::is_note);
+    let under = front.and_then(lay).is_some_and(|f| Some(f) < lay(w));
+    (!note && under && restore_unturned(state)).then_some(RestoredFocus::Front)
 }
 
 /// What the task row orders `w`'s button by, as `taskbar::merge_row` does.

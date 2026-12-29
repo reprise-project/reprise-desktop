@@ -3,6 +3,7 @@ use crate::harness::keys::*;
 use crate::keys;
 use crate::popups::Popup;
 use crate::startmenu::KeyStops;
+use crate::window::tests::stacking;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::icontheme::{IconCache, IconTheme};
 
@@ -167,14 +168,6 @@ fn two_outputs() -> (crate::harness::Harness, crate::harness::TestClient) {
 fn keyboard(h: &crate::harness::Harness) -> Option<WindowId> {
     let held = h.state.keyboard().current_focus();
     (h.state.windows.iter()).find(|w| held.as_ref() == Some(w.wl_surface())).map(|w| w.id)
-}
-
-/// Bottom to top: the normal layer, then the on-top one.
-fn stacking(h: &crate::harness::Harness) -> Vec<WindowId> {
-    let layers = [h.state.layers.windows, h.state.layers.on_top];
-    let trees = layers.map(|l| h.state.scene.children(l)).concat();
-    let window = |t| h.state.windows.iter().find(|w| w.tree.node() == t);
-    trees.iter().filter_map(|&t| window(t).map(|w| w.id)).collect()
 }
 
 fn minimized(h: &crate::harness::Harness, w: WindowId) -> bool {

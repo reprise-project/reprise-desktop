@@ -696,6 +696,7 @@ mod tests {
                     frame: Some(frame.clone()),
                     place: crate::session::Place::Zone(0, 2),
                     task: 1,
+                    stack: 1,
                     active: true,
                 },
                 crate::session::SavedWindow {

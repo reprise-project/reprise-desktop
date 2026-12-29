@@ -37,7 +37,7 @@ use smithay::{
     xwayland::{X11Surface, xwm::WmWindowType},
 };
 
-use crate::compositor::State;
+use crate::compositor::{DeskScene, State};
 use crate::glass::Backdrop;
 use crate::raster::{Canvas, Rect};
 use crate::theme::Metrics;
@@ -994,6 +994,17 @@ impl Window {
     pub fn normal_chrome(&self) -> Chrome {
         Chrome { decorated: self.framed_normally(), ..self.chrome() }
     }
+}
+
+/// The windows on every desktop, hidden ones too, from the lowest to the highest.
+pub(crate) fn stacked<'a>(
+    scene: &'a DeskScene,
+    windows: &'a [Window],
+) -> impl DoubleEndedIterator<Item = &'a Window> {
+    (scene.children(scene.root()).iter())
+        .filter_map(|&layer| scene.as_tree(layer))
+        .flat_map(|layer| scene.children(layer))
+        .filter_map(|&tree| windows.iter().find(|w| w.tree.node() == tree))
 }
 
 /// How far a frame of ours can be gripped, and a snapped window without one.
