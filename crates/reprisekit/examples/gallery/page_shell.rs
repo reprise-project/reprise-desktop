@@ -139,7 +139,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             rows: vec![launcher::Row {
                 name: "notes.txt".to_string(),
                 detail: "~/Documents".to_string(),
-                icon: None,
+                ..Default::default()
             }],
         }]);
         let panel = launcher::draw(theme, text, &l, None, true, None);

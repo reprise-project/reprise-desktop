@@ -221,6 +221,10 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
         (1, vec![ResultKind::Found(1)]),
         "an empty section shows no group and keeps the next one's number"
     );
+    let note = [Found::Note("Install fd".into())];
+    let (groups, _) =
+        result_groups(None, &[], &[], false, [("Files", &note[..])].into_iter(), &dirs);
+    assert_eq!(groups[0].title, "Files", "a message is no hit");
     let (groups, kinds) = result_groups(
         None,
         &[],

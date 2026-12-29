@@ -26,8 +26,9 @@ use crate::output::upload_scaled;
 use crate::raster::Rect;
 use crate::search::providers::Open;
 use crate::search::{
-    FileSearch, Picked, SearchOwner, Setting, WindowName, calc_icon, calc_row, file_row_icon,
-    found_settings, name_tier, only_loose, rank_apps, rank_windows, settings_first, windows_first,
+    FileSearch, Found, Picked, SearchOwner, Setting, WindowName, calc_icon, calc_row,
+    file_row_icon, found_settings, name_tier, only_loose, rank_apps, rank_windows, settings_first,
+    windows_first,
 };
 use crate::window::WindowId;
 
@@ -474,7 +475,12 @@ impl State {
             return;
         };
         let dirs = self.recent.user_dirs();
-        let row = |f| Row { name: v.search.name(f), detail: f.detail(dirs), icon: None };
+        let row = |f: &Found| Row {
+            name: v.search.name(f),
+            detail: f.detail(dirs),
+            icon: None,
+            note: matches!(f, Found::Note(_)),
+        };
         let found = (v.search.sections())
             .map(|(source, rows)| Section {
                 heading: source.heading().to_string(),
@@ -746,6 +752,23 @@ mod tests {
     }
 
     #[test]
+    fn a_message_among_the_found_rows_is_a_note() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.config.launcher_files = false;
+        h.state.toggle_launcher();
+        typed(&mut h, "zqx");
+        let v = h.state.launcher.as_mut().unwrap();
+        v.search.set(0, vec![Found::Note("Install fd".into())]);
+        h.state.show_launcher_found();
+        let model = &h.state.launcher.as_ref().unwrap().model;
+        let mut want = model.clone();
+        let rows = vec![Row { name: "Install fd".into(), note: true, ..Row::default() }];
+        want.set_found(vec![Section { heading: "Files".into(), rows }]);
+        assert_eq!(*model, want);
+    }
+
+    #[test]
     fn opening_and_typing_never_wait_for_a_font_or_icon_file() {
         use reprisebus::testsession::{StoppedMount, TestDir as _};
         use reprisekit::icontheme::IconTheme;
@@ -908,7 +931,7 @@ mod tests {
                     .map(|i| Row {
                         name: format!("notes {i}.txt"),
                         detail: "~/Documents".into(),
-                        icon: None,
+                        ..Row::default()
                     })
                     .collect();
                 let v = h.state.launcher.as_mut().unwrap();
