@@ -1,4 +1,5 @@
 use super::*;
+use crate::access::ROOT;
 use crate::classic::widgets::scrollbar_parts;
 use crate::interface::Interface;
 use crate::look::classic_paint;
@@ -153,7 +154,6 @@ fn a_reader_scrolls_a_row_out_of_view_in_without_picking_it() {
 
 #[test]
 fn a_long_list_publishes_the_rows_in_view_and_the_focused_row() {
-    use crate::access::{ROOT, Tree};
     let mut lv = view(10_000);
     lv.selection.focus = Some(9_000);
     lv.top = 100;
@@ -186,7 +186,6 @@ fn a_long_list_publishes_the_rows_in_view_and_the_focused_row() {
 
 #[test]
 fn an_open_name_edit_is_a_text_input_under_its_row_and_takes_the_focus() {
-    use crate::access::{ROOT, Tree};
     let text = TextRenderer::load(&FontConfig::default());
     let mut lv = view(5);
     lv.selection.focus = Some(0);
@@ -204,6 +203,34 @@ fn an_open_name_edit_is_a_text_input_under_its_row_and_takes_the_focus() {
     let mut plain = Tree::window("", (200, 120));
     let next = lv.access(&lay, &mut plain, ROOT, "list", "List");
     assert_ne!(next, focus, "the row that moved up takes the focus");
+}
+
+#[test]
+fn a_keyed_row_keeps_its_node_where_a_new_filling_puts_it() {
+    let mut lv = view(3);
+    let read = |lv: &mut ListView, order: [u64; 3]| {
+        let row = |k: u64| Row::new(None, vec!["worker".into()]).keyed(k);
+        lv.rows = order.map(row).to_vec();
+        let lay = layout(lv, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
+        let mut tree = Tree::window("", (200, 120));
+        let focus = lv.access(&lay, &mut tree, ROOT, "list", "List");
+        (focus, tree.get(focus).unwrap().role())
+    };
+    lv.selection.enter(3);
+    assert_eq!(read(&mut lv, [7, 8, 9]).1, Role::ListBox, "nothing is picked yet");
+    lv.selection.set_only(Some(0));
+    let picked = read(&mut lv, [7, 8, 9]);
+    assert_eq!(picked.1, Role::ListBoxOption);
+    lv.selection.set_only(Some(2));
+    assert_eq!(read(&mut lv, [8, 9, 7]), picked);
+    assert_ne!(read(&mut lv, [7, 8, 9]), picked, "its twin");
+    let group = |title: &str, first| Group { title: title.into(), first };
+    lv.groups = vec![group("bash", 0)];
+    lv.selection.set_only(Some(0));
+    let grouped = read(&mut lv, [7, 8, 9]);
+    lv.groups = vec![group("aplay", 0), group("bash", 1)];
+    lv.selection.set_only(Some(1));
+    assert_eq!(read(&mut lv, [6, 7, 8]), grouped, "a group came before its own");
 }
 
 fn render(lv: &ListView, r: Rect) -> (Canvas, Layout, Theme) {
@@ -1529,7 +1556,6 @@ fn expander_at_hits_a_branchs_cell_and_misses_its_name() {
 
 #[test]
 fn a_tree_rows_node_carries_its_level_and_whether_it_is_open() {
-    use crate::access::{ROOT, Tree};
     let lv = tree_sample();
     let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("", (300, 200));
@@ -1588,7 +1614,6 @@ fn a_branch_row_offers_the_toggle_a_reader_clicks_on_its_expander() {
 
 #[test]
 fn a_branch_row_whose_column_hides_its_expander_offers_no_toggle() {
-    use crate::access::{ROOT, Tree};
     let mut lv = tree_sample();
     lv.columns[0].width = 10;
     let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);

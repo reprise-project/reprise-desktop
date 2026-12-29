@@ -657,7 +657,7 @@ pub fn access(
                 place += 1;
                 let selected = list.selected == Some(i);
                 o.set_selected(selected);
-                let oid = tree.push(id, i, o);
+                let oid = tree.push(id, title, o);
                 if selected {
                     focus = oid;
                 }
@@ -704,7 +704,12 @@ mod tests {
             "Devices",
         );
         assert!(tree.find(Role::ListBox, "Devices").is_some(), "the list's name");
-        assert!(tree.find(Role::ListBoxOption, "tile 0").is_some());
+        let first = tree.find(Role::ListBoxOption, "tile 0").expect("a tile");
+        // A tile whose place in the list changes keeps its node.
+        let mut turned = Tree::window("", (BOX.width, BOX.height));
+        let title = |i| (format!("tile {}", 2 - i), String::new());
+        access(&list, &lay, title, &mut turned, ROOT, "tiles", "Devices");
+        assert_eq!(turned.find(Role::ListBoxOption, "tile 0"), Some(first));
     }
 
     #[test]
