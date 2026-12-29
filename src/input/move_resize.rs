@@ -117,7 +117,7 @@ impl State {
     /// Gives a fitted `w` its earlier size back once a move has really started, held where the
     /// press at `press` did and kept inside the usable area. Returns the move's new grab offset,
     /// None when `w` was not fitted.
-    pub(super) fn unfit_for_move(
+    pub(crate) fn unfit_for_move(
         &mut self,
         w: WindowId,
         (cx, cy): (f64, f64),
@@ -255,7 +255,7 @@ impl State {
                 let slop = f64::from(crate::desktop::DRAG_PX);
                 let moved = (pos.x - press.0).abs() >= slop || (pos.y - press.1).abs() >= slop;
                 let restore = start.restore_rect(was_snapped);
-                self.end_move(window, snap, restore, caption && moved);
+                self.end_move(window, pos, snap, restore, caption && moved);
                 self.remember_file_dialog_place(window);
                 self.user_placed(window);
             }

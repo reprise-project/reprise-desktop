@@ -12,6 +12,7 @@ use reprisekit::classic::frame::{Edges, FrameGeometry};
 use reprisekit::style::SelectionBox;
 use reprisescene::{Input, RectId, TreeId};
 use smithay::output::Output;
+use smithay::utils::{Logical, Point};
 
 use crate::compositor::State;
 use crate::input::Interaction;
@@ -164,7 +165,7 @@ pub(crate) fn place_selection_box(
 
 impl State {
     /// Runs on every settled motion.
-    fn show_snap_outline(&mut self, target: Option<Rect>) {
+    pub(crate) fn show_snap_outline(&mut self, target: Option<Rect>) {
         let Some(r) = target else {
             self.hide_snap_outline();
             return;
@@ -183,15 +184,17 @@ impl State {
     /// A filled selection box would tint the window being moved, so it goes under that window; the
     /// strips stay over it.
     fn put_preview_under_moved(&mut self) {
-        let (Some(preview), Interaction::Move { window, .. }) =
-            (self.wm.snap.tree, &self.interaction)
-        else {
+        let moved = match self.interaction {
+            Interaction::Move { window, .. } => Some(window),
+            _ => self.carried_by_drag().map(|(w, _)| w),
+        };
+        let (Some(preview), Some(window)) = (self.wm.snap.tree, moved) else {
             return;
         };
         if reprisekit::look::widgets::selection_box(&self.config.theme.look).is_none() {
             return;
         }
-        let Some(win) = self.win(*window).map(|x| x.tree) else {
+        let Some(win) = self.win(window).map(|x| x.tree) else {
             return;
         };
         let Some(parent) = self.scene.parent(win) else {
@@ -558,7 +561,7 @@ impl State {
     }
 
     /// The drop a release at (`cx`, `cy`) makes, and its outline.
-    fn move_target(
+    pub(crate) fn move_target(
         &mut self,
         w: WindowId,
         cx: f64,
@@ -598,11 +601,12 @@ impl State {
         )
     }
 
-    /// The snap bar's lit tile wins over the drop; without either a title-bar drag (`caption_drag`)
-    /// keeps the title bar in the usable area. `restore` is for a later restore.
+    /// Let go at `p`. The snap bar's lit tile wins over the drop; without either a title-bar drag
+    /// (`caption_drag`) keeps the title bar in the usable area. `restore` is for a later restore.
     pub fn end_move(
         &mut self,
         w: WindowId,
+        p: Point<f64, Logical>,
         target: Option<Target>,
         restore: Rect,
         caption_drag: bool,
@@ -615,15 +619,15 @@ impl State {
         if let Some((out, cell, zone)) = crate::snapbarview::take_pick(self) {
             crate::snappickerview::pick(self, w, &out, &cell, zone);
         } else if let Some(d) = target {
-            self.release_on(w, d);
+            self.release_on(w, p, d);
         } else {
-            self.fit_on_landing(w, restore, at);
+            self.fit_on_landing(w, p, restore, at);
             if caption_drag {
-                self.keep_caption_in_work_area(w);
+                self.keep_caption_in_work_area(w, p);
             }
             return;
         }
-        let restore = self.restore_on_landing(restore, at);
+        let restore = self.restore_on_landing(p, restore, at);
         let Some(win) = self.win_mut(w) else {
             return;
         };
@@ -636,8 +640,7 @@ impl State {
 
     /// `restore`, or its size at the drop's place `at` when the drop took the window to another
     /// output.
-    fn restore_on_landing(&self, restore: Rect, at: Rect) -> Rect {
-        let p = self.pointer_location();
+    fn restore_on_landing(&self, p: Point<f64, Logical>, restore: Rect, at: Rect) -> Rect {
         let to = self.output_under(p.x, p.y);
         let Some(tw) = to.and_then(|to| self.landing_area(restore, &to)) else {
             return restore;
@@ -647,7 +650,7 @@ impl State {
 
     /// Cuts a window dropped on a smaller output to fit, held where the pointer held it.
     /// `restore`'s size counts, as a client may already have shrunk to the new output's bounds.
-    fn fit_on_landing(&mut self, w: WindowId, restore: Rect, at: Rect) {
+    fn fit_on_landing(&mut self, w: WindowId, p: Point<f64, Logical>, restore: Rect, at: Rect) {
         let to = self.output_most_over(at);
         let Some(tw) = to.and_then(|to| self.landing_area(restore, &to)) else {
             return;
@@ -661,7 +664,6 @@ impl State {
         }
         let chrome = win.chrome();
         let n = crate::snap::dropped(Rect::new(at.x, at.y, restore.width, restore.height), tw);
-        let p = self.pointer_location();
         let (gx, gy) = crate::snap::drag_out_grab(at, n, (p.x, p.y));
         let origin = ((p.x - gx).round() as i32, (p.y - gy).round() as i32);
         let (x, y) = crate::window::keep_inside(origin, (n.width, n.height), tw);
@@ -708,8 +710,7 @@ impl State {
 
     /// A window let go with its top above the usable area comes down to it, unless enough of its
     /// top row lies on an output above to grab it there.
-    fn keep_caption_in_work_area(&mut self, w: WindowId) {
-        let p = self.pointer_location();
+    fn keep_caption_in_work_area(&mut self, w: WindowId, p: Point<f64, Logical>) {
         let Some(out) = self.output_under(p.x, p.y) else {
             return;
         };
@@ -732,8 +733,7 @@ impl State {
         }
     }
 
-    fn release_on(&mut self, w: WindowId, target: Target) {
-        let p = self.pointer_location();
+    fn release_on(&mut self, w: WindowId, p: Point<f64, Logical>, target: Target) {
         let Some(out) = self.output_under(p.x, p.y) else {
             return;
         };
