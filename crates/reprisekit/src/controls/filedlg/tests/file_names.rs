@@ -188,7 +188,7 @@ fn space_on_the_focused_accept_button_accepts_and_is_text_in_the_name_field() {
     d.set_file_name("a.txt");
     let space = || form::Key::Edit(EditKey::Insert(" ".into()));
     d.focus = Focus::FileName;
-    assert!(matches!(d.key(R, space(), Some(' '), Mods::default()), Event::Redraw));
+    assert!(matches!(d.key(R, space(), Some(' '), Mods::default()), Event::Edited));
     assert_eq!(d.file_name(), " ", "Space in the name field is text, typed over the selected name");
     d.set_file_name("a.txt");
     d.focus = Focus::Accept;
@@ -419,7 +419,7 @@ fn a_drag_in_file_name_selects_and_a_double_click_takes_the_word() {
     drawn(&d, &t);
     press_name(&mut d, &t, 0, 0, false);
     let (x, y) = in_name(&d, &t, 6);
-    assert!(matches!(d.motion(&t, 11, R, x, y - 100), Event::Redraw));
+    assert!(matches!(d.motion(&t, 11, R, x, y - 100), Event::Edited));
     assert_eq!(d.filename.selected_text(), "report");
     d.motion(&t, 11, R, R.width, y);
     assert!(d.filename.all_selected(), "past the right edge");

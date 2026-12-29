@@ -347,6 +347,8 @@ pub enum Hit {
 pub enum Event {
     None,
     Redraw,
+    /// Of the dialog's own px, only those of [`FileDlg::edited_rect`] changed.
+    Edited,
     NeedListing(FolderId),
     /// The chevron after a crumb opened on this folder: the host lists its subfolders off the
     /// loop and hands them to [`FileDlg::set_chevron`].
@@ -1591,6 +1593,18 @@ impl FileDlg {
             Focus::Address if nav.crumbs.editing() => nav.crumbs.edit.combo.edit.as_ref(),
             Focus::Search => Some(&nav.search.edit),
             _ => None,
+        }
+    }
+
+    /// Where [`FileDlg::focused_edit`] draws in `r`; `None` for a field of the nav row. The rename
+    /// box grows with its text.
+    pub fn edited_rect(&self, text: &TextRenderer, px: u32, r: Rect) -> Option<Rect> {
+        let cm = self.drawn.controls.get();
+        match &self.shell.edit {
+            Some((i, _)) => {
+                shellview::rename_rect(&self.shell, &self.shell_layout(r, &cm), *i, text, px)
+            }
+            None => (self.focus == Focus::FileName).then(|| self.layout(text, px, r, &cm).filename),
         }
     }
 
