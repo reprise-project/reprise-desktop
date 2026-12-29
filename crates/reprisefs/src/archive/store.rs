@@ -473,7 +473,7 @@ mod tests {
         let to = into.join("a.txt");
         let copy = |half| {
             TMPFS.set(Some((base.clone(), half)));
-            let files = [(&entries[0], to.clone())];
+            let files = [(&entries[0], "a.txt".into())];
             let m = Default::default();
             let zip = crate::archive::hold(&zip).unwrap();
             let at = crate::ops::at::proc_path(std::os::fd::AsFd::as_fd(&zip));
