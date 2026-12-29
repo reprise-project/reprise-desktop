@@ -52,6 +52,22 @@ fn tell_closed(conn: Connection, tx: Sender<Option<Request>>) {
     });
 }
 
+/// The portal does not say for which program it calls, but keeps its request open until our reply:
+/// no token while one open request is of a program that is not in front.
+async fn token_for(conn: &Connection, caller: &str) -> Option<String> {
+    if crate::name_owner(conn, crate::portal::PORTAL).await.as_deref() != Some(caller) {
+        return crate::tray::activation_for(conn, caller).await;
+    }
+    let programs = (crate::portal::requesters(conn, caller).await)
+        .inspect_err(|e| log::info!("the portal's open requests: {e}"))
+        .ok()?;
+    let mut token = None;
+    for program in programs {
+        token = Some(crate::tray::activation_for(conn, &program).await?);
+    }
+    token
+}
+
 /// A sandboxed caller names paths inside its sandbox and is refused; xdg-desktop-portal's
 /// `OpenDirectory` calls `ShowItems` for it with the host path.
 struct FileManager {
@@ -70,7 +86,7 @@ impl FileManager {
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, header).await?;
         let minted = match header.sender() {
-            Some(caller) => crate::tray::activation_for(conn, caller).await,
+            Some(caller) => token_for(conn, caller).await,
             None => None,
         };
         let handoff =
@@ -170,6 +186,59 @@ mod tests {
             requests[0].handoff.token, None,
             "a startup_id over the token limit carries no token"
         );
+    }
+
+    /// Mints for the bus peer `front` alone.
+    struct Compositor {
+        front: String,
+    }
+
+    #[zbus::interface(name = "org.reprise.Tray")]
+    impl Compositor {
+        fn activation_for(&self, caller: String) -> String {
+            if caller == self.front { "minted".into() } else { String::new() }
+        }
+    }
+
+    struct Open;
+
+    #[zbus::interface(name = "org.freedesktop.portal.Request")]
+    impl Open {}
+
+    #[test]
+    fn a_call_of_the_portal_gets_a_token_only_while_every_open_request_is_the_front_programs() {
+        let bus = crate::testbus::bus_with_no_services();
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
+        let (tray, server, portal, front, other) =
+            (connect(), connect(), connect(), connect(), connect());
+        let name = |c: &Connection| c.unique_name().unwrap().to_string();
+        let (tx, rx) = channel();
+        let fm = FileManager { tx, host_only: HostOnly::under(std::path::Path::new("/proc")) };
+        let request = |c: &Connection| {
+            let path = crate::portal::request_path(&name(c), "t");
+            path.trim_end_matches("/t").to_string()
+        };
+        let to = name(&server);
+        let ask = || {
+            let body = (vec!["file:///a"], "");
+            let call = portal.call_method(Some(to.as_str()), PATH, Some(NAME), "ShowItems", &body);
+            zbus::block_on(call).unwrap();
+            rx.try_iter().flatten().next().unwrap().handoff.token
+        };
+        zbus::block_on(async {
+            crate::testbus::serve(&tray, crate::tray::PATH, Compositor { front: name(&front) })
+                .await;
+            tray.request_name(crate::tray::NAME).await.unwrap();
+            crate::testbus::serve(&server, PATH, fm).await;
+            crate::testbus::serve(&portal, request(&front).as_str(), Open).await;
+        });
+        assert_eq!(ask(), None, "any other program with a front program's request open");
+        zbus::block_on(portal.request_name(crate::portal::PORTAL)).unwrap();
+        assert_eq!(ask().as_deref(), Some("minted"), "the front program alone");
+        zbus::block_on(crate::testbus::serve(&portal, request(&other).as_str(), Open));
+        assert_eq!(ask(), None, "another program too");
+        zbus::block_on(portal.object_server().remove::<Open, _>(request(&front))).unwrap();
+        assert_eq!(ask(), None, "another program alone");
     }
 
     #[test]

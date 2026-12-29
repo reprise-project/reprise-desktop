@@ -81,6 +81,17 @@ pub fn request_path(unique: &str, token: &str) -> String {
     format!("{PORTAL_PATH}/request/{sender}/{token}")
 }
 
+/// The unique names of the programs with a request open at the portal `owner`: GDBus lists the
+/// child nodes of `/request`, and [`request_path`] names each after its caller.
+pub(crate) async fn requesters(conn: &Connection, owner: &str) -> zbus::Result<Vec<String>> {
+    let path = format!("{PORTAL_PATH}/request");
+    let iface = Some("org.freedesktop.DBus.Introspectable");
+    let reply = conn.call_method(Some(owner), path, iface, "Introspect", &()).await?;
+    let xml: String = reply.body().deserialize()?;
+    let nodes = xml.split("<node name=\"").skip(1).filter_map(|n| n.split_once('"'));
+    Ok(nodes.map(|(sender, _)| format!(":{}", sender.replace('_', "."))).collect())
+}
+
 /// The session object a `session_handle_token` names, derived as [`request_path`] is.
 pub fn session_path(unique: &str, token: &str) -> String {
     let sender = unique.trim_start_matches(':').replace('.', "_");
