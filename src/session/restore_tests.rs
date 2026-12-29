@@ -388,7 +388,18 @@ fn windows_that_name_their_argument_each_start_their_program_with_it() {
     let (mut h, _c) = desk();
     h.state.session.lists.apps = apps;
     super::restore_now(&mut h.state, &[]);
-    assert_eq!(crate::spawn::recorded().len(), 3);
+    assert_eq!(crate::spawn::recorded_restored(), 3);
+}
+
+#[test]
+fn a_program_short_of_a_snapped_window_starts_again_as_a_restored_one() {
+    let (mut h, mut c) = restoring(snapped_pair().0);
+    crate::spawn::record();
+    foot(&mut h, &mut c, "left");
+    h.dispatch();
+    crate::harness::clock::advance(super::RESTART_SETTLE);
+    h.dispatch();
+    assert_eq!(crate::spawn::recorded_restored(), 1);
 }
 
 /// Adds a desktop entry `id` to `h`'s app index, hidden from the Start menu when not `shown`.

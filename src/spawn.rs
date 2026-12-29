@@ -4,7 +4,7 @@ use crate::compositor::State;
 use crate::takeback::GivesWay;
 use reprisebus::mutex::lock;
 use reprisebus::units::{GRAPHICAL_SESSION, LOG_ON_TARGET, SESSION_TARGET};
-use reprisefs::apps::AppId;
+use reprisefs::apps::{AppId, DesktopId};
 use reprisexdg::worker::Worker;
 use std::collections::{BTreeSet, HashSet};
 use std::convert::Infallible;
@@ -19,8 +19,8 @@ static CHILDREN: Mutex<Vec<(libc::pid_t, String)>> = Mutex::new(Vec::new());
 
 #[cfg(test)]
 thread_local! {
-    /// Set by [`record`]: this thread's starts, run in no process.
-    static RECORDED: std::cell::RefCell<Option<Vec<String>>> =
+    /// Set by [`record`]: this thread's starts, run in no process, and which are restored ones.
+    static RECORDED: std::cell::RefCell<Option<Vec<(String, bool)>>> =
         const { std::cell::RefCell::new(None) };
     static RECORDED_PID: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
     /// The children listed at each `SIGCHLD` raised on this thread.
@@ -107,7 +107,13 @@ pub fn refused(name: &str) -> bool {
 
 #[cfg(test)]
 pub fn recorded() -> Vec<String> {
-    RECORDED.with_borrow(|r| r.clone().unwrap_or_default())
+    RECORDED.with_borrow(|r| r.iter().flatten().map(|(what, _)| what.clone()).collect())
+}
+
+/// Those of [`recorded`] that the session restore made.
+#[cfg(test)]
+pub fn recorded_restored() -> usize {
+    RECORDED.with_borrow(|r| r.iter().flatten().filter(|(_, restored)| *restored).count())
 }
 
 /// These end the session. logind sends `SIGHUP` right after `SIGTERM` when it stops a session's
@@ -1591,17 +1597,23 @@ pub struct Launch {
     /// For a start that tells the user when it crashes, and one of theirs when it fails
     /// (`startfail`).
     pub tells: Option<crate::startfail::Told>,
+    /// Set when the session restore brings the program back.
+    pub restored: Option<DesktopId>,
 }
 
 impl Launch {
     /// No token: the first window takes the keyboard only until the user turns.
     pub fn bare(turns: u64) -> Launch {
-        Launch { token: None, by_key: false, turns, output: None, tells: None }
+        Launch { token: None, by_key: false, turns, output: None, tells: None, restored: None }
     }
 
     /// For a start no user act made, whenever it runs.
     pub fn at_login() -> Launch {
         Launch::bare(crate::activation::LOGIN_TURNS)
+    }
+
+    pub fn restored(id: &DesktopId) -> Launch {
+        Launch { restored: Some(id.clone()), ..Launch::at_login() }
     }
 }
 
@@ -1658,6 +1670,9 @@ fn with_session_env(c: &mut std::process::Command, env: &SessionEnv, launch: Opt
         by_key: launch.is_some_and(|l| l.by_key),
     }
     .apply(c);
+    if let Some(id) = launch.and_then(|l| l.restored.as_ref()) {
+        c.env(reprisebus::instance::RESTORED_ENV, id.as_str());
+    }
 }
 
 /// Returns whether the shell started; what it runs may still fail.
@@ -2088,7 +2103,9 @@ fn started(
         }
     };
     #[cfg(test)]
-    if RECORDED.with_borrow_mut(|r| r.as_mut().map(|r| r.push(what.to_string()))).is_some() {
+    let start = (what.to_string(), launch.is_some_and(|l| l.restored.is_some()));
+    #[cfg(test)]
+    if RECORDED.with_borrow_mut(|r| r.as_mut().map(|r| r.push(start))).is_some() {
         let pid = RECORDED_PID.get() as u32;
         made(pid);
         return Ok(pid);
@@ -3925,6 +3942,18 @@ mod tests {
             ),
             Some(None)
         );
+    }
+
+    #[test]
+    fn command_marks_only_a_start_of_the_session_restore() {
+        let notepad = "reprise-notepad.desktop";
+        for (launch, mark) in [
+            (Launch::restored(&notepad.parse().unwrap()), Some(notepad.into())),
+            (Launch::at_login(), None),
+        ] {
+            let c = command("true", &env(None), Some(&launch)).unwrap();
+            assert_eq!(env_of(&c, reprisebus::instance::RESTORED_ENV), Some(mark));
+        }
     }
 
     #[test]

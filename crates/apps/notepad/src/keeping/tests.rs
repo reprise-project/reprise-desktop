@@ -266,6 +266,56 @@ fn a_recovered_text_is_saved_to_its_file_as_the_file_was_written() {
 }
 
 #[test]
+fn windows_back_at_a_log_on_each_recover_the_text_of_their_own_file() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let _bin = reprisefs::trash::TempBin::at(tmp.path());
+    let dir = tmp.path().join("recovery");
+    let files = ["a", "b"].map(|name| tmp.file(name, name));
+    let windows = [Some(files[0].clone()), None, Some(files[1].clone())];
+    let started = |file: &Option<PathBuf>| {
+        let mut np = Notepad::new(file.clone());
+        np.rescue_dir = Some(dir.clone());
+        np
+    };
+    for file in &windows {
+        let mut np = started(file);
+        paste(&mut np, "new ");
+        np.rescue();
+    }
+    std::fs::write(&files[0], "since").expect("write");
+
+    let mut back = windows.each_ref().map(|file| {
+        let mut np = started(file);
+        np.offer_own(file.as_deref());
+        np
+    });
+    for ((np, file), text) in back.iter_mut().zip(&windows).zip(["new a", "new ", "new b"]) {
+        assert_eq!(np.asks.len(), 1, "{file:?}");
+        assert!(np.answer_box(Some(0)).spawn.is_empty(), "{file:?}");
+        assert_eq!((np.edit.text().as_str(), &np.path), (text, file));
+        assert!(np.dirty() && np.kept(), "{file:?}");
+    }
+    let [a, _, b] = &mut back;
+    assert!(!a.save() && matches!(a.asks.up(), Some((_, Ask::Changed(_)))));
+    assert_eq!(std::fs::read(&files[0]).expect("read"), b"since");
+    assert!(b.save());
+    assert_eq!(std::fs::read(&files[1]).expect("read"), b"new b");
+    drop(back);
+
+    let mut texts = [None, Some(1)].map(|answer| {
+        let mut np = started(&windows[0]);
+        np.offer_own(files[0].as_path().into());
+        np.answer_box(answer);
+        assert_eq!((np.edit.text().as_str(), np.dirty()), ("since", false), "{answer:?}");
+        kept(&dir)
+    });
+    texts[0].sort();
+    assert_eq!(texts, [vec!["new ", "new a"], vec!["new "]]);
+    let binned = std::fs::read_to_string(tmp.path().join("Trash/files/a (recovered).txt"));
+    assert_eq!(binned.expect("in the bin"), "new a");
+}
+
+#[test]
 fn saving_a_recovered_text_over_a_file_written_since_asks_first() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let file = tmp.path().join("list.txt");

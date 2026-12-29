@@ -1050,6 +1050,7 @@ impl State {
             turns: self.turns.at_act(),
             output: self.input_output().map(|o| o.name()),
             tells: None,
+            restored: None,
         }
     }
 

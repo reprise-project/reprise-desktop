@@ -117,7 +117,7 @@ Notepad edits plain text. Beside Find and Replace it has:
 - **Changed elsewhere.** If another program changed the file, saving asks first. `Show Other Text` opens that version beside yours.
 - **Zip files.** Saving a file you opened from a zip can write it back into the zip. From other archives, or a zip with a password, it goes to `Save As`.
 - **Print.** `Ctrl+P` prints up to 500 pages, on network printers too. `File > Print Preview...` shows them, and `File > Page Setup...` sets paper, margins, header and footer. In those, `&f` is the file name, `&p` the page number, `&d` the date, `&t` the time and `&&` an ampersand; `&l`, `&c` and `&r` put what follows at the left, centre or right.
-- **Recovery.** Unsaved text is kept in `~/.local/state/reprise/notepad/` a few seconds after you type. After a crash or a power cut, Notepad offers it at the next start. If your home folder is not encrypted, the text of a file on an encrypted drive is kept in a hidden file beside it, so the drive counts as in use until you save or close the text.
+- **Recovery.** Unsaved text is kept in `~/.local/state/reprise/notepad/` a few seconds after you type. After a crash or a power cut, Notepad offers it at the next start. The windows that come back when you log on offer only the text of their own file. If your home folder is not encrypted, the text of a file on an encrypted drive is kept in a hidden file beside it, so the drive counts as in use until you save or close the text.
 
 Settings are in `$XDG_CONFIG_HOME/reprise/notepad.toml`.
 

@@ -435,12 +435,24 @@ impl Notepad {
     /// One prompt at a time for each file no other Notepad holds, claimed while its prompt waits;
     /// one without text is removed. Past [`START_WAIT`] they are offered at the next start.
     pub(crate) fn offer_recovered(&mut self) {
+        self.offer(|_| true);
+    }
+
+    /// Offers only the texts of `file`, those of no file for None: the windows that come back at a
+    /// log on start together, and each must find its own text unclaimed.
+    pub(crate) fn offer_own(&mut self, file: Option<&Path>) {
+        let own = file.and_then(|p| std::path::absolute(p).ok());
+        self.offer(move |f| document::Origin::of(f).map(|of| of.path) == own);
+    }
+
+    fn offer(&mut self, wanted: impl Fn(&Path) -> bool + Send + 'static) {
         let Some(dir) = self.rescue_dir.clone() else {
             return;
         };
         let files = self.home().ask(START_WAIT, move || {
-            let claims = reprisefs::recovery::claim_found(&dir, "txt").into_iter();
-            claims
+            let found = reprisefs::recovery::found(&dir, "txt").into_iter().filter(|f| wanted(f));
+            found
+                .filter_map(|f| reprisefs::recovery::claim(&f))
                 .filter(|c| {
                     let empty = document::recovered_nothing(c.path());
                     if empty && let Err(e) = reprisefs::recovery::remove(c.path()) {
@@ -527,9 +539,8 @@ impl Notepad {
         self.warn_box(tr!("recovered", name = name, index = index, count = count)).yes_no(0)
     }
 
-    /// Yes opens the text here over an untouched Untitled, else in a Notepad of its own. No sends
-    /// the file to the Recycle Bin. Closing the prompt keeps the files not answered for the next
-    /// start.
+    /// No sends the file to the Recycle Bin. Closing the prompt keeps the files not answered for
+    /// the next start.
     pub(crate) fn recovered_answered(
         &mut self,
         claim: Claim,
@@ -540,8 +551,7 @@ impl Notepad {
         match answer {
             Some(0) => {
                 let file = claim.path().to_path_buf();
-                let opening = self.opening() || self.recovering.is_some();
-                if self.path.is_some() || self.dirty() || opening {
+                if self.dirty() || self.opening() || self.recovering.is_some() {
                     self.accepted.push(claim);
                 } else {
                     self.open_recovered(file, Some(claim));
@@ -634,8 +644,7 @@ impl Notepad {
         }
     }
 
-    /// A read that came after [`RECOVERY_WAIT`] opens over an untouched Untitled with no open out,
-    /// else in a Notepad of its own.
+    /// Opens a read that came after [`RECOVERY_WAIT`].
     pub(crate) fn take_recovering(&mut self) -> Option<Reply> {
         use std::sync::mpsc::TryRecvError;
         let (claim, read) = match self.recovering.as_ref()?.1.try_take() {
@@ -648,17 +657,24 @@ impl Notepad {
             }
         };
         self.recovering = None;
-        if self.path.is_some() || self.dirty() || self.opening() {
-            self.accepted.push(claim);
-        } else {
-            self.recovered_read(claim, read, false);
-        }
+        self.recovered_read(claim, read, false);
         Some(Reply::redraw_all())
     }
 
-    /// The claim is kept while the text is open. A damaged file's question comes before the next
-    /// offer when the read is `at_once`, while that offer has not shown.
+    /// Opens over an untouched Untitled or the text's own unchanged file, else in a Notepad of its
+    /// own. A damaged file's question comes before the next offer when the read is `at_once`.
     fn recovered_read(&mut self, claim: Claim, read: RecoveredRead, at_once: bool) {
+        let own = |shown: &PathBuf| match &read {
+            Some(Ok((_, _, Some(of)))) => {
+                std::path::absolute(shown).is_ok_and(|shown| shown == of.path)
+            }
+            _ => false,
+        };
+        let busy = self.opening() || self.save_waits();
+        if self.dirty() || busy || !self.path.as_ref().is_none_or(own) {
+            self.accepted.push(claim);
+            return;
+        }
         let file = claim.path().to_path_buf();
         let Some(read) = read else {
             log::warn!("recover {}: not a recovery file", file.display());

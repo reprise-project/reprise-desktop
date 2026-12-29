@@ -195,8 +195,7 @@ pub fn stem(path: &Path) -> Option<&str> {
 /// The recovery files in `dir` by name, less those another running instance holds, each claimed
 /// ([`claim`]).
 pub fn claim_found(dir: &Path, ext: &str) -> Vec<Claim> {
-    drop_left(dir);
-    listed(dir, ext).iter().filter_map(|f| claim(f)).collect()
+    found(dir, ext).iter().filter_map(|f| claim(f)).collect()
 }
 
 /// Removes from `dir` the temp files that nothing wrote to for [`TEMP_LEFT`], and the links to work
@@ -222,7 +221,9 @@ fn drop_left(dir: &Path) {
     }
 }
 
-fn listed(dir: &Path, ext: &str) -> Vec<PathBuf> {
+/// The recovery files in `dir` by name, those that another instance holds too.
+pub fn found(dir: &Path, ext: &str) -> Vec<PathBuf> {
+    drop_left(dir);
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
