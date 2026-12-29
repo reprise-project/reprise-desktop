@@ -2229,24 +2229,35 @@ fn super_shift_up_and_down_carry_a_window_between_stacked_outputs() {
 }
 
 #[test]
-fn super_shift_right_there_and_back_gives_back_a_size_the_clients_minimum_widened() {
-    let mut h = crate::harness::Harness::new();
-    h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
-    h.add_output("TEST-2", 720, 450, Some((1920, 0)));
-    h.dispatch();
-    let (mut c, t) = h.client("test.app", 720, 400);
-    let top = c.side.shells[t.shell].toplevel.clone();
-    top.set_min_size(375, 100);
-    h.draw_self(&mut c, t, 0xff_ff_ff_ff);
-    h.state.move_to(t.id, 24, 24);
-    h.roundtrip(&mut c);
-    h.state.focus_window(t.id);
-    let before = h.state.win(t.id).expect("window").frame_rect();
-    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
-    let there = h.state.win(t.id).expect("window").frame_rect();
-    assert!(there.x >= 1920, "on TEST-2: {there:?}");
-    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
-    assert_eq!(h.state.win(t.id).expect("window").frame_rect(), before);
+fn a_window_with_a_large_minimum_fits_the_smaller_screen_it_is_carried_to_and_comes_back() {
+    for (min, at, snapped) in
+        [(375, (24, 24), false), (600, (900, 500), false), (600, (900, 500), true)]
+    {
+        let mut h = crate::harness::Harness::new();
+        h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+        let small = h.add_output("TEST-2", 720, 450, Some((1920, 0)));
+        h.dispatch();
+        let (mut c, t) = h.client("test.app", 720, 400);
+        let top = c.side.shells[t.shell].toplevel.clone();
+        top.set_min_size(min, 100);
+        h.draw_self(&mut c, t, 0xff_ff_ff_ff);
+        h.state.move_to(t.id, at.0, at.1);
+        h.roundtrip(&mut c);
+        h.state.focus_window(t.id);
+        let frame = |h: &Harness| h.state.win(t.id).expect("window").frame_rect();
+        let before = frame(&h);
+        if snapped {
+            super_arrow(&mut h, &mut c, KEY_LEFT);
+        }
+        super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+        if snapped {
+            super_arrow(&mut h, &mut c, KEY_DOWN);
+        }
+        let (there, work) = (frame(&h), h.state.usable_area(Some(&small)));
+        assert_eq!(there.intersect(&work), there, "at least {min} wide, snapped: {snapped}");
+        super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+        assert_eq!(frame(&h), before, "at least {min} wide, snapped: {snapped}");
+    }
 }
 
 #[test]
@@ -2365,28 +2376,31 @@ fn a_carry_back_after_the_first_output_changed_scale_stays_on_it() {
 
 #[test]
 fn a_window_rolled_up_when_carried_and_down_since_comes_back_at_its_full_height() {
-    let mut h = crate::harness::Harness::new();
-    let first = h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
-    let second = h.add_output("TEST-2", 1440, 900, Some((1920, 0)));
-    h.dispatch();
-    let mut c = h.connect();
-    let w = h.map_toplevel(&mut c, "test.app", 576, 336).id;
-    h.state.move_to(w, 32, 32);
-    h.roundtrip(&mut c);
-    h.state.focus_window(w);
-    h.state.set_shaded(w, true);
-    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
-    h.state.set_shaded(w, false);
-    h.roundtrip(&mut c);
-    let there = h.state.win(w).expect("window").frame_rect();
-    assert!(there.height > 300, "rolled down: {there:?}");
-    super_shift_arrow(&mut h, &mut c, KEY_LEFT);
-    let (from, to) = (h.state.usable_area(Some(&second)), h.state.usable_area(Some(&first)));
-    assert_eq!(
-        h.state.win(w).expect("window").frame_rect(),
-        crate::snap::carried_frame(there, from, to),
-        "from the rolled-down frame"
-    );
+    // The second is wider than TEST-2.
+    for width in [576, 1500] {
+        let mut h = crate::harness::Harness::new();
+        let first = h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+        let second = h.add_output("TEST-2", 1440, 900, Some((1920, 0)));
+        h.dispatch();
+        let mut c = h.connect();
+        let w = h.map_toplevel(&mut c, "test.app", width, 336).id;
+        h.state.move_to(w, 32, 32);
+        h.roundtrip(&mut c);
+        h.state.focus_window(w);
+        h.state.set_shaded(w, true);
+        super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+        h.state.set_shaded(w, false);
+        h.roundtrip(&mut c);
+        let there = h.state.win(w).expect("window").frame_rect();
+        assert!(there.height > 300, "rolled down: {there:?}");
+        super_shift_arrow(&mut h, &mut c, KEY_LEFT);
+        let (from, to) = (h.state.usable_area(Some(&second)), h.state.usable_area(Some(&first)));
+        assert_eq!(
+            h.state.win(w).expect("window").frame_rect(),
+            crate::snap::carried_frame(there, from, to),
+            "from the rolled-down frame"
+        );
+    }
 }
 
 #[test]
@@ -2825,6 +2839,17 @@ fn on_the_larger() -> (Harness, crate::harness::TestClient, crate::harness::Topl
     (h, c, t, before)
 }
 
+fn replug_the_larger(h: &mut Harness, c: &mut crate::harness::TestClient) {
+    let larger = h.state.scene.outputs()[0].clone();
+    assert_eq!(larger.name(), "TEST-1");
+    h.unplug(&larger);
+    h.roundtrip(c);
+    h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+    h.dispatch();
+    h.state.refit_maximized();
+    h.roundtrip(c);
+}
+
 fn double_click_caption(h: &mut Harness, c: &mut crate::harness::TestClient, w: WindowId) {
     let r = h.state.win(w).expect("window").frame_rect();
     for _ in 0..2 {
@@ -2836,7 +2861,7 @@ fn double_click_caption(h: &mut Harness, c: &mut crate::harness::TestClient, w: 
 #[test]
 fn a_snapped_window_comes_out_at_its_place_from_before_whatever_came_between() {
     type Steps = fn(&mut Harness, &mut crate::harness::TestClient, crate::harness::Toplevel);
-    let rows: [(&str, Steps); 9] = [
+    let rows: [(&str, Steps); 20] = [
         ("snapped", |h, c, _| super_arrow(h, c, KEY_LEFT)),
         ("snapped left, then right", |h, c, _| {
             super_arrow(h, c, KEY_LEFT);
@@ -2853,6 +2878,21 @@ fn a_snapped_window_comes_out_at_its_place_from_before_whatever_came_between() {
             h.roundtrip(c);
             h.state.end_interaction();
             h.roundtrip(c);
+        }),
+        ("one of a pair whose divider moved", |h, c, t| {
+            super_arrow(h, c, KEY_LEFT);
+            h.state.close_overview();
+            let other = h.map_toplevel(c, "other.app", 300, 200);
+            h.state.focus_window(other.id);
+            super_arrow(h, c, KEY_RIGHT);
+            h.pointer_to(960.0, 300.0);
+            h.state.begin_resize(other.id, Edges::LEFT);
+            h.pointer_to(1100.0, 300.0);
+            h.roundtrip(c);
+            h.state.end_interaction();
+            h.roundtrip(c);
+            h.state.focus_window(t.id);
+            assert_eq!(h.state.win(t.id).expect("window").frame_rect().width, 1100);
         }),
         ("minimized and back", |h, c, t| {
             super_arrow(h, c, KEY_LEFT);
@@ -2879,6 +2919,71 @@ fn a_snapped_window_comes_out_at_its_place_from_before_whatever_came_between() {
             super_arrow(h, c, KEY_LEFT);
             super_arrow(h, c, KEY_UP);
             fullscreen_round_trip(h, c, t);
+        }),
+        ("to the smaller screen and back", |h, c, _| {
+            super_arrow(h, c, KEY_LEFT);
+            super_shift_arrow(h, c, KEY_RIGHT);
+            super_shift_arrow(h, c, KEY_LEFT);
+        }),
+        ("to the smaller screen at 150 % and back", |h, c, _| {
+            let small = h.state.scene.outputs()[1].clone();
+            h.rescale(&small, 1.5);
+            super_arrow(h, c, KEY_LEFT);
+            super_shift_arrow(h, c, KEY_RIGHT);
+            super_shift_arrow(h, c, KEY_LEFT);
+        }),
+        ("to the smaller screen, narrower there, and back", |h, c, t| {
+            super_arrow(h, c, KEY_LEFT);
+            super_shift_arrow(h, c, KEY_RIGHT);
+            h.pointer_to(2399.0, 300.0);
+            h.state.begin_resize(t.id, Edges::RIGHT);
+            h.pointer_to(2300.0, 300.0);
+            h.roundtrip(c);
+            h.state.end_interaction();
+            h.roundtrip(c);
+            super_shift_arrow(h, c, KEY_LEFT);
+        }),
+        ("there and back, maximized and restored there", |h, c, t| {
+            super_arrow(h, c, KEY_LEFT);
+            super_shift_arrow(h, c, KEY_RIGHT);
+            double_click_caption(h, c, t.id);
+            double_click_caption(h, c, t.id);
+            super_shift_arrow(h, c, KEY_LEFT);
+        }),
+        ("there maximized, back in full screen", |h, c, t| {
+            super_arrow(h, c, KEY_LEFT);
+            super_arrow(h, c, KEY_UP);
+            super_shift_arrow(h, c, KEY_RIGHT);
+            c.side.shells[t.shell].toplevel.set_fullscreen(None);
+            h.roundtrip(c);
+            super_shift_arrow(h, c, KEY_LEFT);
+            c.side.shells[t.shell].toplevel.unset_fullscreen();
+            h.roundtrip(c);
+        }),
+        ("its screen unplugged and back", |h, c, _| {
+            super_arrow(h, c, KEY_LEFT);
+            replug_the_larger(h, c);
+        }),
+        ("maximized, its screen unplugged and back", |h, c, _| {
+            super_arrow(h, c, KEY_LEFT);
+            super_arrow(h, c, KEY_UP);
+            replug_the_larger(h, c);
+        }),
+        ("into a zone of the smaller screen and back", |h, c, t| {
+            let small = h.state.scene.outputs()[1].clone();
+            let half = halves().zones(h.state.usable_area(Some(&small)))[0];
+            h.state.snap_to_zone(t.id, half);
+            super_shift_arrow(h, c, KEY_LEFT);
+        }),
+        ("snapped on over the edge and back", |h, c, _| {
+            super_arrow(h, c, KEY_RIGHT);
+            super_arrow(h, c, KEY_RIGHT);
+            super_arrow(h, c, KEY_LEFT);
+        }),
+        ("carried there, snapped there, carried back", |h, c, _| {
+            super_shift_arrow(h, c, KEY_RIGHT);
+            super_arrow(h, c, KEY_LEFT);
+            super_shift_arrow(h, c, KEY_LEFT);
         }),
     ];
     let mut wrong = Vec::new();

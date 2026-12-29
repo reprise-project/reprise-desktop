@@ -26,12 +26,9 @@ impl State {
         let (x, y, snapped) = (win.x, win.y, win.snapped);
         let (rect, maximized, restore) = (win.frame_rect(), win.maximized, win.saved);
         let free = !win.maximized && !win.fullscreen;
-        if let Some(win) = self.win_mut(w) {
-            win.carried = None;
-            // Left from a drag-resize, it would put the window back by its old edge.
-            if !win.size_pending() {
-                win.resize_anchor = None;
-            }
+        // Left from a drag-resize, it would put the window back by its old edge.
+        if let Some(win) = self.win_mut(w).filter(|x| !x.size_pending()) {
+            win.resize_anchor = None;
         }
         self.tabs.forget_torn();
         if self.interaction != Interaction::Idle {
@@ -198,7 +195,8 @@ impl State {
             return;
         };
         let start = win.frame_rect();
-        win.carried = None;
+        // A snapped window's own frame is not the one being sized.
+        win.carried = win.carried.take().filter(|_| win.snapped.is_some());
         // A size the drag asks drops the way (`request_size`): a press that sizes nothing keeps it.
         win.resize_anchor = Some(ResizeAnchor {
             edges,
