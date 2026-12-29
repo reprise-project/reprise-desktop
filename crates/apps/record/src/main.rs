@@ -23,7 +23,10 @@ use fallback::{Ask, Backends, Step};
 use ffmpeg::Packet;
 use movie::{CodeError, Coding, Movie};
 use pace::{Pace, Pacer, Want};
-use repriseconf::recording::{AudioCodec, CLOSING, Probed, REASON, RateMode, Recording, SILENT};
+use reprisebus::portal::ANSWER;
+use repriseconf::recording::{
+    AudioCodec, CLOSING, Probed, REASON, RateMode, Recording, SILENT, STARTED,
+};
 use repriseconf::remote::EncoderChoice;
 use reprisekit::tr;
 use reprisevideo::encode::probe::{self, Backend};
@@ -40,6 +43,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
+use zbus::connection::Builder;
 
 reprisekit::strings!("record");
 
@@ -73,10 +77,6 @@ fn main() -> ExitCode {
         Ok(Outcome::SavedWithNote(note)) => {
             eprintln!("{REASON}{note}");
             ExitCode::from(SAVED_WITH_NOTE)
-        }
-        Ok(Outcome::Stopped) => {
-            log::info!("stopped before the recording started");
-            ExitCode::from(STOPPED_UNSTARTED)
         }
         Err(e) => {
             log::warn!("recording failed: {e}");
@@ -140,8 +140,6 @@ enum End {
 const ENDED_EARLY: u8 = 3;
 /// Saved whole, but without all of the sound.
 const SAVED_WITH_NOTE: u8 = 4;
-/// Stopped before its file was started; nothing was written.
-const STOPPED_UNSTARTED: u8 = 5;
 
 #[derive(Debug, PartialEq)]
 enum Outcome {
@@ -149,8 +147,6 @@ enum Outcome {
     EndedEarly(String),
     /// The saved notice's line.
     SavedWithNote(String),
-    /// A stop came before the file was started.
-    Stopped,
 }
 
 fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
@@ -176,7 +172,7 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
         }
     });
     let unshared = |e| tr!("share-failed", error = e);
-    let cast = portal::Cast::start().map_err(unshared)?;
+    let cast = portal::Cast::start(Builder::session(), ANSWER).map_err(unshared)?;
     let screen = match args.window {
         Some(_) => cast.screens.first(),
         None => cast.screen(&args.output),
@@ -246,7 +242,6 @@ fn outcome(
 ) -> Result<Outcome, String> {
     let none = || tr!("no-picture");
     match (started, writing, ended, closed) {
-        (_, false, Ok(End::Stopped), _) => Ok(Outcome::Stopped),
         (false, ..) | (true, false, Ok(_), _) => Err(none()),
         (true, false, Err(e), _) => Err(e),
         (true, true, _, Err(e)) | (true, true, Err(e), Ok(())) => Ok(Outcome::EndedEarly(e)),
@@ -463,6 +458,8 @@ struct File<'a> {
     output: Option<ffmpeg::format::context::Output>,
     /// When the first frame came: the movie's time 0.
     start: Option<Instant>,
+    /// When the first frame is no longer waited for.
+    start_by: Instant,
     /// Whether the picture stream and the sound stream have had a packet.
     begun: [bool; 2],
     /// The file as the muxer began it, see [`unclose`].
@@ -516,6 +513,7 @@ impl<'a> File<'a> {
             movie: None,
             output: None,
             start: None,
+            start_by: Instant::now() + ANSWER,
             begun: [false; 2],
             header: Vec::new(),
             unreadable: None,
@@ -631,8 +629,11 @@ impl<'a> File<'a> {
     }
 
     fn wake(&self) -> Option<Instant> {
+        let Some(start) = self.start else {
+            return Some(self.start_by);
+        };
         let ms = self.pacer.wake(self.want())?;
-        Some(self.start? + Duration::from_millis(ms.max(0) as u64))
+        Some(start + Duration::from_millis(ms.max(0) as u64))
     }
 
     fn frame(&mut self, frame: Frame, at: Instant) -> Result<(), String> {
@@ -656,7 +657,7 @@ impl<'a> File<'a> {
 
     fn tick(&mut self, at: Instant) -> Result<(), String> {
         let Some(start) = self.start else {
-            return Ok(());
+            return Err(tr!("no-picture"));
         };
         let now = at.saturating_duration_since(start).as_millis() as i64;
         let Some(pts) = self.pacer.tick(now, self.want()) else {
@@ -839,6 +840,7 @@ impl<'a> File<'a> {
         output.write_header_with(options).map_err(failed)?;
         self.header = std::fs::read(self.path).map_err(|e| failed(errno(e)))?;
         self.output = Some(output);
+        let _ = writeln!(std::io::stderr(), "{STARTED}");
         Ok(())
     }
 
@@ -1268,7 +1270,7 @@ mod tests {
     }
 
     #[test]
-    fn a_recording_is_saved_ends_early_stops_or_fails_by_what_was_written_and_closed() {
+    fn a_recording_is_saved_ends_early_or_fails_by_what_was_written_and_closed() {
         fn e<T>(m: &str) -> Result<T, String> {
             Err(m.to_string())
         }
@@ -1276,7 +1278,7 @@ mod tests {
         let (stop, ended) = (|| Ok(End::Stopped), || Ok(End::StreamEnded));
         let changed = "The screen changed size or format.";
         let full = "Cannot finish the recording: No space left on device";
-        let none = "No picture of the screen came.";
+        let none = &tr!("no-picture");
         assert_eq!(outcome(true, true, stop(), (None, None), Ok(())), Ok(Outcome::Saved));
         let unplugged = "The screen was disconnected or its picture ended.";
         assert_eq!(
@@ -1334,12 +1336,6 @@ mod tests {
             fails(none)
         );
         assert_eq!(outcome(false, false, ended(), (None, None), Ok(())), fails(none));
-        assert_eq!(
-            outcome(false, false, stop(), (None, None), Ok(())),
-            Ok(Outcome::Stopped),
-            "stopped before the first frame"
-        );
-        assert_eq!(outcome(true, false, stop(), (None, None), Ok(())), Ok(Outcome::Stopped));
     }
 
     #[test]
@@ -1903,6 +1899,25 @@ mod tests {
             }
             file.finish().unwrap();
             assert_eq!(video_ms(&path)[..given.len()], given);
+        }
+    }
+
+    #[test]
+    fn no_picture_in_time_ends_the_recording_and_one_that_waits_starts_it_late() {
+        ffmpeg::init().unwrap();
+        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp4");
+        let node = PathBuf::from(probe::RENDER_NODE);
+        for (waits, ended) in [(false, Err(tr!("no-picture"))), (true, Ok(End::Stopped))] {
+            let mut file = File::new(&path, &node, software(), None, (64, 64), h264());
+            file.start_by = Instant::now();
+            let (tx, events) = mpsc::channel();
+            if waits {
+                tx.send(Event::Frame(grey(0x80), Instant::now())).unwrap();
+                tx.send(Event::Stop).unwrap();
+            }
+            assert_eq!((file.run(&events), file.started_writing()), (ended, waits));
         }
     }
 

@@ -1,14 +1,13 @@
 //! Screen recordings: `reprise-record` writes an output, or an area of it, to a new MP4 under
-//! Videos/Screencasts while the tray's Recording cell shows. The bind and reprise-screenrecorder
-//! record the output under the pointer and stop a running recording; the picker's Record mode
-//! records an area, clipped to the output holding most of it, or a window alone, wherever it goes
-//! until it closes. None starts while locked. A stop
-//! lets the recorder finish its file; one idle for `STOP_GRACE`, past `finish_cap` or stopped
-//! again after `STOP_GRACE` is killed. A file with a picture in it is kept however the recorder
-//! ended: it plays up to its last whole fragment. One that ended by a stop before its first picture
-//! came leaves no file and no notice; one killed before it, or that lost the pictures it had,
-//! leaves no file and says so. An area recording stops when its output's scale or transform
-//! changes. A running recording holds off the screen saver and the lock (`idle`).
+//! Videos/Screencasts. The bind and reprise-screenrecorder record the output under the pointer and
+//! stop a running recording; the picker's Record mode records an area, clipped to the output
+//! holding most of it, or a window alone, wherever it goes until it closes. None starts while
+//! locked. It shows as running from its first picture on; a stop before that ends the recorder at
+//! once, with no file and no notice. A later stop lets it finish its file; one idle for
+//! `STOP_GRACE`, past `finish_cap` or stopped again after `STOP_GRACE` is killed. A file with a
+//! picture in it is kept however the recorder ended: it plays up to its last whole fragment. An
+//! area recording stops when its output's scale or transform changes. A recording holds off the
+//! screen saver and the lock (`idle`).
 
 use std::ffi::OsString;
 use std::io::BufRead;
@@ -20,11 +19,14 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 pub(crate) use reprisebus::pidfd::signal;
-use repriseconf::recording::{CLOSING, REASON, SILENT};
+use repriseconf::recording::{CLOSING, REASON, SILENT, STARTED};
+use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::tr;
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::TimeoutAction;
+use smithay::utils::Rectangle;
 
+use crate::captureborder::Captured;
 use crate::compositor::State;
 use crate::inputproto::RecorderGrant;
 use crate::notifyview::{Own, OwnAction};
@@ -42,8 +44,6 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 const ENDED_EARLY: i32 = 3;
 /// The recorder's exit status for a recording saved whole without all of its sound.
 const SAVED_WITH_NOTE: i32 = 4;
-/// The recorder's exit status when it was stopped before it wrote anything.
-const STOPPED_UNSTARTED: i32 = 5;
 /// The dynamic loader's exit status when a library does not load.
 const LIBRARY_MISSING: i32 = 127;
 
@@ -66,7 +66,9 @@ pub struct Recording {
     pub target: Target,
     /// The output's scale and transform as the recording started.
     shape: Shape,
-    started: Instant,
+    asked: Instant,
+    /// When its first picture was in the file, so the recorder said.
+    began: Option<Instant>,
     /// The recorder, once its file is made and it runs.
     pub pid: Option<u32>,
     /// The recorder's pidfd, which Stop signals: its `wait` job may reap it before the loop
@@ -87,8 +89,14 @@ pub struct Recording {
 }
 
 impl Recording {
-    pub fn elapsed(&self) -> Duration {
-        self.started.elapsed()
+    /// Whether its first picture is still to come.
+    pub fn starting(&self) -> bool {
+        self.began.is_none()
+    }
+
+    /// Whether the tray shows it. An ordinary start has its first picture before [`SHOW_AFTER`].
+    pub fn shown(&self) -> bool {
+        !self.starting() || self.asked.elapsed() >= SHOW_AFTER
     }
 
     /// Whether it goes on, not asked to stop.
@@ -109,7 +117,8 @@ impl Recording {
         Recording {
             shape: shape(&target.output),
             target,
-            started: Instant::now(),
+            asked: Instant::now(),
+            began: Some(Instant::now()),
             pid: Some(i32::MAX as u32),
             pidfd: None,
             stopped: None,
@@ -302,7 +311,8 @@ impl State {
         self.recording = Some(Recording {
             shape: shape(&target.output),
             target,
-            started: Instant::now(),
+            asked: Instant::now(),
+            began: None,
             pid: None,
             pidfd: None,
             stopped: None,
@@ -319,12 +329,12 @@ impl State {
             let made = make_file(now);
             Box::new(move |state: &mut State| state.recording_file_made(made))
         });
+        crate::timers::once(&self.handle, SHOW_AFTER, State::recording_changed);
         self.recording_changed();
     }
 
-    /// Stop the recording: the recorder finishes its file and exits, or is killed and forgotten
-    /// once it does nothing for [`STOP_GRACE`]. Another stop kills it once that has passed, and
-    /// does nothing before, as the second press of a double click.
+    /// The recorder finishes its file, or is killed: at once before its first picture, as it may
+    /// hang, else once it idles for [`STOP_GRACE`] or at another stop after that.
     pub fn stop_recording(&mut self) {
         let Some(r) = self.recording.as_mut() else {
             return;
@@ -337,8 +347,9 @@ impl State {
             return;
         }
         r.stopped = Some(Instant::now());
+        let ends = if r.starting() { libc::SIGKILL } else { libc::SIGINT };
         if let Some(fd) = &r.pidfd
-            && let Err(e) = signal(fd, libc::SIGINT)
+            && let Err(e) = signal(fd, ends)
         {
             log::debug!("stopping {PROGRAM}: {e}");
         }
@@ -454,24 +465,37 @@ impl State {
         if let Some(r) = self.recording.as_mut() {
             r.pid = Some(child.id());
             r.pidfd = pidfd;
-            r.started = Instant::now();
             r.killed = killed.clone();
             r.closing = closing.clone();
         }
         self.recording_changed();
         let pid = child.id();
+        let to_loop = self.fsjobs.sender();
         self.spawn_job(move || {
-            let ended = wait(child, made, &killed, &closing);
+            let began = || {
+                if let Some(tx) = &to_loop {
+                    let _ = tx.send(Box::new(move |state: &mut State| state.recording_began(pid)));
+                }
+            };
+            let ended = wait(child, made, began, &killed, &closing);
             Box::new(move |state: &mut State| state.recording_ended(Some(pid), ended))
         });
+    }
+
+    fn recording_began(&mut self, pid: u32) {
+        if let Some(r) = self.recording.as_mut().filter(|r| r.pid == Some(pid) && r.runs()) {
+            r.began = Some(Instant::now());
+            self.recording_changed();
+        }
     }
 
     /// The recorder `pid` (None: none ran) ended; a recording started since `stop_overdue`
     /// forgot it runs on.
     fn recording_ended(&mut self, pid: Option<u32>, ended: Ended) {
-        let (mut screen_changed, mut window_stays) = (false, false);
+        let (mut screen_changed, mut window_stays, mut cancelled) = (false, false, false);
         if let Some(r) = self.recording.take_if(|r| r.pid == pid) {
             screen_changed = r.screen_changed;
+            cancelled = r.starting() && !r.runs();
             window_stays = r.runs()
                 && matches!(r.target.part, Part::Window(w) if self.win(w).is_some_and(|w| w.mapped));
             self.recording_changed();
@@ -486,7 +510,7 @@ impl State {
             Ended::Exited { made, ok: true, silent, .. } => {
                 saved_notice(self, &saved_title(silent), &made.path, None)
             }
-            Ended::Exited { made, status: Some(STOPPED_UNSTARTED), .. } => {
+            Ended::Exited { made, held: Held::Nothing | Held::Header, .. } if cancelled => {
                 log::info!("screen recording stopped before a picture was written");
                 remove_later(self, made);
             }
@@ -553,17 +577,18 @@ pub fn outputs_changed(state: &mut State) {
     }
 }
 
-/// The recorded area as the capture border outlines it, while an area recording runs. A window's
-/// border is its capture's own.
-pub fn border_target(
-    state: &State,
-) -> Option<crate::captureborder::Captured<Output, crate::window::WindowId>> {
-    let r = (state.recording.as_ref()).filter(|r| r.pid.is_some() && r.runs())?;
-    let Part::Area(a) = r.target.part else {
-        return None;
-    };
-    let area = smithay::utils::Rectangle::new((a.x, a.y).into(), (a.width, a.height).into());
-    Some(crate::captureborder::Captured::Region(r.target.output.clone(), area))
+/// What the capture border outlines, while the recording runs.
+pub fn border_target(state: &State) -> Option<Captured<Output, WindowId>> {
+    let r = (state.recording.as_ref()).filter(|r| !r.starting() && r.runs())?;
+    let output = r.target.output.clone();
+    Some(match r.target.part {
+        Part::Screen => Captured::Output(output),
+        Part::Area(a) => {
+            let area = Rectangle::new((a.x, a.y).into(), (a.width, a.height).into());
+            Captured::Region(output, area)
+        }
+        Part::Window(w) => Captured::Window(w),
+    })
 }
 
 /// Whether a stopped recorder is finishing its file.
@@ -573,10 +598,11 @@ pub fn finishing(state: &State) -> bool {
 
 /// The tray cell's tooltip, also its name for a screen reader.
 pub fn tip(r: &Recording) -> String {
-    match (r.runs(), r.overdue()) {
-        (true, _) => running_tip(r.elapsed()),
-        (false, false) => tr!("recording-tip-finishing"),
-        (false, true) => tr!("recording-tip-overdue"),
+    match (r.runs(), r.began, r.overdue()) {
+        (true, Some(t), _) => running_tip(t.elapsed()),
+        (true, None, _) => tr!("recording-tip-starting"),
+        (false, _, false) => tr!("recording-tip-finishing"),
+        (false, _, true) => tr!("recording-tip-overdue"),
     }
 }
 
@@ -716,10 +742,11 @@ fn finish_cap(written: u64) -> Duration {
 }
 
 /// Forward the recorder's stderr to the log until it exits, keeping its [`REASON`] and whether it
-/// said [`SILENT`], and setting `closing` at [`CLOSING`]. Blocking.
+/// said [`SILENT`], calling `began` at [`STARTED`] and setting `closing` at [`CLOSING`]. Blocking.
 fn wait(
     mut child: std::process::Child,
     made: Made,
+    began: impl Fn(),
     killed: &AtomicBool,
     closing: &AtomicBool,
 ) -> Ended {
@@ -731,7 +758,9 @@ fn wait(
     if let Some(err) = child.stderr.take() {
         for line in std::io::BufReader::new(err).lines().map_while(Result::ok) {
             let line = line.trim();
-            if line == CLOSING {
+            if line == STARTED {
+                began();
+            } else if line == CLOSING {
                 closing.store(true, Ordering::SeqCst);
             } else if line == SILENT {
                 silent = true;
@@ -1175,9 +1204,9 @@ mod tests {
         let dir = crate::harness::scratch_dir("record-says");
         let file = std::fs::File::create(dir.join("a.mp4")).unwrap();
         let log = "[2026-12-26T15:28:07Z INFO  reprisevideo::encode::probe] H.264: 3 encoders";
-        for (said, why, without_sound) in [
-            (format!("{log}\n{REASON}why\n{CLOSING}\n{log}"), Some("why"), false),
-            (format!("{CLOSING}\n{SILENT}\n{log}"), None, true),
+        for (said, why, without_sound, pictures) in [
+            (format!("{log}\n{REASON}why\n{CLOSING}\n{log}"), Some("why"), false, false),
+            (format!("{STARTED}\n{CLOSING}\n{SILENT}\n{log}"), None, true, true),
         ] {
             let child = std::process::Command::new("sh")
                 .args(["-c", "printf '%s\\n' \"$0\" >&2", &said])
@@ -1186,10 +1215,12 @@ mod tests {
                 .unwrap();
             let (killed, closing) = (AtomicBool::new(false), AtomicBool::new(false));
             let made = Made::of(&file, dir.join("a.mp4")).unwrap();
-            let Ended::Exited { reason, silent, .. } = wait(child, made, &killed, &closing) else {
+            let began = std::cell::Cell::new(false);
+            let ended = wait(child, made, || began.set(true), &killed, &closing);
+            let Ended::Exited { reason, silent, .. } = ended else {
                 panic!("it ran");
             };
-            assert_eq!((reason.as_deref(), silent), (why, without_sound));
+            assert_eq!((reason.as_deref(), silent, began.get()), (why, without_sound, pictures));
             assert!(closing.load(Ordering::SeqCst));
         }
     }
@@ -1244,24 +1275,53 @@ mod tests {
     }
 
     #[test]
-    fn a_recording_stopped_before_anything_was_written_leaves_no_file_and_no_notice() {
+    fn a_recording_shows_from_its_first_picture_and_a_stop_before_it_leaves_no_file_and_no_notice()
+    {
         let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let dir = crate::harness::scratch_dir("record-none");
-        let path = dir.join("Screencast.mp4");
-        let file = std::fs::File::create(&path).unwrap();
-        let ended = Ended::Exited {
-            made: Made::of(&file, path.clone()).unwrap(),
-            ok: false,
-            status: Some(STOPPED_UNSTARTED),
-            reason: None,
-            silent: false,
-            killed: false,
-            held: Held::Nothing,
-        };
-        h.state.recording_ended(None, ended);
-        h.until("the file removed", |_| !path.exists());
-        assert!(h.state.notify.log.get(crate::notifyview::last_own(&h.state)).is_none());
+        crate::fsjobs::setup(&mut h.state);
+        let output = h.output("TEST-1", 1024, 768);
+        let dir = crate::harness::scratch_dir("record-start");
+        let (path, go) = (dir.join("Screencast.mp4"), dir.join("go"));
+        let body = format!(
+            "trap '' INT\nuntil [ -e '{}' ]; do sleep 0.01; done\necho '{STARTED}' >&2\nexec sleep 30",
+            go.display()
+        );
+        reprisebus::testbus::script(&dir, PROGRAM, &body);
+        let path_var = std::env::var("PATH").unwrap_or_default();
+        (h.state.env.login).push(("PATH", format!("{}:{path_var}", dir.display())));
+        for comes in [false, true] {
+            let target = Target { output: output.clone(), part: Part::Screen };
+            h.state.recording =
+                Some(Recording { pid: None, began: None, ..Recording::running(target) });
+            let file = std::fs::File::create(&path).unwrap();
+            let made = Made::of(&file, path.clone()).unwrap();
+            h.state.recording_file_made(Ok((file, made)));
+            ignoring_int(h.state.recording.as_ref().and_then(|r| r.pid).expect("a recorder"));
+            let cell = |h: &crate::harness::Harness| {
+                crate::tray::recording_cell(&h.state, &output).is_some()
+            };
+            assert!(!cell(&h), "nothing flickers");
+            let r = h.state.recording.as_mut().unwrap();
+            r.asked = r.asked.checked_sub(SHOW_AFTER).unwrap();
+            h.state.recording_changed();
+            assert!(cell(&h), "a slow start shows");
+            let r = h.state.recording.as_ref().unwrap();
+            assert_eq!(tip(r), "Starting the recording...\nClick to cancel.");
+            assert!(border_target(&h.state).is_none());
+            if comes {
+                std::fs::write(&go, "").unwrap();
+                h.until("the first picture", |s| border_target(s).is_some());
+                assert!(cell(&h));
+                h.state.stop_recording();
+                assert!(finishing(&h.state), "it may finish its file");
+                h.state.kill_recorder();
+            } else {
+                h.state.stop_recording();
+                h.until("the recorder ended", |s| s.recording.is_none());
+                h.until("the file removed", |_| !path.exists());
+                assert!(crate::notifyview::last_own_text(&h.state).is_none());
+            }
+        }
     }
 
     #[test]

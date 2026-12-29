@@ -250,10 +250,14 @@ Bell { unseen: 12, dnd: true } 16 d51b3ea8a6401f1f
 Bell { unseen: 12, dnd: true } 20 637436598aacfa70
 Bell { unseen: 12, dnd: true } 24 a6eda643f3195ef6
 Bell { unseen: 12, dnd: true } 32 1429734bc5628b0a
-Recording 16 aad7d3714b81085e
-Recording 20 a59111971f8774dc
-Recording 24 ede5d104ca288cb4
-Recording 32 6725b67d9ab48571
+Recording { starting: false } 16 aad7d3714b81085e
+Recording { starting: false } 20 a59111971f8774dc
+Recording { starting: false } 24 ede5d104ca288cb4
+Recording { starting: false } 32 6725b67d9ab48571
+Recording { starting: true } 16 5bcf99385aae0ffa
+Recording { starting: true } 20 05bc639782de8420
+Recording { starting: true } 24 3209ee852c392e1c
+Recording { starting: true } 32 b32fcc633ec7080e
 Sharing 16 5aee36f84cda0afa
 Sharing 20 b41269a656fba497
 Sharing 24 a105972f22f7b509

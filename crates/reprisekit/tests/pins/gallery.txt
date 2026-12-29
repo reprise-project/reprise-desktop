@@ -5,9 +5,9 @@ tray-arrow-blue-schemes 4006e66f43b0ccc3 ee1d5c01c552cbd0
 tray-drag 15f0fd28024583d4 7a511f0d4f8f85d3
 taskbar-rows fd5d5774a30ddaa9 2fc0a900429551b9
 orb-glow-glass 1e78733ce4c99cf7 38db82891acb9a17
-glass-tray a0249a35a77468e6 22a5c79e48408b11
-blue-tray 5689c93ab4671a8b 8277434f7a75c222
-classic-tray 2360937a4ad42d17 0347edcc32f615cc
+glass-tray 4bace87620cf35f5 2c7a5268905d3704
+blue-tray 0762ec18ccbe8614 735da574484a5e0b
+classic-tray dd2757946368112c 2b8ded7ff32c3918
 onyx-orb 28196b52ad3eafc7 7bb490fa6f957375
 onyx-preview 90739d9d6e55b59d e49664875a1eb8b1
 onyx-streaks 2d4ab72ade8e2de8 b38efec1e97f3eea

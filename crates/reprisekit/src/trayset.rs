@@ -297,7 +297,8 @@ impl TraySet {
                 out.extend(count.map(on));
                 out
             }
-            TrayArt::Recording => vec![on(&self.recording)],
+            TrayArt::Recording { starting: false } => vec![on(&self.recording)],
+            TrayArt::Recording { starting: true } => vec![on(&self.screen), on(&self.badge_clock)],
             TrayArt::Sharing => vec![on(&self.screen), on(&self.badge_rec)],
             TrayArt::Microphone => vec![on(&self.microphone)],
             TrayArt::Camera => vec![on(&self.camera)],
@@ -433,6 +434,7 @@ mod tests {
                 TrayArt::StickyKeys { held: 1, locked: true },
             ),
             (TrayArt::Displays { warm: false }, TrayArt::Displays { warm: true }),
+            (TrayArt::Recording { starting: false }, TrayArt::Recording { starting: true }),
             (
                 TrayArt::MouseKeys { pick: MouseButton::Left, held: false, paused: false },
                 TrayArt::MouseKeys { pick: MouseButton::Left, held: true, paused: false },

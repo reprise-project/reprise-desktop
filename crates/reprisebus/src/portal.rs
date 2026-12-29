@@ -9,6 +9,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use zbus::connection::Builder;
 use zbus::names::{BusName, WellKnownName};
 use zbus::zvariant::{DeserializeDict, DynamicType, OwnedVariant, Type, Variant};
 use zbus::{Connection, MatchRule, MessageStream};
@@ -18,6 +19,14 @@ pub const PORTAL: &str = "org.freedesktop.portal.Desktop";
 pub const BACKEND: &str = "org.freedesktop.impl.portal.desktop.reprise";
 pub const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 pub const REQUEST: &str = "org.freedesktop.portal.Request";
+/// How long a call and then its request may go unanswered where no dialog is expected: a silent
+/// portal is stuck. One that has yet to start takes longer than [`crate::METHOD_TIMEOUT`].
+pub const ANSWER: Duration = Duration::from_secs(30);
+
+/// A connection whose calls to a portal that hangs end after `answer`.
+pub async fn connect(bus: Builder<'_>, answer: Duration) -> zbus::Result<Connection> {
+    bus.method_timeout(answer).build().await
+}
 
 /// A request's options; [`request`] adds its `handle_token`.
 pub type Options = HashMap<&'static str, Variant<'static>>;

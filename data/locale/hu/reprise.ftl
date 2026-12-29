@@ -603,6 +603,9 @@ recording-tip-finishing = A felvétel befejezése...
 recording-tip-overdue =
     A felvétel befejezése...
     Kattintással azonnal leállítható. Ekkor a felvétel hiányos lehet.
+recording-tip-starting =
+    A felvétel indítása...
+    Kattintással megszakítható.
 # { $time } is minutes:seconds or hours:minutes:seconds.
 recording-tip-running =
     Képernyőfelvétel készül, { $time }
