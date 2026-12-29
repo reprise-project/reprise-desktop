@@ -320,6 +320,10 @@ pub fn unseen_settles(state: &mut State) {
     let unseen = !state.view().viewed || !screen_lit(state) && !state.remote_controlled();
     if std::mem::replace(&mut state.idle.unseen, unseen) != unseen {
         state.mark_all_suspended();
+        if unseen {
+            // No frame waits for it here.
+            reprisefs::malloc::trim();
+        }
     }
 }
 
@@ -1733,6 +1737,32 @@ mod tests {
             let returned = crate::backend::output_power(&h.state, &dp);
             h.from(InputSource::Physical, crate::idle::notify_activity);
             [returned, crate::backend::output_power(&h.state, &dp)]
+        }
+
+        #[cfg(target_env = "gnu")]
+        #[test]
+        fn free_heap_goes_back_as_the_last_screen_goes_dark() {
+            // The memory is the whole process's.
+            if !reprisebus::testsession::alone(|_| ()) {
+                return;
+            }
+            let mut h = locks_after_a_minute(0, 90);
+            let out = h.state.scene.outputs()[0].clone();
+            h.state.test_power.push((out, true));
+            h.run_for(50);
+            // 16 MB of blocks, and as much free between them.
+            let blocks: Vec<_> = vec![vec![1u8; 32 << 10]; 1024].into_iter().step_by(2).collect();
+            let private = || {
+                let all = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap();
+                let line = all.lines().find(|l| l.starts_with("Anonymous:")).unwrap();
+                line.split_whitespace().nth(1).unwrap().parse::<usize>().unwrap() << 10
+            };
+            let used = private();
+            crate::idle::screen_off(&mut h.state);
+            h.run_for(50);
+            let left = private();
+            assert!(left + (8 << 20) < used, "{used} bytes, {left} with the screen off");
+            drop(blocks);
         }
 
         #[test]
