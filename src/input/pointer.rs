@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use smithay::{
     backend::input::InputTime,
-    input::pointer::{ClickGrab, CursorImageStatus, MotionEvent},
+    input::pointer::{ClickGrab, CursorImageStatus, Focus, GrabStartData, MotionEvent},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
 };
@@ -423,6 +423,20 @@ impl State {
             &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time },
         );
         pointer.frame(self);
+    }
+
+    /// For a move or size that the program holding the press asked for: it hears the pointer leave,
+    /// and neither the motions nor the release that follow.
+    pub(crate) fn take_press(&mut self) {
+        let pointer = self.pointer();
+        if self.click_grab_surface().is_some()
+            && let Some(start) = pointer.grab_start_data()
+        {
+            let press = GrabStartData { focus: None, ..start };
+            let grab = smithay::input::SeatHandler::click_grab(self, press);
+            pointer.set_grab(self, grab, SERIAL_COUNTER.next_serial(), Focus::Keep);
+        }
+        self.clear_pointer_focus();
     }
 
     pub(crate) fn clear_pointer_focus(&mut self) {

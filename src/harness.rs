@@ -2286,6 +2286,12 @@ impl TestClient {
         warp.warp_pointer(surface, pointer, x, y, self.side.pointer_enter_serial);
     }
 
+    /// Asks for no cursor, with the serial of the last enter.
+    pub fn hide_cursor(&self) {
+        let pointer = self.side.pointer.as_ref().expect("wl_pointer");
+        pointer.set_cursor(self.side.pointer_enter_serial, None, 0, 0);
+    }
+
     /// Destroy toplevel `t`'s role objects, as a client closing it does.
     pub fn destroy(&mut self, t: Toplevel) {
         self.destroy_role(t);
