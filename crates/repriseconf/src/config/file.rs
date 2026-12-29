@@ -469,6 +469,7 @@ pub struct FileConfig {
     pub idle: Section<IdleConfig>,
     pub power: Section<PowerConfig>,
     pub desktop_icons: Option<bool>,
+    pub desktop_thumbnails: Option<bool>,
     /// Retired: `[folders] hide_extensions` sets the desktop's labels too.
     #[allow(dead_code)]
     pub desktop_extensions: Option<serde::de::IgnoredAny>,

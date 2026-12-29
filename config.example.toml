@@ -23,6 +23,7 @@ startmenu_banner = "Reprise Desktop" # text of the vertical band on the Classic 
 #                            # the pinned ones
 desktop_icons = true         # icons for the files in ~/Desktop (XDG_DESKTOP_DIR); false hides them and the desktop
                              # takes no files, the system icons stay
+desktop_thumbnails = true    # pictures and videos on the desktop show their thumbnail; false: the icon of their type
 start_icon = false           # the Start button's logo: true is the icon theme's start-here, false the Reprise mark
 system_icons = ["documents", "computer", "home", "recycle-bin"] # the desktop's system icons, in order; home is your
                              # home folder

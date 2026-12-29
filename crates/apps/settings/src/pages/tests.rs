@@ -951,6 +951,7 @@ fn controls_grey_with_the_setting_they_need() {
         (VirtualDesktops, &["duration_label", "desktop_animation_ms", "duration_units"], |s| {
             s.desktop_animation = "none".into()
         }),
+        (Background, &["desktop_thumbnails"], |s| s.desktop_icons = false),
         (FontsAndIcons, &["font_subpixel", "font_contrast"], |s| s.font_antialias = false),
         (
             NightLight,

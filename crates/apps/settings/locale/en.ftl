@@ -1231,6 +1231,7 @@ label-background-documents = Docume&nts
 label-background-computer = Co&mputer
 label-background-home = &Home
 label-background-desktop_icons = &Show the desktop's files
+label-background-desktop_thumbnails = Thumbnails on the des&ktop
 label-background-extensions = File name e&xtensions:
 label-background-slideshow_interval = Change picture &every:
 label-background-slideshow_shuffle = Sh&uffle

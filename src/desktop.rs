@@ -551,6 +551,7 @@ pub fn scan(
     globs: &reprisefs::apps::MimeDb,
     shown: names::Extensions,
     show_hidden: bool,
+    thumbnails: bool,
 ) -> Option<(Vec<DesktopEntry>, HashSet<String>)> {
     use reprisefs::listing;
     let mut items = match listing::try_read_dir(dir, globs) {
@@ -569,7 +570,8 @@ pub fn scan(
     let has_look = |it: &Item| match it.is_dir {
         true => !it.mount_root,
         false => (it.mime.as_deref()).is_some_and(|m| {
-            m == reprisefs::appimage::MIME || m.starts_with("image/") || m.starts_with("video/")
+            m == reprisefs::appimage::MIME
+                || thumbnails && (m.starts_with("image/") || m.starts_with("video/"))
         }),
     };
     let links = (items.iter()).filter(|it| it.is_link && has_look(it)).map(|it| it.path.clone());
@@ -718,7 +720,7 @@ pub(crate) mod tests {
         shown: names::Extensions,
         show_hidden: bool,
     ) -> Vec<DesktopEntry> {
-        super::scan(dir, globs, shown, show_hidden).expect("the folder reads").0
+        super::scan(dir, globs, shown, show_hidden, true).expect("the folder reads").0
     }
 
     #[test]
@@ -1384,6 +1386,11 @@ pub(crate) mod tests {
             ],
             "a picture inside the folder is named through the link"
         );
+        let hide = names::Extensions::Hide;
+        let (off, _) = super::scan(&dir, &apps::mime_globs(), hide, false, false).unwrap();
+        let worn = |e: &DesktopEntry| e.picture.is_some().then(|| e.name.clone());
+        let still: Vec<String> = off.iter().filter_map(worn).collect();
+        assert_eq!(still, ["Trip", "Trip link"], "without thumbnails");
     }
 
     #[test]
