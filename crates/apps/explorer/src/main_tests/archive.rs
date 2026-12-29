@@ -612,26 +612,6 @@ fn undo_after_extract_all_asks_then_takes_back_the_folder_it_made_and_nothing_el
 }
 
 #[test]
-fn a_merged_extract_here_leaves_undo_nothing_from_before_it_to_reach() {
-    let (dir, zip) = pack();
-    let made = dir.folder("made");
-    let (mut ctx, mut ex) = folder_window(dir.path());
-    let entry = reprisefs::undo::Undoable::New(made.clone(), reprisefs::undo::item_id(&made));
-    ex.record_undos(&ctx, move |u| u.push(entry));
-    wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
-
-    ex.select_paths(std::slice::from_ref(&zip));
-    ex.extract(true, &mut ctx);
-    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    assert!(dir.path().join("top.txt").is_file(), "merged into the folder");
-    wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
-    assert_eq!(ex.undo, None);
-    ex.run(Command::Undo, &mut ctx);
-    ex.finish_puts(&mut ctx);
-    assert!(made.is_dir(), "the entry from before the extraction is gone");
-}
-
-#[test]
 fn a_closed_windows_extract_here_names_the_files_it_left_as_they_were() {
     for asks in [false, true] {
         let (dir, zip) = pack();

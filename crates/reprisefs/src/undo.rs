@@ -395,7 +395,7 @@ impl Undoable {
     }
 
     /// The path reversing it takes a file from.
-    fn takes(&self) -> Option<&PathBuf> {
+    pub(crate) fn takes(&self) -> Option<&PathBuf> {
         match self {
             Undoable::Move { to, .. }
             | Undoable::Landed(to, ..)

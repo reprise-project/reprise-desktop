@@ -316,12 +316,12 @@ pub struct Taken {
 pub enum ForUndo {
     /// A copy, a save into a zip, or an item made that could not be read back.
     Nothing,
-    /// The entry that takes back the folder or zip it made, or what it put into a zip.
+    /// The entry that takes back the folder or zip it made, or what it put into a folder or a zip.
     Entry(Box<Undoable>),
     /// No entry, though it rewrote the zip: the host explains that to the Deletes there
     /// ([`crate::undo::SharedUndo::explain`]).
     Rewrote(std::path::PathBuf, crate::undo::Rewrote),
-    /// It merged or replaced what was there, or changed a zip's password: Undo must not pass it.
+    /// It deleted for good what it replaced, or changed a zip's password: Undo must not pass it.
     Barrier,
 }
 
@@ -1040,6 +1040,7 @@ struct Extracted {
     put: Vec<PathBuf>,
     /// The entries whose names Extract Here found taken, or another entry of the archive took.
     left: LeftOut,
+    /// Of what it `put`.
     undo: ForUndo,
 }
 
@@ -1352,23 +1353,34 @@ fn extract(
     let to = target.open().map_err(io).map_err(undo)?;
     let from = (into_fd.as_fd(), &*shown(&into));
     let merged = merge_into(from, &to, (answered, bins.as_deref()), m);
-    if let Ok((moved, _)) = &merged {
-        let landed = |rel: &Path| moved.iter().any(|m| rel.starts_with(m));
-        if let Err(e) = set_modes(&to.path(), &modes, landed) {
-            log::warn!("reprisefs: cannot set the folder modes of {}: {e}", a.src.display());
-        }
-    }
     if !matches!(merged, Err(Failure::Kept(_))) {
         remove(&into);
     }
-    merged.map(|(moved, mut left)| {
-        left.absorb(Path::new(""), replaced);
-        let tops = moved.iter().filter_map(|m| m.components().next());
-        let mut put: Vec<_> = tops.map(|top| dir.join(top)).collect();
-        put.dedup();
-        let undo = if put.is_empty() { ForUndo::Nothing } else { ForUndo::Barrier };
-        Extracted { into: dir.to_path_buf(), made: false, put, left, undo }
-    })
+    let Merged { mut steps, gone, mut left } = merged?;
+    let moved: Vec<_> =
+        steps.iter().filter_map(|step| step.takes()?.strip_prefix(dir).ok()).collect();
+    let landed = |rel: &Path| moved.iter().any(|m| rel.starts_with(m));
+    if let Err(e) = set_modes(&to.path(), &modes, landed) {
+        log::warn!("reprisefs: cannot set the folder modes of {}: {e}", a.src.display());
+    }
+    left.absorb(Path::new(""), replaced);
+    let tops = moved.iter().filter_map(|m| m.components().next());
+    let mut put: Vec<_> = tops.map(|top| dir.join(top)).collect();
+    put.dedup();
+    #[cfg(test)]
+    crate::testfs::dead::at("merged", dir);
+    // After the modes, which Undo compares too.
+    for step in &mut steps {
+        if let Undoable::Landed(path, read, _) = step {
+            *read = path.strip_prefix(dir).ok().and_then(|rel| read_landed(&to, rel));
+        }
+    }
+    let undo = match steps.is_empty() {
+        _ if gone => ForUndo::Barrier,
+        true => ForUndo::Nothing,
+        false => ForUndo::Entry(Box::new(Undoable::Batch(Some(Label::Extract), steps))),
+    };
+    Ok(Extracted { into: dir.to_path_buf(), made: false, put, left, undo })
 }
 
 /// Only its owner reads `to` until it is whole and takes `src`'s permissions, less execute and what
@@ -1654,22 +1666,43 @@ fn resolves(base: &std::fs::File, rel: &Path) -> std::io::Result<Resolves> {
 /// The items of the archive that were asked about, by name.
 type Answered = BTreeMap<PathBuf, Verdict>;
 
-/// Returns the paths under `to` that landed, and what stays out. A failure moves them back, or
-/// `Kept` says some stayed: what was asked about comes after the last that can.
+/// What went from the hidden folder into its target.
+#[derive(Default)]
+struct Merged {
+    /// The [`Undoable::Landed`] of each item, after the [`Undoable::Binned`] of what it replaced.
+    steps: Vec<Undoable>,
+    /// [`crate::ops::Over::gone`].
+    gone: bool,
+    left: LeftOut,
+}
+
+fn read_landed(to: &Held, rel: &Path) -> Option<crate::undo::Landed> {
+    let folder = to.folder(rel.parent()?).ok()?;
+    crate::undo::landed(&proc_path(folder.as_fd()).join(rel.file_name()?))
+}
+
+/// The step of what landed at `rel`, still without its [`read_landed`].
+fn unread(to: &Held, rel: &Path) -> Undoable {
+    Undoable::Landed(to.shown.join(rel), None, Label::Extract)
+}
+
+/// A failure moves what landed back, or `Kept` says some stayed: what was asked about comes after
+/// the last that can.
 fn merge_into(
     (from_fd, from): (BorrowedFd, &Path),
     to: &Held,
     (answered, bins): (Answered, Option<&crate::trash::Bins>),
     m: &Meter,
-) -> Result<(Vec<PathBuf>, LeftOut), Failure> {
+) -> Result<Merged, Failure> {
     use crate::ops::at::rename_free;
     let (mut moved, mut left) = (Vec::new(), LeftOut::default());
     let top = Path::new("");
     let merged = merge_at(from_fd, to.as_fd(), top, &answered, (&mut moved, &mut left));
     let Err(why) = merged else {
-        let out = (&mut moved, &mut left);
-        put_answered(from_fd, to, answered, bins, m, out);
-        return Ok((moved, left));
+        let steps = moved.iter().map(|rel| unread(to, rel)).collect();
+        let mut merged = Merged { steps, gone: false, left };
+        put_answered(from_fd, to, answered, bins, m, &mut merged);
+        return Ok(merged);
     };
     let back = |rel: &Path| -> std::io::Result<()> {
         let parent = rel.parent().unwrap_or(Path::new(""));
@@ -1701,7 +1734,7 @@ fn put_answered(
     answered: Answered,
     bins: Option<&crate::trash::Bins>,
     m: &Meter,
-    (moved, left): (&mut Vec<PathBuf>, &mut LeftOut),
+    merged: &mut Merged,
 ) {
     let why = |e: std::io::Error| Why::Failed(reprisekit::ioerr::why(&e));
     for (name, verdict) in answered {
@@ -1745,34 +1778,36 @@ fn put_answered(
         };
         let named = Box::new(move |_: &Path, e| (Decision::Skip, why(e)));
         let put = match refused {
-            Some(why) => Err((why, Vec::new())),
+            Some(why) => Err((why, Default::default())),
             None => crate::progress::asking_entries(Some(named), put)
-                .map_err(|e| (Why::Failed(e.error.to_string()), e.over.steps)),
+                .map_err(|e| (Why::Failed(e.error.to_string()), e.over)),
         };
-        let steps = match put {
+        let (over, whole) = match put {
             Ok(landing) => {
-                left.absorb(&name, landing.left);
-                if !landing.over.merge {
-                    moved.push(landing.name.into());
-                }
-                landing.over.steps
+                merged.left.absorb(&name, landing.left);
+                let whole = (!landing.over.merge).then(|| unread(to, landing.name.as_ref()));
+                (landing.over, whole)
             }
-            Err((why, steps)) => {
+            Err((why, over)) => {
                 let why = match crate::ops::drive_gone(&to.shown) {
                     _ if m.cancelled() => Why::Stopped,
                     Some(e) => Why::Failed(reprisekit::ioerr::why(&e)),
                     None => why,
                 };
-                left.add(name, why);
-                steps
+                merged.left.add(name, why);
+                (over, None)
             }
         };
-        moved.extend(steps.iter().filter_map(|step| match step {
-            Undoable::Move { to: at, .. } | Undoable::Landed(at, ..) => {
-                at.strip_prefix(&to.shown).ok().map(Path::to_path_buf)
+        merged.gone |= over.gone;
+        // Nothing can move back into the hidden folder.
+        let steps = over.steps.into_iter().filter(|step| !matches!(step, Undoable::Emptied(..)));
+        merged.steps.extend(steps.map(|step| {
+            match step.takes().and_then(|at| at.strip_prefix(&to.shown).ok()) {
+                Some(rel) => unread(to, rel),
+                None => step,
             }
-            _ => None,
         }));
+        merged.steps.extend(whole);
     }
 }
 
@@ -4544,8 +4579,7 @@ pub(crate) mod tests {
 
     /// The verdicts once `answer` was given to each question; None for a Cancel.
     fn verdicts(taken: Taken, mut answer: impl FnMut() -> Answer) -> Option<Vec<Verdict>> {
-        let gone = crate::replace::every_file(&taken.found);
-        let mut asker = crate::replace::Asker::new(taken.found).losing(gone);
+        let mut asker = crate::replace::Asker::new(taken.found).losing(taken.gone);
         loop {
             match asker.step() {
                 Step::Ask { .. } => _ = asker.answer(answer()),
@@ -4556,17 +4590,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn extract_here_replaces_only_the_file_a_yes_was_about() {
+    fn extract_here_replaces_only_the_file_a_yes_was_about_and_undo_takes_that_back() {
         // The questions come for docs, docs/.hidden, docs/a.txt, link and top.txt.
         let old = ["docs/.hidden=old", "docs/a.txt=old", "link=old", "top.txt=old"];
         let new = ["docs/.hidden=a.txt", "docs/a.txt=new", "docs/new.txt=new", "link>top.txt"];
-        /// The answers, a file edited after them, what is there then, and what is named.
-        type Row<'a> = (&'a [Answer], Option<&'a str>, Vec<&'a str>, &'a [&'a str]);
+        /// The answers, a file edited after them, what is there then, what is named, and a file
+        /// edited before the Undo.
+        type Row<'a> =
+            (&'a [Answer], Option<&'a str>, Vec<&'a str>, &'a [&'a str], Option<&'a str>);
         let rows: [Row; 6] = [
-            (&[Yes; 5], None, [&new[..], &["top.txt=new"]].concat(), &[]),
-            (&[Yes, Yes, Yes, Yes, Cancel], None, old.to_vec(), &[]),
-            (&[No; 3], None, old.to_vec(), &[]),
-            (&[No, No, Yes], None, [&old[..3], &["top.txt=new"]].concat(), &[]),
+            (&[Yes; 5], None, [&new[..], &["top.txt=new"]].concat(), &[], None),
+            (&[Yes, Yes, Yes, Yes, Cancel], None, old.to_vec(), &[], None),
+            (&[No; 3], None, old.to_vec(), &[], None),
+            (&[No, No, Yes], None, [&old[..3], &["top.txt=new"]].concat(), &[], Some("top.txt")),
             (
                 &[Yes, No, KeepBoth, No, KeepBoth],
                 None,
@@ -4580,21 +4616,27 @@ pub(crate) mod tests {
                     "top.txt=old",
                 ],
                 &[],
+                None,
             ),
             (
                 &[Yes; 5],
                 Some("docs/a.txt"),
                 vec![new[0], "docs/a.txt=edited", new[2], new[3], "top.txt=new"],
                 &["docs/a.txt"],
+                None,
             ),
         ];
-        for (answers, edited, there, named) in rows {
+        for (answers, edited, there, named, late) in rows {
             let t = tempfile::tempdir().unwrap();
+            let _bin = crate::trash::TempBin::at(t.path());
             let (d, src) = (t.path().join("d"), t.path().join("src"));
             for file in ["docs/a.txt", "docs/new.txt", "top.txt"] {
                 src.file(file, "new");
             }
             src.file("docs/.hidden", "a.txt");
+            // As in the copy of a CD.
+            let shut = std::fs::Permissions::from_mode(0o555);
+            std::fs::set_permissions(src.folder("docs/new/shut"), shut).unwrap();
             std::os::unix::fs::symlink("top.txt", src.join("link")).unwrap();
             for file in ["docs/a.txt", "docs/.hidden", "link", "top.txt"] {
                 d.file(file, "old");
@@ -4614,11 +4656,34 @@ pub(crate) mod tests {
             let items = vec![Archive { src: pack, here: true, to }];
             let (got, _) = run_over(Listings::default(), items, Decision::Abort, &[], &answer);
             assert_eq!(tree(&d), there, "{answers:?}, {got:?}");
+            let shut = d.join("docs/new");
+            assert_eq!(shut.exists(), there.contains(&"docs/new.txt=new"), "{answers:?}");
             let named: Vec<_> = named.iter().map(|file| (file.to_string(), Why::Kept)).collect();
             assert_eq!(left_in(&got), named, "{answers:?}");
-            let ends_undo =
-                |ev: &_| matches!(ev, ArchiveEvent::Landed { undo: ForUndo::Barrier, .. });
-            assert_eq!(got.iter().any(ends_undo), there != old, "{answers:?}");
+            let undos: Vec<_> = (got.into_iter())
+                .filter_map(|ev| match ev {
+                    ArchiveEvent::Landed { undo: ForUndo::Entry(u), .. } => Some(*u),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(undos.len(), usize::from(there != old), "{answers:?}");
+            if let Some(file) = late {
+                d.file(file, "edited");
+            }
+            let bins = crate::trash::Bins::system();
+            for undo in undos {
+                let mut stack = crate::undo::UndoStack::default();
+                stack.push(undo);
+                let (_, stopped, out) = stack.take().unwrap().reverse(bins.as_ref(), false);
+                assert!(stopped.is_none(), "{answers:?}: {stopped:?}");
+                assert_eq!(out.passed.len(), usize::from(late.is_some()), "{answers:?}: {out:?}");
+            }
+            let back = old.map(|line| match edited.or(late) {
+                Some(file) if line.starts_with(file) => format!("{file}=edited"),
+                _ => line.to_string(),
+            });
+            assert_eq!(tree(&d), back, "{answers:?}, undone");
+            assert!(!shut.exists(), "{answers:?}, undone");
         }
     }
 
@@ -4640,6 +4705,7 @@ pub(crate) mod tests {
         file: Answer,
         answered: &dyn Fn(),
     ) -> Vec<ArchiveEvent> {
+        let _bin = crate::trash::TempBin::at(to.parent().unwrap());
         let (m, given) = (Meter::default(), Given::default());
         m.ask_on_failure();
         let got = std::cell::RefCell::new(Vec::new());
@@ -4686,6 +4752,7 @@ pub(crate) mod tests {
             for (swapped, when) in [
                 ("d/docs", "answered"),
                 ("d/docs", "merging"),
+                ("d/docs", "merged"),
                 ("d/.pack.extracting", "answered"),
                 ("d", "answered"),
                 ("d", "looked"),
@@ -4695,7 +4762,7 @@ pub(crate) mod tests {
                 let (pack, d) = packed_over(t.path());
                 let away = t.path().join("away");
                 away.file("docs/mine.txt", "mine");
-                away.file("top.txt", "mine");
+                let mine = ["a.txt", "top.txt"].map(|file| away.file(file, "mine"));
                 let before = tree(&away);
                 let (at, aside) = (t.path().join(swapped), t.path().join("aside"));
                 let to = away.clone();
@@ -4712,7 +4779,7 @@ pub(crate) mod tests {
                 let swapping = std::cell::Cell::new(None);
                 let got = run_here((&pack, &d), file, &|| match when {
                     "answered" => swap(),
-                    "looked" | "opened" => {
+                    "looked" | "opened" | "merged" => {
                         swapping.set(Some(dead::during(when, &d, swap.clone())));
                     }
                     _ => {}
@@ -4723,6 +4790,22 @@ pub(crate) mod tests {
                 }
                 assert!(d.with_file_name("aside").exists(), "{swapped} was swapped");
                 assert_eq!(tree(&away), before, "{file:?}, {swapped}, {when}: {got:?}");
+                let steps = got.iter().filter_map(|ev| match ev {
+                    ArchiveEvent::Landed { undo: ForUndo::Entry(undo), .. } => Some(undo),
+                    _ => None,
+                });
+                let steps = steps.flat_map(|undo| match &**undo {
+                    Undoable::Batch(_, steps) => &steps[..],
+                    _ => &[],
+                });
+                for step in steps {
+                    let read = match step {
+                        Undoable::Landed(_, read, _) => read.map(|l| l.id),
+                        _ => None,
+                    };
+                    let of_mine = mine.iter().any(|at| read == crate::undo::file_id(at));
+                    assert!(!of_mine, "{file:?}, {swapped}, {when}: {step:?}");
+                }
             }
         }
     }
