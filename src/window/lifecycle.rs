@@ -174,6 +174,7 @@ impl State {
             placement: None,
             icon_pending: false,
             app_seen: String::new(),
+            picture_in_picture: false,
             titles: Default::default(),
             attention: None,
             urgent: false,

@@ -429,6 +429,8 @@ pub struct Window {
     pub placement: Option<Want>,
     pub icon_pending: bool,
     pub app_seen: String,
+    /// By its title: it takes and leaves no kept frame of its browser.
+    pub picture_in_picture: bool,
     pub titles: crate::retitle::WindowTitles,
     /// When it began asking for attention (`attention`); None while it does not.
     pub attention: Option<std::time::Instant>,

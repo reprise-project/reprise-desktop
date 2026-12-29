@@ -424,6 +424,26 @@ fn a_programs_tiny_first_window_leaves_its_kept_size_alone() {
     assert_eq!(asked_client(&h, t), (500, 400), "opens at the size kept before");
 }
 
+#[test]
+fn a_picture_in_picture_video_takes_and_leaves_no_kept_frame_of_its_browser() {
+    let mut h = one_screen();
+    let mut c = h.connect();
+    leave_at(&mut h, &mut c, (400, 300), (900, 700));
+    let set = h.state.output_set();
+    let kept = |h: &Harness| h.state.wm.kept.get(&set, APP).cloned();
+    let browser = h.map_toplevel(&mut c, APP, 300, 200);
+    h.state.move_to(browser.id, 200, 100);
+    let video = h.map_titled(&mut c, APP, "Picture-in-Picture", (320, 180));
+    assert_eq!(asked_client(&h, video), (0, 0), "at the size the browser gives it");
+    h.state.move_to(video.id, 600, 500);
+    close(&mut h, &mut c, browser);
+    let left = kept(&h).expect("kept");
+    assert_eq!((left.x, left.y), (200, 100), "the browser's, though the video is still up");
+    h.state.remember_open_windows();
+    close(&mut h, &mut c, video);
+    assert_eq!(kept(&h), Some(left));
+}
+
 fn subject(title: &str, size: Option<(i32, i32)>) -> crate::placement::Subject {
     crate::placement::Subject {
         app: APP.into(),

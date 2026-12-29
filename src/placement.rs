@@ -139,7 +139,7 @@ impl State {
             .iter()
             .rev()
             .filter(|w| w.mapped && Some(w.id) != except && w.placeable())
-            .find(|w| w.kept_key() == key)
+            .find(|w| !w.picture_in_picture && w.kept_key() == key)
             .map(|w| w.id)
     }
 
@@ -178,6 +178,7 @@ impl State {
         let mut base = Want::default();
         let framed = self.config.remember_windows
             && !crate::keptframes::is_placeholder(app_id, title, s.size)
+            && !crate::windowrules::is_picture_in_picture(title)
             && !s.own_place;
         if framed
             && !fixed
@@ -513,6 +514,7 @@ impl State {
             if !live.is_empty() {
                 win.app_seen = live;
             }
+            win.picture_in_picture = crate::windowrules::is_picture_in_picture(&win.title());
         }
     }
 
@@ -635,7 +637,12 @@ impl State {
     pub(crate) fn kept_entry(&self, w: WindowId) -> Option<Remembered> {
         let win = self.win(w)?;
         // A window that opened maximized or fullscreen at its own request has no normal frame yet.
-        if !win.placeable() || win.had_owner || !win.is_resizable() || win.own_size {
+        if !win.placeable()
+            || win.had_owner
+            || !win.is_resizable()
+            || win.own_size
+            || win.picture_in_picture
+        {
             return None;
         }
         let now = || {
