@@ -6,7 +6,9 @@ use crate::mapping::Zoom;
 use crate::view::Lay;
 use repriseapp::filedlg::Driven;
 use repriseapp::picture::Effect;
-use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, Mods, PointerInput};
+use repriseapp::{
+    BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Frame, FrameCheck, KeyInput, Mods, PointerInput,
+};
 use reprisebus::testbus::until;
 use reprisebus::testsession::TestDir as _;
 use reprisefs::icc::Embedded;
@@ -3141,6 +3143,19 @@ fn escape_or_a_press_while_text_is_composed_leaves_the_text_box_as_it_is() {
     assert!(p.doc.text_box.is_none(), "with nothing composed it closes");
 }
 
+/// Draws the layer again in window rect `r` alone, as the host does.
+fn layer_in(p: &mut Paint, c: &mut Canvas, r: Rect, d: f64, ctx: &Ctx) {
+    let at = p.layer(MAIN).expect("the picture's layer").scaled_by(d);
+    let from = |v: i32| (f64::from(v) * d).floor() as i32;
+    let to = |v: i32| (f64::from(v) * d).ceil() as i32;
+    let (x, y) = (from(r.x), from(r.y));
+    let part = Rect::new(x - at.x, y - at.y, to(r.right()) - x, to(r.bottom()) - y);
+    c.with_clip(part, |c| {
+        c.clear_rect(part);
+        p.draw_layer(MAIN, c, ctx);
+    });
+}
+
 #[test]
 fn a_blink_redraws_the_layer_only_around_the_caret() {
     reprisekit::pins::fonts();
@@ -3160,15 +3175,7 @@ fn a_blink_redraws_the_layer_only_around_the_caret() {
                         c
                     }
                     Some(mut c) => {
-                        let from = |v: i32| (f64::from(v) * d).floor() as i32;
-                        let to = |v: i32| (f64::from(v) * d).ceil() as i32;
-                        let (x, y) = (from(caret.x), from(caret.y));
-                        let (w, h) = (to(caret.right()) - x, to(caret.bottom()) - y);
-                        let part = Rect::new(x - at.x, y - at.y, w, h);
-                        c.with_clip(part, |c| {
-                            c.clear_rect(part);
-                            p.draw_layer(MAIN, c, &ctx);
-                        });
+                        layer_in(&mut p, &mut c, caret, d, &ctx);
                         c
                     }
                 }
@@ -3334,7 +3341,6 @@ fn typed_text_wraps_at_the_box_and_lands_with_the_same_breaks() {
 
 #[test]
 fn typing_in_a_text_box_draws_the_box_as_a_whole_frame_does() {
-    use repriseapp::{Frame, FrameCheck};
     reprisekit::pins::fonts();
     for (look, scale) in [
         (Interface::Classic, 1),
@@ -3363,6 +3369,107 @@ fn typing_in_a_text_box_draws_the_box_as_a_whole_frame_does() {
             assert_eq!(w.event(&mut p, Event::KeyUp(k), &mut ctx), Frame::None);
         }
         assert!(parts > 24, "{look:?} at {scale}: {parts} of 28 frames drew parts");
+    }
+}
+
+const DRAGS: [(&str, Option<Tool>); 14] = [
+    ("hover", None),
+    ("pencil", Some(Tool::Pencil)),
+    ("brush", Some(Tool::Brush)),
+    ("eraser", Some(Tool::Eraser)),
+    ("airbrush", Some(Tool::Airbrush)),
+    ("line", Some(Tool::Line)),
+    ("curve", Some(Tool::Curve)),
+    ("polygon", Some(Tool::Polygon)),
+    ("rectangle", Some(Tool::Rect)),
+    ("ellipse", Some(Tool::Ellipse)),
+    ("select", Some(Tool::Select)),
+    ("free select", Some(Tool::FreeSelect)),
+    ("move", Some(Tool::Select)),
+    ("text", Some(Tool::Text)),
+];
+
+/// One of [`DRAGS`] over a 300x200 picture at scale `d`.
+fn dragged(of: (&str, Option<Tool>), d: f64, zoom: Zoom, ctx: &mut Ctx) -> (Paint, Vec<Event>) {
+    let (name, tool) = of;
+    let mut p = Paint::new(None);
+    at_output(&mut p, d, ctx);
+    p.doc.img = Bitmap::new(300, 200, WHITE);
+    p.doc.img.fill_rect(Rect::new(20, 20, 90, 60), 0x80FF_0000);
+    p.pick_tool(tool.unwrap_or(Tool::Pencil));
+    p.zoom_to(zoom, Some((0, 0)), ctx);
+    p.event(MAIN, Event::Resized, ctx);
+    match name {
+        "move" => drop(drag(&mut p, ctx, (10, 10), (60, 50), BTN_LEFT)),
+        "text" => {
+            drag(&mut p, ctx, (10, 10), (110, 60), BTN_LEFT);
+            typed(&mut p, ctx, "some words that wrap");
+        }
+        _ => {}
+    }
+    let l = p.lay(ctx);
+    let to = |(x, y)| at(&p, &l, x, y);
+    let from = to((24, 24));
+    // Out of the view and back, and a jump longer than any tip.
+    let path = [(30, 26), (31, 60), (90, 40), (-40, 30), (50, 900), (40, 40), (45, 25)];
+    let mut evs = vec![motion(from.0, from.1)];
+    evs.extend(tool.map(|_| press(from.0, from.1, BTN_LEFT)));
+    evs.extend(path.map(to).map(|(x, y)| motion(x, y)));
+    if name == "airbrush" {
+        evs.push(Event::Tick);
+    }
+    (p, evs)
+}
+
+#[test]
+fn the_pointer_over_the_picture_and_a_drag_draw_what_they_change() {
+    reprisekit::pins::fonts();
+    for (look, scale, zoom) in
+        [(Interface::Classic, 2, view::ACTUAL), (Interface::Glass, 1, Zoom::over(2))]
+    {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(look);
+        for of in DRAGS {
+            let (name, (mut p, evs)) = (of.0, dragged(of, f64::from(scale), zoom, &mut ctx));
+            let target = reprisekit::raster::Target::plain(scale);
+            let mut w = FrameCheck::new(&mut p, MAIN, target, &mut ctx);
+            let mut last = Frame::None;
+            for ev in evs {
+                last = w.event(&mut p, ev, &mut ctx);
+            }
+            assert!(matches!(last, Frame::Parts(..)), "{look:?} {name}: {last:?}");
+        }
+    }
+}
+
+#[test]
+fn at_a_fraction_a_drag_names_all_that_it_changes_of_the_layer() {
+    reprisekit::pins::fonts();
+    for (d, zoom) in [(1.25, Zoom::times(3)), (1.5, Zoom::over(2))] {
+        let mut ctx = test_ctx();
+        for of in DRAGS {
+            let (name, (mut p, evs)) = (of.0, dragged(of, d, zoom, &mut ctx));
+            let whole = |p: &mut Paint, ctx: &Ctx| {
+                p.draw(MAIN, &mut Canvas::with_scale(1, 1, 2), ctx);
+                let at = p.layer(MAIN).expect("the picture's layer").scaled_by(d);
+                let mut c = Canvas::new(at.width as u32, at.height as u32);
+                p.draw_layer(MAIN, &mut c, ctx);
+                c
+            };
+            let mut shown = whole(&mut p, &ctx);
+            for (i, ev) in evs.into_iter().enumerate() {
+                let reply = p.event(MAIN, ev, &mut ctx);
+                let now = whole(&mut p, &ctx);
+                if reply.redraw {
+                    shown = now;
+                    continue;
+                }
+                for r in reply.changed {
+                    layer_in(&mut p, &mut shown, r, d, &ctx);
+                }
+                assert!(shown == now, "{d} {name} {i}");
+            }
+        }
     }
 }
 

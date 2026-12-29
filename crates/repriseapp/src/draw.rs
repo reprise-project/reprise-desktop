@@ -1,7 +1,7 @@
 //! Drawing a window into its shm buffers at the output scale, and the surface and output events.
 
 use crate::changed::Due;
-use crate::layer::Layer;
+use crate::layer::{Layer, part_in};
 use crate::look::CAPTION_FIT;
 use crate::motion::{Drawn, FrameStart, Moving, Only, Sides};
 use crate::runloop::NoEvents;
@@ -273,13 +273,10 @@ impl Host {
             self.draw_app(i, &mut c, scale, fraction, kept_motion, at);
             whole = Some(c);
         }
-        // A frame for one named rect keeps the layer's change to it.
-        let part = match start.areas() {
-            Some(&[area]) if !motion_only => Some(area),
-            _ => None,
-        };
+        // A frame for moving parts alone does not know what of the layer changed.
+        let areas = start.areas().filter(|_| !motion_only);
         // A layer that cannot show falls back at once: the window draws again without one.
-        if let Err(e) = self.draw_layer(i, fraction, part, qh) {
+        if let Err(e) = self.draw_layer(i, fraction, areas, qh) {
             log::warn!("layer: {e}");
             self.slots[i].layer_failed = Some((w, h));
             canvas = Canvas::with_scale(w as u32, h as u32, scale);
@@ -462,12 +459,12 @@ impl Host {
     }
 
     /// For the window's commit that follows; the layer is hidden while there is none, or after an
-    /// error. With `part` nothing outside that rect of the window changed.
+    /// error. With `areas` nothing outside them changed in the window.
     fn draw_layer(
         &mut self,
         i: usize,
         fraction: Option<f64>,
-        part: Option<Rect>,
+        areas: Option<&[Rect]>,
         qh: &QueueHandle<Host>,
     ) -> Result<(), String> {
         let id = self.slots[i].id;
@@ -487,6 +484,7 @@ impl Host {
             Layer::new(s.window.wl_surface(), sub, &self.compositor, viewporter, qh)
         });
         let (app, ctx) = (&mut self.app, &self.ctx);
+        let part = areas.map(|areas| part_in(areas, at));
         let shown = layer.show(&self.shm, at, f, key, part, |c| app.draw_layer(id, c, ctx));
         if shown.is_err() {
             layer.hide();

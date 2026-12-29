@@ -52,6 +52,11 @@ fn continues(drawn: Option<Drawn>, now: Option<Drawn>) -> bool {
     drawn.is_some() && drawn.map(place) == now.map(place)
 }
 
+/// What of a layer at `at` may differ from its last draw when `areas` of the window alone changed.
+pub(crate) fn part_in(areas: &[Rect], at: Rect) -> Rect {
+    areas.iter().fold(Rect::default(), |part, a| part.join(&a.intersect(&at)))
+}
+
 /// In device px of the layer.
 fn part_of(r: Rect, at: Rect, fraction: f64) -> Rect {
     let px = |v: i32| f64::from(v) * fraction;
@@ -203,6 +208,9 @@ mod tests {
         let size = (100, 75);
         let part = part_of(Rect::new(11, 51, 3, 9), at, 1.25);
         assert_eq!(part, Rect::new(13, 13, 5, 12), "every device px it touches");
+        let (below, field) = (Rect::new(0, 100, 80, 20), Rect::new(-4, 30, 24, 30));
+        assert_eq!(part_in(&[below, field], at), Rect::new(0, 40, 20, 20));
+        assert!(part_in(&[below], at).is_empty());
         let mut c = Canvas::new(0, 0);
         let fill = |argb: u32| move |c: &mut Canvas| c.fill_rect(c.bounds(), packed(argb));
         let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
