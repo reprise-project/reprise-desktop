@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Font Viewer
+Name[hu]=Betűtípus-nézegető
 Comment=Shows a font file's sample and installs it.
+Comment[hu]=Megmutatja egy betűtípusfájl mintáját, és telepíti a betűtípust.
 Exec=reprise-fonts %f
 StartupNotify=true
 Icon=preferences-desktop-font

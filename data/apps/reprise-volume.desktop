@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Volume Control
+Name[hu]=Hangerő-szabályozó
 GenericName=Volume Mixer
+GenericName[hu]=Hangkeverő
 Comment=Adjust the volume and balance of your speakers, each program playing sound and each recording device.
+Comment[hu]=A hangszórók, a hangot lejátszó programok és a felvevőeszközök hangerejének és egyensúlyának beállítása.
 Exec=reprise-volume
 StartupNotify=true
 Icon=multimedia-volume-control
 Categories=AudioVideo;Audio;Mixer;Settings;
 Keywords=sound;audio;mixer;
+Keywords[hu]=hang;hangerő;keverő;
 StartupWMClass=reprise.volume
 OnlyShowIn=reprise;

@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Install Software
+Name[hu]=Szoftver telepítése
 Comment=Install a downloaded package or Flatpak.
+Comment[hu]=Letöltött csomag vagy Flatpak telepítése.
 Exec=reprise-updates --install %f
 StartupNotify=true
 Icon=system-software-install

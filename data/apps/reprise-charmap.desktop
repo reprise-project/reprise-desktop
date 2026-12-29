@@ -1,11 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=Character Map
+Name[hu]=Karaktertábla
 Comment=Selects special characters and copies them to your document.
+Comment[hu]=Különleges karakterek kiválasztása és másolása a dokumentumba.
 Exec=reprise-charmap
 StartupNotify=true
 Icon=accessories-character-map
 Categories=Utility;
 Keywords=characters;symbols;unicode;emoji;special characters;
+Keywords[hu]=karakterek;szimbólumok;jelek;unicode;emoji;különleges karakterek;
 StartupWMClass=reprise.charmap
 OnlyShowIn=reprise;

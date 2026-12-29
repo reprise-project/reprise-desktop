@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Task Manager
+Name[hu]=Feladatkezelő
 GenericName=System Monitor
+GenericName[hu]=Rendszerfigyelő
 Comment=See the running programs and processes, end one that hangs, and watch CPU and memory use.
+Comment[hu]=A futó programok és folyamatok, valamint a CPU- és memóriahasználat megtekintése, a lefagyott programok leállítása.
 Exec=reprise-taskmgr
 StartupNotify=true
 Icon=utilities-system-monitor
 Categories=System;Monitor;
 Keywords=processes;cpu;memory;performance;
+Keywords[hu]=folyamatok;cpu;processzor;memória;teljesítmény;
 StartupWMClass=reprise.taskmgr
 OnlyShowIn=reprise;

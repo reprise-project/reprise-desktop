@@ -6,7 +6,9 @@
   <vendor_url>https://github.com/reprise-project/reprise-desktop</vendor_url>
   <action id="org.reprise.taskmgr.inspect">
     <description>Show details for all processes in Task Manager</description>
+    <description xml:lang="hu">Minden folyamat részleteinek megjelenítése a Feladatkezelőben</description>
     <message>Authentication is required to show details for every user's processes</message>
+    <message xml:lang="hu">Hitelesítés szükséges minden felhasználó folyamatainak részletes megtekintéséhez</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
@@ -17,7 +19,9 @@
   </action>
   <action id="org.reprise.taskmgr.end-process">
     <description>End other users' processes from Task Manager</description>
+    <description xml:lang="hu">Más felhasználók folyamatainak leállítása a Feladatkezelőből</description>
     <message>Authentication is required to run `$(command_line)', which ends one or more processes that belong to other users</message>
+    <message xml:lang="hu">Hitelesítés szükséges más felhasználók egy vagy több folyamatának leállításához. A parancs: $(command_line)</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

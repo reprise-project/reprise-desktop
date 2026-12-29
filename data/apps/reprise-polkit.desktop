@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Password Prompt
+Name[hu]=Jelszókérés
 Comment=Asks for a password when a program needs one (the polkit agent).
+Comment[hu]=Jelszót kér, ha egy programnak szüksége van rá (a polkit ügynöke).
 Exec=reprise-polkit
 Icon=polkit-gnome-authorization
 Categories=System;

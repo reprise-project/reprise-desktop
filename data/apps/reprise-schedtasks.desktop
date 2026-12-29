@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Scheduled Tasks
+Name[hu]=Ütemezett feladatok
 GenericName=Task Scheduler
+GenericName[hu]=Feladatütemező
 Comment=See the tasks that run on a schedule, run one now, and turn one on or off.
+Comment[hu]=Az ütemezetten futó feladatok megtekintése, azonnali futtatása, valamint be- és kikapcsolása.
 Exec=reprise-schedtasks
 StartupNotify=true
 Icon=appointment-soon
 Categories=System;
 Keywords=timer;systemd;cron;schedule;
+Keywords[hu]=időzítő;systemd;cron;ütemezés;
 StartupWMClass=reprise.schedtasks
 OnlyShowIn=reprise;

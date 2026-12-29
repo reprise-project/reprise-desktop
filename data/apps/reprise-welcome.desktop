@@ -1,11 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=Welcome
+Name[hu]=Üdvözlés
 Comment=Pick an interface, light or dark and the text size, and see the keys worth knowing.
+Comment[hu]=Felület, világos vagy sötét megjelenés és betűméret választása, valamint a hasznos billentyűk bemutatása.
 Exec=reprise-welcome
 StartupNotify=true
 Icon=reprise
 Categories=Utility;
 Keywords=getting started;tour;introduction;
+Keywords[hu]=első lépések;bemutató;bevezetés;
 StartupWMClass=reprise.welcome
 OnlyShowIn=reprise;

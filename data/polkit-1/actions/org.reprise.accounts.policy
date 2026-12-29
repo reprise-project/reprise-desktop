@@ -6,7 +6,9 @@
   <vendor_url>https://github.com/reprise-project/reprise-desktop</vendor_url>
   <action id="org.reprise.accounts.delete">
     <description>Delete a user account, and delete its files or change their owner</description>
+    <description xml:lang="hu">Felhasználói fiók törlése a fájljaival együtt, vagy a fájlok tulajdonosának módosításával</description>
     <message>Authentication is required to run `$(command_line)', which deletes a user account, and deletes its files or changes their owner</message>
+    <message xml:lang="hu">Hitelesítés szükséges egy felhasználói fiók törléséhez, amely a fájljait is törli, vagy módosítja a tulajdonosukat. A parancs: $(command_line)</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
@@ -17,7 +19,9 @@
   </action>
   <action id="org.reprise.accounts.change">
     <description>Set passwords of user accounts, and who can log on to this computer from another one</description>
+    <description xml:lang="hu">Felhasználói fiókok jelszavának beállítása, és annak módosítása, hogy ki jelentkezhet be másik számítógépről</description>
     <message>Authentication is required to run `$(command_line)', which changes what it names of a user account: its password, whether it asks for a new one at its next log on, and whether it can log on to this computer from another one</message>
+    <message xml:lang="hu">Hitelesítés szükséges egy felhasználói fiók módosításához. Megváltozhat a jelszava, az, hogy a következő bejelentkezéskor új jelszót kér-e, és az, hogy másik számítógépről be lehet-e vele jelentkezni erre a számítógépre. A parancs: $(command_line)</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
@@ -28,7 +32,9 @@
   </action>
   <action id="org.reprise.accounts.add">
     <description>Make a user account</description>
+    <description xml:lang="hu">Felhasználói fiók létrehozása</description>
     <message>Authentication is required to run `$(command_line)', which makes a user account</message>
+    <message xml:lang="hu">Hitelesítés szükséges egy felhasználói fiók létrehozásához. A parancs: $(command_line)</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
@@ -39,7 +45,9 @@
   </action>
   <action id="org.reprise.accounts.switch">
     <description>Switch user accounts off and on</description>
+    <description xml:lang="hu">Felhasználói fiókok ki- és bekapcsolása</description>
     <message>Authentication is required to run `$(command_line)', which switches an account off or on</message>
+    <message xml:lang="hu">Hitelesítés szükséges egy felhasználói fiók ki- vagy bekapcsolásához. A parancs: $(command_line)</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

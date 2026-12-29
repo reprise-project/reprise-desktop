@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Reprise Settings
+Name[hu]=Reprise-beállítások
 GenericName=System Settings
+GenericName[hu]=Rendszerbeállítások
 Comment=Change the look, the taskbar, the displays, the keyboard and mouse, power and which programs start at login.
+Comment[hu]=A megjelenés, a tálca, a kijelzők, a billentyűzet, az egér, az energiagazdálkodás és a bejelentkezéskor induló programok beállítása.
 Exec=reprise-settings
 StartupNotify=true
 Icon=preferences-system
 Categories=Settings;
 Keywords=preferences;control panel;configuration;options;
+Keywords[hu]=beállítások;vezérlőpult;konfiguráció;testreszabás;
 StartupWMClass=reprise.settings
 OnlyShowIn=reprise;

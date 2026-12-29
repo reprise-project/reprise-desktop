@@ -1,13 +1,17 @@
 [Desktop Entry]
 Type=Application
 Name=Document Viewer
+Name[hu]=Dokumentumnézegető
 GenericName=PDF Viewer
+GenericName[hu]=PDF-nézegető
 Comment=Shows the pages of a PDF document, scrolled, zoomed and printed.
+Comment[hu]=PDF-dokumentumok oldalainak megjelenítése, görgetése, nagyítása és nyomtatása.
 Exec=reprise-docview %f
 StartupNotify=true
 Icon=x-office-document
 Categories=Office;Viewer;
 Keywords=pdf;document;reader;
+Keywords[hu]=pdf;dokumentum;olvasó;
 X-Reprise-MimeType=application/pdf;
 StartupWMClass=reprise.docview
 OnlyShowIn=reprise;

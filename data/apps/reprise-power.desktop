@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Power Options
+Name[hu]=Energiagazdálkodás
 GenericName=Power Settings
+GenericName[hu]=Energiabeállítások
 Comment=Configure energy-saving settings for your computer.
+Comment[hu]=A számítógép energiatakarékossági beállításainak módosítása.
 Exec=reprise-power
 StartupNotify=true
 Icon=preferences-system-power-management
 Categories=Settings;
 Keywords=battery;sleep;suspend;energy;
+Keywords[hu]=akkumulátor;alvás;készenlét;energia;
 StartupWMClass=reprise.power
 OnlyShowIn=reprise;

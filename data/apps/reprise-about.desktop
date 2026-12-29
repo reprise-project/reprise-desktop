@@ -2,12 +2,15 @@
 Type=Application
 Name=About Reprise
 Name[de]=Über Reprise
+Name[hu]=A Reprise névjegye
 Comment=Displays version information for Reprise.
 Comment[de]=Zeigt Versionsinformationen zu Reprise an.
+Comment[hu]=Megjeleníti a Reprise verzióadatait.
 Exec=reprise-about
 StartupNotify=true
 Icon=reprise
 Categories=System;
 Keywords=version;release;system information;
+Keywords[hu]=verzió;kiadás;névjegy;rendszerinformáció;
 StartupWMClass=reprise.about
 OnlyShowIn=reprise;

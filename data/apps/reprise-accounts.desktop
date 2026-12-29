@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=User Accounts
+Name[hu]=Felhasználói fiókok
 GenericName=Account Settings
+GenericName[hu]=Fiókbeállítások
 Comment=Change your name, picture and password, and manage the accounts on this computer.
+Comment[hu]=A név, a kép és a jelszó módosítása, valamint a számítógép fiókjainak kezelése.
 Exec=reprise-accounts
 StartupNotify=true
 Icon=system-users
 Categories=Settings;
 Keywords=users;user;password;picture;login;
+Keywords[hu]=felhasználók;felhasználó;fiók;jelszó;kép;bejelentkezés;
 StartupWMClass=reprise.accounts
 OnlyShowIn=reprise;

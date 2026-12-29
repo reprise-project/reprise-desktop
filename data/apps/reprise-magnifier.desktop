@@ -1,11 +1,15 @@
 [Desktop Entry]
 Type=Application
 Name=Magnifier
+Name[hu]=Nagyító
 GenericName=Screen Magnifier
+GenericName[hu]=Képernyőnagyító
 Comment=Turns the magnifier on at 2x around the pointer, or off.
+Comment[hu]=Be- vagy kikapcsolja a kétszeres nagyítást a mutató körül.
 Exec=reprise-magnifier
 StartupNotify=false
 Icon=reprise-magnifier
 Categories=Utility;Accessibility;
 Keywords=zoom;enlarge;accessibility;
+Keywords[hu]=nagyítás;közelítés;kisegítő lehetőségek;
 OnlyShowIn=reprise;

@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Safely Remove Hardware
+Name[hu]=Hardver biztonságos eltávolítása
 Comment=Mounts drives as they are plugged in and takes them off safely.
+Comment[hu]=Csatolja a csatlakoztatott meghajtókat, és biztonságosan eltávolítja őket.
 Exec=reprise-drives
 Icon=media-eject
 Categories=System;

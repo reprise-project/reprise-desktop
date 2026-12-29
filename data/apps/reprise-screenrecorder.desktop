@@ -1,10 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Screen Recorder
+Name[hu]=Képernyőfelvevő
 Comment=Starts a recording of the screen into your Videos folder, or stops the one running.
+Comment[hu]=Elindít egy képernyőfelvételt a Videók mappába, vagy leállítja a futó felvételt.
 Exec=reprise-screenrecorder
 StartupNotify=false
 Icon=media-record
 Categories=Utility;
 Keywords=record;video;screencast;capture;
+Keywords[hu]=felvétel;videó;képernyőfelvétel;rögzítés;
 OnlyShowIn=reprise;

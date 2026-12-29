@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Remote Desktop
+Name[hu]=Távoli asztal
 Comment=Lets other computers connect to this session over RDP.
+Comment[hu]=Lehetővé teszi, hogy más számítógépek RDP-n át ehhez a munkamenethez kapcsolódjanak.
 Exec=reprise-rdp
 Icon=reprise
 NoDisplay=true

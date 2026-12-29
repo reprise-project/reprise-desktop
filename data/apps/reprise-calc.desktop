@@ -1,11 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=Calculator
+Name[hu]=Számológép
 Comment=Performs basic arithmetic and scientific calculations.
+Comment[hu]=Alapműveletek és tudományos számítások elvégzése.
 Exec=reprise-calc
 StartupNotify=true
 Icon=accessories-calculator
 Categories=Utility;Calculator;
 Keywords=math;arithmetic;
+Keywords[hu]=matematika;számolás;számtan;kalkulátor;
 StartupWMClass=reprise.calc
 OnlyShowIn=reprise;
