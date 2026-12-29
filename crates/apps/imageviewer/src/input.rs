@@ -45,6 +45,7 @@ pub(crate) fn accel(sym: u32, held: Mods) -> Option<(usize, usize)> {
         | keysym::SPACE => (title::VIEW, row::NEXT),
         0x2b | 0x3d | keysym::KP_ADD => (title::VIEW, row::ZOOM_IN),
         0x2d | keysym::KP_SUBTRACT => (title::VIEW, row::ZOOM_OUT),
+        keysym::RETURN | keysym::KP_ENTER if held.alt => (title::FILE, row::PROPERTIES),
         keysym::F11 => (title::VIEW, row::FULL_SCREEN),
         keysym::F5 => (title::VIEW, row::SLIDESHOW),
         _ => return None,
@@ -317,8 +318,9 @@ impl Viewer {
     }
 
     pub(crate) fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        // A repeat would delete the next picture as soon as it shows.
-        if self.held_key.repeated(&ev).is_some_and(KeyInput::is_delete) {
+        // A repeat would delete the next picture as soon as it shows, or open one more sheet.
+        let once = |k: &KeyInput| k.is_delete() || k.is_enter() && k.mods.alt;
+        if self.held_key.repeated(&ev).is_some_and(once) {
             return Reply::none();
         }
         if let Some(r) = self.context_event(&ev, ctx) {

@@ -48,8 +48,9 @@ pub(crate) mod row {
     pub const PAGE_SETUP: usize = 7;
     pub const PREVIEW: usize = 8;
     pub const PRINT: usize = 9;
+    pub const PROPERTIES: usize = 11;
     /// The first recent picture; Exit while there is none.
-    pub const RECENT: usize = 11;
+    pub const RECENT: usize = 13;
     pub const COPY: usize = 0;
     pub const DELETE: usize = 1;
     pub const PREVIOUS: usize = 0;
@@ -88,6 +89,8 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(&tr!("menu-page-setup"), None),
                 mi(&tr!("menu-print-preview"), None),
                 accel::item(&tr!("menu-print"), KEYS, (title::FILE, row::PRINT)),
+                MenuItem::Separator,
+                mi(&tr!("menu-properties"), Some("Alt+Enter")),
                 MenuItem::Separator,
                 mi(&tr!("menu-exit"), None),
             ],
@@ -174,6 +177,9 @@ impl Viewer {
             (title::FILE, row::PAGE_SETUP) => self.open_page_setup(),
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
+            (title::FILE, row::PROPERTIES) => {
+                return self.spawn_on_current(reprisefs::apps::properties_argv);
+            }
             (title::FILE, r) if r == self.menu_files.exit_row() => {
                 return self.leave(save::Leave::Quit);
             }
@@ -228,6 +234,8 @@ impl Viewer {
             Some((title::EDIT, row::DELETE)),
             None,
             Some((title::FILE, row::BACKGROUND)),
+            None,
+            Some((title::FILE, row::PROPERTIES)),
         ];
         rows.into_iter()
             .map(|at| match at {
@@ -248,8 +256,10 @@ impl Viewer {
         let given = self.file().is_some();
         let shown = self.picture.is_some();
         let many = self.folder.pictures.len() > 1;
-        // A picture out of a compressed folder is a copy; deleting it would leave the zip as is.
-        let deletes = given && self.delete.is_empty() && self.walk.is_none();
+        // A picture out of a compressed folder is a copy; deleting it, or typing a title into it,
+        // would leave the zip as is.
+        let own = given && self.walk.is_none();
+        let deletes = own && self.delete.is_empty();
         // The view only turns, so a flip greys where the file stays as it is.
         let flips = self.rewrite() == Some(save::Rewrite::Exif);
         // The frame is on the picture as it faces and sits in the window.
@@ -262,6 +272,7 @@ impl Viewer {
             (title::FILE, row::BACKGROUND, shown && background),
             (title::FILE, row::PREVIEW, shown),
             (title::FILE, row::PRINT, shown),
+            (title::FILE, row::PROPERTIES, own),
             (title::EDIT, row::COPY, given),
             (title::EDIT, row::DELETE, deletes),
             (title::VIEW, row::PREVIOUS, many),

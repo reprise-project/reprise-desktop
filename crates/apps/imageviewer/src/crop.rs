@@ -256,6 +256,7 @@ impl Viewer {
     pub(crate) fn crop_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         self.crop.as_ref()?;
         match k.sym {
+            keysym::RETURN | keysym::KP_ENTER if k.mods.alt => return None,
             keysym::RETURN | keysym::KP_ENTER => return Some(self.apply_crop()),
             keysym::ESCAPE => return Some(self.end_crop()),
             _ if k.mods.alt => {

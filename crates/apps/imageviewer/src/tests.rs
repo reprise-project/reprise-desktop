@@ -1384,22 +1384,30 @@ fn a_picture_half_as_large_as_the_screen_asks_to_be_centered_on_the_screens_pick
 }
 
 #[test]
-fn edit_opens_the_picture_in_paint_and_show_in_folder_selects_it_in_explorer() {
+fn edit_opens_the_picture_in_paint_and_explorer_shows_its_folder_and_properties() {
     let dir = folder(&[("dunes.bmp", 4, 4)]);
     let path = dir.path().join("dunes.bmp");
     let mut v = opened(path.clone());
-    let ctx = test_ctx();
+    let mut ctx = test_ctx();
     let edit = v.command(menu::title::FILE, menu::row::EDIT_PICTURE, &ctx);
     assert_eq!(edit.spawn, [vec![std::ffi::OsString::from("reprise-paint"), path.clone().into()]]);
     let shown = v.command(menu::title::FILE, menu::row::SHOW_IN_FOLDER, &ctx);
     assert_eq!(shown.spawn, [reprisefs::apps::open_location_argv(&path)]);
+    for framed in [false, true] {
+        if framed {
+            v.command(menu::title::IMAGE, menu::row::CROP, &ctx);
+        }
+        let sheet = v.event(MAIN, key(keysym::RETURN, Mods::ALT), &mut ctx);
+        assert_eq!(sheet.spawn, [reprisefs::apps::properties_argv(&path)], "framed: {framed}");
+        assert!(tap(&mut v, keysym::RETURN, Mods::ALT, &mut ctx).spawn.is_empty(), "held");
+    }
 }
 
 #[test]
-fn edit_and_show_in_folder_grey_without_a_picture() {
+fn the_rows_for_the_file_grey_without_a_picture() {
     let mut v = Viewer::new(None);
     v.sync_menus();
-    for row in [menu::row::EDIT_PICTURE, menu::row::SHOW_IN_FOLDER] {
+    for row in [menu::row::EDIT_PICTURE, menu::row::SHOW_IN_FOLDER, menu::row::PROPERTIES] {
         let item = &v.bar.menus[menu::title::FILE][row];
         assert!(matches!(item, MenuItem::Entry { enabled: false, .. }));
     }
@@ -2016,15 +2024,12 @@ fn a_shuffled_slideshow_in_a_compressed_folder_ends_its_round_and_back_retraces_
 }
 
 #[test]
-fn a_picture_out_of_a_compressed_folder_offers_no_delete() {
+fn a_picture_out_of_a_compressed_folder_offers_no_delete_and_no_properties() {
     let (_dir, _zip, copy) = zip_of_photos();
     let mut v = opened(copy.clone());
     v.sync_menus();
-    let enabled = match &v.bar.menus[menu::title::EDIT][menu::row::DELETE] {
-        MenuItem::Entry { enabled, .. } => *enabled,
-        _ => panic!("Delete is a row"),
-    };
-    assert!(!enabled);
+    assert!(!v.row_live(menu::title::EDIT, menu::row::DELETE));
+    assert!(!v.row_live(menu::title::FILE, menu::row::PROPERTIES));
     v.ask_delete(false);
     assert!(v.delete.is_empty() && copy.exists());
 }
