@@ -71,7 +71,13 @@ impl SettingsApp {
                     title: tr!("filepick-browse"),
                     accept_label: reprisekit::kit_tr!("open"),
                     mode: DlgMode::Open,
-                    filters: vec![wallpapers::filter(), tr!("filepick-all-files")],
+                    filters: vec![
+                        match pick {
+                            Pick::LoginBackground => tr!("filepick-login-pictures"),
+                            _ => wallpapers::filter(),
+                        },
+                        tr!("filepick-all-files"),
+                    ],
                 },
             ),
             Pick::SlideFolder => {
