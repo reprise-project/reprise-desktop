@@ -217,10 +217,8 @@ impl State {
         self.app_input() && !cancels && (region || colour) && !self.app_may_answer(At::Pick)
     }
 
-    /// Whether key `code`, pressed or released and routed to `route`, stays away from a consent
-    /// prompt: an app's RemoteDesktop session's key, a press for a prompt waiting for the picture
-    /// after a wake, or one the location prompt's or the keyring prompt's arm delay refuses. A
-    /// release always reaches the prompt's gate.
+    /// Whether key `code`, pressed or released and routed to `route`, stays away from a prompt, or
+    /// from a program that still asks after a Cancel. A release always reaches the prompt's gate.
     pub fn consent_refuses_key(&mut self, route: &KeyRoute, code: u32, pressed: bool) -> bool {
         if !pressed {
             if let Some(f) = self.consent_dialog_mut() {
@@ -235,7 +233,8 @@ impl State {
             return true;
         }
         if *route == KeyRoute::Client
-            && (self.keyring_arm()).is_some_and(|a| !a.key(code, Instant::now()))
+            && (crate::sessionend::refuses_key(self)
+                || (self.keyring_arm()).is_some_and(|a| !a.key(code, Instant::now())))
         {
             return true;
         }

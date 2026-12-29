@@ -333,7 +333,9 @@ Typing never waits for the bus. Reprise drops presses when 256 are waiting, or w
 
 A new window opens behind the one you are in and flashes its task button, except in the cases below. Most of them need something you did just before. When the one in front closes, the keyboard goes back to one you used before, if any is left. A window that opened behind it from the same start that Reprise made through Wine, such as the program that an installer opens at its end, counts as used. While the desktop is locked no window takes the keyboard.
 
-During Log Off, Restart and Turn Off, once you answered one program's question, the next program's question on this desktop comes in front. One in a window of its own comes first, and gets the keyboard only when the answered program's window closes. With none left, a program still open may be asking inside its window: the one you used last comes in front. Both ignore clicks for their first half second. The latter gets no keyboard by itself: when it is next, keys go nowhere until you turn to a window, no such window is left, or you cancel. Meanwhile a new window or late box opens as if it had them; the list of open programs takes them.
+During Log Off, Restart and Turn Off, once you answered one program's question, the next program's question on this desktop comes in front. One in a window of its own comes first, and gets the keyboard only when the answered program's window closes. With none left, a program still open may be asking inside its window: the one you used last comes in front, also when the list of open programs opens. Both ignore clicks for their first half second.
+
+A window that may ask inside gets no keyboard by itself. When it is next, keys go nowhere until you turn to a window, no such window is left, or you cancel, and a new window or late box opens as if it had them. The open list takes them, and also those of a program that closes, unless a question in a window of its own is next. `Enter` in it is Cancel. A program that still asks as you cancel gets the keyboard back, but no key for half a second: a second `Enter` could give up what it asks about.
 
 This page uses two words for that:
 

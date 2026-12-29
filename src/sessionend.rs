@@ -159,6 +159,8 @@ pub struct Unanswered {
     asked: Vec<Asked>,
     /// The boxes the programs had answered with.
     boxes: Vec<WindowId>,
+    /// The window that got the keyboard with the Cancel while it still asks, and when.
+    back: Option<(WindowId, Instant)>,
 }
 
 impl Parting {
@@ -624,7 +626,7 @@ fn take_up_unanswered(state: &mut State) {
     let Some(mut e) = state.ending.take() else {
         return;
     };
-    let Unanswered { asked, boxes } = std::mem::take(&mut state.unanswered);
+    let Unanswered { asked, boxes, .. } = std::mem::take(&mut state.unanswered);
     let parting = matches!(e.stage, Stage::Parting { .. });
     let (later, now): (Vec<Asked>, Vec<Asked>) =
         (asked.into_iter()).partition(|a| parting && e.parting.stays(a.back.pid));
@@ -646,7 +648,7 @@ fn take_up_unanswered(state: &mut State) {
     let question = questions.iter().rev().copied().find(asks);
     e.unasked.retain(|w| !waited.iter().any(|a| a.back.window == *w));
     e.parting.asked.extend(waited);
-    state.unanswered = Unanswered { asked: later, boxes };
+    state.unanswered = Unanswered { asked: later, boxes, back: None };
     state.ending = Some(e);
     if let Some(q) = question {
         log::info!("session end: a program still asks since the cancelled end");
@@ -1024,6 +1026,8 @@ fn cancel(state: &mut State) {
     state.powering.went_on = false;
     stop_poll(state, &mut e);
     let questions = questions(state, &e);
+    let asking = state.focused.filter(|w| questions.contains(w) || silent(state, *w));
+    state.unanswered.back = asking.map(|w| (w, Instant::now()));
     let mut returning = std::mem::take(&mut state.session.returning);
     let mut going = Vec::new();
     let asks = |r: &Returning| question_of(state, &questions, r.pid).is_some();
@@ -2257,7 +2261,7 @@ fn is_prompt(d: &crate::dialog::Dialog) -> bool {
     matches!(&d.style, crate::dialog::Style::Form(f) if f.kind == crate::dialog::Kind::EndSession)
 }
 
-fn prompt_index(state: &State) -> Option<usize> {
+pub(crate) fn prompt_index(state: &State) -> Option<usize> {
     (state.dialogs.views.iter()).position(|v| is_prompt(&v.dialog))
 }
 
@@ -2275,6 +2279,14 @@ pub(crate) fn prompting(state: &State) -> bool {
 /// Whether the prompt has the keyboard.
 pub(crate) fn box_has_keys(state: &State) -> bool {
     state.dialogs.active && (state.dialogs.views.last()).is_some_and(|v| is_prompt(&v.dialog))
+}
+
+/// The open prompt, where it takes the keyboard that `w`, asked to close, leaves: no question is
+/// next for it.
+pub(crate) fn box_after(state: &State, w: WindowId) -> Option<usize> {
+    let asked = state.ending.as_ref().is_some_and(|e| e.parting.has_asked(w));
+    let question = || state.next_window().is_some_and(|q| is_question(state, q));
+    prompt_index(state).filter(|_| asked && !question())
 }
 
 /// Whether the end is asking without the portal's answer, so the prompt lists every program.
@@ -2336,6 +2348,13 @@ pub(crate) fn may_ask(state: &State, w: WindowId) -> bool {
     is_question(state, w) || state.ending.as_ref().is_some_and(|e| e.parting.has_asked(w))
 }
 
+/// Whether a key may be the second press on a Cancel, which would answer the window that got the
+/// keyboard with it.
+pub(crate) fn refuses_key(state: &State) -> bool {
+    (state.unanswered.back)
+        .is_some_and(|(w, at)| state.focused == Some(w) && at.elapsed() < CONSENT_ARM)
+}
+
 /// Whether `w` may ask inside it ([`silent`]) and never took the keyboard since it was asked to
 /// close: keys meant for another program would answer it, so it gets none by itself.
 pub(crate) fn left_to_user(state: &State, w: WindowId) -> bool {
@@ -2350,22 +2369,42 @@ fn silent(state: &State, w: WindowId) -> bool {
     state.win(w).is_some_and(|x| x.close_asked.is_some())
 }
 
-/// What comes in front as `w` goes, and whether it gets the keyboard: the next question in sight,
-/// else the last used window asked to close whose program put up no box, as it may ask inside.
+/// What comes in front as `w` goes, and whether it gets the keyboard ([`next_asking`]).
 pub(crate) fn next_question(state: &State, w: WindowId) -> Option<(WindowId, bool)> {
     let e = state.ending.as_ref()?;
-    let questions = questions(state, e);
     let closed = e.parting.has_asked(w);
-    if !closed && !questions.contains(&w) {
+    if !closed && !questions(state, e).contains(&w) {
         return None;
     }
-    let mut line: Vec<WindowId> = state.focus_order.iter().rev().copied().collect();
-    line.retain(|&q| q != w && state.shown_here(q));
-    if let Some(q) = line.iter().find(|q| questions.contains(q)) {
-        // A question that goes may be followed by a Save As, which the keys typed by then are for.
-        return Some((*q, closed));
+    // A question that goes may be followed by a Save As, which the keys typed by then are for.
+    next_asking(state, e, |q| q != w).map(|(q, question)| (q, question && closed))
+}
+
+/// The last used question in sight that `fits` takes, with true, else the last used window asked to
+/// close whose program put up no box, as it may ask inside.
+fn next_asking(
+    state: &State,
+    e: &Ending,
+    fits: impl Fn(WindowId) -> bool,
+) -> Option<(WindowId, bool)> {
+    let questions = questions(state, e);
+    let line =
+        || (state.focus_order.iter().rev().copied()).filter(|&q| fits(q) && state.shown_here(q));
+    let inside = |q: &WindowId| e.parting.has_asked(*q) && silent(state, *q);
+    (line().find(|q| questions.contains(q)).map(|q| (q, true)))
+        .or_else(|| line().find(inside).map(|q| (q, false)))
+}
+
+/// Puts the window that may ask inside it over the others, unless a question is in sight.
+fn show_asking(state: &mut State) {
+    let next = state.ending.as_ref().and_then(|e| next_asking(state, e, |_| true));
+    let Some((w, false)) = next.filter(|&(w, _)| !state.lies_in_front(w)) else {
+        return;
+    };
+    if let Some(x) = state.win_mut(w) {
+        x.mapped_at = Some(Instant::now());
     }
-    line.into_iter().find(|&q| e.parting.has_asked(q) && silent(state, q)).map(|q| (q, false))
+    state.redraw_changed(|s| s.raise_over_focus(w));
 }
 
 /// The box of `questions` the process `pid` put up.
@@ -2418,9 +2457,9 @@ fn closed(state: &State, e: &Ending) -> Closed {
 }
 
 fn sync_prompt(state: &mut State) {
-    let Some(e) = state.ending.as_ref().filter(|e| e.stage.prompted()) else {
+    if !prompting(state) {
         return;
-    };
+    }
     // A prompt waiting under a Welcome panel takes its rows once it opens.
     if state.dialogs.held.iter().any(is_prompt) {
         return;
@@ -2429,6 +2468,12 @@ fn sync_prompt(state: &mut State) {
     if state.scene.outputs().is_empty() {
         return;
     }
+    if prompt_index(state).is_none() {
+        show_asking(state);
+    }
+    let Some(e) = state.ending.as_ref() else {
+        return;
+    };
     let questions = questions(state, e);
     // The box a program has up that this one stands beside; also a Save As the user opened to save
     // what a row lists.
@@ -4568,6 +4613,7 @@ mod tests {
         };
         let types: By = |h, t| {
             h.state.focus_window(t.id);
+            crate::harness::clock::advance(CONSENT_ARM);
             h.tap_key(30);
         };
         for (how, by) in [("closes", closes), ("clicks", clicks), ("types", types)] {
@@ -4928,36 +4974,47 @@ mod tests {
 
     #[test]
     fn an_answer_brings_the_next_programs_question_up_before_any_other_window() {
-        let (mut h, [mut own, _c, mut kate], [note, text, save, other]) = two_questions(false);
-        let list = h.map_titled(&mut own, "reprise.notepad", "list.txt - Notepad", (400, 300));
-        h.state.focus_window(save.id);
-        let replace = h.map_modal(&mut kate, "org.kde.kate", save, (200, 80));
-        assert_eq!(h.state.focused, Some(replace.id));
-        kate.destroy(replace);
-        h.roundtrip(&mut kate);
-        assert_eq!(h.state.focused, Some(save.id), "the box it was about");
-        kate.destroy(save);
-        h.roundtrip(&mut kate);
-        assert_eq!(h.state.focused, Some(text.id), "a Save As may come");
-        assert!(crate::window::tests::above(&h, other.id, text.id), "in sight, as after a Cancel");
-        h.tap_key(30);
-        let save_as = h.map_modal(&mut kate, "org.kde.kate", text, (300, 100));
-        assert_eq!(h.state.focused, Some(save_as.id), "with keys typed ahead of it");
-        kate.destroy(save_as);
-        h.roundtrip(&mut kate);
-        assert_eq!(h.state.focused, Some(text.id));
+        for listed in [false, true] {
+            let (mut h, [mut own, _c, mut kate], [note, text, save, other]) = two_questions(false);
+            if listed {
+                feed(&mut h.state, Event::Deadline);
+            }
+            let list = h.map_titled(&mut own, "reprise.notepad", "list.txt - Notepad", (400, 300));
+            h.state.focus_window(save.id);
+            let replace = h.map_modal(&mut kate, "org.kde.kate", save, (200, 80));
+            assert_eq!(h.state.focused, Some(replace.id));
+            kate.destroy(replace);
+            h.roundtrip(&mut kate);
+            assert_eq!(h.state.focused, Some(save.id), "the box it was about");
+            let x = h.state.win(save.id).unwrap();
+            let b = x.geom.button_rect(reprisekit::frame::CaptionButton::Close);
+            let r = x.frame_rect();
+            h.click(f64::from(r.x + b.x + b.width / 2), f64::from(r.y + b.y + b.height / 2));
+            h.roundtrip(&mut kate);
+            assert_eq!(kate.side.closes.last(), Some(&save.shell), "its close box");
+            kate.destroy(save);
+            h.roundtrip(&mut kate);
+            assert_eq!(h.state.focused, Some(text.id), "a Save As may come");
+            assert!(crate::window::tests::above(&h, other.id, text.id), "in sight");
+            h.tap_key(30);
+            let save_as = h.map_modal(&mut kate, "org.kde.kate", text, (300, 100));
+            assert_eq!(h.state.focused, Some(save_as.id), "with keys typed ahead of it");
+            kate.destroy(save_as);
+            h.roundtrip(&mut kate);
+            assert_eq!(h.state.focused, Some(text.id));
 
-        h.state.focus_window(list.id);
-        h.state.focus_window(text.id);
-        kate.destroy(text);
-        h.roundtrip(&mut kate);
-        assert_eq!(h.state.focused, Some(other.id), "after a program that asked in its window");
+            h.state.focus_window(list.id);
+            h.state.focus_window(text.id);
+            kate.destroy(text);
+            h.roundtrip(&mut kate);
+            assert_eq!(h.state.focused, Some(other.id), "after a program that asked in its window");
 
-        h.state.focus_window(note.id);
-        h.state.focus_window(list.id);
-        own.destroy(list);
-        h.roundtrip(&mut own);
-        assert_eq!(h.state.focused, Some(note.id), "a window that nobody asked is no answer");
+            h.state.focus_window(note.id);
+            h.state.focus_window(list.id);
+            own.destroy(list);
+            h.roundtrip(&mut own);
+            assert_eq!(h.state.focused, Some(note.id), "a window that nobody asked is no answer");
+        }
     }
 
     #[test]
@@ -5082,7 +5139,40 @@ mod tests {
             assert_eq!(h.state.focused, Some(note.id), "it {leaves}: none is left in sight");
         }
 
-        let (mut h, [_own, _other, mut kate], [_, _, letter]) = answered();
+        let (mut h, [_own, mut other, _kate], [note, memo, letter]) = answered();
+        let mut slow = h.connect_as(OTHER + 2);
+        let late = h.map_titled(&mut slow, "test.slow", "Late", (400, 300));
+        h.state.focus_window(note.id);
+        crate::harness::clock::advance(CONSENT_ARM);
+        feed(&mut h.state, Event::Deadline);
+        assert!(above(&h, letter.id, note.id), "the list brings up what it names");
+        let middle = h.centre(letter.id).into();
+        assert!(h.state.consent_refuses_down(middle), "in sight, and it waits for clicks");
+        assert!(h.state.dialog_has_keyboard());
+        h.state.focus_window(note.id);
+        slow.destroy(late);
+        h.roundtrip(&mut slow);
+        tick(&mut h.state);
+        assert!(above(&h, note.id, letter.id), "not over where the user went, as the list changes");
+        h.state.set_minimized(note.id, true);
+        assert!(h.state.dialog_has_keyboard(), "the text editor does not get it by itself");
+        h.click(1900.0, 900.0);
+        h.state.focus_top();
+        assert!(!h.state.dialog_has_keyboard(), "a press on the desktop took it");
+        h.state.set_minimized(note.id, false);
+        h.state.pick_window(letter.id);
+        h.state.set_minimized(memo.id, true);
+        other.destroy(letter);
+        h.roundtrip(&mut other);
+        assert!(h.state.dialog_has_keyboard(), "nor does Notepad");
+        h.tap_key(ENTER);
+        assert!(prompt_index(&h.state).is_some(), "an Enter for the text editor");
+        crate::harness::clock::advance(CONSENT_ARM);
+        h.tap_key(ENTER);
+        assert!(prompt_index(&h.state).is_none(), "Enter is Cancel");
+        assert_eq!(h.state.focused, Some(note.id));
+
+        let (mut h, [_own, mut other, mut kate], [_, _, letter]) = answered();
         let mut slow = h.connect_as(OTHER + 2);
         let late = h.map_titled(&mut slow, "test.slow", "Late", (400, 300));
         assert_eq!(h.state.focused, None);
@@ -5110,6 +5200,12 @@ mod tests {
         assert_eq!(h.state.keys_rest_on(), Some(letter.id), "a prompt for another program");
         answer(&mut h.state, Choice::Cancel);
         assert_eq!(h.state.focused, Some(letter.id));
+        for (wait, heard) in [(Duration::ZERO, false), (CONSENT_ARM, true)] {
+            crate::harness::clock::advance(wait);
+            h.tap_key(ENTER);
+            h.roundtrip(&mut other);
+            assert_eq!(!other.side.keys.is_empty(), heard, "Enter {wait:?} after the Cancel");
+        }
     }
 
     #[test]
