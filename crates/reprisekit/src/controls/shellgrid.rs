@@ -3,7 +3,9 @@
 
 use crate::controls::iconview;
 use crate::controls::listview::{self, GROUP_RULE_Y, GroupRule, draw_group_header};
-use crate::controls::shellview::{Entry, Group, Layout, Mode, ShellView, draw_wrapped_rename};
+use crate::controls::shellview::{
+    Entry, Group, Layout, Mode, ShellView, draw_wrapped_rename, rename_rise,
+};
 use crate::look::widgets::{draw_focus_ring, item};
 use crate::look::{self, Paint};
 use crate::raster::{Canvas, Rect};
@@ -484,7 +486,7 @@ pub(crate) fn draw_grid(
                     _ => None,
                 };
                 let icon = entry_icon(e, Mode::Icons);
-                iconview::draw_cell_at(
+                iconview::draw_cell_with(
                     &mut bc,
                     (cell.x, cell.y),
                     icons_cell(at, u),
@@ -496,6 +498,7 @@ pub(crate) fn draw_grid(
                     sel,
                     rename,
                     iconview::Ground::Window,
+                    |b| (0, rename_rise(b, cell, all)),
                 );
                 if ring && !selected && !editing {
                     look::widgets::draw_focus_ring(&mut bc, p, label, cs.window_text);
@@ -516,7 +519,7 @@ pub(crate) fn draw_grid(
                 );
                 if editing {
                     let room = label_room(Mode::Tiles, at.width, u);
-                    draw_wrapped_rename(&mut bc, text, &theme, sv, i, label, room);
+                    draw_wrapped_rename(&mut bc, text, &theme, sv, i, label, room, cell);
                 }
             }
             _ => {
@@ -535,7 +538,7 @@ pub(crate) fn draw_grid(
                 );
                 if editing {
                     let room = label_room(sv.mode, at.width, u);
-                    draw_wrapped_rename(&mut bc, text, &theme, sv, i, label, room);
+                    draw_wrapped_rename(&mut bc, text, &theme, sv, i, label, room, cell);
                 }
             }
         }

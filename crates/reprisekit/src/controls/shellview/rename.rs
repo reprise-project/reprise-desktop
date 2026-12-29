@@ -21,20 +21,7 @@ pub fn edit_index_at(
 ) -> Option<usize> {
     let (i, ed) = sv.edit.as_ref()?;
     match sv.mode {
-        Mode::Icons => {
-            let cell = *lay.cells.get(*i)?;
-            let el = iconview::edit_layout_at(
-                1,
-                1,
-                px,
-                lay.controls.text,
-                text,
-                ed,
-                shellgrid::icons_cell(cell, lay.controls.text),
-            );
-            Some(el.index_at(text, px, x - cell.x, y - cell.y))
-        }
-        Mode::LargeThumbnails | Mode::Thumbnails | Mode::Tiles => {
+        Mode::Icons | Mode::LargeThumbnails | Mode::Thumbnails | Mode::Tiles => {
             let el = grid_box(sv, lay, *i, ed, text, px)?;
             Some(el.index_at(text, px, x, y))
         }
@@ -62,8 +49,9 @@ pub(crate) fn draw_rename(
     listview::draw_fitted_rename_box(c, text, p, ed, room, px, caret);
 }
 
-/// The rename box over entry `i`'s label in Thumbnails and Tiles (`label` in `c`'s device px):
-/// `iconview`'s wrapped box, wrapping in the label's `room` ([`wrapped_box`]).
+/// The rename box of entry `i` in Thumbnails and Tiles, wrapping in the label's `room`
+/// ([`wrapped_box`]). `c` is the view; `label` and `cell` are in its device px.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_wrapped_rename(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -72,14 +60,18 @@ pub(crate) fn draw_wrapped_rename(
     i: usize,
     label: Rect,
     room: i32,
+    cell: Rect,
 ) {
     let Some((_, ed)) = sv.edit.as_ref().filter(|(j, _)| *j == i) else {
         return;
     };
     let (s, px) = (theme.scale, theme.fonts.size_px);
     let caret = Caret::new(theme.active, c.caret_on());
+    let view = c.bounds();
     iconview::draw_edit(c, theme, text, ed, caret, label, |ed, dev| {
-        wrapped_box(sv.mode, label, room, ed, text, px, theme.text, (s, dev))
+        let mut el = wrapped_box(sv.mode, label, room, ed, text, px, theme.text, (s, dev));
+        el.moved(0, rename_rise(el.rect, cell, view));
+        el
     });
 }
 
@@ -119,7 +111,14 @@ fn wrapped_box(
     el
 }
 
-/// [`wrapped_box`] for entry `i` in `lay`'s logical px.
+/// How far down the rename box `b` of `cell` moves, 0 or less, so that it ends in the `view`.
+/// A cell cut by the view's bottom edge keeps its box down to its own end.
+pub(crate) fn rename_rise(b: Rect, cell: Rect, view: Rect) -> i32 {
+    let foot = view.bottom().max(cell.bottom());
+    -(b.bottom() - foot).min(b.y - view.y).max(0)
+}
+
+/// The wrapped rename box over entry `i` in `lay`'s logical px.
 pub(super) fn grid_box(
     sv: &ShellView,
     lay: &Layout,
@@ -129,10 +128,19 @@ pub(super) fn grid_box(
     px: u32,
 ) -> Option<iconview::EditLayout> {
     let cell = *lay.cells.get(i)?;
-    let room = shellgrid::label_room(sv.mode, cell.width, lay.controls.text);
-    let label = label_rect(sv, lay, i, text, px);
     let u = lay.controls.text;
-    Some(wrapped_box(sv.mode, label, room, ed, text, px, u, (1, 1)))
+    let mut el = if sv.mode == Mode::Icons {
+        let grid = shellgrid::icons_cell(cell, u);
+        let mut el = iconview::edit_layout_at(1, 1, px, u, text, ed, grid);
+        el.moved(cell.x, cell.y);
+        el
+    } else {
+        let room = shellgrid::label_room(sv.mode, cell.width, u);
+        let label = label_rect(sv, lay, i, text, px);
+        wrapped_box(sv.mode, label, room, ed, text, px, u, (1, 1))
+    };
+    el.moved(0, rename_rise(el.rect, cell, lay.body));
+    Some(el)
 }
 
 /// The single-line rename box over `label` (both at scale `s`), sized to `ed`'s text.
@@ -163,21 +171,7 @@ pub fn rename_rect(
             let label = label_rect(sv, lay, i, text, px);
             Some(listview::rename_box(text, ed.text(), label, px, 1, 1).0)
         }
-        Mode::Icons => {
-            let cell = *lay.cells.get(i)?;
-            let r = iconview::edit_layout_at(
-                1,
-                1,
-                px,
-                lay.controls.text,
-                text,
-                ed,
-                shellgrid::icons_cell(cell, lay.controls.text),
-            )
-            .rect;
-            Some(Rect::new(cell.x + r.x, cell.y + r.y, r.width, r.height))
-        }
-        Mode::LargeThumbnails | Mode::Thumbnails | Mode::Tiles => {
+        Mode::Icons | Mode::LargeThumbnails | Mode::Thumbnails | Mode::Tiles => {
             Some(grid_box(sv, lay, i, ed, text, px)?.rect)
         }
         _ => {

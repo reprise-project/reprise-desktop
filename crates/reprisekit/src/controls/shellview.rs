@@ -58,7 +58,7 @@ pub(crate) use marquee::drop_edge_of;
 pub use marquee::{MARQUEE_SLOP, MarqueeDrag, drop_edge};
 pub use near::{NEAR_SCREENS, THUMB_BUDGET, near_view, thumb_bytes, trim_thumbs};
 pub use note::{Note, no_match, note_rects, on_note_button};
-pub(crate) use rename::draw_wrapped_rename;
+pub(crate) use rename::{draw_wrapped_rename, rename_rise};
 pub use rename::{edit_index_at, rename_rect};
 pub use scroll::{
     bar_by, drag_hthumb, drag_thumb, ensure_visible, follow, hpage, hscroll, hstep, page, reveal,
