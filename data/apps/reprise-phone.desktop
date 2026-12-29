@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Phone
+Name[hu]=Telefon
 Comment=Shows the phones KDE Connect reaches, their batteries, and rings or sends files to one.
+Comment[hu]=Megmutatja a KDE Connecten át elérhető telefonokat és akkumulátoruk töltöttségét, megcsörgeti őket, és fájlokat küld rájuk.
 Exec=reprise-phone
 Icon=phone
 Categories=Network;

@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Network Passwords
+Name[hu]=Hálózati jelszavak
 Comment=Asks for a network's key when a connection needs one (the NetworkManager secret agent).
+Comment[hu]=Elkéri a hálózat kulcsát, ha egy kapcsolathoz szükség van rá (a NetworkManager jelszókezelő ügynöke).
 Exec=reprise-netagent
 Icon=network-wireless
 Categories=System;

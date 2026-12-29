@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Uninstall a Program
+Name[hu]=Program eltávolítása
 Comment=See which programs are installed, and uninstall those you no longer need.
+Comment[hu]=A telepített programok megtekintése, és a feleslegesek eltávolítása.
 Exec=reprise-updates --uninstall
 StartupNotify=true
 Icon=system-software-install

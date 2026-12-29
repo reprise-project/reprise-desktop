@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Terminal
+Name[hu]=Terminál
 GenericName=Terminal Emulator
+GenericName[hu]=Terminálemulátor
 Comment=Runs programs from a command line.
+Comment[hu]=Programok futtatása parancssorból.
 Exec=reprise-terminal
 StartupNotify=true
 Icon=utilities-terminal
 Categories=System;TerminalEmulator;
 Keywords=shell;console;command line;prompt;
+Keywords[hu]=parancssor;konzol;shell;parancs;
 StartupWMClass=reprise.terminal
 OnlyShowIn=reprise;

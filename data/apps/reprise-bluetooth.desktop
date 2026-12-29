@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Bluetooth Devices
+Name[hu]=Bluetooth-eszközök
 GenericName=Bluetooth Settings
+GenericName[hu]=Bluetooth-beállítások
 Comment=Add, connect and remove Bluetooth devices
+Comment[hu]=Bluetooth-eszközök hozzáadása, csatlakoztatása és eltávolítása
 Exec=reprise-bluetooth
 StartupNotify=true
 Icon=bluetooth
 Categories=Settings;
 Keywords=pair;headset;wireless;
+Keywords[hu]=párosítás;fejhallgató;vezeték nélküli;
 StartupWMClass=reprise.bluetooth
 OnlyShowIn=reprise;

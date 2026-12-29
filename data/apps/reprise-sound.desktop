@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Sounds and Audio Devices
+Name[hu]=Hangok és hangeszközök
 GenericName=Sound Settings
+GenericName[hu]=Hangbeállítások
 Comment=Configure your speakers and recording devices, and the volume of each program playing sound.
+Comment[hu]=A hangszórók és a felvevőeszközök beállítása, valamint a hangot lejátszó programok hangereje.
 Exec=reprise-sound
 StartupNotify=true
 Icon=multimedia-volume-control
 Categories=Settings;
 Keywords=audio;speakers;microphone;volume;
+Keywords[hu]=hang;hangszóró;mikrofon;hangerő;
 StartupWMClass=reprise.sound
 OnlyShowIn=reprise;

@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Disk Usage
+Name[hu]=Lemezhasználat
 GenericName=Disk Usage Analyzer
+GenericName[hu]=Lemezhasználat-elemző
 Comment=See which folders and files take up space on a drive.
+Comment[hu]=Megmutatja, mely mappák és fájlok foglalják a helyet egy meghajtón.
 Exec=reprise-diskusage %f
 StartupNotify=true
 Icon=drive-harddisk
 Categories=System;Filesystem;
 Keywords=disk;space;storage;folder size;clean up;free space;
+Keywords[hu]=lemez;hely;tárhely;mappaméret;takarítás;szabad hely;
 StartupWMClass=reprise.diskusage
 OnlyShowIn=reprise;

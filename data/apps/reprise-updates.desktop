@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Software Updates
+Name[hu]=Szoftverfrissítések
 GenericName=Software Updater
+GenericName[hu]=Szoftverfrissítő
 Comment=Check for, download and install updates for your computer.
+Comment[hu]=Frissítések keresése, letöltése és telepítése a számítógépre.
 Exec=reprise-updates
 StartupNotify=true
 Icon=system-software-update
 Categories=Settings;System;
 Keywords=update;upgrade;packages;
+Keywords[hu]=frissítés;frissítések;csomagok;
 StartupWMClass=reprise.updates
 OnlyShowIn=reprise;

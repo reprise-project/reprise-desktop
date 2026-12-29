@@ -6,7 +6,9 @@
   <vendor_url>https://github.com/reprise-project/reprise-desktop</vendor_url>
   <action id="org.reprise.printers.manage">
     <description>Change this computer's printers and their documents</description>
+    <description xml:lang="hu">A számítógép nyomtatóinak és a nyomtatásra váró dokumentumoknak a módosítása</description>
     <message>Authentication is required to add, change or delete printers, or to manage other people's documents</message>
+    <message xml:lang="hu">Hitelesítés szükséges nyomtatók hozzáadásához, módosításához vagy törléséhez, valamint mások dokumentumainak kezeléséhez</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

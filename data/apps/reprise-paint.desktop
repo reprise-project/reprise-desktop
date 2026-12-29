@@ -2,14 +2,18 @@
 
 Type=Application
 Name=Paint
+Name[hu]=Paint
 GenericName=Image Editor
+GenericName[hu]=Képszerkesztő
 Comment=Draws and edits pictures.
+Comment[hu]=Képek rajzolása és szerkesztése.
 Exec=reprise-paint %f
 StartupNotify=true
 Icon=applications-graphics
 X-Reprise-Icon=reprise-paint
 Categories=Graphics;2DGraphics;RasterGraphics;Utility;
 Keywords=draw;drawing;painting;picture;
+Keywords[hu]=rajz;rajzolás;festés;kép;
 X-Reprise-MimeType=image/png;image/jpeg;image/bmp;image/jxl;image/tiff;image/heic;image/heif;
 StartupWMClass=reprise.paint
 OnlyShowIn=reprise;

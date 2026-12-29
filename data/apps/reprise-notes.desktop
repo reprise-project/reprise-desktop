@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Sticky Notes
+Name[hu]=Cetlik
 GenericName=Notes
+GenericName[hu]=Jegyzetek
 Comment=Keeps short notes on the desktop.
+Comment[hu]=Rövid jegyzeteket tart az asztalon.
 Exec=reprise-notes
 StartupNotify=true
 Icon=reprise-notes
 Categories=Utility;
 Keywords=memo;reminder;
+Keywords[hu]=feljegyzés;emlékeztető;
 StartupWMClass=reprise.notes
 OnlyShowIn=reprise;

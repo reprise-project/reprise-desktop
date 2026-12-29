@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Network Connections
+Name[hu]=Hálózati kapcsolatok
 GenericName=Network Settings
+GenericName[hu]=Hálózati beállítások
 Comment=Wired, wireless and VPN connections
+Comment[hu]=Vezetékes, vezeték nélküli és VPN-kapcsolatok
 Exec=reprise-network
 StartupNotify=true
 Icon=preferences-system-network
 Categories=Settings;
 Keywords=wifi;wi-fi;wireless;ethernet;vpn;internet;
+Keywords[hu]=wifi;wi-fi;vezeték nélküli;ethernet;vpn;internet;
 StartupWMClass=reprise.network
 OnlyShowIn=reprise;

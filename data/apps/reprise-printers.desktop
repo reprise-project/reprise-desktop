@@ -1,12 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Printers
+Name[hu]=Nyomtatók
 GenericName=Printer Settings
+GenericName[hu]=Nyomtatóbeállítások
 Comment=Add, remove and set up printers, and see what is printing.
+Comment[hu]=Nyomtatók hozzáadása, eltávolítása és beállítása, valamint a nyomtatás alatt álló dokumentumok megtekintése.
 Exec=reprise-printers
 StartupNotify=true
 Icon=printer
 Categories=Settings;HardwareSettings;Printing;
 Keywords=printer;print;queue;
+Keywords[hu]=nyomtató;nyomtatás;nyomtatási sor;
 StartupWMClass=reprise.printers
 OnlyShowIn=reprise;

@@ -1,13 +1,17 @@
 [Desktop Entry]
 Type=Application
 Name=Explorer
+Name[hu]=Intéző
 GenericName=File Manager
+GenericName[hu]=Fájlkezelő
 Comment=Displays the files and folders on your computer.
+Comment[hu]=A számítógép fájljainak és mappáinak megjelenítése.
 Exec=reprise-explorer %f
 StartupNotify=true
 Icon=system-file-manager
 Categories=Utility;FileManager;
 Keywords=files;folders;browse;directory;
+Keywords[hu]=fájlok;mappák;tallózás;könyvtár;
 X-Reprise-MimeType=inode/directory;
 StartupWMClass=reprise.explorer
 OnlyShowIn=reprise;

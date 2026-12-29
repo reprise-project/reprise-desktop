@@ -6,7 +6,9 @@
   <vendor_url>https://github.com/reprise-project/reprise-desktop</vendor_url>
   <action id="org.reprise.login.configure">
     <description>Change the login settings of this computer</description>
+    <description xml:lang="hu">A számítógép bejelentkezési beállításainak módosítása</description>
     <message>Authentication is required to change how people log on to this computer</message>
+    <message xml:lang="hu">Hitelesítés szükséges annak módosításához, hogyan lehet bejelentkezni erre a számítógépre</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

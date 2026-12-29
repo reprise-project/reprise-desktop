@@ -1,11 +1,15 @@
 [Desktop Entry]
 Type=Application
 Name=Screenshot
+Name[hu]=Képernyőkép
 GenericName=Screenshot Tool
+GenericName[hu]=Képernyőkép-készítő
 Comment=Takes a picture of the window you click or the area you drag.
+Comment[hu]=Képet készít arról az ablakról, amelyre kattint, vagy arról a területről, amelyet húzással kijelöl.
 Exec=reprise-screenshot
 StartupNotify=false
 Icon=applets-screenshooter
 Categories=Utility;
 Keywords=screen;capture;snip;print screen;
+Keywords[hu]=képernyő;képernyőfotó;kivágás;print screen;
 OnlyShowIn=reprise;

@@ -1,11 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=Import from Another Desktop
+Name[hu]=Importálás másik asztalról
 Comment=Bring your wallpaper, keyboard, mouse, touchpad and other settings over from GNOME or Plasma.
+Comment[hu]=A háttér, a billentyűzet, az egér, az érintőpad és más beállítások áthozatala a GNOME-ból vagy a Plasmából.
 Exec=reprise-import
 StartupNotify=true
 Icon=reprise
 Categories=Utility;
 Keywords=migrate;gnome;plasma;kde;settings;
+Keywords[hu]=átköltözés;átvétel;gnome;plasma;kde;beállítások;
 StartupWMClass=reprise.import
 OnlyShowIn=reprise;
