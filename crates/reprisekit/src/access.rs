@@ -351,21 +351,26 @@ pub struct Published {
 impl Published {
     /// The update that brings an adapter holding what was published last to `tree`: the new and
     /// changed nodes, and always the focus. A removed node leaves by its parent's changed children.
-    pub fn update(&mut self, tree: Tree) -> accesskit::TreeUpdate {
+    pub fn update(&mut self, mut tree: Tree) -> accesskit::TreeUpdate {
         let first = !self.is_live();
+        let parents: HashMap<NodeId, NodeId> = (tree.nodes.iter())
+            .flat_map(|(id, n)| n.children().iter().map(|&c| (c, *id)))
+            .collect();
+        if !first {
+            self.hush(&mut tree, &parents);
+        }
         self.anew.store(false, Relaxed);
         self.live = true;
         let focus = tree.focus;
         self.focus = Some(focus);
         let mut out = Vec::new();
         let mut next = HashMap::with_capacity(tree.nodes.len());
-        self.parents.clear();
+        self.parents = parents;
         for (id, mut n) in tree.nodes {
             without_nul(&mut n);
             if first || self.nodes.get(&id) != Some(&n) {
                 out.push((id, n.clone()));
             }
-            self.parents.extend(n.children().iter().map(|&c| (c, id)));
             next.insert(id, n);
         }
         self.nodes = next;
@@ -380,6 +385,33 @@ impl Published {
             }),
             tree_id: TreeId::ROOT,
             focus,
+        }
+    }
+
+    /// Holds back what a reader says though nobody asked: a row picked in a list without the
+    /// keyboard.
+    fn hush(&self, tree: &mut Tree, parents: &HashMap<NodeId, NodeId>) {
+        let around: HashSet<NodeId> = path(parents, tree.focus).collect();
+        let role = |id: &NodeId| tree.get(*id).map(Node::role);
+        let attended = |list: NodeId| {
+            around.contains(&list)
+                || path(parents, list).any(|up| {
+                    let combo = matches!(role(&up), Some(Role::ComboBox | Role::EditableComboBox));
+                    up == tree.focus || combo && around.contains(&up)
+                })
+        };
+        let picked = |n: &Node| n.is_selected() == Some(true);
+        let unasked = |(id, n): &&(NodeId, Node)| {
+            matches!(n.role(), Role::ListBoxOption | Role::TreeItem)
+                && picked(n)
+                && !self.nodes.get(id).is_some_and(picked)
+                && path(parents, *id)
+                    .find(|up| matches!(role(up), Some(Role::ListBox | Role::Tree)))
+                    .is_some_and(|list| !attended(list))
+        };
+        let rows: Vec<NodeId> = tree.nodes.iter().filter(unasked).map(|(id, _)| *id).collect();
+        for id in rows {
+            tree.get_mut(id).expect("a row of the tree").clear_selected();
         }
     }
 
@@ -756,6 +788,11 @@ impl<K: Copy, P: Fn(Msg<K>)> accesskit::ActionHandler for Handler<K, P> {
             None => log::debug!("{:?} is not carried out", req.action),
         }
     }
+}
+
+/// `id` and the nodes above it, up to the root.
+fn path(parents: &HashMap<NodeId, NodeId>, id: NodeId) -> impl Iterator<Item = NodeId> + use<'_> {
+    std::iter::successors(Some(id), |at| parents.get(at).copied())
 }
 
 /// A node whose rows scroll inside it: a list's role, or a tab list that publishes how far it
@@ -1289,6 +1326,35 @@ pub(crate) fn heard(t: &Tree) -> Vec<NodeId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_picked_without_the_keyboard_counts_from_the_focus_on() {
+        let told = |p: &mut Published, focus: &str, picked: usize| {
+            let mut t = Tree::window("Pages", (200, 100));
+            let whole = Rect::new(0, 0, 100, 50);
+            let field = t.push(ROOT, "field", node(Role::TextInput, whole));
+            for (key, up) in [("pictures", ROOT), ("completions", field)] {
+                let list = t.push(up, key, node(Role::ListBox, whole));
+                for i in 0..3 {
+                    let mut o = node(Role::ListBoxOption, whole);
+                    o.set_selected(i == picked);
+                    t.push(list, i, o);
+                }
+            }
+            t.set_focus(Tree::id_of(ROOT, focus));
+            p.update(t);
+            [ROOT, field].map(|up| {
+                let list = Tree::id_of(up, if up == ROOT { "pictures" } else { "completions" });
+                p.nodes[&Tree::id_of(list, picked)].is_selected() == Some(true)
+            })
+        };
+        let mut p = Published::default();
+        assert_eq!(told(&mut p, "field", 0), [true, true], "the first tree tells no change");
+        assert_eq!(told(&mut p, "field", 1), [false, true], "a field's own list is heard");
+        assert_eq!(told(&mut p, "field", 1), [false, true]);
+        assert_eq!(told(&mut p, "pictures", 1), [true, true]);
+        assert_eq!(told(&mut p, "pictures", 2), [true, false]);
+    }
 
     #[test]
     fn a_character_s_place_takes_its_line_s_language() {

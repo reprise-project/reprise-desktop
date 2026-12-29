@@ -256,14 +256,6 @@ impl Form {
                 Control::Combo(c) => {
                     let lay = self.combo_layout(i, c, r);
                     let target = combo::access(c, &lay, text, px, tree, up, key, None);
-                    if self.focus == Some(i) {
-                        c.visited.set(true);
-                    } else if !c.visited.get()
-                        && let Some(list) = tree.get_mut(Tree::id_of(Tree::id_of(up, key), "list"))
-                    {
-                        // Orca goes to a list whose picked row changes, but not to a closed combo.
-                        list.set_role(Role::GenericContainer);
-                    }
                     self.access_completion(i, tree, Tree::id_of(up, key));
                     (target, Some(Tree::id_of(up, key)))
                 }

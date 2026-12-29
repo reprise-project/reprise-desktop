@@ -1040,21 +1040,6 @@ fn an_editable_combos_field_carries_the_combos_name() {
 }
 
 #[test]
-fn a_closed_combos_list_is_a_readers_list_from_the_first_focus_on() {
-    let mut f = Form::new(vec![
-        Item::combo("rate", 10, 10, 100, &["60 Hertz", "75 Hertz"], 4),
-        Item::button("ok", Rect::new(10, 40, 75, 23), "OK", true, false),
-    ]);
-    for (focus, lists) in [("ok", 0), ("rate", 1), ("ok", 1)] {
-        f.focus_id(focus);
-        let mut tree = Tree::window("", (240, 80));
-        f.access(&mut tree, ROOT, &tr(), PX);
-        let found = tree.nodes().filter(|(_, n)| n.role() == Role::ListBox).count();
-        assert_eq!(found, lists, "{focus}");
-    }
-}
-
-#[test]
 fn a_slider_reads_its_value_label_and_a_spin_button_its_range() {
     let mut f = Form::new(vec![
         Item::new(
