@@ -243,7 +243,7 @@ fn a_drive_record_with_an_absolute_path_on_the_drive_restores() {
     let files = record(&d, "a.txt", &trash::percent_encode(&back));
     let t = trash::trashed(&files).unwrap();
     assert_eq!(t.original, back);
-    assert_eq!(trash::restore_free(&t).unwrap().0, back);
+    assert_eq!(trash::restore_free(&t, None).unwrap().0, back);
     assert_eq!(fs::read_to_string(&back).unwrap(), "from the drive");
     assert!(!t.info.exists());
 }
@@ -254,7 +254,7 @@ fn a_drive_restore_never_follows_a_link_on_the_drive() {
     symlink(&d.victim, d.top.join("docs")).unwrap();
     let files = record(&d, "a.txt", "docs/a.txt");
     let t = trash::trashed(&files).unwrap();
-    let e = trash::restore_free(&t).unwrap_err();
+    let e = trash::restore_free(&t, None).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::InvalidData);
     assert!(!d.victim.join("a.txt").exists());
     assert!(files.exists());
@@ -286,10 +286,10 @@ fn a_drive_restore_makes_its_folders_and_numbers_a_taken_name() {
     let d = drive();
     let files = record(&d, "a.txt", "new/deep/a.txt");
     let t = trash::trashed(&files).unwrap();
-    assert_eq!(trash::restore_free(&t).unwrap().0, d.top.join("new/deep/a.txt"));
+    assert_eq!(trash::restore_free(&t, None).unwrap().0, d.top.join("new/deep/a.txt"));
     let files = record(&d, "a.txt", "new/deep/a.txt");
     let t = trash::trashed(&files).unwrap();
-    assert_eq!(trash::restore_free(&t).unwrap().0, d.top.join("new/deep/a (2).txt"));
+    assert_eq!(trash::restore_free(&t, None).unwrap().0, d.top.join("new/deep/a (2).txt"));
 }
 
 #[test]

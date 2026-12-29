@@ -407,15 +407,13 @@ impl Explorer {
                     return self.put_back_picker(b, Reply::none());
                 };
                 if let Some(picks) = b.archive_picks.take() {
-                    let then = crate::extracting::Then::Into(dir);
-                    return self.copy_out(picks, then, ctx).and(Reply::redraw_all());
+                    return self.copy_out_to(picks, dir, ctx).and(Reply::redraw_all());
                 }
                 let op = match b.pick {
                     Pick::Move => DropOp::Move,
                     Pick::Copy => DropOp::Copy,
                     Pick::Extract => {
-                        self.extract_into(b.items, dir, ctx);
-                        return Reply::redraw_all();
+                        return self.extract_into(b.items, dir, ctx).and(Reply::redraw_all());
                     }
                 };
                 self.put_all(&b.items, &dir, op, Some(self.touches), ctx);

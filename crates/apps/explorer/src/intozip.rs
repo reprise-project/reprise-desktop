@@ -299,7 +299,6 @@ pub(crate) fn zip_clashes(
                 seen: Seen::default(),
                 // No question follows for them: the folder's own says what becomes of them.
                 inside: Vec::new(),
-                folder: None,
             })
         })
         .collect();

@@ -129,7 +129,7 @@ fn a_file_dropped_on_a_zip_goes_into_it_as_a_copy() {
     let i = ex.index_of(&zip).expect("the zip is listed");
     assert_eq!(ex.entry_dir(i), Some(zip.clone()));
 
-    ex.drop_into(std::slice::from_ref(&new), &zip, DropOp::Move, &mut ctx);
+    ex.drop_into(std::slice::from_ref(&new), (&zip, None), DropOp::Move, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
 
     assert_eq!(
@@ -220,7 +220,7 @@ fn a_file_the_zip_got_while_the_prompt_was_up_stays_and_the_box_names_it() {
     let mine = [("a.txt", "newer"), ("b.txt", "mine")];
     let (t, zip, mut ex) = zip_beside(&[("a.txt", "old")], &mine, &mut ctx);
     let paths = mine.map(|(name, _)| zip.with_file_name(name));
-    ex.drop_into(&paths, &zip, DropOp::Copy, &mut ctx);
+    ex.drop_into(&paths, (&zip, None), DropOp::Copy, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     let other = t.folder("other");
     other.file("b.txt", "theirs");
@@ -266,7 +266,7 @@ fn of_files_sharing_a_name_the_first_goes_into_a_zip_and_a_box_names_the_other()
     let (_t, zip, mut ex) = zip_beside(&[("kept.txt", "kept")], &[], &mut ctx);
     let [one, two] = namesakes(&zip, "a.txt");
     let paths = [one.clone(), one, two.clone(), two.clone()];
-    ex.drop_into(&paths, &zip, DropOp::Copy, &mut ctx);
+    ex.drop_into(&paths, (&zip, None), DropOp::Copy, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
@@ -284,7 +284,7 @@ fn a_file_left_out_of_a_zip_for_its_name_is_named_though_the_first_is_skipped() 
     let mut ctx = test_ctx();
     let (_t, zip, mut ex) = zip_beside(&[("a.txt", "old")], &[], &mut ctx);
     let [one, two] = namesakes(&zip, "a.txt");
-    ex.drop_into(&[one, two.clone()], &zip, DropOp::Copy, &mut ctx);
+    ex.drop_into(&[one, two.clone()], (&zip, None), DropOp::Copy, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     ex.event(crate::DIALOG, alt('s'), &mut ctx);
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
@@ -299,7 +299,7 @@ fn a_folder_put_into_a_zip_inside_it_is_refused_with_a_box_that_says_why() {
     let mut ctx = test_ctx();
     let (_t, zip, mut ex) = zip_beside(&[("a.txt", "a")], &[], &mut ctx);
     let dir = zip.parent().expect("a folder").to_path_buf();
-    ex.drop_into(std::slice::from_ref(&dir), &zip, DropOp::Copy, &mut ctx);
+    ex.drop_into(std::slice::from_ref(&dir), (&zip, None), DropOp::Copy, &mut ctx);
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("a message box");
     };
@@ -314,7 +314,7 @@ fn no_on_the_prompt_adds_nothing_and_leaves_the_zip_as_it_was() {
     let mut ctx = test_ctx();
     let (_t, zip, mut ex) = zip_beside(&[("a.txt", "old")], &[("a.txt", "newer")], &mut ctx);
     let before = std::fs::read(&zip).expect("read");
-    ex.drop_into(&[zip.with_file_name("a.txt")], &zip, DropOp::Copy, &mut ctx);
+    ex.drop_into(&[zip.with_file_name("a.txt")], (&zip, None), DropOp::Copy, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     ex.event(crate::DIALOG, alt('s'), &mut ctx);
     assert!(ex.extracting.is_none());
@@ -363,7 +363,7 @@ fn a_folder_put_into_a_zip_replaces_its_files_as_its_box_says() {
             let paths: Vec<_> = items.iter().map(|n| from.join(n)).collect();
             let mut ex = zip_view(&zip, "docs", &mut ctx);
             if dropped {
-                ex.drop_into(&paths, &zip.join("docs"), DropOp::Copy, &mut ctx);
+                ex.drop_into(&paths, (&zip.join("docs"), None), DropOp::Copy, &mut ctx);
             } else {
                 ex.begin_paste(false);
                 ex.pasted(FileClip { cut: false, paths }, &mut ctx);
@@ -433,7 +433,7 @@ fn a_file_onto_a_folder_of_its_name_in_the_zip_or_the_reverse_is_refused_naming_
         std::fs::create_dir_all(put.parent().expect("a parent")).expect("mkdir");
         std::fs::write(&put, "b").expect("write");
         let photos = zip.with_file_name("photos");
-        ex.drop_into(&[photos], &zip, DropOp::Copy, &mut ctx);
+        ex.drop_into(&[photos], (&zip, None), DropOp::Copy, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         let Some(Dialog::Message { text, .. }) = ex.dialog() else {
             panic!("a box says why");
@@ -468,7 +468,7 @@ fn a_paste_or_drop_in_a_compressed_folder_goes_into_that_folder_of_the_zip() {
     wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     let docs = zip.join("docs");
-    ex.drop_into(&[zip.with_file_name("more.txt")], &docs, DropOp::Move, &mut ctx);
+    ex.drop_into(&[zip.with_file_name("more.txt")], (&docs, None), DropOp::Move, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert_eq!(
@@ -633,7 +633,7 @@ fn a_paste_that_replaced_a_zips_file_leaves_undo_nothing_from_before_it_to_reach
     let (t, zip, mut ex) = zip_beside(&[("a.txt", "old")], &[("a.txt", "newer")], &mut ctx);
     let earlier = t.path().join("earlier");
     with_earlier(&mut ex, &mut ctx, &earlier);
-    ex.drop_into(&[zip.with_file_name("a.txt")], &zip, DropOp::Copy, &mut ctx);
+    ex.drop_into(&[zip.with_file_name("a.txt")], (&zip, None), DropOp::Copy, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     ex.event(crate::DIALOG, alt('y'), &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);

@@ -5,11 +5,11 @@ pub use newer::{CopyNote, copy_newer};
 use super::copy::{Declined, Ident, Top, copy_read, in_tree, of_entry, open_entry, same_entry};
 use super::left::{LeftOut, Stayed, Why};
 use super::links::{self, Elsewhere, Link};
-use super::mounts::went;
+use super::mounts::{detached, went};
 use super::parts::{Outgoing, Part};
 use super::{
-    DropOp, MAX_DEPTH, Mount, can_write, copy_dir_until, copy_new, inside, kept_original,
-    refuse_holding_mount, refuse_mount_point, resolved, unique_path, unplugged,
+    DropOp, Held, MAX_DEPTH, Mount, Target, can_write, copy_dir_until, copy_new, inside,
+    kept_original, refuse_holding_mount, refuse_mount_point, resolved, unique_path, unplugged,
 };
 use crate::progress::{Cause, Decision, shown_as};
 use crate::props::FUSE;
@@ -769,6 +769,11 @@ fn swap_in(
             // FAT writes a removed name as its file goes, and a new one only in this flush.
             let flushed = go_on(stop).and_then(|()| sync_renamed(new, dest));
             if let Err(stopped) = flushed.and_then(|()| there.away((new, expect), bin, over)) {
+                if detached(dir) {
+                    // Its note finishes it once the drive is back.
+                    let waits = new.file_name().unwrap_or_default().to_owned();
+                    return nothing_left(Swap::Displaced(waits));
+                }
                 match swap_back(new, dest) {
                     Ok(()) if own.is_some() && id_at(new) == own => return Err(stopped.into()),
                     Ok(()) => {
@@ -961,6 +966,9 @@ fn put_back(
     stopped: io::Error,
 ) -> Result<(Swap, LeftOut), PutError> {
     let dest = there.dest;
+    if dest.parent().is_some_and(detached) {
+        return Err(stopped.into());
+    }
     let ours = || super::stat_now(dest).is_ok() && placed.is_some_and(|p| p.at(dest));
     let original = id_at(aside);
     if ours() {
@@ -1351,12 +1359,21 @@ fn read_only() -> PutError {
     PutError::Io(of_entry(io::ErrorKind::PermissionDenied, text))
 }
 
-/// A fresh private folder in `dir`, from which a put into `dir` moves what it copies
+/// A fresh private folder in `target`, open, from which a put into `target` moves what it copies
 /// ([`super::parts::staging`]).
-pub(crate) fn make_stage(dir: &Path) -> io::Result<Part> {
+pub(crate) fn make_stage(target: &Target) -> io::Result<(std::os::fd::OwnedFd, Part)> {
+    use super::at::{c_path, cwd, open_dir};
     use std::os::unix::fs::DirBuilderExt;
-    make_part(dir, |part| std::fs::DirBuilder::new().mode(0o700).create(part))
-        .inspect(super::parts::staging)
+    let held = target.open()?;
+    let part = make_part(&held.path(), |part| std::fs::DirBuilder::new().mode(0o700).create(part))
+        .inspect(super::parts::staging)?;
+    match c_path(&part).and_then(|path| open_dir(cwd(), &path, false)) {
+        Ok(fd) => Ok((fd, part)),
+        Err(e) => {
+            part.give_up();
+            Err(e)
+        }
+    }
 }
 
 /// Make the temporary file beside the one being replaced with `make`, under a short hidden name
@@ -1443,7 +1460,7 @@ fn holds_it(src: &Path, from: &std::fs::Metadata, dest: &std::fs::Metadata) -> b
 /// before anything changes; a file lands only over the one asked about, else numbered beside it.
 fn replace_into(
     src: &Path,
-    dest: &Path,
+    (dest, shown): (&Path, &Path),
     link: Option<&Link>,
     moving: bool,
     (over, bins): (&Replacing, Option<&Bins>),
@@ -1467,7 +1484,8 @@ fn replace_into(
         (true, true) => {
             let id = id_of(&from);
             let metas = (&from, &to);
-            let (run, merged) = merge_over((src, dest), metas, moving, (over, bins), None, stop)?;
+            let paths = (src, dest, shown);
+            let (run, merged) = merge_over(paths, metas, moving, (over, bins), None, stop)?;
             *did = run.over;
             did.merge = true;
             let mut left = merged.map_err(|error| Unlanded {
@@ -1485,7 +1503,7 @@ fn replace_into(
             let seen = over.seen.now(dest).unwrap_or(over.seen);
             let there = Replace {
                 dest,
-                shown: dest,
+                shown,
                 expect: seen.id(),
                 asked: Some(seen),
                 gone: over.gone.contains(Path::new("")),
@@ -1629,7 +1647,7 @@ pub(crate) fn merge_clashes(src: &Path, dest: &Path, moving: bool) -> Vec<(PathB
 /// merge runs neither feeds it nor receives entries. `ids` are the two folders as the caller's
 /// checks found them; a folder that is another one by the time it is opened fails the merge.
 fn merge_into(
-    (src, dest): (&Path, &Path),
+    (src, dest, shown): (&Path, &Path, &Path),
     ids: (FileId, FileId),
     moving: bool,
     at: (&BTreeMap<PathBuf, Seen>, &Path),
@@ -1652,7 +1670,7 @@ fn merge_into(
         _ => None,
     };
     let from = Folder { fd: src_fd.as_fd(), shown: src };
-    let into = Folder { fd: dest_fd.as_fd(), shown: dest };
+    let into = Folder { fd: dest_fd.as_fd(), shown };
     let gone = parent.as_ref().map(|(dir, entry)| (dir.as_fd(), entry.as_c_str(), ids.0));
     merge_held((from, gone), into, moving, at, stop, run)
 }
@@ -1960,7 +1978,7 @@ struct Merging {
 /// `drive` is the root and the top of the drive whose bin holds `src`. The outer error came before
 /// anything moved.
 fn merge_over(
-    (src, dest): (&Path, &Path),
+    (src, dest, shown): (&Path, &Path, &Path),
     (from, to): (&std::fs::Metadata, &std::fs::Metadata),
     moving: bool,
     (over, bins): (&Replacing, Option<&Bins>),
@@ -1987,8 +2005,11 @@ fn merge_over(
         ..Merging::default()
     };
     let merged = match drive {
-        Some(drive) => merge_beneath((src, dest), drive, top, stop, &mut run)?,
-        None => merge_into((src, dest), (id_of(from), id_of(to)), moving, top, stop, &mut run),
+        Some(drive) => merge_beneath((src, shown), drive, top, stop, &mut run)?,
+        None => {
+            let ids = (id_of(from), id_of(to));
+            merge_into((src, dest, shown), ids, moving, top, stop, &mut run)
+        }
     };
     Ok((run, merged))
 }
@@ -2019,7 +2040,7 @@ fn merge_beneath(
 /// Merges the bin's folder `src` into `dest`; each file `over.files` lists goes to `bins` first.
 /// `drive` and the outer error as [`merge_over`] has them.
 pub(crate) fn merge_restoring(
-    (src, dest): (&Path, &Path),
+    (src, dest, shown): (&Path, &Path, &Path),
     over: &Replacing,
     bins: &Bins,
     drive: Option<(&Path, &Path)>,
@@ -2031,7 +2052,8 @@ pub(crate) fn merge_restoring(
     }
     refuse_mount_point(src)?;
     let metas = (&from, &to);
-    let (run, merged) = merge_over((src, dest), metas, true, (over, Some(bins)), drive, stop)?;
+    let paths = (src, dest, shown);
+    let (run, merged) = merge_over(paths, metas, true, (over, Some(bins)), drive, stop)?;
     Ok((merged, run.over))
 }
 
@@ -2231,7 +2253,7 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
     preflight_merge(from, Some(into), top, true, crossing, stop).map_err(PutError::into_io)?;
     // As a put, so that `over` tells whether anything went back.
     let run = &mut Merging { put: Some((None, BTreeSet::new())), ..Merging::default() };
-    let merged = merge_into((from, into), ids, true, top, stop, run);
+    let merged = merge_into((from, into, into), ids, true, top, stop, run);
     #[cfg(test)]
     crate::testfs::dead::at("merged back", from);
     match merged.map_err(PutError::into_io) {
@@ -2443,7 +2465,7 @@ pub fn put_in_with(
         display_name,
         is_app,
         None,
-        dir,
+        &Target::of(dir).open()?,
         op,
         existing,
         shortcut,
@@ -2562,7 +2584,7 @@ pub(crate) fn put_in_until(
     display_name: &str,
     is_app: bool,
     tell: Option<&str>,
-    dir: &Path,
+    held: &Held,
     op: DropOp,
     existing: &[String],
     shortcut: &dyn Fn(&str) -> Option<String>,
@@ -2577,7 +2599,7 @@ pub(crate) fn put_in_until(
         display_name,
         is_app,
         tell,
-        dir,
+        held,
         op,
         existing,
         shortcut,
@@ -2598,7 +2620,7 @@ fn put_over(
     display_name: &str,
     is_app: bool,
     tell: Option<&str>,
-    dir: &Path,
+    held: &Held,
     op: DropOp,
     existing: &[String],
     shortcut: &dyn Fn(&str) -> Option<String>,
@@ -2606,6 +2628,7 @@ fn put_over(
     with: Option<&Path>,
     stop: &AtomicBool,
 ) -> Result<Landing, Unlanded> {
+    let (dir, shown) = (&*held.path(), &*held.shown);
     // Only what the prompt saw, and only by its own kind.
     let over = |dest: &Path| replace.filter(|r| r.seen.still(dest) && same_kind(src, dest));
     let landing = |swap: Swap, name: OsString| match swap {
@@ -2613,7 +2636,7 @@ fn put_over(
         Swap::Numbered(other) => {
             log::info!(
                 "reprisefs: {} changed after the prompt; {} landed as {} instead",
-                dir.join(&name).display(),
+                shown.join(&name).display(),
                 src.display(),
                 other.to_string_lossy()
             );
@@ -2622,30 +2645,26 @@ fn put_over(
         Swap::Displaced(aside) => {
             log::info!(
                 "reprisefs: {} changed after the prompt; it was moved aside to {}",
-                dir.join(&name).display(),
+                shown.join(&name).display(),
                 aside.to_string_lossy()
             );
             Landing::new((name, false))
         }
     };
     let file_name = src.file_name().map(OsStr::to_owned).unwrap_or_else(|| display_name.into());
-    let same_dir = same_folder(src, dir);
-    if into_own_tree(src, dir, op, is_app) {
+    let same_dir = same_folder(src, &held.real);
+    if into_own_tree(src, &held.real, op, is_app) {
         return Err(PutError::Subfolder.into());
-    }
-    if let Some(asked) = replace.and_then(|r| r.folder.as_ref())
-        && *asked != resolved(dir)
-    {
-        return Err(io::Error::other(reprisekit::tr!("put-link-changed")).into());
     }
     match op {
         DropOp::Move if !is_app && same_dir => Err(PutError::SameFolder.into()),
         DropOp::Move if !is_app => {
             let dest = dir.join(&file_name);
-            let link = Link::of(src, dir, with)?.filter(Link::rewritten);
+            let link = Link::of(src, &held.real, with)?.filter(Link::rewritten);
             let mut landed = if let Some(r) = over(&dest) {
+                let dest = (&*dest, &*shown.join(&file_name));
                 let (swap, left, elsewhere) =
-                    replace_into(src, &dest, link.as_ref(), true, (r, bins), stop, did)?;
+                    replace_into(src, dest, link.as_ref(), true, (r, bins), stop, did)?;
                 Landing { elsewhere, ..landing(swap, file_name).leaving(left) }
             } else {
                 // Never `fs::rename` straight over the destination: that would delete whatever
@@ -2655,7 +2674,7 @@ fn put_over(
                 let (name, left) = move_numbered(src, dir, &file_name, says, stop)?;
                 Landing::new((name, false)).leaving(left)
             };
-            landed.unlist(src, dir);
+            landed.unlist(src, shown);
             landed.relinked = link.map(|l| l.was);
             Ok(landed)
         }
@@ -2668,10 +2687,10 @@ fn put_over(
                 && !same_dir
                 && let Some(r) = over(&dir.join(&name))
             {
-                let dest = dir.join(&name);
-                let link = Link::of(src, dir, with)?;
+                let dest = (&*dir.join(&name), &*shown.join(&name));
+                let link = Link::of(src, &held.real, with)?;
                 let (swap, left, elsewhere) =
-                    replace_into(src, &dest, link.as_ref(), false, (r, bins), stop, did)?;
+                    replace_into(src, dest, link.as_ref(), false, (r, bins), stop, did)?;
                 return Ok(Landing { elsewhere, ..landing(swap, name).leaving(left) });
             }
             if is_app {
@@ -2679,7 +2698,7 @@ fn put_over(
                 let name = write_program(src, dir, &name, tell)?;
                 return Ok(Landing::new((name, false)));
             }
-            let link = Link::of(src, dir, with)?;
+            let link = Link::of(src, &held.real, with)?;
             let (dest, left) = copy_numbered(src, dir, &name, link.as_ref(), stop)?;
             Ok(Landing::new((dest.file_name().map(OsStr::to_owned).unwrap_or(name), false))
                 .leaving(left))

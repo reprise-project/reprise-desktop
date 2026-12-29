@@ -7,6 +7,7 @@
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, Fence, MAX_ENTRIES, climbs_out};
 use crate::flock::Locked;
 use crate::ops::at::proc_path;
+use crate::ops::{Dest as _, Target};
 use crate::progress::Meter;
 use crate::subprocess::wait_group;
 use reprisebus::mutex::lock;
@@ -1909,8 +1910,8 @@ pub struct Scratch(Arc<Held>);
 struct Held {
     path: PathBuf,
     dir: Option<Locked>,
-    /// The folder itself for one [`Scratch::beside`] made, which has no lock and goes whole.
-    stage: Mutex<Option<crate::ops::Part>>,
+    /// The folder itself for one [`Scratch::beside`] made, open, which has no lock and goes whole.
+    stage: Mutex<Option<(std::os::fd::OwnedFd, crate::ops::Part)>>,
 }
 
 /// How many threads are emptying a folder nothing holds any more ([`erasing`]).
@@ -1957,12 +1958,12 @@ impl Scratch {
         Ok(Scratch(Arc::new(Held { path, dir: Some(dir), stage: Mutex::new(None) })))
     }
 
-    /// A held folder in `dest` for copies a put takes on into it, gone whole with its last holder,
-    /// or after a crash with the next put there. Asks `dest`'s mount, which may not answer.
-    pub fn beside(dest: &Path) -> std::io::Result<Scratch> {
-        let stage = crate::ops::make_stage(dest)?;
+    /// A held folder in `target` for what a put moves on into it. It goes with its last holder or,
+    /// after a crash, with the next put there.
+    pub fn beside(target: &Target) -> std::io::Result<Scratch> {
+        let stage = crate::ops::make_stage(target)?;
         Ok(Scratch(Arc::new(Held {
-            path: stage.to_path_buf(),
+            path: stage.1.shown().to_path_buf(),
             dir: None,
             stage: Mutex::new(Some(stage)),
         })))
@@ -2004,6 +2005,11 @@ impl Scratch {
         &self.0.path
     }
 
+    /// The path that leads into one [`Scratch::beside`] made, whatever its own leads to by now.
+    fn stage(&self) -> Option<PathBuf> {
+        lock(&self.0.stage).as_ref().map(|(fd, _)| proc_path(fd.as_fd()))
+    }
+
     /// Whether the copies came off an encrypted drive that is locked or taken out by now.
     pub fn drive_went(&self) -> bool {
         store::drive_is_gone(self.path())
@@ -2013,7 +2019,7 @@ impl Scratch {
 impl Drop for Held {
     fn drop(&mut self) {
         let stage = self.stage.get_mut().unwrap_or_else(|e| e.into_inner());
-        if let Some(stage) = stage.take() {
+        if let Some((_, stage)) = stage.take() {
             return erasing(move || stage.give_up());
         }
         let Some(dir) = self.dir.take() else {
@@ -2093,8 +2099,10 @@ pub fn copy_job(
 ) -> ArchiveJob {
     let meter = Arc::new(Meter::default());
     ArchiveJob::on_thread("reprisefs-copy-out", meter, wake, move |m, send| {
-        let into = scratch.path();
-        let to = (into, dest.as_deref());
+        let stage = scratch.stage();
+        let into = stage.as_deref().unwrap_or(scratch.path());
+        // A put moves what comes out in the target itself.
+        let to = (into, dest.as_deref().filter(|_| stage.is_none()));
         let copied = archives.entries_beside(&archive).and_then(|entries| {
             let key = archives.key(&archive);
             let from = (archive.as_path(), key.as_ref());
@@ -2108,12 +2116,14 @@ pub fn copy_job(
             }
             other => other,
         };
+        let folder = scratch.path().to_path_buf();
         // Let go before the end is told, so the host's holds decide when the folder goes.
         drop(scratch);
         match copied {
             Ok(_) if m.cancelled() => {}
             Ok(copies) => {
-                for (index, into) in copies.into_iter().enumerate() {
+                for (index, copy) in copies.into_iter().enumerate() {
+                    let into = folder.join(copy.file_name().unwrap_or_default());
                     let (put, undo) = (Vec::new(), extract::ForUndo::Nothing);
                     if !send(ArchiveEvent::Landed { index, into, put, undo }) {
                         return;
@@ -2538,8 +2548,8 @@ fn whole_folder(picked: &Path, links: &[PathBuf], room: &mut usize) -> Option<Ve
     Some(args)
 }
 
-/// They must also fit into `dest`, where they go on to: twice when it shares `into`'s file system,
-/// unless a put moves them ([`Scratch::beside`]). Returns each picked entry's copy.
+/// They must also fit into `dest`, where they go on to: twice when it shares `into`'s file system.
+/// Returns each picked entry's copy.
 fn copy_tree_within(
     archive: (&Path, Option<&Key>),
     (entries, links): (&[Entry], &[PathBuf]),
@@ -2561,9 +2571,7 @@ fn copy_tree_within(
         ));
     }
     let items = (nodes.len() - 1) as u64;
-    // A put moves what comes out in a folder of `dest` itself ([`Scratch::beside`]).
-    let beside = dest.is_some() && into.parent() == dest;
-    let twice = !beside && dest.is_some_and(|d| same_device(into, d));
+    let twice = dest.is_some_and(|d| same_device(into, d));
     let fits_dest = || dest.is_none_or(|d| twice || bytes <= extract::Limits::of(d).bytes);
     let need = if twice { bytes.saturating_mul(2) } else { bytes };
     let most = make_room(into, need, archive.0);
@@ -4462,6 +4470,27 @@ pub(crate) mod tests {
         until_gone(&dir);
     }
 
+    #[test]
+    fn copies_beside_a_folder_go_nowhere_that_a_link_put_in_its_place_leads() {
+        let t = tempfile::tempdir().unwrap();
+        let archive = big_pack(t.path(), 1);
+        let (to, away) = (t.folder("to"), t.folder("away"));
+        let target = Target::of(&to);
+        let scratch = Scratch::beside(&target).unwrap();
+        std::fs::rename(&to, t.path().join("aside")).unwrap();
+        std::os::unix::fs::symlink(&away, &to).unwrap();
+        assert!(Scratch::beside(&target).is_err());
+        assert_eq!(std::fs::read_dir(&away).unwrap().count(), 0);
+        let stage = Path::new(scratch.path().file_name().unwrap());
+        std::fs::create_dir(away.join(stage)).unwrap();
+        let (wake, woke) = crate::testfs::waker();
+        let into = (scratch.clone(), Some(to));
+        let job = copy_job((archive, Listings::default()), vec!["big".into()], into, None, wake);
+        let events = job_events(job, woke);
+        assert_eq!(std::fs::read_dir(away.join(stage)).unwrap().count(), 0, "{events:?}");
+        assert!(t.path().join("aside").join(stage).join("big").exists(), "{events:?}");
+    }
+
     /// `docs/a.txt` in `dir`, as the copy of a folder that its owner may not write.
     fn copied_docs(dir: &Path) {
         dir.file("docs/a.txt", "a");
@@ -4666,9 +4695,5 @@ pub(crate) mod tests {
         );
         let twice = copy_tree_out(&archive, &sized, &picked, &into, Some(&dest), &m);
         assert!(twice.unwrap_err().starts_with("it takes "), "refused unrun");
-        let beside = dest.folder("staged");
-        runs();
-        let once = copy_tree_out(&archive, &sized, &picked, &beside, Some(&dest), &m);
-        assert!(once.is_err() && !runs().is_empty(), "a put moves it on, so once fits");
     }
 }

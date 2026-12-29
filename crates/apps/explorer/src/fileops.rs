@@ -5,21 +5,20 @@ use crate::acting::{Action, Entries};
 use crate::dialogs::{
     Asks, ChooseProgram, Confirm, ConfirmKind, Dialog, ReplaceAsk, SheetId, TRASH_ICON,
 };
-use crate::extracting::Then;
 use crate::icons::IconSlot;
 use crate::pane::Plays;
 use crate::place::Place;
 use crate::{AfterRead, Explorer, Focus, Since};
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::openwith::ChooserInput;
-use repriseapp::{CopyLater, Ctx, CutId, CutMoved, FileClip, Reply};
+use repriseapp::{Ctx, CutId, CutMoved, FileClip, Reply};
 use reprisefs::apps::{self, Launch};
 use reprisefs::archive::Store;
 use reprisefs::bincap::{BinLack, DeleteMode, Plan};
 use reprisefs::deadline::Gate;
 use reprisefs::jobs::{PutEvent, PutItem, PutJob};
 use reprisefs::names;
-use reprisefs::ops::{DropOp, Reason};
+use reprisefs::ops::{self, DropOp, Reason};
 use reprisefs::progress::{self, Asked, Look};
 use reprisefs::props::Editor;
 use reprisefs::replace::{self, Asker, Clash, KeepBoth, Step, Verdict};
@@ -172,6 +171,8 @@ pub struct PendingPut {
     label: Option<Label>,
     /// Where the files it replaces go, as read with its clashes.
     bins: Option<Box<Bins>>,
+    /// Its folder, as it was when the put was asked for.
+    pub(crate) target: Option<ops::Target>,
     /// Extract Here's hold on the job that puts the items itself ([`Explorer::extract_over`]).
     extract: Option<Asked>,
 }
@@ -203,6 +204,7 @@ impl PendingPut {
             zip,
             taken: Default::default(),
             bins: None,
+            target: None,
             extract: None,
         }
     }
@@ -223,11 +225,13 @@ impl PendingPut {
         items: Vec<PutItem>,
         dir: PathBuf,
         bins: Option<Box<Bins>>,
+        target: ops::Target,
     ) -> PendingPut {
         let folders = vec![false; items.len()];
         PendingPut {
             label: Some(Label::Sort),
             bins,
+            target: Some(target),
             ..PendingPut::new(DropOp::Move, items, folders, dir, None)
         }
     }
@@ -277,7 +281,7 @@ pub(crate) enum Pending {
 /// `after_close`: started from a sheet a closed window left, and asked all the same.
 pub(crate) struct PendingRestore {
     items: Vec<(BinItem, PathBuf)>,
-    into: Option<PathBuf>,
+    into: Option<ops::Target>,
     read: Option<CutId>,
     after_close: bool,
 }
@@ -404,6 +408,7 @@ pub struct Checked {
     clashes: replace::Clashes,
     /// The first item that would land inside its own tree, which refuses the whole batch.
     into_itself: Option<usize>,
+    target: ops::Target,
 }
 
 /// One item of a batch: the program an entry's copy stands for in place of `src`, with its id.
@@ -521,7 +526,7 @@ impl Explorer {
             return match cut {
                 true => Reply::none(),
                 false => match self.archive_picks(&self.selection_paths()) {
-                    Some(picks) => self.copy_out(picks, Then::Clipboard(CopyLater::default()), ctx),
+                    Some(picks) => self.copy_out(picks, ctx),
                     None => Reply::none(),
                 },
             };
@@ -1151,7 +1156,7 @@ impl Explorer {
             false => DropOp::Copy,
         };
         let paths = pasteable(op, clip.paths, &dir);
-        self.put_batch(&paths, &dir, op, Some(self.touches), read, ctx)
+        self.put_batch(&paths, (&dir, None), op, Some(self.touches), read, ctx)
     }
 
     /// Items cut in the Recycle Bin, restored into `dir`. Of this window's cut one restores only
@@ -1182,15 +1187,15 @@ impl Explorer {
         since: Since,
         ctx: &mut Ctx,
     ) -> Reply {
-        self.put_batch(paths, dir, op, since, None, ctx)
+        self.put_batch(paths, (dir, None), op, since, None, ctx)
     }
 
-    /// [`Explorer::put_all`] for a paste of the cut read `cut`, whose moved files the job's end
-    /// takes off the clipboard ([`Reply::cut_moved`]).
-    fn put_batch(
+    /// [`Explorer::put_all`] into the `target` that `dir` was at the click, if it was read then.
+    /// What moved of the cut read `cut` leaves the clipboard ([`Reply::cut_moved`]).
+    pub(crate) fn put_batch(
         &mut self,
         paths: &[PathBuf],
-        dir: &Path,
+        (dir, target): (&Path, Option<ops::Target>),
         op: DropOp,
         since: Since,
         cut: Option<CutId>,
@@ -1214,6 +1219,7 @@ impl Explorer {
         let (paths, into) = (paths.to_vec(), dir.to_path_buf());
         let apps_dirs = apps::default_dirs();
         let read = move || {
+            let target = target.unwrap_or_else(|| ops::Target::of(&into));
             // In one pass: a slow server would answer a second one as slowly.
             let mut into_itself = None;
             let mut clashes = replace::BatchClashes::into(&into, paths.len());
@@ -1247,7 +1253,7 @@ impl Explorer {
                 .unzip();
             let sources = puts.iter().map(|p| (p.src.as_path(), op));
             let clashes = replace::Clashes::read(clashes, sources, |_| into.clone());
-            Checked { op, into_itself, clashes, puts }
+            Checked { op, into_itself, clashes, puts, target }
         };
         let to = (dir.to_path_buf(), since);
         let check = move || -> JobDone {
@@ -1380,6 +1386,7 @@ impl Explorer {
             since,
             cut,
             bins: c.clashes.bins,
+            target: Some(c.target),
             ..PendingPut::new(op, items, folders, dir, None)
         };
         let asker = Asker::new(c.clashes.found).losing(c.clashes.gone);
@@ -1596,6 +1603,7 @@ impl Explorer {
             items: pending.items,
             bins: pending.bins.map(|b| *b),
             history: Some(self.undos.clone()),
+            target: pending.target,
         };
         let job =
             PutJob::start_asking(batch, pending.dir.clone(), self.action_deadline, move || {
@@ -2585,9 +2593,9 @@ impl Explorer {
             return Reply::none();
         }
         let after_close = self.closing;
-        let to_dir = into.clone();
         let work = move |_: &Gate| {
-            if let Some(dir) = &to_dir {
+            let target = into.as_deref().map(ops::Target::of);
+            if let Some(dir) = &into {
                 if let Some(refused) = bin_paste_refused(&items, dir) {
                     return Err(refused);
                 }
@@ -2602,7 +2610,7 @@ impl Explorer {
                 .map(|it| {
                     let listed = reprisefs::trash::check_listed(&it.path, it.record.as_ref());
                     let t = it.record.as_ref().filter(|_| listed.is_ok())?;
-                    Some(match &to_dir {
+                    Some(match &into {
                         Some(dir) => dir.join(t.original.file_name()?),
                         None => t.original.clone(),
                     })
@@ -2612,13 +2620,13 @@ impl Explorer {
                 || (items.iter().zip(&to)).map(|(it, to)| (it.path.as_path(), to.as_deref()));
             let clashes = replace::restore_clashes(paths());
             let gone = replace::restore_losses(&clashes, paths());
-            Ok((items, to, clashes, gone))
+            Ok((items, target, to, clashes, gone))
         };
         let title = tr!("removing-poll-removal-error-restoring-file-or-folder");
         let shows = Some((Kind::Restore, Place::RecycleBin.title(), String::new()));
         let action = Action { shows, ..Action::looks(title.clone()) };
         self.act(ctx, action, work, move |ex, done, ctx| {
-            let (items, to, clashes, gone) = match done {
+            let (items, into, to, clashes, gone) = match done {
                 Ok(done) => done,
                 Err(text) => return ex.message_box(&title, text, ctx),
             };

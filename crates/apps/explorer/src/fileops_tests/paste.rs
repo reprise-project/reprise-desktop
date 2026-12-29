@@ -1117,7 +1117,7 @@ fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
     let dir = home.folder();
     let (mut ctx, mut ex) = folder_window(&dir);
 
-    ex.drop_into(&[menu.join("calc.desktop")], &dir, DropOp::Copy, &mut ctx);
+    ex.drop_into(&[menu.join("calc.desktop")], (&dir, None), DropOp::Copy, &mut ctx);
     ex.finish_puts(&mut ctx);
 
     let landed = dir.join("calc.desktop");
@@ -1138,7 +1138,7 @@ fn a_start_menu_program_dropped_in_a_folder_is_named_apart_from_its_twin() {
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.app_index = reprisefs::apps::scan(std::slice::from_ref(&menu)).into();
 
-    ex.drop_into(&[menu.join("calc_calc.desktop")], &dir, DropOp::Copy, &mut ctx);
+    ex.drop_into(&[menu.join("calc_calc.desktop")], (&dir, None), DropOp::Copy, &mut ctx);
     ex.finish_puts(&mut ctx);
 
     let text = std::fs::read_to_string(dir.join("calc_calc.desktop")).expect("landed");

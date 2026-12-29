@@ -1883,6 +1883,7 @@ fn copy_named(
         let to = a.dir.join(&a.names[0]);
         let to = to.parent().unwrap_or(&a.dir);
         std::fs::create_dir_all(to).map_err(io)?;
+        let to = &crate::ops::Target::of(to).open().map_err(io)?;
         let (op, stop) = (DropOp::Copy, &m.cancel);
         let copy =
             || put_in_until(&from, "", false, None, to, op, &[], &|_| None, None, None, None, stop);

@@ -39,7 +39,7 @@ pub enum Removal {
         files: PathBuf,
         record: Option<Trashed>,
         over: Option<Box<Replacing>>,
-        into: Option<PathBuf>,
+        into: Option<crate::ops::Target>,
     },
     /// What a question counted in one trash ([`trash::Counted`]).
     Empty(Arc<CountedBin>),
@@ -207,7 +207,7 @@ impl Removal {
                 (path, path.parent()?.into())
             }
             Removal::EraseTrashed { files, .. } => (files, files.parent()?.into()),
-            Removal::Restore { files, into: Some(into), .. } => (files, into.clone()),
+            Removal::Restore { files, into: Some(into), .. } => (files, into.shown.clone()),
             Removal::Restore { files, record, .. } => {
                 let read = || trash::trashed(files).ok();
                 let original = record.clone().or_else(read)?.original;
@@ -273,8 +273,9 @@ impl Removal {
                     Err(_) if into.is_some() => trash::unrecorded(files)?,
                     t => t?,
                 };
-                if let Some(into) = into {
-                    t.original = into.join(t.original.file_name().unwrap_or_default());
+                let held = into.as_ref().map(crate::ops::Target::open).transpose()?;
+                if let Some(held) = &held {
+                    t.original = held.shown.join(t.original.file_name().unwrap_or_default());
                 }
                 let folder = t.original.parent().unwrap_or(&t.original).to_path_buf();
                 // Read before the restore, which may leave part of a folder there. A merge that
@@ -290,9 +291,10 @@ impl Removal {
                 let mut back = match over {
                     Some(over) => {
                         let bins = bins.ok_or_else(trash::no_trash)?;
-                        trash::restore_over(&t, over, bins, &m.cancel).map_err(worded)?
+                        trash::restore_over(&t, held.as_ref(), over, bins, &m.cancel)
+                            .map_err(worded)?
                     }
-                    None => (trash::restore_free(&t).map_err(worded))
+                    None => (trash::restore_free(&t, held.as_ref()).map_err(worded))
                         .map(|(to, left)| trash::RestoredOver { to, left, ..Default::default() })?,
                 };
                 // Undo takes the restored item back to the bin first, freeing the name for the
@@ -300,7 +302,11 @@ impl Removal {
                 use crate::undo::Label;
                 let merged = std::mem::take(&mut back.merged);
                 let restored = || {
-                    let (at, landed) = (back.to.clone(), crate::undo::landed(&back.to));
+                    let at = back.to.clone();
+                    let landed = crate::undo::landed(&match held.as_ref().zip(at.file_name()) {
+                        Some((held, name)) => held.path().join(name),
+                        None => at.clone(),
+                    });
                     match was {
                         Some(was) => Undoable::Unbinned { was, at, landed },
                         None => Undoable::Landed(at, landed, Label::Restore),
@@ -651,6 +657,7 @@ impl Drop for RemoveJob {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops::Target;
     use crate::testfs::{dead, waker};
     use crate::undo::UndoStack;
     use reprisebus::testbus::{CEILING, until};
@@ -1456,7 +1463,7 @@ mod tests {
     }
 
     /// The error of one Restore of the bin item `put`, as `over` and `into` say.
-    fn restore_error(put: &Trashed, over: Option<Replacing>, into: Option<PathBuf>) -> io::Error {
+    fn restore_error(put: &Trashed, over: Option<Replacing>, into: Option<Target>) -> io::Error {
         let (wake, woke) = waker();
         let job = RemoveJob::start(
             vec![Removal::Restore {
@@ -1493,12 +1500,19 @@ mod tests {
         std::fs::create_dir_all(shut.join("report")).unwrap();
 
         mode(&shut, 0o555);
-        let e = restore_error(&put, None, Some(shut.clone()));
-        let beside = restore_error(&report, None, Some(shut.clone()));
+        let e = restore_error(&put, None, Some(Target::of(&shut)));
+        let beside = restore_error(&report, None, Some(Target::of(&shut)));
         mode(&shut, 0o755);
         let blamed = format!("you do not have permission to add files to {}", shut.display());
         assert_eq!(e.to_string(), blamed);
         assert_eq!(beside.to_string(), blamed, "a file beside a folder of its name");
+
+        // The path of the paste's folder led elsewhere once its question was answered.
+        let asked = Target::of(&shut);
+        std::fs::rename(&shut, t.path().join("aside")).unwrap();
+        std::os::unix::fs::symlink(&home, &shut).unwrap();
+        let e = restore_error(&put, None, Some(asked));
+        assert_eq!(e.to_string(), reprisekit::tr!("put-link-changed"));
 
         let d = home.join("d");
         std::fs::create_dir_all(d.join("sub")).unwrap();
@@ -1534,7 +1548,7 @@ mod tests {
                 files: put.files.clone(),
                 record: Some(put),
                 over: None,
-                into: Some(shut.clone()),
+                into: Some(Target::of(&shut)),
             });
         }
         std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o555)).unwrap();
@@ -1582,10 +1596,67 @@ mod tests {
             };
             assert!(error.to_string().ends_with("Cut it and paste it into a folder"));
             assert!(put.files.exists());
-            let pasted = restore(Some(folder.clone()));
+            let pasted = restore(Some(Target::of(&folder)));
             assert!(matches!(pasted[0], RemoveEvent::Done { .. }), "{pasted:?}");
             assert_eq!(std::fs::read(folder.join("x.txt")).unwrap(), b"x");
             assert!(!put.files.exists() && !put.info.exists());
+        }
+    }
+
+    #[test]
+    fn a_paste_out_of_the_bin_lands_in_its_folder_and_not_where_a_link_put_there_leads() {
+        // Where the new file is after, with the folder set `aside` for a link while it is open.
+        for (drive, name, yes, lands, there) in [
+            (false, "a.txt", false, "a.txt", "aside"),
+            (false, "a.txt", true, "a.txt", "aside"),
+            (false, "R", true, "R/in.txt", "aside"),
+            (true, "R", true, "R/in.txt", "to"),
+            (true, "R", true, "R/in.txt", ""),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let tops = vec![t.path().into(), t.folder("STICK")];
+            let on = tops[usize::from(drive)].clone();
+            let p = |n: &str| on.join(n);
+            let bins = Bins::new(t.path().join("Trash"), tops);
+            on.file("src/a.txt", "new");
+            on.file("src/R/in.txt", "new");
+            let put = bins.trash_only(&p("src").join(name), None).unwrap();
+            on.folder("to");
+            for dir in ["away", "to"].iter().take(1 + usize::from(yes)) {
+                on.file(format!("{dir}/{lands}"), "old");
+            }
+            let at = p("to").join(name);
+            let over = yes.then(|| {
+                let inside = crate::ops::merge_clashes(&put.files, &at, true);
+                let seen = crate::replace::Seen::of(&at).unwrap();
+                Box::new(Replacing {
+                    seen,
+                    files: inside.into_iter().collect(),
+                    ..Default::default()
+                })
+            });
+            let (to, aside, away) = (p("to"), p("aside"), p("away"));
+            let swapping = (there != "to").then(|| {
+                dead::during("opened", &p("to"), move || {
+                    std::fs::rename(&to, &aside).unwrap();
+                    std::os::unix::fs::symlink(&away, &to).unwrap();
+                })
+            });
+            let (wake, woke) = waker();
+            let into = Some(Target::of(&p("to")));
+            let item = Removal::Restore { files: put.files.clone(), record: Some(put), over, into };
+            let got = run(RemoveJob::start(vec![item], Some(bins), wake), woke);
+            if let Some(on) = swapping {
+                on.join().unwrap();
+            }
+            let case = format!("{drive} {name} {yes} {there}: {got:?}");
+            let read = |n: &str| std::fs::read_to_string(p(n)).unwrap_or_default();
+            for dir in ["to", "aside"].iter().filter(|dir| p(dir).is_dir()) {
+                let new = read(&format!("{dir}/{lands}")) == "new";
+                assert_eq!(new, *dir == there, "{dir}, {case}");
+            }
+            assert_eq!(read(&format!("away/{lands}")), "old", "{case}");
+            assert_eq!(std::fs::read_dir(p("away")).unwrap().count(), 1, "{case}");
         }
     }
 
@@ -1618,7 +1689,7 @@ mod tests {
                     files,
                     record: Some(put.clone()),
                     over: None,
-                    into: Some(p(into)),
+                    into: Some(Target::of(&p(into))),
                 }],
                 Some(bins.clone()),
                 wake,

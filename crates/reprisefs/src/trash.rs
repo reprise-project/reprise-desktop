@@ -16,7 +16,7 @@ use std::time::Duration;
 use crate::bincap::{self, Fate, Policy, Rule};
 use crate::bindir::{self, BinDir};
 use crate::locale;
-use crate::ops::{LeftOut, Stayed, Why, build_dir, refuse_holding_mount, refuse_mount_point};
+use crate::ops::{Held, LeftOut, Stayed, Why, build_dir, refuse_holding_mount, refuse_mount_point};
 use crate::places;
 use crate::progress::Meter;
 use crate::replace::Replacing;
@@ -1406,7 +1406,7 @@ pub(crate) fn erase_with_record(
 /// Move `t` back to its original path, making gone folders and numbering a taken name, and
 /// return where it landed and what stayed in the bin, as [`restore`]; a drive's item only onto
 /// its drive ([`bindir::restore_beneath`]).
-pub fn restore_free(t: &Trashed) -> io::Result<(PathBuf, LeftOut)> {
+pub(crate) fn restore_free(t: &Trashed, held: Option<&Held>) -> io::Result<(PathBuf, LeftOut)> {
     let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
         return Err(io::Error::new(io::ErrorKind::InvalidData, tr!("restore-no-original")));
     };
@@ -1416,6 +1416,9 @@ pub fn restore_free(t: &Trashed) -> io::Result<(PathBuf, LeftOut)> {
         let to = bindir::restore_beneath(&bin, &t.files, top, dir, name)?;
         restored_from_drive(&bin, t, &to)?;
         return Ok((to, LeftOut::default()));
+    }
+    if let Some(held) = held {
+        return land_numbered(t, (&held.path(), dir), name);
     }
     std::fs::create_dir_all(dir)?;
     land_numbered(t, (dir, dir), name)
@@ -1467,16 +1470,21 @@ pub struct RestoredOver {
 /// listed staying in the bin inside `t`. Anything changed since the prompt is not replaced, nor is
 /// a folder whose merge would put a file onto a folder: `t` comes back numbered beside it
 /// ([`restore_free`]). What goes to the bin erases nothing there ([`Bins::trash_held`]).
-pub fn restore_over(
+pub(crate) fn restore_over(
     t: &Trashed,
+    held: Option<&Held>,
     over: &Replacing,
     bins: &Bins,
     stop: &AtomicBool,
 ) -> io::Result<RestoredOver> {
     let landed =
         |(to, left): (PathBuf, LeftOut)| RestoredOver { to, left, ..RestoredOver::default() };
-    let freely = |t: &Trashed| restore_free(t).map(landed);
-    let Some(seen) = over.seen.now(&t.original) else {
+    let freely = |t: &Trashed| restore_free(t, held).map(landed);
+    let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
+        return Err(bindir::outside());
+    };
+    let dest = held.map_or_else(|| t.original.clone(), |held| held.path().join(name));
+    let Some(seen) = over.seen.now(&dest) else {
         log::info!("trash: {} changed after the prompt; restoring beside it", t.original.display());
         return freely(t);
     };
@@ -1484,10 +1492,10 @@ pub fn restore_over(
     use std::os::unix::fs::MetadataExt;
     let root = bin_root(&t.files)?;
     let is_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
-    if is_dir(&t.files) && is_dir(&t.original) {
+    if is_dir(&t.files) && is_dir(&dest) {
         let drive = topdir_of(root).map(|top| (root, top));
         let io = crate::ops::PutError::into_io;
-        let paths = (t.files.as_path(), t.original.as_path());
+        let paths = (t.files.as_path(), dest.as_path(), t.original.as_path());
         // A paste out of the bin has `t` go elsewhere than its record says.
         let listed = trashed(&t.files).unwrap_or_else(|_| t.clone());
         let mode = std::fs::symlink_metadata(&t.files)?.mode() & 0o7777;
@@ -1525,13 +1533,13 @@ pub fn restore_over(
     }
     // The file goes from its folder, held open (on a drive opened from the drive's top through no
     // link), and the item comes back into that same folder.
-    let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
-        return Err(bindir::outside());
-    };
     let entry = crate::ops::at::c_name(name)?;
     let id = seen.id();
     let drive = topdir_of(root);
-    let at = folder_of(root, dir)?;
+    let at = match held.filter(|_| drive.is_none()) {
+        Some(held) => held.as_fd().try_clone_to_owned()?,
+        None => folder_of(root, dir)?,
+    };
     let holder = (at.as_fd(), entry.as_c_str());
     // Its question said that no bin takes the file. Any other that a bin refuses stays.
     let gone = over.gone.contains(Path::new(""));
@@ -1543,7 +1551,7 @@ pub fn restore_over(
     if let Some(then) = crate::ops::AFTER_BINNING.get() {
         then(&t.original, stop);
     }
-    let back = crate::ops::sync_renamed(&t.original, &held.files).and_then(|()| match drive {
+    let back = crate::ops::sync_renamed(&dest, &held.files).and_then(|()| match drive {
         Some(_) => restore_free_in(t, at.as_fd()),
         None => {
             use std::os::fd::AsRawFd;
@@ -2517,7 +2525,7 @@ mod tests {
 
         let found = trashed(&put.files).unwrap();
         assert_eq!(found.original, src);
-        restore_free(&found).unwrap();
+        restore_free(&found, None).unwrap();
         assert_eq!(fs::read_to_string(&src).unwrap(), "x");
     }
 
@@ -3225,7 +3233,7 @@ mod tests {
         let put = trash_in(&root, &src).unwrap();
         fs::remove_dir_all(t.path().join("gone")).unwrap();
 
-        let landed = restore_free(&put).unwrap().0;
+        let landed = restore_free(&put, None).unwrap().0;
 
         assert_eq!(landed, src);
         assert_eq!(fs::read_to_string(&src).unwrap(), "hi");
@@ -3252,7 +3260,7 @@ mod tests {
                 write(name, "new");
                 write(second, "also taken");
 
-                let landed = restore_free(&put).unwrap().0;
+                let landed = restore_free(&put, None).unwrap().0;
 
                 assert_eq!(landed, dir.join(third));
                 assert_eq!(fs::read_to_string(at(third)).unwrap(), "old");
@@ -3826,6 +3834,15 @@ mod tests {
         assert!(bincap::used(&bins.home) <= cap);
     }
 
+    fn restore_over(
+        t: &Trashed,
+        over: &Replacing,
+        bins: &Bins,
+        stop: &AtomicBool,
+    ) -> io::Result<RestoredOver> {
+        super::restore_over(t, None, over, bins, stop)
+    }
+
     /// `D` holding `old` sent to the bin, a new `D` holding `new`, and the Restore of the first onto
     /// it with Yes on each file of `yes`.
     fn restore_merge(
@@ -4259,7 +4276,7 @@ mod tests {
         };
         let (a, b) = (held("a.txt").unwrap(), held("b.txt").unwrap());
         erase_trashed(&a.files, Some(&a)).unwrap();
-        let (b_back, _) = restore_free(&b).unwrap();
+        let (b_back, _) = restore_free(&b, None).unwrap();
 
         let (error, reversed) = undo_merge(back, &bins);
 
@@ -5096,7 +5113,7 @@ mod tests {
         let counted = CountedBin::read(&root).unwrap();
         assert_eq!(counted.items.len(), 4);
 
-        restore_free(&first).unwrap();
+        restore_free(&first, None).unwrap();
         trash_in(&root, &a).unwrap();
         t.file("other", "y");
         fs::rename(t.path().join("other"), root.join("files/bare")).unwrap();
@@ -5468,7 +5485,7 @@ mod tests {
     fn an_item_restored_without_a_journal_is_on_the_disk_before_its_record_goes() {
         type Way = fn(&Trashed) -> bool;
         let ways: [(&str, Way); 2] =
-            [("in place", |t| restore(t).is_ok()), ("numbered", |t| restore_free(t).is_ok())];
+            [("in place", |t| restore(t).is_ok()), ("numbered", |t| restore_free(t, None).is_ok())];
         for (way, run) in ways {
             for (fs, passes) in
                 [(0x4d44, false), (0x2011_bab0, false), (0x7366_746e, false), (0xef53, true)]
@@ -5977,7 +5994,7 @@ mod tests {
         let ta = bins.trash(&a, None).unwrap();
         let tb = bins.trash(&b, None).unwrap();
         assert_eq!(sizes().lines().count(), 2, "{}", sizes());
-        restore_free(&ta).unwrap();
+        restore_free(&ta, None).unwrap();
         assert_eq!(sizes().lines().count(), 2, "a long list is not written again for each");
         assert_eq!(bincap::used(&bins.home), 100);
         assert!(sizes().ends_with(" B\n") && sizes().lines().count() == 1, "{}", sizes());

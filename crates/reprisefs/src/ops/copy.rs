@@ -294,7 +294,7 @@ pub(crate) fn build_dir(
     let mut made = Made::new(id);
     let asked = Asked::of(src, &made_here);
     let (held_from, held_to) =
-        (Held { dir: &from, path: src }, Held { dir: &made_here, path: dest });
+        (Held { dir: &from, path: src }, Held { dir: &made_here, path: to.shown() });
     copy_entries(held_from, held_to, entries, 0, stop, asked, &mut made)
         .and_then(|()| still_at(parent.as_fd(), &name, here))
         .and_then(|()| made.settle(dest, Ok(made_here.as_fd()), stop))

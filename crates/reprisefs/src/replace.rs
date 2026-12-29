@@ -122,8 +122,6 @@ pub struct Found {
     /// A folder's files that a merge would put over a file, by path under the folder, each as
     /// the prompt will show it.
     pub inside: Vec<(PathBuf, Seen)>,
-    /// The folder a put goes to, its links resolved ([`Replacing::folder`]).
-    pub folder: Option<PathBuf>,
 }
 
 /// What a Yes puts an item over: what held its name as the prompt saw it and, for a folder
@@ -148,9 +146,6 @@ pub struct Replacing {
     /// What a try of the merge that failed had put there, by path under the folder: a Retry goes
     /// over it only when it looks like the file its Yes was about.
     pub landed: Option<Arc<BTreeSet<PathBuf>>>,
-    /// Where the links to the put's folder led when the prompt came: the put fails once they lead
-    /// elsewhere.
-    pub folder: Option<PathBuf>,
 }
 
 impl Replacing {
@@ -224,7 +219,7 @@ fn clash_among(
         Clash::Folder => crate::ops::merge_clashes(src, &dest, op == DropOp::Move),
         Clash::File => Vec::new(),
     };
-    Some(Found { clash, seen: Seen::of(&dest)?, inside, folder: dir.canonicalize().ok() })
+    Some(Found { clash, seen: Seen::of(&dest)?, inside })
 }
 
 /// [`clash_at`] for each item of one batch into `dir`, as `(source, op, is_app)` ([`BatchClashes`]).
@@ -278,7 +273,7 @@ pub fn restore_clashes<'a>(
             Clash::Folder => crate::ops::merge_clashes(files, original, true),
             Clash::File => Vec::new(),
         };
-        Some(Found { clash, seen: Seen::of(original)?, inside, folder: None })
+        Some(Found { clash, seen: Seen::of(original)?, inside })
     };
     items
         .into_iter()
@@ -820,7 +815,6 @@ impl Asker {
                     let gone = self.gone.contains(&(i, None)).then(PathBuf::new);
                     let over = Replacing {
                         seen: found.seen,
-                        folder: found.folder.clone(),
                         gone: gone.into_iter().collect(),
                         keeps: found.clash == Clash::Folder && self.files == Some(Answer::No),
                         ..Replacing::default()
@@ -1040,7 +1034,7 @@ mod tests {
 
     /// A clash of `kind` over a file seen as `Seen::default()`.
     fn c(kind: Clash) -> Option<Found> {
-        Some(Found { clash: kind, seen: Seen::default(), inside: Vec::new(), folder: None })
+        Some(Found { clash: kind, seen: Seen::default(), inside: Vec::new() })
     }
 
     const R: Verdict = Verdict::Replace(Replacing {
@@ -1051,7 +1045,6 @@ mod tests {
         skipped: BTreeSet::new(),
         gone: BTreeSet::new(),
         landed: None,
-        folder: None,
     });
 
     /// A folder clash whose merge would put files `names` over files.
@@ -1076,7 +1069,6 @@ mod tests {
             skipped: no.iter().map(PathBuf::from).collect(),
             gone: BTreeSet::new(),
             landed: None,
-            folder: None,
         })
     }
 

@@ -486,7 +486,7 @@ fn a_folders_box_says_which_of_its_files_are_asked_about() {
     use reprisekit::controls::replacebox::Answer;
     let found = |clash, inside: &[&str]| {
         let inside = inside.iter().map(|n| (PathBuf::from(n), Default::default()));
-        Some(Found { clash, seen: Default::default(), inside: inside.collect(), folder: None })
+        Some(Found { clash, seen: Default::default(), inside: inside.collect() })
     };
     let batch = || {
         let folder = found(Clash::Folder, &["a.txt", "b.txt"]);
@@ -720,6 +720,30 @@ fn cancel_puts_nothing() {
     ex.dialog_event(enter(), &mut ctx);
     assert!(ex.dialog().is_none() && ex.put.is_none());
     assert!(!dest.join("a (2).txt").exists(), "not even a's Keep both");
+}
+
+#[test]
+fn a_link_put_in_the_place_of_the_folder_while_the_prompt_is_up_gets_nothing() {
+    for (key, cut) in [('y', false), ('k', true)] {
+        let (t, src, dest) =
+            two_folders(&[("a.txt", "new"), ("free.txt", "new")], &[("a.txt", "old")]);
+        let (mut ctx, mut ex) = folder_window(&dest);
+        ex.run(Command::Paste, &mut ctx);
+        let paths = ["a.txt", "free.txt"].map(|n| src.join(n)).to_vec();
+        ex.pasted(FileClip { cut, paths: paths.clone() }, &mut ctx);
+        assert!(asked(&ex).is_some());
+        let (away, aside) = (t.path().join("away"), t.path().join("aside"));
+        std::fs::create_dir(&away).expect("mkdir");
+        std::fs::rename(&dest, &aside).expect("rename");
+        std::os::unix::fs::symlink(&away, &dest).expect("link");
+        ex.dialog_event(alt(key), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        while ex.holds_a_job() {
+            ex.answer_failed(reprisefs::progress::Decision::Skip, &mut ctx);
+        }
+        assert_eq!(std::fs::read_dir(&away).expect("read").count(), 0, "{key}");
+        assert!(paths.iter().all(|p| p.exists()), "{key}");
+    }
 }
 
 #[test]

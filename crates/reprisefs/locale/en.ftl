@@ -114,7 +114,6 @@ extract-path-too-long = it holds a path too long to extract here.
 extract-not-a-folder = it holds the folder { $folder }, which is not a folder here.
 # $why is why the merge stopped, a sentence of its own.
 extract-kept = { $why } Some of its entries stay in place, and the rest in { $folder }.
-extract-no-folder = it has no folder
 extract-no-output = bsdtar gave no output
 # $package is the system package with bsdtar ("libarchive").
 extract-no-bsdtar = bsdtar, from the { $package } package, cannot start: { $why }
@@ -836,8 +835,8 @@ restore-folder-denied = you do not have permission to add files to { $folder }
 restore-folder-read-only = { $folder } is on a read-only drive
 # Why a move, a copy, an Undo or a restore failed, ending a sentence after "Cannot move NAME: " or the like.
 move-other-drive = it is on another drive
-# The same, for an item that was to replace another, when the folder it goes to was reached through a link.
-put-link-changed = a link to its folder was changed since you were asked, so nothing was replaced
+# The same, when the path of the folder it goes to leads to another folder than at the click.
+put-link-changed = a link took the place of its folder or was changed meanwhile, so nothing was put there. Open the folder again to see where it leads, then start anew
 # The same; $path is the full path of the item already holding the name.
 name-taken = { $path } already exists
 # Why a new item could not be made from a template, ending a sentence.

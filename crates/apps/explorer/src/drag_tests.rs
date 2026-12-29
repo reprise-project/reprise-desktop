@@ -495,7 +495,7 @@ fn dropping_a_folder_into_its_own_subtree_is_refused_with_an_ok_box() {
     let box_ = dir.path().join("Box");
     let inner = box_.folder("Inner");
 
-    ex.drop_into(std::slice::from_ref(&box_), &inner, DropOp::Move, &mut ctx);
+    ex.drop_into(std::slice::from_ref(&box_), (&inner, None), DropOp::Move, &mut ctx);
 
     ex.finish_puts(&mut ctx);
 
@@ -541,6 +541,7 @@ fn our_right_drag_asks_with_the_plain_op_first() {
             paths,
             links: Vec::new(),
             dir: dir.path().join("Box"),
+            target: Some(reprisefs::ops::Target::of(&dir.path().join("Box"))),
             source: Actions::ALL,
         })
     );
@@ -1533,7 +1534,7 @@ fn a_drag_resting_near_the_end_scrolls_to_a_folder_out_of_view() {
     assert!(lit > last + 50, "{lit}");
     let lands = ex.items[lit].path.clone();
     match ex.landing(x, y, &ctx) {
-        Some(LandedOn::Folder(dir)) => assert_eq!(dir, lands),
+        Some(LandedOn::Folder(dir, _)) => assert_eq!(dir, lands),
         _ => panic!("a drop lands in it"),
     }
     ex.drag_enter(x, y, FILES, false, &ctx);
@@ -2560,6 +2561,22 @@ fn a_drop_whose_data_failed_is_forgotten() {
     ex.drag_drop(bg, data, DragAction::Copy, Actions::ALL, DropId(3), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!dir.path().join("far.txt").exists());
+}
+
+#[test]
+fn a_drop_puts_nothing_where_a_link_that_took_the_place_of_its_folder_leads() {
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
+    let other = tempfile::tempdir().expect("a temp dir");
+    let (far, away) = (other.file("far.txt", "x"), other.folder("away"));
+    let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
+    ex.drag_enter(onto.0, onto.1, FILES, false, &ctx);
+    ex.drag_landed(onto.0, onto.1, DropId(0), &ctx);
+    std::fs::rename(dir.path().join("Box"), other.path().join("aside")).expect("renamed");
+    std::os::unix::fs::symlink(&away, dir.path().join("Box")).expect("a link");
+    let data = Dropped::Files(vec![far]);
+    ex.drag_drop(onto, data, DragAction::Copy, Actions::ALL, DropId(0), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(std::fs::read_dir(&away).expect("away").count(), 0);
 }
 
 /// `pack.tar.gz` holding `a.txt`, open as a compressed folder in Icons view, with the point
