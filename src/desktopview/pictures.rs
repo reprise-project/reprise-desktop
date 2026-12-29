@@ -178,6 +178,13 @@ impl State {
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
+        // Thumbnails were turned off or the file went, so the round ends; the next asks for the rest.
+        if let Some((_, stop)) = &view.pictures.round
+            && !(view.entries.iter().filter_map(|e| e.picture.as_ref()))
+                .any(|p| p.path == picture.path)
+        {
+            stop.store(true, Ordering::Release);
+        }
         let shows = canvas.is_some();
         view.pictures.land(picture, px, canvas, Instant::now());
         if shows && !std::mem::replace(&mut view.pictures.layout_due, true) {

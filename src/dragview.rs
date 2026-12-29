@@ -1727,6 +1727,7 @@ mod tests {
             &reprisefs::apps::MimeDb::empty(),
             reprisefs::names::Extensions::Hide,
             false,
+            true,
         )
         .expect("the desktop reads")
         .0;

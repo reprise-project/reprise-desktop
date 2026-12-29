@@ -117,6 +117,7 @@ settings! {
     startmenu_power: Text("", "startmenu_power") = c.startmenu_power.name();
     startmenu_programs: Int("", "startmenu_programs") = c.startmenu_programs;
     desktop_icons: Flag("", "desktop_icons") = c.desktop_icons;
+    desktop_thumbnails: Flag("", "desktop_thumbnails") = c.desktop_thumbnails;
     hide_extensions: Flag("folders", "hide_extensions") = c.folders.hide_extensions;
     start_icon: Flag("", "start_icon") = c.start_icon;
     preview_taskbar: Flag("previews", "taskbar") = c.previews.taskbar;

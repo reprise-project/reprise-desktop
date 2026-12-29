@@ -459,6 +459,7 @@ fn background_tabs_down_the_left_column_then_the_right() {
             "computer",
             "home",
             "desktop_icons",
+            "desktop_thumbnails",
             EXTENSIONS,
             MODE,
             WALLPAPER,

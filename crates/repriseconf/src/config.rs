@@ -63,6 +63,7 @@ pub struct Config {
     pub power: PowerConfig,
     pub lock: LockConfig,
     pub desktop_icons: bool,
+    pub desktop_thumbnails: bool,
     pub folders: FoldersConfig,
     pub start_icon: bool,
     pub system_icons: Vec<String>,
@@ -170,6 +171,7 @@ impl Default for Config {
             idle: IdleConfig::default(),
             power: PowerConfig::default(),
             desktop_icons: true,
+            desktop_thumbnails: true,
             folders: FoldersConfig::default(),
             start_icon: false,
             system_icons: ["documents", "computer", "home", "recycle-bin"]

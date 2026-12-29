@@ -717,6 +717,9 @@ impl Config {
         if let Some(v) = file.desktop_icons {
             cfg.desktop_icons = v;
         }
+        if let Some(v) = file.desktop_thumbnails {
+            cfg.desktop_thumbnails = v;
+        }
         if let Some(v) = file.start_icon {
             cfg.start_icon = v;
         }

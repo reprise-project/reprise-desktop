@@ -48,7 +48,7 @@ pub(super) fn read_icons(
     names: &BTreeMap<String, String>,
     system_icons: &[String],
     show_files: bool,
-    (shown, show_hidden): (reprisefs::names::Extensions, bool),
+    (shown, show_hidden, thumbnails): (reprisefs::names::Extensions, bool, bool),
     drive_bins_full: bool,
 ) -> (Vec<DesktopEntry>, Option<HashSet<String>>) {
     let mut present = None;
@@ -69,7 +69,7 @@ pub(super) fn read_icons(
             }
         },
         || {
-            let (files, names) = desktop::scan(dir, mime, shown, show_hidden).unzip();
+            let (files, names) = desktop::scan(dir, mime, shown, show_hidden, thumbnails).unzip();
             present = names;
             files.unwrap_or_default()
         },
@@ -292,11 +292,14 @@ impl State {
         view.scanning = true;
         view.rescanned = Some(Instant::now());
         let (dir, mime, names) = (view.dir.clone(), view.mime.clone(), view.system_names.clone());
-        let (system_icons, show_files, shown, show_hidden, drive_bins_full) = (
+        let (system_icons, show_files, shows, drive_bins_full) = (
             config.system_icons.clone(),
             config.desktop_icons,
-            reprisefs::names::Extensions::hidden(config.folders.hide_extensions),
-            config.folders.show_hidden,
+            (
+                reprisefs::names::Extensions::hidden(config.folders.hide_extensions),
+                config.folders.show_hidden,
+                config.desktop_thumbnails,
+            ),
             view.bins.full,
         );
         let adder = view.watch.as_mut().map(|w| {
@@ -309,15 +312,8 @@ impl State {
             // Watch before reading, so a change between the two is not missed.
             let want = watch_wants(&dir, show_files, &system_icons);
             let added = adder.map(|a| a.run(&want));
-            let (mut entries, present) = read_icons(
-                &dir,
-                &mime,
-                &names,
-                &system_icons,
-                show_files,
-                (shown, show_hidden),
-                drive_bins_full,
-            );
+            let (mut entries, present) =
+                read_icons(&dir, &mime, &names, &system_icons, show_files, shows, drive_bins_full);
             if entries.iter().any(|e| e.zip.is_some())
                 && !reprisefs::archive::opens_as_folder("application/zip", &apps)
             {

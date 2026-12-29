@@ -476,6 +476,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     // A rescan relayouts too; `retheme` below finds the cells drawn.
     if old.system_icons != state.config.system_icons
         || old.desktop_icons != state.config.desktop_icons
+        || old.desktop_thumbnails != state.config.desktop_thumbnails
         || old.folders.hide_extensions != state.config.folders.hide_extensions
         || old.folders.show_hidden != state.config.folders.show_hidden
     {

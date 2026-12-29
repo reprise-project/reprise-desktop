@@ -253,7 +253,8 @@ fn a_folder_icon_wears_its_picture_once_it_lands() {
         ..crate::desktop::tests::file("Trip")
     });
     // A round already running holds off another, so nothing but the landing below lands.
-    view.pictures.round = Some((ICON_PX, Arc::new(AtomicBool::new(false))));
+    let stop = Arc::new(AtomicBool::new(false));
+    view.pictures.round = Some((ICON_PX, stop.clone()));
     h.state.relayout_desktop();
     let key = |h: &crate::harness::Harness| {
         let view = h.state.desktop.as_ref().unwrap();
@@ -271,7 +272,7 @@ fn a_folder_icon_wears_its_picture_once_it_lands() {
     h.state.desktop_picture_landed(picture.clone(), ICON_PX, Some(green.clone()));
     // Emptied after the first of two landings laid the icons out, so a second layout would show.
     h.state.handle.insert_idle(|state| state.desktop.as_mut().unwrap().drawn[0] = None);
-    h.state.desktop_picture_landed(picture, ICON_PX, Some(green));
+    h.state.desktop_picture_landed(picture.clone(), ICON_PX, Some(green));
     h.dispatch();
     assert_eq!(key(&h), None, "one layout a turn");
     h.state.relayout_desktop();
@@ -291,4 +292,9 @@ fn a_folder_icon_wears_its_picture_once_it_lands() {
     let drawn = h.state.scene.buffer_canvas(image).unwrap();
     let greenest = |p: u32| p >> 8 & 0xff > (p & 0xff).max(p >> 16 & 0xff);
     assert!(drawn.iter().any(|&p| greenest(p)), "the picture is dragged");
+
+    assert!(!stop.load(Ordering::Acquire));
+    h.state.desktop.as_mut().unwrap().entries[0].picture = None;
+    h.state.desktop_picture_landed(picture, ICON_PX, None);
+    assert!(stop.load(Ordering::Acquire), "a round for a picture that no icon wears any more ends");
 }

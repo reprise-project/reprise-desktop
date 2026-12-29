@@ -554,6 +554,7 @@ const GREYED: &[(Page, &[&str], Lit)] = &[
     (Page::Effects, &["menu_fade_ms"], |s| moving(s) && s.menu_animation != "none"),
     (Page::Effects, &["window_open_ms", "window_close_ms"], |s| moving(s) && s.window_animation),
     (Page::Effects, &["hover_in_ms", "hover_out_ms"], |s| moving(s) && s.hover_fade),
+    (Page::Background, &["desktop_thumbnails"], |s| s.desktop_icons),
     (Page::Notifications, &QUIET_TIMES, |s| s.quiet_hours.len() == 2),
     (Page::Notifications, &["glass_notification_style"], glass),
     (Page::Taskbar, &REVEAL_CONTROLS, |s| s.taskbar_auto_hide),

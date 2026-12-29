@@ -158,7 +158,7 @@ fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
         &BTreeMap::new(),
         &[],
         true,
-        (reprisefs::names::Extensions::Hide, false),
+        (reprisefs::names::Extensions::Hide, false, true),
         false,
     );
     let dirs: Vec<(&str, bool)> = entries.iter().map(|e| (e.name.as_str(), e.is_dir)).collect();
