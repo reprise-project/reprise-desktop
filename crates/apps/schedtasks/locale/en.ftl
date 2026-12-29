@@ -66,21 +66,48 @@ schedule-minutes = { $n ->
    *[other] Every { $n } minutes
 }
 days-range = { $first } to { $last }
-after-boot = { $span } after startup
-after-startup = { $span } after logging on
-after-startup-once = Once per startup, { $span } after logging on
-after-start = { $span } after the timer starts
-every = Every { $span }
-after-finish = { $span } after each run finishes
-
-## Spans of time
-span-days = { $n ->
-    [one] 1 day
-   *[other] { $n } days
-}
-span-hours = { $n } h
-span-minutes = { $n } min
-span-seconds = { $n } s
+# "15 min after startup". $days, $hours, $minutes and $seconds add up to the time between, and one
+# that is not told is "none". $from is what the time counts from; "once" is logging on, for a task
+# that runs once per startup.
+after =
+    { $from ->
+        [once] Once per startup,{ " " }
+       *[other] {""}
+    }{ $days ->
+        [none] {""}
+        [one] 1 day{ " " }
+       *[other] { $days } days{ " " }
+    }{ $hours ->
+        [none] {""}
+       *[other] { $hours } h{ " " }
+    }{ $minutes ->
+        [none] {""}
+       *[other] { $minutes } min{ " " }
+    }{ $seconds ->
+        [none] {""}
+       *[other] { $seconds } s{ " " }
+    }{ $from ->
+        [boot] after startup
+        [start] after the timer starts
+        [finish] after each run finishes
+       *[login] after logging on
+    }
+# "Every 1 day 2 h", with the time as in after.
+every =
+    Every{ $days ->
+        [none] {""}
+        [one] { " " }1 day
+       *[other] { " " }{ $days } days
+    }{ $hours ->
+        [none] {""}
+       *[other] { " " }{ $hours } h
+    }{ $minutes ->
+        [none] {""}
+       *[other] { " " }{ $minutes } min
+    }{ $seconds ->
+        [none] {""}
+       *[other] { " " }{ $seconds } s
+    }
 
 ## Runs
 when-never = Never
