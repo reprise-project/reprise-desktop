@@ -633,9 +633,9 @@ fn apps_changed(state: &mut State, latest: Apps) {
     }
 }
 
-/// The `node.name` of the portal's cast for an app.
+/// The start of the `node.name` of the portal's cast for an app; a number of the cast follows.
 const SCREENCAST_NODE: &str = "reprise-screencast";
-/// The `node.name` of its cast for the screen recorder or the remote desktop server.
+/// The same of its cast for the screen recorder or the remote desktop server.
 const OWN_SCREENCAST_NODE: &str = "reprise-own-screencast";
 
 #[derive(Default, Clone)]
@@ -731,7 +731,7 @@ impl Consumer {
 
 impl NodeInfo {
     fn is_cast(&self) -> bool {
-        self.name == SCREENCAST_NODE || self.name == OWN_SCREENCAST_NODE
+        [SCREENCAST_NODE, OWN_SCREENCAST_NODE].iter().any(|kind| self.name.starts_with(kind))
     }
 
     /// A node from its registry global, whose props hold only PipeWire's node global keys.
@@ -776,7 +776,7 @@ impl Graph {
     /// By the name the portal put on each cast's node, empty for one it had no name for.
     fn casting(&self) -> Vec<Consumer> {
         let mut apps: Vec<Consumer> = (self.nodes.values())
-            .filter(|n| n.name == SCREENCAST_NODE)
+            .filter(|n| n.name.starts_with(SCREENCAST_NODE))
             .map(|n| Consumer { name: n.app.clone(), ..Consumer::default() })
             .collect();
         apps.sort();
@@ -1331,9 +1331,9 @@ mod tests {
     fn a_stop_row_names_no_cast_of_the_recorder_or_the_remote_desktop_server() {
         let mut g = Graph::default();
         for (id, name, app, consumer) in [
-            (1, SCREENCAST_NODE, "Brave", "Chromium input"),
-            (2, OWN_SCREENCAST_NODE, "", "Screen Recorder"),
-            (3, OWN_SCREENCAST_NODE, "Remote Desktop", "Remote Desktop"),
+            (1, "reprise-screencast-7", "Brave", "Chromium input"),
+            (2, "reprise-own-screencast-8", "", "Screen Recorder"),
+            (3, "reprise-own-screencast-9", "Remote Desktop", "Remote Desktop"),
         ] {
             let mut cast = node("Video/Source", app, true);
             cast.name = name.into();

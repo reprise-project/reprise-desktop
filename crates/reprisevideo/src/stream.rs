@@ -392,8 +392,11 @@ fn run(
         .register()
         .map_err(|e| e.to_string())?;
     let mut refs: Vec<&Pod> = params.iter().map(|p| p.pod()).collect();
+    // Without DONT_RECONNECT, WirePlumber drops `node` for the default video source, which can be
+    // another screen, once `node` was that default.
+    let flags = StreamFlags::AUTOCONNECT | StreamFlags::DONT_RECONNECT;
     stream
-        .connect(spa::utils::Direction::Input, Some(node), StreamFlags::AUTOCONNECT, &mut refs)
+        .connect(spa::utils::Direction::Input, Some(node), flags, &mut refs)
         .map_err(|e| e.to_string())?;
     let returned = stream.clone();
     let weak = main_loop.downgrade();
