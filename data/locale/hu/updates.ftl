@@ -123,15 +123,29 @@ install-no-fwupd = Az fwupd nincs telepítve, vagy nem indult el.
 # A list of package names grown by one: $list holds the names before $name.
 package-list-next = { $list }, { $name }
 guard-more = { $list } és még { $count }
-guard-group = { $list } ({ $reason })
-guard-reason-system = a rendszerhez kell
-guard-reason-reprise = a Reprise része
-guard-both = { $first } és { $second }
+# $whose says which packages would go: the system's, listed in $system, those of Reprise itself,
+# listed in $reprise, or both. $system_more and $reprise_more count the ones that a list leaves out.
 guard-refusal =
     { $verb ->
-        [install] A telepítésével ezek törlődnének: { $parts }.
-       *[uninstall] Az eltávolításával ezek is törlődnének: { $parts }.
-    }
+        [install] A telepítésével ezek törlődnének:
+       *[uninstall] Az eltávolításával ezek is törlődnének:
+    } { $whose ->
+        [system] { $system }{ $system_more ->
+            [0] {""}
+           *[other] { " " }és még { $system_more }
+        } (a rendszerhez kell)
+        [reprise] { $reprise }{ $reprise_more ->
+            [0] {""}
+           *[other] { " " }és még { $reprise_more }
+        } (a Reprise része)
+       *[both] { $system }{ $system_more ->
+            [0] {""}
+           *[other] { " " }és még { $system_more }
+        } (a rendszerhez kell) és { $reprise }{ $reprise_more ->
+            [0] {""}
+           *[other] { " " }és még { $reprise_more }
+        } (a Reprise része)
+    }.
 
 ## Install sheet
 installer-no-packagekit =

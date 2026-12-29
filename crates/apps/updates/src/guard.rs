@@ -59,30 +59,28 @@ pub fn spelled(verb: Verb) -> &'static str {
 /// "Uninstalling it would remove glibc (needed by the system) and reprise (part of Reprise)."
 pub fn refusal(verb: Verb, blocks: &[(Why, String)]) -> String {
     const LISTED: usize = 6;
-    let group = |why: Why, reason: &str| {
+    let group = |why: Why| {
         let names: Vec<&str> =
             (blocks.iter()).filter(|(w, _)| *w == why).map(|(_, n)| n.as_str()).collect();
-        if names.is_empty() {
-            return None;
-        }
-        let mut list = listed(&names[..names.len().min(LISTED)]);
-        if names.len() > LISTED {
-            list = tr!("guard-more", list = list, count = names.len() - LISTED);
-        }
-        Some(tr!("guard-group", list = list, reason = reason))
+        let (told, more) = names.split_at(names.len().min(LISTED));
+        (listed(told), more.len())
     };
-    let parts: Vec<String> = [
-        group(Why::System, &tr!("guard-reason-system")),
-        group(Why::Reprise, &tr!("guard-reason-reprise")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    let parts = match parts.as_slice() {
-        [a, b] => tr!("guard-both", first = a.as_str(), second = b.as_str()),
-        _ => parts.join(""),
+    let ((system, system_more), (reprise, reprise_more)) =
+        (group(Why::System), group(Why::Reprise));
+    let whose = match (system.as_str(), reprise.as_str()) {
+        (_, "") => "system",
+        ("", _) => "reprise",
+        _ => "both",
     };
-    tr!("guard-refusal", verb = spelled(verb), parts = parts)
+    tr!(
+        "guard-refusal",
+        verb = spelled(verb),
+        whose = whose,
+        system = system,
+        system_more = system_more,
+        reprise = reprise,
+        reprise_more = reprise_more
+    )
 }
 
 /// In the locale's way: "a, b, c".

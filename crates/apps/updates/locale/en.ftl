@@ -148,15 +148,29 @@ install-no-fwupd = fwupd is not installed or did not start.
 # A list of package names grown by one: $list holds the names before $name.
 package-list-next = { $list }, { $name }
 guard-more = { $list } and { $count } more
-guard-group = { $list } ({ $reason })
-guard-reason-system = needed by the system
-guard-reason-reprise = part of Reprise
-guard-both = { $first } and { $second }
+# $whose says which packages would go: the system's, listed in $system, those of Reprise itself,
+# listed in $reprise, or both. $system_more and $reprise_more count the ones that a list leaves out.
 guard-refusal =
     { $verb ->
-        [install] Installing it would remove { $parts }.
-       *[uninstall] Uninstalling it would remove { $parts }.
-    }
+        [install] Installing it would remove
+       *[uninstall] Uninstalling it would remove
+    } { $whose ->
+        [system] { $system }{ $system_more ->
+            [0] {""}
+           *[other] { " " }and { $system_more } more
+        } (needed by the system)
+        [reprise] { $reprise }{ $reprise_more ->
+            [0] {""}
+           *[other] { " " }and { $reprise_more } more
+        } (part of Reprise)
+       *[both] { $system }{ $system_more ->
+            [0] {""}
+           *[other] { " " }and { $system_more } more
+        } (needed by the system) and { $reprise }{ $reprise_more ->
+            [0] {""}
+           *[other] { " " }and { $reprise_more } more
+        } (part of Reprise)
+    }.
 
 ## Install sheet
 installer-no-packagekit =
