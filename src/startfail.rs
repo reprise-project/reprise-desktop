@@ -44,6 +44,9 @@ const KEPT: usize = 64 * 1024;
 /// pkexec's exit code once its password prompt is cancelled.
 const CANCELLED: i32 = 126;
 
+/// `xdg-open`'s exit code when it knows no program for its address.
+const NO_OPENER: i32 = 3;
+
 /// The exit code of a Rust program that panicked.
 const PANICKED: i32 = 101;
 
@@ -67,6 +70,15 @@ impl Told {
             OwnAction::Start(o) => Some(Path::new(o.argv.first()?).file_name()?.to_owned()),
             _ => None,
         }
+    }
+
+    /// The address that no program opens, when it ended with `code`.
+    fn unopened(&self, code: Option<i32>) -> Option<String> {
+        let OwnAction::Start(o) = &self.again else {
+            return None;
+        };
+        let none = code == Some(NO_OPENER) && self.program()? == "xdg-open";
+        o.argv.get(1).filter(|_| none).map(|a| a.to_string_lossy().into_owned())
     }
 }
 
@@ -96,6 +108,8 @@ struct Watched {
     turns: u64,
     shown: bool,
     windows: Vec<Open>,
+    /// Its exit code, once it failed.
+    code: Option<i32>,
 }
 
 impl Watched {
@@ -128,6 +142,7 @@ pub fn watch(pid: u32, launch: Option<&Launch>, logs: Option<&str>) {
         turns,
         shown: false,
         windows: Vec::new(),
+        code: None,
     });
 }
 
@@ -195,7 +210,7 @@ fn failed(watched: &mut Vec<Watched>, ended: &[Ended], now: Instant) -> Vec<Watc
             end(w).is_some_and(|e| e.crashed() || e.code.is_some_and(|c| c != 0 && c != CANCELLED))
         })
         .filter(|w| !w.shown && w.turns != LOGIN_TURNS && now.duration_since(w.at) < SOON)
-        .cloned()
+        .map(|w| Watched { code: end(w).and_then(|e| e.code), ..w.clone() })
         .collect();
     watched.retain(|w| end(w).is_none());
     failed
@@ -226,19 +241,15 @@ fn panic_message(output: &str) -> Option<&str> {
     }
 }
 
-/// The box's title and text for the start of `name`.
-fn told_box(name: &str, output: &str) -> (String, String) {
-    // `xdg-open`'s last words, once it tried every browser it knows.
-    let address = output
-        .lines()
-        .find_map(|l| l.split_once("no method available for opening '")?.1.strip_suffix('\''));
-    let Some(address) = address else {
-        return (name.to_string(), text(name, output));
+/// The box's title and text for the start of `told`, which ended with `code`. Blocks on `output`.
+fn told_box(told: &Told, code: Option<i32>, output: impl FnOnce() -> String) -> (String, String) {
+    let Some(address) = told.unopened(code) else {
+        return (told.name.clone(), text(&told.name, &output()));
     };
     if address.starts_with("http://") || address.starts_with("https://") {
         return (tr!("start-no-browser-title"), tr!("start-no-browser"));
     }
-    let shown = reprisefs::names::shown_line(address, LINE_MAX);
+    let shown = reprisefs::names::shown_line(&address, LINE_MAX);
     let text = tr!("dlg-run-no-opener", address = shown.as_str());
     (shown, text)
 }
@@ -327,7 +338,7 @@ impl State {
             return;
         }
         self.spawn_job(move || {
-            let (title, text) = told_box(&w.told.name, &output_of(&w));
+            let (title, text) = told_box(&w.told, w.code, || output_of(&w));
             Box::new(move |state: &mut State| state.tell_start_failed(&title, text, w.turns))
         });
     }
@@ -360,8 +371,8 @@ impl State {
         })
     }
 
-    /// Start Again leaves out the rest of `cmd`, which may delete files. None without a desktop
-    /// entry, whose error is the shell's, and for an interpreter, whose entry is another program's.
+    /// Start Again leaves out what may delete files: the rest of `cmd` after a program or address.
+    /// None without a desktop entry, and for an interpreter, whose entry is another program's.
     pub(crate) fn told_of_line(&self, cmd: &str, app: &AppId) -> Option<Told> {
         use reprisefs::apps::{entry_for_app_id, exec_argv, typed_path, wraps};
         let program = crate::spawn::line_program(cmd)?;
@@ -370,9 +381,12 @@ impl State {
             entry_for_app_id(&self.app_index, app, |_| true).filter(|_| !wraps(&program))?;
         }
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let path = exec_argv(cmd).first().and_then(|word| typed_path(word, home.as_deref()));
+        let words = exec_argv(cmd);
+        let path = words.first().and_then(|word| typed_path(word, home.as_deref()));
+        let address = words.get(1).filter(|_| program == "xdg-open").map(OsString::from);
         let program = path.map_or_else(|| program.into(), PathBuf::into_os_string);
-        Some(self.told(Some(app), &[program], None))
+        let argv: Vec<_> = [program].into_iter().chain(address).collect();
+        Some(self.told(Some(app), &argv, None))
     }
 
     /// Of a start of `argv` in `dir`. The entry of `app` starts again without a file, any other
@@ -417,6 +431,7 @@ mod tests {
             turns: 1,
             shown: false,
             windows: Vec::new(),
+            code: None,
         }
     }
 
@@ -741,21 +756,22 @@ mod tests {
 
     #[test]
     fn an_address_that_no_program_opens_is_told_whatever_line_or_button_opened_it() {
-        // xdg-utils 1.2.1
-        let said = |address: &str| {
-            let tried = "/usr/bin/xdg-open: line 1045: x-www-browser: command not found\n";
-            format!("{tried}xdg-open: no method available for opening '{address}'\n")
-        };
         let steam = "steam://run/1";
+        let (h, app) = (crate::harness::Harness::new(), AppId::new("xdg-open").unwrap());
+        let said = || "no display".to_string();
         for (address, title, text) in [
             ("https://example.com/", "Web Browser", tr!("start-no-browser")),
             (steam, steam, tr!("dlg-run-no-opener", address = steam)),
         ] {
-            assert_eq!(told_box("xdg-open", &said(address)), (title.to_string(), text));
+            let told = h.state.told_of_line(&format!("xdg-open {address}"), &app).unwrap();
+            assert_eq!(told_box(&told, Some(NO_OPENER), said), (title.to_string(), text));
+            let other = tr!("start-failed-said", name = "xdg-open", line = "no display");
+            assert_eq!(told_box(&told, Some(4), said), ("xdg-open".to_string(), other));
         }
-        let h = crate::harness::Harness::new();
-        let app = AppId::new("xdg-open").unwrap();
-        assert!(h.state.told_of_line("xdg-open https://example.com/", &app).is_some());
+        assert_eq!(told_box(&Told::file("/t/tool".as_ref()), Some(NO_OPENER), said).0, "tool");
+        let ended =
+            failed(&mut vec![watched(1, Instant::now())], &[exited(1, NO_OPENER)], Instant::now());
+        assert_eq!(ended[0].code, Some(NO_OPENER));
     }
 
     #[test]
