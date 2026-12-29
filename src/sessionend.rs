@@ -2312,6 +2312,23 @@ fn questions(state: &State, e: &Ending) -> Vec<WindowId> {
     boxes
 }
 
+pub(crate) fn is_question(state: &State, w: WindowId) -> bool {
+    state.ending.as_ref().is_some_and(|e| questions(state, e).contains(&w))
+}
+
+/// The question in sight that comes next as `w` goes, and whether `w` was a window asked to close.
+/// A question that goes may be followed by a Save As, which the keys typed by then are for.
+pub(crate) fn next_question(state: &State, w: WindowId) -> Option<(WindowId, bool)> {
+    let e = state.ending.as_ref()?;
+    let questions = questions(state, e);
+    let closed = e.parting.asked.iter().any(|a| a.back.window == w);
+    if !closed && !questions.contains(&w) {
+        return None;
+    }
+    let next = |&q: &WindowId| q != w && questions.contains(&q) && state.shown_here(q);
+    Some((state.focus_order.iter().rev().copied().find(next)?, closed))
+}
+
 /// The box of `questions` the process `pid` put up.
 fn question_of(state: &State, questions: &[WindowId], pid: Option<i32>) -> Option<WindowId> {
     pid?;
@@ -4780,6 +4797,106 @@ mod tests {
         tick(&mut h.state);
         assert_eq!(h.state.focused, Some(letter.id));
         assert!(over_writer(&h), "and once the question was cancelled");
+    }
+
+    /// [`two_programs`] after Notepad was used, with the box of a third over its window `text` in
+    /// front, `save`, and the text editor's in the same place under it, `other`.
+    fn two_questions()
+    -> (crate::harness::Harness, [crate::harness::TestClient; 3], [crate::harness::Toplevel; 4])
+    {
+        let (mut h, [own, mut other], [note, letter]) = two_programs();
+        let mut kate = h.connect_as(OTHER + 1);
+        let text = h.map_titled(&mut kate, "org.kde.kate", "Text", (400, 300));
+        h.state.focus_window(note.id);
+        h.state.focus_window(text.id);
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        let save = h.map_modal(&mut kate, "org.kde.kate", text, (300, 100));
+        let next = h.map_modal(&mut other, "org.gnome.TextEditor", letter, (300, 100));
+        let at = h.state.win(save.id).map(|x| (x.x, x.y)).expect("the box");
+        h.state.move_to(next.id, at.0, at.1);
+        (h, [own, other, kate], [note, text, save, next])
+    }
+
+    #[test]
+    fn the_second_press_of_a_double_click_answers_no_other_programs_question() {
+        for (what, finger, closes, slow) in [
+            ("a click", false, false, false),
+            ("a click, and the window closed", false, true, false),
+            ("a slow double click", false, true, true),
+            ("a tap", true, false, false),
+            ("a tap, and the window closed", true, true, false),
+        ] {
+            let (mut h, [_, mut c, mut kate], [_, text, save, other]) = two_questions();
+            h.state.config.theme.metrics.double_click_ms = 900;
+            h.add_touchscreen();
+            for c in [&mut c, &mut kate] {
+                c.bind_touch();
+                h.roundtrip(c);
+            }
+            crate::harness::clock::advance(CONSENT_ARM);
+            let (x, y) = h.centre(save.id);
+            let press = |h: &mut crate::harness::Harness| match finger {
+                true => h.tap(x, y),
+                false => h.click(x, y),
+            };
+            let heard = |h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient| {
+                h.roundtrip(c);
+                c.side.buttons.len() + c.side.touch_down_serial.min(1) as usize
+            };
+            press(&mut h);
+            assert_ne!(heard(&mut h, &mut kate), 0);
+            kate.destroy(save);
+            h.roundtrip(&mut kate);
+            if closes {
+                kate.destroy(text);
+                h.roundtrip(&mut kate);
+            }
+            if slow {
+                crate::harness::clock::advance(CONSENT_ARM);
+            }
+            press(&mut h);
+            assert_eq!(heard(&mut h, &mut c), 0, "{what}");
+            assert_eq!(h.state.focused, Some(if closes { other.id } else { text.id }));
+            crate::harness::clock::advance(CONSENT_ARM * 2);
+            press(&mut h);
+            assert_ne!(heard(&mut h, &mut c), 0, "{what}, a while later");
+        }
+    }
+
+    #[test]
+    fn an_answer_brings_the_next_programs_question_up_before_any_other_window() {
+        let (mut h, [mut own, _c, mut kate], [note, text, save, other]) = two_questions();
+        let list = h.map_titled(&mut own, "reprise.notepad", "list.txt - Notepad", (400, 300));
+        h.state.focus_window(save.id);
+        let replace = h.map_modal(&mut kate, "org.kde.kate", save, (200, 80));
+        assert_eq!(h.state.focused, Some(replace.id));
+        kate.destroy(replace);
+        h.roundtrip(&mut kate);
+        assert_eq!(h.state.focused, Some(save.id), "the box it was about");
+        kate.destroy(save);
+        h.roundtrip(&mut kate);
+        assert_eq!(h.state.focused, Some(text.id), "a Save As may come");
+        assert!(crate::window::tests::above(&h, other.id, text.id), "in sight, as after a Cancel");
+        h.tap_key(30);
+        let save_as = h.map_modal(&mut kate, "org.kde.kate", text, (300, 100));
+        assert_eq!(h.state.focused, Some(save_as.id), "with keys typed ahead of it");
+        kate.destroy(save_as);
+        h.roundtrip(&mut kate);
+        assert_eq!(h.state.focused, Some(text.id));
+
+        h.state.focus_window(list.id);
+        h.state.focus_window(text.id);
+        kate.destroy(text);
+        h.roundtrip(&mut kate);
+        assert_eq!(h.state.focused, Some(other.id), "after a program that asked in its window");
+
+        h.state.focus_window(note.id);
+        h.state.focus_window(list.id);
+        own.destroy(list);
+        h.roundtrip(&mut own);
+        assert_eq!(h.state.focused, Some(note.id), "a window that nobody asked is no answer");
     }
 
     #[test]

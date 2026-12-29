@@ -243,9 +243,8 @@ impl State {
             && (self.consent_dialog_mut()).is_some_and(|f| !f.consent_key(code, Instant::now()))
     }
 
-    /// Whether a press at `pos` stays away from a consent prompt whoever makes it: one on a prompt
-    /// waiting for the picture after a wake, or one the location prompt's or the keyring prompt's
-    /// arm delay refuses.
+    /// Whether a press at `pos`, whoever makes it, stays away from a consent prompt or a session
+    /// end's question: no picture yet after a wake, an arm that is shut, or it came up just now.
     pub fn consent_refuses_press(&self, pos: Point<f64, Logical>) -> bool {
         let waits = crate::wake::awaits_picture(self);
         let keyring_shut = |w| {
@@ -255,8 +254,14 @@ impl State {
         match self.scene_hit(pos) {
             Hit::Surface { window: Some(w), .. } => {
                 let unseen = || waits || crate::wake::window_unseen(self, w);
+                let astray = || self.aim_lost(At::Window(w));
                 keyring_shut(w)
-                    || self.prompt_window(w) && (unseen() || self.aim_lost(At::Window(w)))
+                    || match self.prompt_window(w) {
+                        true => unseen() || astray(),
+                        false => {
+                            crate::sessionend::is_question(self, w) && (self.just_up(w) || astray())
+                        }
+                    }
             }
             Hit::Dialog { index, .. } => {
                 let view = self.dialogs.views.get(index);
@@ -332,10 +337,12 @@ impl State {
 
     /// Whether the press being handled on `w` may have been aimed at what was there before it.
     fn aimed_before(&self, w: WindowId) -> bool {
-        let up = self.win(w).and_then(|x| x.mapped_at);
-        self.second_press()
-            || up.is_some_and(|at| at.elapsed() < reprisekit::controls::form::CONSENT_ARM)
-            || self.aim_lost(At::Window(w))
+        self.second_press() || self.just_up(w) || self.aim_lost(At::Window(w))
+    }
+
+    fn just_up(&self, w: WindowId) -> bool {
+        (self.win(w).and_then(|x| x.mapped_at))
+            .is_some_and(|at| at.elapsed() < reprisekit::controls::form::CONSENT_ARM)
     }
 
     /// Whether the press being handled may have been aimed at something other than `what`: that
