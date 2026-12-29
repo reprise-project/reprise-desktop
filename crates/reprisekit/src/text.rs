@@ -366,6 +366,16 @@ impl Glyph {
         }
     }
 
+    /// Each row's ink reaches `by` pixels further right.
+    fn thicker(self, by: usize) -> Glyph {
+        if self.width == 0 || self.bitmap.len() != self.width * self.height {
+            return self;
+        }
+        let bitmap = lcd::thicken(&self.bitmap, self.width, by);
+        let source = self.source.map(|s| lcd::Source { thicker: by, ..s });
+        Glyph { bitmap, width: self.width + by, source, ..self }
+    }
+
     /// For a family without a slanted face: each row moves right by its height over the baseline
     /// over [`SHEAR_RISE`], rows under it left.
     fn sheared(self) -> Glyph {
@@ -401,6 +411,9 @@ struct LoadedFace {
     family: String,
     /// Italic or oblique.
     italic: bool,
+    /// For a bold face with the regular one's strokes set wider, by how many ems; its glyphs are
+    /// drawn thicker by that ([`TextRenderer::thickened`]).
+    thin: Option<f32>,
     /// Under `REPRISE_TEST_FONTS`, set for a face a family lookup found outside the test fonts;
     /// [`crate::pins::stray`] reports it when the face draws.
     stray: Option<Box<str>>,
@@ -1029,6 +1042,7 @@ impl TextRenderer {
             family: face.family_name().unwrap_or_default(),
             file: (path.to_path_buf(), index),
             italic: false,
+            thin: None,
             stray: None,
             face,
         };
@@ -1367,9 +1381,32 @@ impl TextRenderer {
             advance: (slot.advance().x >> 6) as i32,
             smooth,
             colour: None,
-            source: outline.then(|| lcd::Source { face: face.clone(), index, px: load_px }),
+            source: outline.then(|| lcd::Source {
+                face: face.clone(),
+                index,
+                px: load_px,
+                thicker: 0,
+            }),
         };
         Some(if k > 1 { glyph.scaled(k as usize) } else { glyph })
+    }
+
+    /// `glyph` of the UI face for text at `px`, thicker when its bold face is
+    /// [`LoadedFace::thin`]. Wine's Tahoma has bold strikes for a few sizes, which stay.
+    fn thickened(&self, glyph: Glyph, bold: bool, px: u32) -> Glyph {
+        let Some(thin) = self.loaded(bold).and_then(|l| l.thin) else {
+            return glyph;
+        };
+        let stem = |bold| {
+            let face = self.face(bold)?;
+            let l = self.rasterize(face, face.get_char_index('l' as usize)?, px, None, false)?;
+            Some(l.width)
+        };
+        if stem(true) > stem(false) {
+            return glyph;
+        }
+        let by = (thin * self.face_px(px) as f32).round().max(1.0);
+        glyph.thicker(by as usize)
     }
 
     fn with_glyph<R>(
@@ -1456,9 +1493,11 @@ impl TextRenderer {
         }
         let glyph = match fallback {
             Some(g) => g,
-            None => self
-                .rasterize(face, index.unwrap_or(0), size_px * scale, strike, self.antialias)
-                .unwrap_or(Glyph::EMPTY),
+            None => {
+                let px = size_px * scale;
+                self.rasterize(face, index.unwrap_or(0), px, strike, self.antialias)
+                    .map_or(Glyph::EMPTY, |g| self.thickened(g, bold, px))
+            }
         };
         let glyph = if self.sheared { glyph.sheared() } else { glyph };
         Some(self.cached(key, glyph, f))
@@ -1473,7 +1512,10 @@ impl TextRenderer {
             crate::pins::stray(stray);
         }
         let smooth = !ui || self.antialias;
-        let glyph = self.rasterize(face, gid, px, None, smooth)?;
+        let mut glyph = self.rasterize(face, gid, px, None, smooth)?;
+        if ui {
+            glyph = self.thickened(glyph, bold, px);
+        }
         Some(if self.sheared { glyph.sheared() } else { glyph })
     }
 

@@ -506,6 +506,27 @@ fn glyph_cache_is_reused() {
 }
 
 #[test]
+fn bold_tahoma_is_heavier_than_regular_at_every_size() {
+    for antialias in [false, true] {
+        let t = TextRenderer::load(&FontConfig { antialias, ..FontConfig::default() });
+        for px in 9..=48 {
+            let ink = |bold| {
+                let sum = |ink: &[u8]| ink.iter().map(|&c| u32::from(c)).sum::<u32>();
+                let of = |g: &Glyph| {
+                    let lcd = g.source.as_ref().and_then(|s| lcd::rasterize_lcd(s, false));
+                    (sum(&g.bitmap), lcd.map(|l| sum(&l.plane)))
+                };
+                t.with_glyph('l', bold, px, 1, of).unwrap()
+            };
+            let ((grey, lcd), (bold_grey, bold_lcd)) = (ink(false), ink(true));
+            assert!(bold_grey > grey, "{px} px, antialias {antialias}");
+            // None for a strike.
+            assert!(lcd.zip(bold_lcd).is_none_or(|(r, b)| b > r), "{px} px, subpixels");
+        }
+    }
+}
+
+#[test]
 fn tahoma_widths_match_hdmx() {
     let r = TextRenderer::load(&FontConfig { antialias: false, ..FontConfig::default() });
     crate::pins::fonts();

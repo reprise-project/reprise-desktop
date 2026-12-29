@@ -17,6 +17,8 @@ pub(super) struct Source {
     pub(super) face: Face,
     pub(super) index: u32,
     pub(super) px: u32,
+    /// Pixels its ink reaches further right ([`super::Glyph::thicker`]).
+    pub(super) thicker: usize,
 }
 
 /// `width * height` pixels of red, green and blue coverage, placed like [`super::Glyph`]'s bitmap.
@@ -67,7 +69,12 @@ pub(super) fn rasterize_lcd(src: &Source, sheared: bool) -> Option<LcdGlyph> {
     };
     let bm = slot.bitmap();
     let (w3, h) = (bm.width() as usize, bm.rows() as usize);
-    let glyph = fold(&coverage(&bm), w3, h, slot.bitmap_left(), slot.bitmap_top());
+    let (ink, by3) = (coverage(&bm), 3 * src.thicker);
+    let (left3, top) = (slot.bitmap_left(), slot.bitmap_top());
+    let glyph = match w3 {
+        0 => fold(&ink, w3, h, left3, top),
+        _ => fold(&thicken(&ink, w3, by3), w3 + by3, h, left3, top),
+    };
     Some(if sheared { glyph.sheared() } else { glyph })
 }
 
@@ -104,6 +111,16 @@ impl LcdGlyph {
         let (plane, width, lo) = shear(&self.plane, self.width * 3, self.height, self.top, 3);
         LcdGlyph { plane, width: width / 3, left: self.left + lo, ..self }
     }
+}
+
+/// The rows of `ink`, `stride` pixels each, with every pixel's ink reaching `by` pixels right.
+pub(super) fn thicken(ink: &[u8], stride: usize, by: usize) -> Vec<u8> {
+    let reach = |row: &[u8], x: usize| {
+        let from = x.saturating_sub(by);
+        row[from.min(stride)..(x + 1).min(stride)].iter().copied().max().unwrap_or(0)
+    };
+    let rows = ink.chunks_exact(stride);
+    rows.flat_map(|row| (0..stride + by).map(move |x| reach(row, x))).collect()
 }
 
 /// Moves the rows of `ink`, `stride` bytes each, right a `bpp`-byte pixel per [`SHEAR_RISE`] rows

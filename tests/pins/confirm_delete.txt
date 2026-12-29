@@ -1,7 +1,7 @@
-classic computer 0a35af6f8450c3f6 39d2fe6f6a8c94b0
-classic documents 9d4bd2f7ceaf44b3 b4679b90629f41da
-classic icons b8e1cd261f6362b0 a88653857d34d093
-classic icons and files e23ade71c34be929 8be1e84a34a90fd6
+classic computer 0a35af6f8450c3f6 b4cc5d73d9c84541
+classic documents 9d4bd2f7ceaf44b3 0369afb7818fb87b
+classic icons b8e1cd261f6362b0 8606c3c7032e002f
+classic icons and files e23ade71c34be929 646c898fd45de3d6
 blue computer 03f3a0c2c722f5ff fef159ba0b458a53
 blue documents 6239aa9000609cd9 82b96263f1759b87
 blue icons 3207bd25c76334ff c0153e6c8c6a205a

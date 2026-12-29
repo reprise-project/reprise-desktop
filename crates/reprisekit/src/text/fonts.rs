@@ -4,6 +4,7 @@ use crate::fontcache::{FontBytes, Stamp, Unread, package_owned};
 use crate::theme::FontConfig;
 use fontdb::{Database, Family, Query, Weight};
 use freetype::Library;
+use freetype::face::LoadFlag;
 use freetype::ffi::{FT_ENCODING_MS_SYMBOL, FT_Select_Charmap};
 use reprisexdg::mutex::lock;
 use std::cell::{Cell, RefCell};
@@ -65,6 +66,7 @@ fn load_face(
             file: (path, index),
             family,
             italic,
+            thin: None,
         });
     }
 }
@@ -208,9 +210,24 @@ pub(super) fn load_faces(
     style: fontdb::Style,
 ) -> (Option<LoadedFace>, Option<LoadedFace>) {
     let regular = load_face(lib, db, families, generic, Weight::NORMAL, style);
-    let bold = load_face(lib, db, families, generic, Weight::BOLD, style)
+    let mut bold = load_face(lib, db, families, generic, Weight::BOLD, style)
         .or_else(|| load_face(lib, db, families, generic, Weight::NORMAL, style));
+    if let (Some(regular), Some(bold)) = (&regular, &mut bold) {
+        bold.thin = thin_by(&regular.face, &bold.face);
+    }
     (regular, bold)
+}
+
+/// [`LoadedFace::thin`] of `bold`, by the stem of its `l`. Wine's Tahoma Bold is such a face.
+fn thin_by(regular: &Face, bold: &Face) -> Option<f32> {
+    let l = |face: &Face| {
+        face.load_char('l' as usize, LoadFlag::NO_SCALE).ok()?;
+        let m = face.glyph().metrics();
+        Some((m.width, m.horiAdvance))
+    };
+    let ((stem, room), (bold_stem, bold_room)) = (l(regular)?, l(bold)?);
+    let thin = bold_stem <= stem && bold_room > room;
+    thin.then(|| (bold_room - room) as f32 / f32::from(bold.em_size()))
 }
 
 /// Stems fit across as well as down in antialiased text. `lib` is per renderer.
@@ -431,6 +448,7 @@ pub(super) fn load_shell_dlg(spec: &str, cfg: &FontConfig) -> Option<TextRendere
                     family: face.family_name().unwrap_or_default(),
                     file: (spec.into(), 0),
                     italic: false,
+                    thin: None,
                     stray: None,
                     face,
                 };
