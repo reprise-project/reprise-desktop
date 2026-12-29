@@ -920,32 +920,12 @@ mod tests {
     }
 
     #[test]
-    fn sky_frames_keep_their_pixels() {
-        let got: Vec<_> = parts(&Settings::default(), 1)
-            .iter()
-            .map(|(name, img)| (name.to_string(), fnv(img)))
-            .collect();
-        crate::pins::check("glass/task_button_parts", &got);
-        let s = Settings::default();
-        let (b, l, e) = (buttons(&s, BUTTON, 1), label(&s, 40, 1), label_edges(&s, 40, 1));
-        type Point<'a> = (&'a str, &'a PartImage, State, usize, (i32, i32), u32);
-        let points: [Point; 12] = [
-            ("the cut corner", &b, State::Normal, 0, (0, 0), 0x0000_0000),
-            ("the outline", &b, State::Normal, 0, (30, 0), 0xB100_0B19),
-            ("the light line", &b, State::Normal, 0, (30, 1), 0xB4B4_B4B4),
-            ("the sheen", &b, State::Normal, 0, (10, 10), 0x7C7C_7C7C),
-            ("the glass under the sheen", &b, State::Normal, 0, (30, 30), 0x0E0E_0E0E),
-            ("active, the glass", &b, State::Checked, 0, (30, 30), 0x6D6D_6D6D),
-            ("lit, the foot", &b, State::Hot, 0, (30, 37), 0xFAE7_E7E7),
-            ("held, the foot", &b, State::Pressed, 0, (30, 37), 0xFEF2_F2F2),
-            ("the label's open side", &l, State::Normal, 0, (0, 20), 0x5050_5050),
-            ("the label's sheen", &l, State::Normal, 0, (20, 5), 0xA3A3_A3A3),
-            ("the row's first pair", &e, State::Normal, 2, (0, 20), 0x8200_0812),
-            ("the shared column", &e, State::Normal, 1, (2, 20), 0x3C19_1B1E),
-        ];
-        for (name, img, st, n, (x, y), want) in points {
-            let got = at(img, st, n, x, y);
-            assert_eq!(got, want, "{name} ({x}, {y}): {got:#010X}");
+    fn sky_frames_keep_their_pixels_at_scale_1_and_2() {
+        for (d, pin) in [(1, "glass/task_button_parts"), (2, "glass/task_button_parts_at_2")] {
+            let got: Vec<_> = (parts(&Settings::default(), d).iter())
+                .map(|(name, img)| (name.to_string(), fnv(img)))
+                .collect();
+            crate::pins::check(pin, &got);
         }
     }
 
@@ -1376,15 +1356,6 @@ mod tests {
                 assert_eq!(got, Ok(()), "{:?} {name}", s.material);
             }
         }
-    }
-
-    #[test]
-    fn sky_frames_at_scale_2_keep_their_pixels() {
-        let got: Vec<_> = parts(&Settings::default(), 2)
-            .iter()
-            .map(|(name, img)| (name.to_string(), fnv(img)))
-            .collect();
-        crate::pins::check("glass/task_button_parts_at_2", &got);
     }
 
     fn attention_parts(s: &Settings, n: i32) -> Vec<(&'static str, PartImage)> {

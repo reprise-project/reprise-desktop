@@ -565,33 +565,6 @@ mod tests {
     }
 
     #[test]
-    fn dark_glass_places_tiles_tell_their_states_apart() {
-        let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
-        let blue = |p: u32| (p & 0xFF) as i32 - ((p >> 16) & 0xFF) as i32;
-        for d in [1, 2] {
-            let tiles = tiles_in(&glass_theme(crate::glass::Mode::Dark), d);
-            let fill = |i: usize| tiles[i].get(40 * d, 30 * d);
-            let (panel, lit, picked, both) = (fill(0), fill(1), fill(2), fill(3));
-            assert!(lum(lit) > lum(panel) + 30, "lit {lit:08X} over the panel {panel:08X} at {d}");
-            assert!(
-                blue(picked) > blue(lit) + 40,
-                "selected {picked:08X} bluer than lit {lit:08X} at {d}"
-            );
-            assert!(
-                lum(both) > lum(picked) + 40,
-                "selected and lit {both:08X} lighter than selected {picked:08X} at {d}"
-            );
-            for i in 1..4 {
-                assert_ne!(
-                    tiles[i].get(40 * d, 0),
-                    tiles[i % 3 + 1].get(40 * d, 0),
-                    "outlines {i} at {d}"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn dark_places_tiles_pin_at_scale_1_and_2() {
         let got: Vec<_> = [1, 2]
             .into_iter()
@@ -627,22 +600,41 @@ mod tests {
     }
 
     #[test]
-    fn dark_glass_list_items_tell_their_states_apart() {
+    fn dark_glass_rows_and_places_tiles_tell_their_states_apart() {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
         let blue = |p: u32| (p & 0xFF) as i32 - ((p >> 16) & 0xFF) as i32;
+        let theme = glass_theme(crate::glass::Mode::Dark);
         for d in [1, 2] {
-            let rows = rows_in(&glass_theme(crate::glass::Mode::Dark), d);
+            let (rows, tiles) = (rows_in(&theme, d), tiles_in(&theme, d));
+            for (what, drawn, (x, y)) in [("rows", &rows, (60, 10)), ("tiles", &tiles, (40, 30))] {
+                let fill = |i: usize| drawn[i].get(x * d, y * d);
+                let (ground, lit, picked, both) = (fill(0), fill(1), fill(2), fill(3));
+                assert!(
+                    lum(lit) > lum(ground) + 30,
+                    "{what}: lit {lit:08X} over the ground {ground:08X} at {d}"
+                );
+                assert!(
+                    blue(picked) > blue(lit) + 40,
+                    "{what}: selected {picked:08X} bluer than lit {lit:08X} at {d}"
+                );
+                assert!(
+                    lum(both) > lum(picked) + 40,
+                    "{what}: selected and lit {both:08X} lighter than selected {picked:08X} at {d}"
+                );
+            }
             let fill = |i: usize| rows[i].get(60 * d, 10 * d);
-            let (list, lit, picked, both) = (fill(0), fill(1), fill(2), fill(3));
-            assert!(lum(lit) > lum(list) + 30, "lit {lit:08X} over the list {list:08X} at {d}");
-            assert!(
-                blue(picked) > blue(lit) + 40,
-                "selected {picked:08X} bluer than lit {lit:08X} at {d}"
-            );
-            assert!(
-                lum(both) > lum(picked) + 40,
-                "selected and lit {both:08X} lighter than selected {picked:08X} at {d}"
-            );
+            let (list, lit, dim) = (fill(0), fill(1), fill(4));
+            assert!(lum(dim) > lum(list) + 60, "dimmed {dim:08X} over the list {list:08X} at {d}");
+            assert!(lum(dim) > lum(lit) + 30, "dimmed {dim:08X} over lit {lit:08X} at {d}");
+            let (r, b) = ((dim >> 16) & 0xFF, dim & 0xFF);
+            assert!(b.abs_diff(r) <= 0x0C, "dimmed {dim:08X} is grey at {d}");
+            for i in 1..4 {
+                assert_ne!(
+                    tiles[i].get(40 * d, 0),
+                    tiles[i % 3 + 1].get(40 * d, 0),
+                    "a tile's outlines {i} at {d}"
+                );
+            }
         }
     }
 
@@ -664,20 +656,6 @@ mod tests {
                 lum(inside).abs_diff(lum(list)) <= 12,
                 "inside {inside:08X} keeps the list {list:08X} at {d}"
             );
-        }
-    }
-
-    #[test]
-    fn a_dark_selection_without_the_focus_reads_above_a_lit_row() {
-        let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
-        for d in [1, 2] {
-            let rows = rows_in(&glass_theme(crate::glass::Mode::Dark), d);
-            let fill = |i: usize| rows[i].get(60 * d, 10 * d);
-            let (list, lit, dim) = (fill(0), fill(1), fill(4));
-            assert!(lum(dim) > lum(list) + 60, "dimmed {dim:08X} over the list {list:08X} at {d}");
-            assert!(lum(dim) > lum(lit) + 30, "dimmed {dim:08X} over lit {lit:08X} at {d}");
-            let (r, b) = ((dim >> 16) & 0xFF, dim & 0xFF);
-            assert!(b.abs_diff(r) <= 0x0C, "dimmed {dim:08X} is grey at {d}");
         }
     }
 
