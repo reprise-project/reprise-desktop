@@ -2,7 +2,7 @@
 //! programs. The first stdin document is the `Input`; each later one is an `Update` that refills
 //! the list while it is up. The answer goes to stdout as TOML.
 
-use crate::appchooser::{Input, Output, Update};
+use crate::appchooser::{Input, Output, Update, add_own};
 use crate::dialog;
 use repriseapp::keys::armed;
 use repriseapp::openwith::ChooserInput;
@@ -143,8 +143,9 @@ impl Choose {
     fn apply_updates(&mut self, docs: Vec<String>, apps: &[AppEntry], default: Option<&DesktopId>) {
         for doc in docs {
             match toml::from_str::<Update>(&doc) {
-                Ok(u) => {
+                Ok(mut u) => {
                     let mime = self.input.content_type.as_deref();
+                    add_own(&mut u.choices, apps, mime, default);
                     let (rec, oth) = group(&u.choices, apps, mime, default);
                     self.input.choices = u.choices;
                     self.ow.set_programs(rec, oth);
@@ -295,7 +296,7 @@ impl repriseapp::Extended for Choose {
 }
 
 /// Every program, and the one that opens `mime`.
-fn installed(mime: Option<&str>) -> (Vec<AppEntry>, Option<DesktopId>) {
+pub(crate) fn installed(mime: Option<&str>) -> (Vec<AppEntry>, Option<DesktopId>) {
     let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
     let default = mime.and_then(|m| reprisefs::props::default_app(m, &apps));
     let default = default.map(|i| apps[i].id.clone());
@@ -304,12 +305,13 @@ fn installed(mime: Option<&str>) -> (Vec<AppEntry>, Option<DesktopId>) {
 
 pub fn run_dialog() {
     let mut docs = dialog::docs(std::io::BufReader::new(std::io::stdin()));
-    let Some(input) = docs.next().and_then(|d| {
+    let Some(mut input) = docs.next().and_then(|d| {
         toml::from_str::<Input>(&d).map_err(|e| log::warn!("appchoose input: {e}")).ok()
     }) else {
         return;
     };
     let (apps, default) = installed(input.content_type.as_deref());
+    add_own(&mut input.choices, &apps, input.content_type.as_deref(), default.as_ref());
     let mut icons = dialog::icons();
     let icon = icons.get(openwith::ICON, dialog::ICON_PX);
     let ow = chooser(&input, &apps, default.as_ref());
@@ -480,13 +482,22 @@ mod tests {
             ..Default::default()
         };
         let mut app = choose(input, apps.clone());
-        let update = Update { choices: vec!["vim".into(), "zed".into(), "ark".into()] };
-        let now = [&apps[..], &[e("ark.desktop", "Ark", &["text/plain"])]].concat();
-        app.apply_updates(vec![toml::to_string(&update).unwrap()], &now, None);
+        let update = Update { choices: vec!["vim".into(), "zed".into(), "reprise-ark".into()] };
+        let ours =
+            ["ark", "notepad"].map(|n| e(&format!("reprise-{n}.desktop"), n, &["text/plain"]));
+        let other = e("cat.desktop", "Cat", &["text/plain"]);
+        let hidden = AppEntry { shown: false, ..e("reprise-fonts.desktop", "Fonts", &[]) };
+        let default = hidden.id.clone();
+        let now = [&apps[..], &ours[..], &[other, hidden]].concat();
+        app.apply_updates(vec![toml::to_string(&update).unwrap()], &now, Some(&default));
         let names: Vec<&str> = app.ow.list.rows.iter().map(|r| r.label()).collect();
-        assert_eq!(names, [&openwith::recommended(), "Ark", "Vim", &openwith::others(), "Zed"]);
+        let recommended = openwith::recommended();
+        let others = openwith::others();
+        assert_eq!(names, [&recommended, "ark", "Fonts", "notepad", "Vim", &others, "Zed"]);
         assert_eq!(app.ow.chosen().map(|p| p.id.as_str()), Some("zed"));
-        assert_eq!(app.input.choices, update.choices);
+        let own = ["reprise-notepad", "reprise-fonts"].map(str::to_string);
+        let choices = [&update.choices[..], &own].concat();
+        assert_eq!(app.input.choices, choices);
     }
 
     #[test]

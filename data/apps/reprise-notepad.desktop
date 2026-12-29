@@ -11,6 +11,6 @@ StartupNotify=true
 Icon=accessories-text-editor
 Categories=Utility;TextEditor;
 Keywords=text;editor;txt;write;letter;
-MimeType=text/plain;
+X-Reprise-MimeType=text/plain;
 StartupWMClass=reprise.notepad
 OnlyShowIn=reprise;

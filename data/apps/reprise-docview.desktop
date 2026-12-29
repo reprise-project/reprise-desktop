@@ -8,6 +8,6 @@ StartupNotify=true
 Icon=x-office-document
 Categories=Office;Viewer;
 Keywords=pdf;document;reader;
-MimeType=application/pdf;
+X-Reprise-MimeType=application/pdf;
 StartupWMClass=reprise.docview
 OnlyShowIn=reprise;

@@ -516,6 +516,10 @@ fn desktop_actions(text: &str, list: Option<&str>, locales: &[String]) -> Vec<De
 /// The icon a Reprise entry wears under Reprise, ahead of `Icon`, which other desktops read.
 pub const OWN_ICON_KEY: &str = "X-Reprise-Icon";
 
+/// In place of `MimeType` in Reprise's entries: GNOME recommends every program with that key,
+/// whatever `OnlyShowIn` says. `data/reprise-mimeapps.list` tells GIO of the types.
+pub const OWN_TYPES_KEY: &str = "X-Reprise-MimeType";
+
 pub(crate) fn own_icon<'a>(own: Option<&'a str>, icon: Option<&'a str>) -> Option<&'a str> {
     [own, icon].into_iter().flatten().find(|s| !s.is_empty())
 }
@@ -558,7 +562,7 @@ fn parse_desktop_on(
         icon: own_icon(get(OWN_ICON_KEY), get("Icon")).map(str::to_string),
         startup_wm_class: get("StartupWMClass").filter(|s| !s.is_empty()).map(str::to_string),
         categories: split_list(get("Categories")),
-        mime_types: split_list(get("MimeType")),
+        mime_types: split_list(get(OWN_TYPES_KEY).or(get("MimeType"))),
         shown: get("NoDisplay") != Some("true"),
         path: get("Path").filter(|s| !s.is_empty()).map(PathBuf::from),
         actions: desktop_actions(text, get("Actions"), locales),
