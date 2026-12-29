@@ -563,7 +563,8 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
     }
     let sl = ex.view_layout(lay.view, ctx);
     let name = ex.view_name();
-    let view = shellview::access(&ex.sv, &sl, &ctx.text, px, tree, ROOT, "view", &name);
+    let view =
+        shellview::access(&ex.sv, &sl, &ctx.text, px, tree, ROOT, ("view", &ex.place), &name);
     if let Some(r) = lay.status {
         let status = statusbar::access(&ex.status, r, ctx.theme.text, tree, ROOT);
         speak_outcome(ex, tree, Tree::id_of(status, 0_usize));
@@ -620,7 +621,8 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     }
     let vl = ex.view_layout(sl.common.view, ctx);
     let name = ex.view_name();
-    let view = shellview::access(&ex.sv, &vl, &ctx.text, px, tree, ROOT, "view", &name);
+    let view =
+        shellview::access(&ex.sv, &vl, &ctx.text, px, tree, ROOT, ("view", &ex.place), &name);
     if let Some((title, body, at, _)) = rename_balloon(ex, &vl, ctx) {
         tooltip::access_balloon_tip("rename", at, &title, body, tree, ROOT);
     }

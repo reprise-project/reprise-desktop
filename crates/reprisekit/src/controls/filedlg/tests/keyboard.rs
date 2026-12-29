@@ -266,7 +266,7 @@ fn a_reader_hears_whether_several_files_can_be_picked() {
         let d = multi(mode, multiple);
         let mut tree = crate::access::Tree::window("Open", (R.width, R.height));
         d.access(&mut tree, R, &text, 11);
-        let files = crate::access::Tree::id_of(crate::access::ROOT, "shell");
+        let files = crate::access::Tree::id_of(crate::access::ROOT, ("shell", d.folder()));
         let list = tree.get(files).expect("the file list");
         assert_eq!(list.is_multiselectable(), mode == DlgMode::Open && multiple, "{mode:?}");
     }
