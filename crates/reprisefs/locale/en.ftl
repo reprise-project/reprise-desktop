@@ -451,7 +451,7 @@ left-out-special = { $path } (it is not a file or a folder)
 left-out-changed = { $path } (it changed while it was moved; the copy may be incomplete)
 left-out-stuck = { $path } (it was copied but cannot be removed: { $why })
 # $drive is the name of the drive that the item came from or went to.
-left-out-unplugged = { $path } (the original was kept, as { $drive } was unplugged during a copy, or a copy to it failed)
+left-out-unplugged = { $path } (the original was kept, as { $drive } was unplugged during a copy, or a copy to it failed; look at the copy before you delete the original)
 left-out-stopped = { $path } (the operation stopped before it)
 # A file of an archive, which Extract Here does not put over one there, or of a folder merged into
 # one that got a file of that name after the replace prompt.
@@ -468,7 +468,12 @@ left-out-skipped-many = { $count } items were skipped
 left-out-special-many = { $count } items (they are not files or folders)
 left-out-changed-many = { $count } items (they changed while they were moved; the copies may be incomplete)
 left-out-stuck-many = { $count } items (they were copied but cannot be removed: { $why })
-left-out-unplugged-many = The originals of { $count } items were kept, as { $drive } was unplugged during a copy, or a copy to it failed. Look at the copies before you delete the originals. If you see this again, copy the files you need from { $drive } to another drive, and then format { $drive }
+# $fs is "ntfs" for an NTFS drive and "other" for any other one, here and below.
+left-out-kept-original-many =
+    The originals of { $count } items were kept, as { $drive } was unplugged during a copy, or a copy to it failed. Look at the copies before you delete the originals. { $fs ->
+        [ntfs] If you see this again, first copy the files you need from { $drive } to another drive. Then have { $drive } checked for errors on a computer that can check NTFS drives
+       *[other] If you see this again, copy the files you need from { $drive } to another drive, and then format { $drive }
+    }
 left-out-stopped-many = { $count } items (the operation stopped before them)
 left-out-taken-many = { $count } items (items of those names are there already)
 left-out-kept-many = { $count } items (the ones there have changed since you were asked, so they were not replaced)
@@ -479,22 +484,36 @@ left-out-unfinished-many = { $count } items (unfinished copies are left there: {
 # be removed.
 # $path is the item left there. $hidden is "no" for the folder that Extract All... made.
 unfinished-copy-title = Unfinished Copy Left Behind
-unfinished-copy =
+half-copy =
     { $hidden ->
         [yes] { $path } is an unfinished copy that could not be removed. It is hidden.
        *[no] { $path } is an unfinished folder that could not be removed.
-    } If the drive was unplugged or the power went, do not delete it, and do not check the drive for errors. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card. Until then, copy new files to the drive and do not move them. If neither happened, delete it, on a server once that answers again.
+    } { $fs ->
+        [ntfs] If the drive was unplugged or the power went, do not delete it. First copy the files you need from the drive to this computer. Then have the drive checked for errors on a computer that can check NTFS drives. Until then, copy new files to the drive and do not move them. If neither happened, delete it.
+       *[other] If the drive was unplugged or the power went, do not delete it, and do not check the drive for errors. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card. Until then, copy new files to the drive and do not move them. If neither happened, delete it, on a server once that answers again.
+    }
 # The same for $count items. Their paths follow, a line each, where the box has room for them.
-unfinished-copy-many =
+half-copy-many =
     { $hidden ->
         [yes] { $count } unfinished copies could not be removed. They are hidden.
        *[no] { $count } unfinished folders could not be removed.
-    } If the drive was unplugged or the power went, do not delete them, and do not check the drive for errors. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card. Until then, copy new files to the drive and do not move them. If neither happened, delete them, on a server once that answers again.
+    } { $fs ->
+        [ntfs] If the drive was unplugged or the power went, do not delete them. First copy the files you need from the drive to this computer. Then have the drive checked for errors on a computer that can check NTFS drives. Until then, copy new files to the drive and do not move them. If neither happened, delete them.
+       *[other] If the drive was unplugged or the power went, do not delete them, and do not check the drive for errors. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card. Until then, copy new files to the drive and do not move them. If neither happened, delete them, on a server once that answers again.
+    }
 # What was written to a drive a while before it was unplugged. $path is the item there.
 unsure-title = Some Items May Be Damaged
-unsure = { $path } was written before the drive was unplugged, so it may be missing or damaged. Look at it before you delete the original. If it is damaged, do not delete or replace it, and do not check the drive for errors: that can damage other files there. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card.
+pulled-copy =
+    { $path } was written before the drive was unplugged, so it may be missing or damaged. Look at it before you delete the original. { $fs ->
+        [ntfs] If it is damaged, do not delete or replace it. First copy the files you need from the drive to this computer. Then have the drive checked for errors on a computer that can check NTFS drives.
+       *[other] If it is damaged, do not delete or replace it, and do not check the drive for errors: that can damage other files there. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card.
+    }
 # The same for $count items. Their paths follow, a line each, where the box has room for them.
-unsure-many = { $count } items were written before the drive was unplugged, so they may be missing or damaged. Look at them before you delete the originals. If one is damaged, do not delete or replace it, and do not check the drive for errors: that can damage other files there. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card.
+pulled-copy-many =
+    { $count } items were written before the drive was unplugged, so they may be missing or damaged. Look at them before you delete the originals. { $fs ->
+        [ntfs] If one is damaged, do not delete or replace it. First copy the files you need from the drive to this computer. Then have the drive checked for errors on a computer that can check NTFS drives.
+       *[other] If one is damaged, do not delete or replace it, and do not check the drive for errors: that can damage other files there. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card.
+    }
 # Copies on a drive or server that takes files but no change of their dates, as some shares do for a
 # guest. A move to another drive copies too.
 undated-title = Some Dates Were Not Kept
@@ -502,7 +521,11 @@ undated = Some items have today's date, because the drive or server did not let 
 # A move of one item whose source stayed whole.
 left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy may be incomplete. Move { $name } again to replace it.
 left-out-kept-stuck = { $name } was copied but stays where it was, as it cannot be removed: { $why }
-left-out-kept-unplugged = { $name } was copied, but the original was kept, as { $drive } was unplugged during a copy, or a copy to it failed. Look at the copy before you delete the original. If you see this again, copy the files you need from { $drive } to another drive, and then format { $drive }.
+left-out-kept-original =
+    The original of '{ $name }' was kept, as { $drive } was unplugged during a copy, or a copy to it failed. Look at the copy before you delete the original. { $fs ->
+        [ntfs] If you see this again, first copy the files you need from { $drive } to another drive. Then have { $drive } checked for errors on a computer that can check NTFS drives.
+       *[other] If you see this again, copy the files you need from { $drive } to another drive, and then format { $drive }.
+    }
 left-out-kept-stopped = The move was stopped after { $name } was copied, so it is in both places.
 left-out-kept-linked = { $name } was moved, but it also stays where it was. Both are the same file, so a change to one shows in the other.
 
@@ -955,7 +978,7 @@ mount-denied =
 mount-damaged =
     { $what ->
         [image] The file system on this disk image is damaged, or of a kind this computer cannot read.
-        [ntfs] The file system on this drive is damaged, or of a kind this computer cannot read. If the drive was unplugged without being ejected first, a computer that can check NTFS drives has to check it for errors. Copy the files you need from it there first, as the check can damage them.
+        [ntfs] The file system on this drive is damaged, or of a kind this computer cannot read. If the drive was unplugged without being ejected first, use a computer that can check NTFS drives. First copy the files you need from the drive there, as the check can damage them. Then have the drive checked for errors.
        *[drive] The file system on this drive is damaged, or of a kind this computer cannot read.
     }
 mount-failed =

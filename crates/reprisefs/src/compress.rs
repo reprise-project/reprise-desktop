@@ -286,6 +286,7 @@ fn zip(
     m.set_phase(Phase::Copying);
     clear_left(folder);
     let mount = ops::mounted(folder);
+    ops::uses(folder);
     ops::builds_in(folder);
     let (file, tmp) = ops::create_temp_ending(&c.zip, None, TEMP_SUFFIX).map_err(io_err)?;
     let undo = |e: Failure| {
@@ -986,9 +987,10 @@ pub(crate) mod tests {
              ln -s ../../with /mnt/disk/by-uuid/11AA-22BB; mount --move /mnt /dev",
         );
         let t = tempfile::tempdir().unwrap();
-        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
+        let (fat, ntfs) = (Some(libc::MSDOS_SUPER_MAGIC as u64), Some(0x7366_746e));
         for (device, fs, replug, lands) in [
             ("none", fat, true, false),
+            ("none", ntfs, true, false),
             ("/dev/with", fat, true, false),
             ("none", fat, false, false),
             ("none", None, true, false),
@@ -1031,13 +1033,14 @@ pub(crate) mod tests {
             });
             assert_eq!(matches!(got[0], ArchiveEvent::Failed { .. }), !lands, "{row}: {got:?}");
             let named = got.into_iter().find_map(|ev| match ev {
-                ArchiveEvent::Unfinished { paths } => Some(paths),
+                ArchiveEvent::Unfinished { paths, ntfs } => Some((paths, ntfs)),
                 _ => None,
             });
             let out = fs.is_some() && replug;
             assert_eq!(crate::testfs::job_notes().is_empty(), !out, "{row}");
             assert_eq!(half().exists(), out || lands, "{row}");
-            assert_eq!(named, (out && !lands).then(|| vec![half()]), "{row}");
+            let half = (out && !lands).then(|| (vec![half()], fs == ntfs));
+            assert_eq!(named, half, "{row}");
             assert_eq!(crate::testfs::keeps_a_later_original(&stick, fs), out, "{row}");
         }
     }

@@ -1308,6 +1308,7 @@ fn rewrite_watched(
     let copy = edit.back.as_ref().map(|(copy, _, _)| copy.as_path());
     sweep_temps(dir, zip, stale);
     let mount = crate::ops::mounted(dir);
+    crate::ops::uses(dir);
     crate::ops::builds_in(dir);
     let (out, tmp) = temp_beside(zip, &before).map_err(io)?;
     let tmp = Temp(tmp, mount);
@@ -3545,8 +3546,8 @@ mod tests {
             let mut all = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
             all.find(|p| p.to_string_lossy().ends_with(TEMP_SUFFIX))
         };
-        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
-        for (fs, replug) in [(fat, false), (None, true), (fat, true)] {
+        let ntfs = Some(0x7366_746e);
+        for (fs, replug) in [(ntfs, false), (None, true), (ntfs, true)] {
             let at = stick.clone();
             let _hook = hook(&zip, move |hook| {
                 if hook == Hook::Written {
@@ -3563,8 +3564,9 @@ mod tests {
             crate::ops::end_builds();
             crate::ops::FS_TYPE.set(None);
             assert!(out.is_err());
-            assert_eq!(half(&stick).is_some(), fs == fat && replug, "{fs:?} {replug}");
+            assert_eq!(half(&stick).is_some(), fs == ntfs && replug, "{fs:?} {replug}");
             assert_eq!(named, Vec::from_iter(half(&stick)), "{fs:?} {replug}");
+            assert!(named.iter().all(|path| crate::ops::on_ntfs(path)));
             let kept = crate::testfs::keeps_a_later_original(&stick, fs);
             assert_eq!(kept, half(&stick).is_some(), "{fs:?} {replug}");
         }

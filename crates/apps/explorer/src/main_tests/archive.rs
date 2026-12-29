@@ -500,8 +500,10 @@ fn an_extraction_that_left_a_half_folder_names_it_in_a_box_and_its_balloon() {
     ex.extract_into(vec![zip], dir.folder("to"), &mut ctx);
     let running = ex.extracting.as_mut().expect("the extraction");
     let paths = vec!["/run/media/u/STICK/pack".into()];
-    running.job =
-        ArchiveJob::replaying(vec![ArchiveEvent::Unfinished { paths }, ArchiveEvent::Finished]);
+    running.job = ArchiveJob::replaying(vec![
+        ArchiveEvent::Unfinished { paths, ntfs: false },
+        ArchiveEvent::Finished,
+    ]);
     running.progress.meter = running.job.meter().clone();
     running.progress.show_unwatched();
     ex.poll_extract(&mut ctx);

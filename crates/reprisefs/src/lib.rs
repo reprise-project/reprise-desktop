@@ -375,8 +375,9 @@ pub(crate) mod testfs {
         format!("{id}{}", test.unwrap_or_default().display())
     }
 
-    /// No job has left a note yet.
+    /// No job has left a note yet, nor used a drive in this thread.
     pub(crate) fn forget_jobs() {
+        crate::ops::USED.take();
         let _ = std::fs::remove_dir_all(reprisexdg::state_home().unwrap().join("reprise"));
     }
 
