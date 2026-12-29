@@ -938,48 +938,74 @@ impl State {
 
     /// Places asked while the lid is closed count from the ones shown then, with the panel's gap
     /// closed: call this before they are set and [`State::end_asking`] with the result after.
-    pub(crate) fn begin_asking(&mut self) -> Vec<(Output, (i32, i32))> {
+    pub(crate) fn begin_asking(&mut self) -> Vec<(Output, Rectangle<i32, Logical>)> {
         let open = self.places_with_lid_open();
         if !open.is_empty() {
             for o in self.physical_outputs() {
                 set_placement(&o, Some(spot(&o).place.get()));
             }
         }
-        open
+        let sized = |(o, at): (Output, (i32, i32))| {
+            let size = placed_rect(&o).size;
+            (o, Rectangle::new(at.into(), size))
+        };
+        open.into_iter().map(sized).collect()
     }
 
-    /// The panel keeps its place between the others, or goes right of them when they were
-    /// rearranged.
-    pub(crate) fn end_asking(&mut self, open: &[(Output, (i32, i32))]) {
+    /// The panel keeps its place beside the others, or goes right of them when it would part them
+    /// from where they were asked.
+    pub(crate) fn end_asking(&mut self, open: &[(Output, Rectangle<i32, Logical>)]) {
         if open.is_empty() {
             return;
         }
         let panels = crate::power::held_out(self);
         let shown = self.physical_outputs();
         let asked: Vec<_> = shown.iter().map(|o| spot(o).placement.get()).collect();
+        // A tool that sets one's scale asks for the others where they were.
+        let closed = stand(&shown, true);
         let (mut along, mut first) = (None, None);
-        for (o, at) in open.iter().filter(|(o, _)| shown.contains(o)) {
-            let (at, was) = (Point::from(*at), spot(o).place.get());
+        let mut moved = Vec::new();
+        for (o, r) in open.iter().filter(|(o, _)| shown.contains(o)) {
+            let was = spot(o).place.get();
             let by = spot(o).placement.get().unwrap_or(was) - was;
-            if at != was {
+            if r.loc != was {
                 along.get_or_insert(by);
             }
             first.get_or_insert(by);
-            set_placement(o, Some(at + by));
+            set_placement(o, Some(r.loc + by));
+            moved.push((*r, Rectangle::new(r.loc + by, placed_rect(o).size)));
         }
         // The ones past the gap were shown nearer: the panel goes with them.
         let by = along.or(first).unwrap_or_default();
-        for (o, at) in open.iter().filter(|(o, _)| panels.contains(o)) {
-            set_placement(o, Some(Point::from(*at) + by));
+        let right = |r: Rectangle<i32, Logical>| r.loc.x + r.size.w;
+        let bounds = moved.iter().copied().reduce(|a, b| (a.0.merge(b.0), a.1.merge(b.1)));
+        for (o, r) in open.iter().filter(|(o, _)| panels.contains(o)) {
+            let mut at = r.loc + by;
+            let taken = moved.iter().any(|(_, m)| m.overlaps(Rectangle::new(at, r.size)));
+            // At an end of them all it goes with that edge, not in between.
+            if let Some((was, now)) = bounds.filter(|_| taken) {
+                if right(*r) <= was.loc.x {
+                    at.x = r.loc.x + now.loc.x - was.loc.x;
+                } else if r.loc.x >= right(was) {
+                    at.x = r.loc.x + right(now) - right(was);
+                }
+            }
+            set_placement(o, Some(at));
         }
         let all = [shown.as_slice(), &panels].concat();
         let together = stand(&all, true);
         for (o, at) in all.iter().zip(&together) {
             set_placement(o, Some((*at).into()));
         }
-        let as_asked = (stand(&shown, true).into_iter().zip(&asked))
-            .all(|(at, asked)| asked.is_none_or(|p| p == at.into()));
-        if as_asked && !arrange::overlapping(&tiles_at(&all, together)) {
+        // Beside a panel at the left end they stand further right than they were shown and asked.
+        let alone = stand(&shown, true).into_iter().zip(closed);
+        let mut by = alone.map(|(at, asked)| Point::from(asked) - Point::from(at));
+        let shift = by.next().unwrap_or_default();
+        let as_asked = by.all(|by| by == shift);
+        if as_asked && !arrange::overlapping(&tiles_at(&all, together.iter().copied())) {
+            for (o, at) in all.iter().zip(together) {
+                set_placement(o, Some(Point::from(at) + shift));
+            }
             return;
         }
         for (o, at) in shown.iter().zip(asked) {
