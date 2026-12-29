@@ -71,14 +71,12 @@ encoding-label = &Kódolás:
 encoding-auto = Automatikus felismerés
 # The heading over the encodings the status bar's encoding opens: a pick reads the file again.
 read-again-heading = A fájl újraolvasása ezzel a kódolással
-# An encoding's name in the Encoding rows, the status bar and sentences; $encoding is utf-8,
-# utf-8-bom, utf-16-le, utf-16-be, utf-16 (either byte order), cp1252, cp1250 or iso-8859-2.
+# An encoding's name in the Encoding rows and the status bar.
 encoding-name =
     { $encoding ->
         [utf-8-bom] UTF-8 BOM-mal
         [utf-16-le] UTF-16 LE
         [utf-16-be] UTF-16 BE
-        [utf-16] UTF-16
         [cp1252] Nyugat-európai (CP1252)
         [cp1250] Közép-európai (CP1250)
         [iso-8859-2] Közép-európai (ISO 8859-2)
@@ -113,10 +111,17 @@ saveas-recovery-file =
     Ez a fájl őrzi a nem mentett szöveget, amíg másik fájlba nem kerül: { $path }
     Válasszon másik nevet.
 undecodable =
-    { $path } nem ilyen kódolású szövegfájl: { $encoding }
+    { $path } nem { $encoding ->
+        [utf-16] UTF-16
+       *[utf-8] UTF-8
+    } kódolású szövegfájl.
     Megnyit egy másolatot, amelyben az olvashatatlan karakterek helyén helyettesítő jelek állnak?
 cannot-hold =
-    { $name } olyan karaktereket is tartalmaz, amelyek ezzel a kódolással nem menthetők: { $encoding }
+    { $name } olyan karaktereket is tartalmaz, amelyek { $encoding ->
+        [cp1250] közép-európai (CP1250)
+        [iso-8859-2] közép-európai (ISO 8859-2)
+       *[cp1252] nyugat-európai (CP1252)
+    } kódolással nem menthetők.
     Menti inkább UTF-8 kódolással?
 not-saved = { $name } mentése nem történt meg.
 # After a change of the font, a view or the page setup. $file is the settings file's path, $why one of
@@ -135,7 +140,10 @@ recovered-gone = Ez a nem mentett szöveg már nincs meg: { $name }. Egy másik 
 # A path given to open as recovered text that is not one of Notepad's recovery files.
 recovered-refused = A Jegyzettömb csak a saját maga által megőrzött szövegeket állítja helyre, és ez a fájl nem ilyen: { $path }
 recovered-undecodable =
-    { $name } nem mentett szövege nem ilyen kódolású: { $encoding }
+    { $name } nem mentett szövege nem { $encoding ->
+        [utf-16] UTF-16
+       *[utf-8] UTF-8
+    } kódolású.
     Megnyit egy másolatot, amelyben az olvashatatlan karakterek helyén helyettesítő jelek állnak?
 recovered-unread =
     A Jegyzettömb nem tudja beolvasni ezt a nem mentett szöveget: { $name } ({ $error })

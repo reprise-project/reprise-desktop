@@ -24,7 +24,7 @@ reprisekit::strings!("notepad");
 
 use dialogs::{Ask, goto_form};
 use document::{
-    ENCODINGS, Encoding, Format, READ_AS, Undecodable, encode, encoding_name, open_failed_text,
+    ENCODINGS, Encoding, Format, READ_AS, Undecodable, encode, encoding_id, open_failed_text,
     read_recovered, recovery_dir, shown_encoding,
 };
 use drop::Hover;

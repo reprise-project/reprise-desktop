@@ -171,13 +171,8 @@ impl std::fmt::Display for Undecodable {
 
 impl std::error::Error for Undecodable {}
 
-/// Without the byte order.
-pub(crate) fn encoding_name(e: Encoding) -> String {
-    shown_encoding(encoding_id(e))
-}
-
-/// The `encoding-name` selector and the name in logs, without the byte order.
-fn encoding_id(e: Encoding) -> &'static str {
+/// The `$encoding` of a message box and the name in logs, without the byte order.
+pub(crate) fn encoding_id(e: Encoding) -> &'static str {
     match e {
         Encoding::Utf8 => "utf-8",
         Encoding::Utf16Le | Encoding::Utf16Be => "utf-16",
