@@ -1449,11 +1449,15 @@ fn the_display_manager_is_read_off_the_alias_link() {
 
 #[test]
 fn another_display_manager_is_named_over_the_page_whose_controls_stay_live() {
-    let sddm = "sddm runs the login screen. Reprise's starts only Reprise. To use it and these \
-                settings, see Help and Support.";
+    let sddm = "These settings need Reprise's login screen. In use: Simple Desktop Display \
+                Manager. See Help and Support.";
     for (unit, note) in [("sddm", vec![sddm]), ("reprise-login", vec![])] {
         let dir = tmp(&format!("manager-{unit}"));
-        display_manager(&dir, &format!("/usr/lib/systemd/system/{unit}.service"));
+        let file = dir.join(format!("{unit}.service"));
+        // Of SDDM 0.21.
+        let text = "[Unit]\nDescription=Simple Desktop Display Manager\nAfter=dbus.socket\n";
+        std::fs::write(&file, text).unwrap();
+        display_manager(&dir, file.to_str().unwrap());
         let mut a = app(&dir);
         open_login(&mut a);
         assert_eq!(lines(login(&a), pages::LOGIN_OTHER_MANAGER), note, "{unit}");

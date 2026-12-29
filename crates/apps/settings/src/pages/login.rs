@@ -203,7 +203,7 @@ pub fn login_manager(a: Area) -> Form {
     }
     items.insert(
         0,
-        Item::new(LOGIN_OTHER_MANAGER, Rect::new(X, 38, a.w, NOTE_H), Control::Lines(Vec::new()))
+        Item::new(LOGIN_OTHER_MANAGER, Rect::new(X, 32, a.w, NOTE_H), Control::Lines(Vec::new()))
             .shrinks(),
     );
     let mut page = Form::new(items);

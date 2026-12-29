@@ -191,7 +191,7 @@ fn every_page_fits_its_text_under_every_interface() {
         let region = crate::regionpage::filled(Area::MIN);
         forms.push(("Region and Language, filled".into(), region));
         let mut login = sheet.pages[Page::LoginManager.index()].clone();
-        super::login::show_other_manager(&mut login, Some("plasmalogin"));
+        super::login::show_other_manager(&mut login, Some("Simple Desktop Display Manager"));
         forms.push(("Login Manager, another display manager".into(), login));
         // A full name leaves its combo no width to give the label beside it.
         let mut login = login_manager(Area::MIN);

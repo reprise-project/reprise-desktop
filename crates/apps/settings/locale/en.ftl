@@ -338,8 +338,8 @@ minutes = { $n } minutes
 # stands there instead when the machine's settings name a group of their own.
 pages-login-group-accounts = User Accounts > Properties sets who can log on.
 pages-login-group-note = Members of the group { $group } can log on.
-# $manager is the display manager's systemd unit, such as sddm or gdm.
-pages-login-other-manager = { $manager } runs the login screen. Reprise's starts only Reprise. To use it and these settings, see Help and Support.
+# $manager is how the other login screen's service describes itself, such as GNOME Display Manager.
+pages-login-other-manager = These settings need Reprise's login screen. In use: { $manager }. See Help and Support.
 
 pages-network-this-computer-has-no-radio-to = This computer has no radio to turn off.
 pages-network-turns-off-wi-fi-mobile-broadband = Turns off Wi-Fi, mobile broadband and Bluetooth.

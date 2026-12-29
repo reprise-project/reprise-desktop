@@ -49,8 +49,8 @@ impl Default for Files {
     }
 }
 
-/// The unit the `display-manager.service` alias links to, less `.service`, when it is not
-/// Reprise's. None when the alias is missing, masked or links to a unit file of its own name.
+/// What describes the unit `display-manager.service` links to, else its name less `.service`. None
+/// for Reprise's, and when the alias is missing, masked or links to a unit file of its own name.
 pub(crate) fn other_manager(units: &Path) -> Option<String> {
     let target = std::fs::read_link(units.join("display-manager.service")).ok()?;
     let unit = target.file_name()?.to_str()?;
@@ -58,7 +58,12 @@ pub(crate) fn other_manager(units: &Path) -> Option<String> {
         return None;
     }
     let name = unit.strip_suffix(".service").unwrap_or(unit);
-    (name != LOGIN_UNIT).then(|| name.to_string())
+    if name == LOGIN_UNIT {
+        return None;
+    }
+    let file = std::fs::read_to_string(units.join(&target)).unwrap_or_default();
+    let description = file.lines().find_map(|l| l.strip_prefix("Description="));
+    Some(description.unwrap_or(name).to_string())
 }
 
 /// `users` are the accounts it offers for automatic logon.
