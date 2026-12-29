@@ -613,18 +613,26 @@ pub fn try_run(q: &Query, cancel: &AtomicBool) -> Result<Found, Unsearchable> {
     if found.cut || !found.paths.is_empty() || engines.iter().any(|e| matches!(e, Engine::Fd(_))) {
         return Ok(found);
     }
-    // plocate takes seconds over a folder with many files and milliseconds over one it lacks.
-    let filter = Filter { hidden: true, ..Filter::default() };
-    let any = Query { filter, limit: 1, ..Query::launcher("", &q.root) };
-    unsearchable(which("plocate"), Path::new(PLOCATE_DB), &any, cancel).map_or(Ok(found), Err)
+    unsearchable(which("plocate"), Path::new(PLOCATE_DB), &q.root, cancel).map_or(Ok(found), Err)
 }
 
-/// Why plocate alone found nothing in the folder of `any`, which takes each name. None where it
-/// could have, also when `any` ran out of time, or where nothing is there.
+/// Whether plocate's index names anything below `root`, also when it took too long to tell.
+fn indexed(plocate: &Path, root: &Path, cancel: &AtomicBool) -> bool {
+    // plocate takes seconds over a folder with many files and milliseconds over one it lacks.
+    let filter = Filter { hidden: true, ..Filter::default() };
+    let any = Query { filter, limit: 1, ..Query::launcher("", root) };
+    let mut ask = Command::new(plocate);
+    ask.args(["--null", "--"]).arg(root.join(""));
+    let known = collect_with(ask, &any, cancel, |_| true);
+    known.cut || !known.paths.is_empty()
+}
+
+/// Why plocate alone found nothing below `root`. None where it could have, or where nothing is
+/// there.
 fn unsearchable(
     plocate: Option<PathBuf>,
     db: &Path,
-    any: &Query,
+    root: &Path,
     cancel: &AtomicBool,
 ) -> Option<Unsearchable> {
     let Some(plocate) = plocate else {
@@ -634,15 +642,11 @@ fn unsearchable(
     if std::fs::metadata(db).map_or(0, |m| m.len()) == 0 {
         return Some(Unsearchable::NoIndex);
     }
-    let mut ask = Command::new(plocate);
-    ask.args(["--null", "--"]).arg(any.root.join(""));
-    let known = collect_with(ask, any, cancel, |_| true);
     let shown = |e: std::io::Result<std::fs::DirEntry>| {
         e.is_ok_and(|e| !e.file_name().as_encoded_bytes().starts_with(b"."))
     };
-    let left_out = !known.cut
-        && known.paths.is_empty()
-        && std::fs::read_dir(&any.root).is_ok_and(|mut dir| dir.any(shown));
+    let left_out = !indexed(&plocate, root, cancel)
+        && std::fs::read_dir(root).is_ok_and(|mut dir| dir.any(shown));
     left_out.then_some(Unsearchable::LeftOut)
 }
 
@@ -669,7 +673,10 @@ fn run_engines(
         let (passes, stale) = match engine {
             Engine::Plocate(bin) => (vec![plocate_argv(bin, q, false)], Some(away.clone())),
             Engine::Fd(bin) => (fd_passes(bin, q, mounts), None),
-            Engine::Scan(bin) if scans && !walked => {
+            // The scan reads the whole index: seconds, and for nothing in a folder it lacks.
+            Engine::Scan(bin)
+                if scans && !walked && (!found.is_empty() || indexed(bin, &q.root, cancel)) =>
+            {
                 (vec![plocate_argv(bin, q, true)], Some(away.clone()))
             }
             Engine::Scan(_) => continue,
@@ -1429,6 +1436,12 @@ u@h:/ /home/u nfs rw 0 0
         );
         query.scan = false;
         assert_eq!(run(None, &query), [plain], "without a scan, the index alone");
+        query.scan = true;
+        let body = r#"case " $* " in *" --regex "*) exec sleep 60;; esac"#;
+        let lacks = testbus::script(root, "lacks", body);
+        let engines = [Engine::Plocate(lacks.clone()), Engine::Scan(lacks)];
+        let found = run_engines(&engines, &query, &AtomicBool::new(false), Arc::new(|_| true), b"");
+        assert_eq!(found, Found::default(), "no scan for a folder that the index lacks");
     }
 
     #[test]
@@ -1546,8 +1559,7 @@ u@h:/ /home/u nfs rw 0 0
             (Some(&knows), "db", &full, None),
         ] {
             let cancel = AtomicBool::new(false);
-            let any = Query { text: String::new(), ..q(&root.to_string_lossy(), None) };
-            let got = unsearchable(plocate.cloned(), &t.path().join(db), &any, &cancel);
+            let got = unsearchable(plocate.cloned(), &t.path().join(db), root, &cancel);
             assert_eq!(got, why, "{plocate:?} {db} {}", root.display());
         }
     }
