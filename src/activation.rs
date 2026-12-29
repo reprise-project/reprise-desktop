@@ -2827,6 +2827,8 @@ pub(crate) mod tests {
         let mut h = desk();
         let mut b = h.connect_as(i32::MAX - 965);
         let other = h.map_toplevel(&mut b, "test.other", 300, 200);
+        // The next key there is no turn.
+        h.tap_key(KEY_A);
         let mut job = h.connect_as(i32::MAX - 966);
         let first = h.map_dialog(&mut job, "test.job", None, FIXED_DIALOG_TAG, (200, 100));
         h.state.focus_window(first.id);

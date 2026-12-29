@@ -86,13 +86,12 @@ impl State {
             true => None,
             false => self.next_window(),
         };
-        let x11 = self.win(w).is_some_and(|x| x.x11().is_some());
         self.focus_handover = self.program_key(w).map(|client| mapfocus::Handover {
             client,
             wine: self.wine_scope(w),
             heir,
             turns: self.turns.count(),
-            inputs: x11.then(|| self.turns.inputs()),
+            inputs: Some(self.turns.inputs()),
             at: std::time::Instant::now(),
             within: mapfocus::HANDOVER,
         });
