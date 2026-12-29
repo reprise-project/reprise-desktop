@@ -202,8 +202,8 @@ pub fn give_back(launch: Launch, turns: u64) {
 }
 
 /// How long after a window leaves with the keyboard a window of its program maps with it in its
-/// place: the box a program puts up once the one before it is answered.
-pub const HANDOVER: Duration = Duration::from_secs(1);
+/// place: the next box, or the main window that its start box opens (Inkscape needs over 2 s).
+pub const HANDOVER: Duration = Duration::from_secs(5);
 
 /// How long after the user's last press or key a prompt for a program elsewhere opens without the
 /// keyboard.
@@ -223,8 +223,7 @@ pub struct Handover {
     pub wine: Option<std::path::PathBuf>,
     pub heir: Option<crate::window::WindowId>,
     pub turns: u64,
-    /// The user's input count then, where any input since ends it: X11 programs share a
-    /// connection, so going from one to another is no turn.
+    /// The user's input count then, where any input since ends it, a turn or not.
     pub inputs: Option<u64>,
     pub at: Instant,
     pub within: Duration,
