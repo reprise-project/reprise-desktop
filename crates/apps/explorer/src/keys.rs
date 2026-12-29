@@ -136,16 +136,11 @@ impl Explorer {
                 return Reply::redraw();
             }
             if let Some(ek) = k.edit.clone() {
-                let was = self.address_rects(ctx);
+                let was = self.field_rects(ctx);
                 let ev = self.address.key(ek);
                 let typed = ev == addressbar::Event::Redraw;
-                let mut reply = self.address_event(ev, ctx);
-                if let (true, Some(mut rects)) = (typed, was) {
-                    rects.extend(self.address_rects(ctx).unwrap_or_default());
-                    reply.redraw = false;
-                    reply.changed = rects;
-                }
-                return reply;
+                let reply = self.address_event(ev, ctx);
+                return if typed { self.field_changed(was, ctx) } else { reply };
             }
         }
 
@@ -174,9 +169,9 @@ impl Explorer {
                 return reply.and(Reply::redraw());
             }
             if let Some(ek) = k.edit.clone() {
+                let was = self.field_rects(ctx);
                 self.navrow.search.key(ek);
-                return (self.search_rect(ctx))
-                    .map_or_else(Reply::redraw, |r| Reply::changed(vec![r]));
+                return self.field_changed(was, ctx);
             }
         }
 
@@ -566,9 +561,8 @@ impl Explorer {
         }
     }
 
-    /// What typing in the Address field draws: the field and the completion's list under it
-    /// ([`list_rect`]); `None` without the bar.
-    fn address_rects(&self, ctx: &Ctx) -> Option<Vec<Rect>> {
+    /// The field and the completion's list under it ([`list_rect`]); `None` without the bar.
+    pub(crate) fn address_rects(&self, ctx: &Ctx) -> Option<Vec<Rect>> {
         let lay = self.address_layout(ctx)?;
         let open = self.address.combo.complete.as_ref().zip(lay.complete);
         let list = open.and_then(|(pc, l)| list_rect(&pc.list, l.list, ctx));

@@ -2043,7 +2043,7 @@ fn a_drag_selects_in_the_address_and_the_search_field_of_the_toolbars_and_the_na
             press(&mut ex, &mut ctx, (r.x + 1, r.y + r.height / 2), crate::BTN_LEFT);
             assert_eq!(picked(&mut ex).as_deref(), Some(""));
             let over = |x| PointerInput::Motion { x, y: r.bottom() + 90 };
-            assert!(ex.pointer_inner(over(r.right() + 5), &mut ctx).redraw);
+            assert!(ex.pointer_inner(over(r.right() + 5), &mut ctx).draws());
             assert_eq!(picked(&mut ex).as_deref(), Some(all), "shell {shell}");
             ex.pointer_inner(PointerInput::Leave, &mut ctx);
             ex.pointer_inner(over(r.x + 1), &mut ctx);
