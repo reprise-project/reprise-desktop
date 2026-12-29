@@ -177,6 +177,13 @@ pub(crate) mod testfs {
         run_on(at, &["mount", "-t", "tmpfs", "none"]);
     }
 
+    /// Mounts an overlay over its own lower folder `low`, in a test's own namespace.
+    pub fn mount_overlay(low: &std::path::Path, up: &std::path::Path, work: &std::path::Path) {
+        let [l, u, w] = [low, up, work].map(std::path::Path::display);
+        let options = format!("lowerdir={l},upperdir={u},workdir={w}");
+        run_on(low, &["mount", "-t", "overlay", "overlay", "-o", &options]);
+    }
+
     pub fn unmount(at: &std::path::Path) {
         run_on(at, &["umount"]);
     }

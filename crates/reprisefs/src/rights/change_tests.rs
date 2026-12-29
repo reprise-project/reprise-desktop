@@ -22,14 +22,22 @@ fn pick(path: &Path, change: Change) -> Picked {
     Picked {
         change,
         inside: true,
-        items: Arc::new(crate::undo::file_id(path).into_iter().collect()),
+        items: Arc::new(std::fs::symlink_metadata(path).iter().map(as_read).collect()),
         stays: Arc::new(Stays::default().into()),
         umask: 0o022,
     }
 }
 
+fn as_read(meta: &std::fs::Metadata) -> (FileId, Known) {
+    Known::of(ItemId::with_birth(meta))
+}
+
 fn allow(path: &Path, change: Change) -> io::Result<()> {
-    super::allow(path, &pick(path, change))
+    allow_picked(path, &pick(path, change))
+}
+
+fn allow_picked(path: &Path, picked: &Picked) -> io::Result<()> {
+    picked.check(path)?.allow()
 }
 
 fn allow_inside(path: &Path, change: Change, m: &Meter) -> io::Result<Allowed> {
@@ -425,7 +433,9 @@ fn a_second_name_and_a_link_in_a_hidden_folder_open_nothing_hidden() {
 
     // One folder of several chosen, then by itself.
     let mut picked = pick(&at("Docs"), others(Access::Open));
-    picked.items = Arc::new([at("Docs"), at("backup")].map(|f| id_of(&f).unwrap()).into());
+    picked.items = Arc::new(
+        [at("Docs"), at("backup")].map(|f| as_read(&std::fs::metadata(f).unwrap())).into(),
+    );
     let picked = picked.at_home(&at(""));
     let done = super::allow_inside(&at("Docs"), &picked, true, &Meter::default()).unwrap();
     assert_eq!(names(&done.kept), [("Docs/token", &Kept::LinkedMaybeHidden)]);
@@ -500,7 +510,7 @@ fn an_item_that_took_the_name_since_the_page_read_it_is_left_alone() {
     let picked = pick(&at("plan"), both(Access::Open));
     std::fs::rename(at("plan"), at("old")).unwrap();
     std::fs::rename(at("diary"), at("plan")).unwrap();
-    another(super::allow(&at("plan"), &picked).unwrap_err());
+    another(allow_picked(&at("plan"), &picked).unwrap_err());
     let moves = AttrMoves {
         read_only: Some(true),
         allow: Some(Picked { inside: false, ..picked.clone() }),
@@ -511,8 +521,8 @@ fn an_item_that_took_the_name_since_the_page_read_it_is_left_alone() {
     assert_eq!(mode(&at("plan")), 0o600, "nor does it get Read-only");
     std::fs::remove_file(at("plan")).unwrap();
     symlink(at("old"), at("plan")).unwrap();
-    another(super::allow(&at("plan"), &picked).unwrap_err());
-    super::allow(&at("old"), &picked).unwrap();
+    another(allow_picked(&at("plan"), &picked).unwrap_err());
+    allow_picked(&at("old"), &picked).unwrap();
     assert_eq!(mode(&at("old")), 0o644);
 
     folder(&at("top"), 0o700);
@@ -523,6 +533,71 @@ fn an_item_that_took_the_name_since_the_page_read_it_is_left_alone() {
     std::fs::rename(at("private"), at("top")).unwrap();
     another(super::allow_inside(&at("top"), &picked, true, &Meter::default()).unwrap_err());
     assert_eq!([mode(&at("top")), mode(&at("top/key"))], [0o700, 0o600]);
+}
+
+#[test]
+fn an_item_made_anew_on_the_number_of_the_one_the_page_read_gets_no_choice() {
+    let t = tempfile::tempdir().unwrap();
+    file(&t.path().join("plan"), 0o600);
+    folder(&t.path().join("top"), 0o700);
+    for name in ["plan", "top"] {
+        let path = t.path().join(name);
+        let was = mode(&path);
+        let mut picked = pick(&path, both(Access::Open));
+        make_anew(&path);
+        // ext4 gives the number again by itself.
+        let (_, mut it) = Arc::get_mut(&mut picked.items).unwrap().drain().next().unwrap();
+        it.read.file = crate::undo::file_id(&path).unwrap();
+        picked.items = Arc::new([(it.read.file, it)].into());
+        let refused = allow_picked(&path, &picked).unwrap_err();
+        assert_eq!(refused.to_string(), "another item has this name now", "{name}");
+        assert_eq!(mode(&path), was, "{name}");
+    }
+}
+
+#[test]
+fn a_copy_that_an_overlay_makes_of_an_item_as_it_is_written_is_still_that_item() {
+    if !reprisebus::testsession::alone_with_mounts() {
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let at = |name: &str| t.path().join(name);
+    for dir in ["low", "up", "work", "low/Docs", "low/Pics"] {
+        folder(&at(dir), 0o700);
+    }
+    file(&at("low/plan"), 0o400);
+    file(&at("low/Docs/in"), 0o600);
+    let born = |name: &str| std::fs::metadata(at("low").join(name)).unwrap().created().unwrap();
+    let lower = ["plan", "Docs", "Pics"].map(born);
+    crate::testfs::mount_overlay(&at("low"), &at("up"), &at("work"));
+    let picked = |name: &str, inside| {
+        let rights = Rights::read(&at("low").join(name)).unwrap();
+        rights.choices().unwrap().picked(both(Access::Open), inside)
+    };
+    let write = |name: &str, moves: AttrMoves, tree| {
+        let w = crate::props::write_set(vec![at("low").join(name)], moves, None, tree);
+        assert!(w.failed.is_empty(), "{name}: {:?}", w.failed);
+        w
+    };
+    let m = Meter::default();
+    // The write bit goes on before the choice, on the lower file.
+    let moves = |picked: &Picked| AttrMoves { allow: Some(picked.clone()), ..Default::default() };
+    let plan = picked("plan", false);
+    write("plan", AttrMoves { read_only: Some(false), ..moves(&plan) }, false);
+    for (name, tree) in [("Docs", true), ("Pics", false)] {
+        let choice = picked(name, true);
+        let w = write(name, AttrMoves { index: Some(false), ..moves(&choice) }, tree);
+        assert_eq!(w.inside.len(), usize::from(tree), "{name}");
+        for inside in &w.inside {
+            let failed = inside.write(&m).failed;
+            assert!(failed.is_none(), "{name}: {failed:?}");
+        }
+        super::allow_inside(&w.whole[0], &choice, true, &m).unwrap();
+    }
+    let modes = ["plan", "Docs", "Docs/in", "Pics"].map(|name| mode(&at("low").join(name)));
+    assert_eq!(modes, [0o644, 0o755, 0o644, 0o755]);
+    let copies = ["plan", "Docs", "Pics"].map(born);
+    assert!(lower.iter().zip(copies).all(|(was, now)| *was < now));
 }
 
 #[test]
@@ -747,6 +822,18 @@ fn an_undo_leaves_another_item_that_took_the_name_and_goes_through_no_link() {
     assert_eq!((mode(&at("b")), mode(&at("top/b"))), (0o604, 0o604));
 }
 
+/// Another file or folder in the place of the one at `path`, of its mode and with a later birth.
+fn make_anew(path: &Path) {
+    let born = || std::fs::metadata(path).unwrap().created().unwrap();
+    let (old, was) = (born(), mode(path));
+    while born() <= old {
+        match path.is_dir() {
+            true => std::fs::remove_dir(path).map(|()| folder(path, was)).unwrap(),
+            false => std::fs::remove_file(path).map(|()| file(path, was)).unwrap(),
+        }
+    }
+}
+
 #[test]
 fn an_undo_tells_an_item_made_anew_on_the_old_ones_number_by_its_birth() {
     for (name, births) in [("a", true), ("in", true), ("a", false)] {
@@ -755,16 +842,10 @@ fn an_undo_tells_an_item_made_anew_on_the_old_ones_number_by_its_birth() {
         folder(&at("in"), 0o755);
         file(&at("a"), 0o644);
         let path = at(name);
-        let born = || std::fs::metadata(&path).unwrap().created().unwrap();
         let before = Before::read(&path).unwrap();
         allow(&path, others(Access::None)).unwrap();
-        let (mut undo, old, closed) = (before.undo(&path).unwrap(), born(), mode(&path));
-        while born() <= old {
-            match name {
-                "a" => std::fs::remove_file(&path).map(|()| file(&path, closed)).unwrap(),
-                _ => std::fs::remove_dir(&path).map(|()| folder(&path, closed)).unwrap(),
-            }
-        }
+        let (mut undo, closed) = (before.undo(&path).unwrap(), mode(&path));
+        make_anew(&path);
         let Undoable::Allowed { items, .. } = &mut undo else { panic!("{undo:?}") };
         let it = &mut Arc::get_mut(items).unwrap()[0];
         // ext4 gives the number again by itself.
@@ -998,7 +1079,7 @@ fn the_home_folder_passes_nothing_on_and_the_folders_in_it_do() {
     }
     let mut picked = pick(&at("me"), others(Access::Open)).at_home(&at("me"));
     picked.umask = 0o077;
-    super::allow(&at("me"), &picked).unwrap();
+    allow_picked(&at("me"), &picked).unwrap();
     assert_eq!(ForNew::read(&at("me")), ForNew::Umask);
     super::allow_inside(&at("me"), &picked, true, &Meter::default()).unwrap();
     let all = ["me", "me/Music", "me/.ssh"].map(|dir| ForNew::read(&at(dir)).passed());

@@ -1006,9 +1006,9 @@ impl Explorer {
         let (at, attrs, undos) = (path.clone(), moves.attrs.clone(), self.undos.clone());
         let work = move |gate: &Gate| -> Result<bool, String> {
             // The write that follows says what another item under this name means.
-            if !gate.change(&at) || attrs.check(&at).is_err() {
+            let (true, Ok(_item)) = (gate.change(&at), attrs.check(&at)) else {
                 return Ok(false);
-            }
+            };
             // The description goes first, while the file is where the sheet found it; the rest
             // may rename it.
             let written = reprisefs::meta::write_summary(&at, &summary)
@@ -1114,9 +1114,9 @@ impl Explorer {
             }
             let mut icons = Vec::new();
             let Moves { icon, attrs, hidden, .. } = moves;
-            let wears = |d: &&PathBuf| is_real_dir(d) && attrs.check(d).is_ok();
-            for dir in paths.iter().filter(wears) {
+            for dir in paths.iter().filter(|d| is_real_dir(d)) {
                 let Some(icon) = &icon else { break };
+                let Ok(_item) = attrs.check(dir) else { continue };
                 if let Err(e) = reprisefs::meta::set_folder_icon(dir, icon.as_deref()) {
                     log::warn!("properties: could not set the icon of {}: {e}", dir.display());
                     let name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy();
@@ -1255,9 +1255,10 @@ impl Explorer {
             if !gate.change(&from) {
                 return (None, Vec::new());
             }
-            if let Err(e) = attrs.check(&from) {
-                return (Some(Ok((None, from, Err(e), false, None))), Vec::new());
-            }
+            let item = match attrs.check(&from) {
+                Ok(item) => item,
+                Err(e) => return (Some(Ok((None, from, Err(e), false, None))), Vec::new()),
+            };
             let look = reprisefs::meta::FolderLook {
                 icon: icon.as_ref().map(|i| i.as_deref()),
                 picture: picture.as_ref().map(|p| p.as_deref()),
@@ -1273,6 +1274,7 @@ impl Explorer {
                 let text = reprisefs::names::failed_text(&old, &e);
                 return (Some(Err((tr!("rename-title"), text))), Vec::new());
             }
+            drop(item);
             let renamed = to.clone().map(|to| {
                 let id = reprisefs::undo::item_id(&to);
                 let from = from.clone();

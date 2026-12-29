@@ -2799,6 +2799,42 @@ fn a_file_that_took_the_name_while_the_sheet_was_up_gets_no_choice() {
 }
 
 #[test]
+fn a_choice_reaches_the_item_whose_icon_or_title_the_same_ok_wrote_on_an_overlay() {
+    if !reprisebus::testsession::alone_with_mounts() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let [low, up, work] = ["low", "up", "work"].map(|n| dir.folder(n));
+    ["one", "two", "three"].iter().for_each(|n| with_mode(&low.folder(n), 0o700));
+    with_mode(&low.file("plan.txt", "1"), 0o700);
+    let [l, u, w] = [&low, &up, &work].map(|p| p.display());
+    let options = format!("lowerdir={l},upperdir={u},workdir={w}");
+    let mut mount = std::process::Command::new("mount");
+    let done = mount.args(["-t", "overlay", "overlay", "-o", &options]).arg(&low).status();
+    assert!(done.expect("mount runs").success());
+    for names in [&["one"][..], &["two", "three"], &["plan.txt"]] {
+        let paths: Vec<_> = names.iter().map(|n| low.join(n)).collect();
+        let (mut ctx, mut ex) = folder_window(&low);
+        ex.open_paths_properties(&paths, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        if paths[0].is_dir() {
+            ex.icon_chosen(Some("folder-music".into()), &mut ctx);
+        } else {
+            let page = &mut ex.props.as_mut().expect("the sheet").sheet.pages[1];
+            page.focus_id(SUMMARY_IDS[0]);
+            type_into(page, "Plan");
+        }
+        let p = ex.props.as_mut().expect("the sheet");
+        p.general_mut().set_combo(ALLOW_OTHERS, CAN_OPEN);
+        p.follow_rights();
+        ex.props_outcome(propsheet::Event::Ok, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert!(ex.dialog().is_none(), "{names:?}");
+        assert!(paths.iter().all(|p| mode_of(p) == 0o705), "{names:?}");
+    }
+}
+
+#[test]
 fn what_a_change_of_everything_inside_left_is_told_over_the_sheet_that_asked() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let full = dir.folder("Reports");

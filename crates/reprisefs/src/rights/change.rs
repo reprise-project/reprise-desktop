@@ -13,7 +13,7 @@ use crate::search::SNAP_DATA;
 use crate::undo::{FileId, ItemId, Undoable};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::File;
 use std::io;
@@ -123,21 +123,69 @@ pub struct Picked {
     pub change: Change,
     /// They are for everything inside a folder too: [`crate::removal::Removal::Allow`] writes them.
     pub inside: bool,
-    items: Arc<HashSet<FileId>>,
+    items: Arc<HashMap<FileId, Known>>,
     /// Read when the first of them is written, for all of them.
     stays: Arc<OnceLock<Stays>>,
     umask: u32,
 }
 
+/// An item as the page read it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Known {
+    read: ItemId,
+    /// What a write of the OK made of it on an overlay: the copy, which has a birth of its own.
+    copied: OnceLock<ItemId>,
+}
+
+impl Known {
+    fn of(read: ItemId) -> (FileId, Known) {
+        (read.file, Known { read, copied: OnceLock::new() })
+    }
+
+    fn is(&self, now: &ItemId) -> bool {
+        [Some(&self.read), self.copied.get()].into_iter().flatten().any(|id| !id.born_apart(now))
+    }
+}
+
+/// An item that the choices were picked for, held for as long as an OK writes to it: its drop
+/// notes the copy that a write made of it ([`Known::copied`]).
+pub struct Checked<'a> {
+    picked: &'a Picked,
+    held: Held,
+}
+
+impl Checked<'_> {
+    /// Writes the choices to the item alone.
+    pub fn allow(&mut self) -> io::Result<()> {
+        self.held.look_again()?;
+        match self.held.wanted(self.picked)? {
+            (_, Some(kept)) => Err(io::Error::other(kept.why())),
+            (wanted, None) => self.held.write(wanted),
+        }
+    }
+}
+
+impl Drop for Checked<'_> {
+    fn drop(&mut self) {
+        if self.held.look_again().is_ok()
+            && let Some(known) = self.picked.items.get(&self.held.id())
+            && !known.is(&self.held.item)
+        {
+            let _ = known.copied.set(self.held.item);
+        }
+    }
+}
+
 impl Picked {
     /// An error where the item at `path` is not one they were picked for.
-    pub fn check(&self, path: &Path) -> io::Result<()> {
-        self.hold(path).map(drop)
+    pub fn check(&self, path: &Path) -> io::Result<Checked<'_>> {
+        Ok(Checked { picked: self, held: self.hold(path)? })
     }
 
     fn hold(&self, path: &Path) -> io::Result<Held> {
+        let known = |held: &Held| self.items.get(&held.id()).is_some_and(|it| it.is(&held.item));
         match Held::top(path) {
-            Ok(held) if self.items.contains(&held.id()) => Ok(held),
+            Ok(held) if known(&held) => Ok(held),
             Err(e) if e.raw_os_error() != Some(libc::ELOOP) => Err(e),
             _ => Err(io::Error::other(tr!("rights-another"))),
         }
@@ -303,7 +351,7 @@ enum Out {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choices {
     items: Vec<Item>,
-    ids: Arc<HashSet<FileId>>,
+    ids: Arc<HashMap<FileId, Known>>,
     /// The group, where the items share it.
     group: Option<u32>,
     /// An ACL has rules for single people or groups, whose rights the mode's group bits limit.
@@ -342,7 +390,7 @@ impl Choices {
                     false => ForNew::Umask,
                 },
             }],
-            ids: Arc::new([(meta.dev(), meta.ino())].into()),
+            ids: Arc::new([Known::of(ItemId::with_birth(meta))].into()),
             group: Some(meta.gid()),
             own_list: acl.is_some(),
             fixed,
@@ -354,7 +402,7 @@ impl Choices {
 
     pub(super) fn with(mut self, one: &Choices) -> Choices {
         self.items.extend(&one.items);
-        Arc::make_mut(&mut self.ids).extend(one.ids.iter());
+        Arc::make_mut(&mut self.ids).extend(one.ids.iter().map(|(id, it)| (*id, it.clone())));
         self.group = self.group.filter(|_| self.group == one.group);
         self.own_list |= one.own_list;
         self.fixed = self.fixed.or(one.fixed);
@@ -683,6 +731,11 @@ impl Held {
         Ok((at::stat_fd(file.as_fd())?, ItemId::with_birth(&file.metadata()?)))
     }
 
+    fn look_again(&mut self) -> io::Result<()> {
+        (self.st, self.item) = Held::look(&self.file)?;
+        Ok(())
+    }
+
     fn open(dir: BorrowedFd, name: &CStr) -> io::Result<Held> {
         Held::new(at::open_at(dir, name, libc::O_PATH | libc::O_NOFOLLOW)?)
     }
@@ -718,7 +771,7 @@ impl Held {
         let took = self.pass(now.zip(passed).map(|(now, then)| now.meet(then)));
         let wrote = crate::readonly::change_mode(&self.file, &self.at, mode, to.unnoted);
         // On an overlay the write may have made the copy that a file's birth is read from.
-        (self.st, self.item) = Held::look(&self.file)?;
+        self.look_again()?;
         wrote?;
         if self.mode() != mode {
             return Err(io::Error::other(tr!("rights-drive")));
@@ -774,15 +827,6 @@ impl Held {
             unnoted: change.takes_back(),
         };
         Ok((wanted, own_list.then_some(Kept::OwnList)))
-    }
-}
-
-/// Writes `picked` to the item at `path` alone, no link followed at its name.
-pub fn allow(path: &Path, picked: &Picked) -> io::Result<()> {
-    let mut held = picked.hold(path)?;
-    match held.wanted(picked)? {
-        (_, Some(kept)) => Err(io::Error::other(kept.why())),
-        (wanted, None) => held.write(wanted),
     }
 }
 
