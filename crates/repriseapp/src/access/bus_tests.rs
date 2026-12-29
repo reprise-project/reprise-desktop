@@ -98,16 +98,21 @@ impl Reader {
     }
 }
 
-/// The member of a window event, or "focused" for the node that took the focus.
+/// The member of a window event or an announcement, "focused" for the node that took the focus, or
+/// a property that changed.
 fn event(m: &zbus::Message) -> Option<String> {
     let header = m.header();
     let member = header.member()?.to_string();
     if header.interface()? == "org.a11y.atspi.Event.Window" {
         return (member != "Create").then_some(member);
     }
+    if member == "Announcement" {
+        return Some(member);
+    }
     type Body = (String, i32, i32, OwnedVariant, HashMap<String, OwnedVariant>);
     let (state, on, ..) = m.body().deserialize::<Body>().ok()?;
-    (member == "StateChanged" && state == "focused" && on == 1).then_some(state)
+    let focused = member == "StateChanged" && state == "focused" && on == 1;
+    (focused || member == "PropertyChange").then_some(state)
 }
 
 fn next(rx: &Channel<Msg>) -> Msg {
@@ -119,10 +124,13 @@ fn next(rx: &Channel<Msg>) -> Msg {
     msg.unwrap()
 }
 
-fn notepad() -> Tree {
-    let mut tree = Tree::window("Untitled - Notepad", (200, 100));
-    let edit = node(Role::MultilineTextInput, Rect::new(0, 20, 200, 80));
-    let edit = tree.push(ROOT, "edit", edit);
+fn sheet(owner: &str) -> Tree {
+    let mut tree = Tree::window("notes.txt Properties", (200, 100));
+    let mut page = node(Role::Group, Rect::new(0, 0, 200, 100));
+    page.set_description(owner);
+    let page = tree.push(ROOT, "page", page);
+    let edit = node(Role::TextInput, Rect::new(0, 20, 200, 20));
+    let edit = tree.push(page, "edit", edit);
     tree.set_focus(edit);
     tree
 }
@@ -149,14 +157,14 @@ fn a_window_with_the_keyboard_is_activated_once_each_time_a_reader_takes_its_tre
     let mut win = SlotAccess::new(MAIN, None);
     win.window_focus(true);
     win.connect(MAIN, &tx);
-    win.publish(true, false, notepad);
+    win.publish(true, false, || sheet("Owner: 1000"));
     let mut heard = Vec::new();
     for _ in 0..2 {
         reader.turn(true);
         assert_eq!(next(&rx), Msg::Activate(MAIN));
         win.held(true);
-        win.publish(true, false, notepad);
-        win.publish(true, false, notepad);
+        win.publish(true, false, || sheet("Owner: 1000"));
+        win.publish(true, false, || sheet("Owner: 1000"));
         // The adapter drops the events still queued when the bus goes off.
         reader.hear("focused", &mut heard);
         reader.turn(false);
@@ -165,12 +173,16 @@ fn a_window_with_the_keyboard_is_activated_once_each_time_a_reader_takes_its_tre
     }
     reader.turn(true);
     assert_eq!(next(&rx), Msg::Activate(MAIN));
-    // A draw publishes before the loop comes to the adapter's message.
-    win.publish(true, false, notepad);
+    win = SlotAccess::new(MAIN, Some(&tx));
+    assert_eq!(next(&rx), Msg::Activate(MAIN));
+    // The first draw publishes before the loop comes to the adapter's message, and the owner's name
+    // is there before the keyboard.
+    win.publish(false, false, || sheet("Owner: 1000"));
     win.held(true);
-    win.publish(true, false, notepad);
+    win.publish(false, false, || sheet("Owner: Eve"));
+    win.publish(true, false, || sheet("Owner: Eve"));
     win.window_focus(false);
     let one = ["Activate", "focused"];
     reader.hear("Deactivate", &mut heard);
-    assert_eq!(heard, [&one[..], &one, &one, &["Deactivate"]].concat());
+    assert_eq!(heard, [&one[..], &one, &["Announcement"], &one, &["Deactivate"]].concat());
 }
