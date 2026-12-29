@@ -1779,7 +1779,7 @@ fn a_maximized_window_goes_back_maximized_to_its_screen_plugged_in_again() {
 
 #[test]
 fn a_pair_snapped_on_a_screen_that_goes_and_comes_back_is_snapped_together_again() {
-    let (mut h, mut c, a, b) = two_at(((0, 0), 1.0), ((1920, 0), 1.0));
+    let (mut h, mut c, a, b) = two_at(((0, 0), 1.25), ((1536, 0), 1.0));
     let v2 = h.state.usable_area(Some(&b));
     let pair = [(40, 105), (90, 106)].map(|(at, arrow)| {
         let t = open(&mut h, &mut c, 540, 500, (v2.x + at, v2.y + at));
@@ -1789,23 +1789,34 @@ fn a_pair_snapped_on_a_screen_that_goes_and_comes_back_is_snapped_together_again
             h.key(key, down);
         }
         h.roundtrip(&mut c);
-        t.id
+        t
     });
-    let seen = |h: &Harness| {
-        pair.map(|w| (h.state.win(w).unwrap().frame_rect(), h.state.win(w).unwrap().snapped))
-    };
+    let seen = |h: &Harness| pair.map(|t| (frame(h, t), h.state.win(t.id).unwrap().snapped));
     let was = seen(&h);
-    assert!(h.state.wm.snap.shares_group(pair[0], pair[1]));
-    for moved in [false, true] {
+    assert!(h.state.wm.snap.shares_group(pair[0].id, pair[1].id));
+    for (moved, covered) in [(false, false), (false, true), (true, false)] {
         h.pointer_to(100.0, 100.0);
+        // A covered program acks each size, commits, and draws only once it is seen.
+        for t in pair {
+            c.side.shells[t.shell].paused = covered;
+        }
         project(&mut h, &mut c, Projection::Only(0));
-        assert_eq!(h.state.wm.snap.group_of(pair[0]), None, "free on V-1");
+        assert_eq!(h.state.wm.snap.group_of(pair[0].id), None, "free on V-1");
+        for t in pair.iter().filter(|_| covered) {
+            c.side.shells[t.shell].surface.commit();
+        }
+        h.roundtrip(&mut c);
         if moved {
             let on = h.state.usable_area(Some(&a));
-            h.state.move_to(pair[0], on.x + 7, on.y + 7);
+            h.state.move_to(pair[0].id, on.x + 7, on.y + 7);
         }
         project(&mut h, &mut c, Projection::Extend);
-        assert_eq!(h.state.wm.snap.shares_group(pair[0], pair[1]), !moved);
+        for t in pair {
+            c.side.shells[t.shell].paused = false;
+            let (w, hh) = c.side.shells[t.shell].asked();
+            h.resize_self(&mut c, t, w, hh);
+        }
+        assert_eq!(h.state.wm.snap.shares_group(pair[0].id, pair[1].id), !moved);
         assert_eq!(seen(&h) == was, !moved);
         assert_settled(&mut h, &mut c);
     }

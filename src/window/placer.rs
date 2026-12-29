@@ -500,9 +500,11 @@ impl State {
         // A client that answered this ask with another size keeps that one.
         let refused = |client| win.last_ask == Some((client, on.area)) && !win.size_pending();
         let most = super::area_client(&self.config.theme.metrics, on.area, win.chrome());
+        // It may have acked an ask that it draws only once it is seen: it hears the size it has.
+        let asked_other = cut && win.last_ask.is_some_and(|(c, _)| c != pending);
         let sized = |room: Rect| {
             let size = way::fitted(want, room, cut);
-            if size == now_size {
+            if size == now_size && !asked_other {
                 return (size, None);
             }
             let client = (size.0 - chrome.0, size.1 - chrome.1);
@@ -511,7 +513,7 @@ impl State {
                 return (now_size, None);
             }
             let size = (client.0 + chrome.0, client.1 + chrome.1);
-            (size, (client != pending).then_some(client))
+            (size, (client != pending || asked_other).then_some(client))
         };
         let mut room = way::room(on.area, over);
         let (mut size, mut ask) = sized(room);
