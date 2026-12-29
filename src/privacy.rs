@@ -566,16 +566,16 @@ fn share_label(apps: &[String], screen: bool, window: bool) -> String {
         one = who.one,
         rest = who.rest,
         last = who.last,
-        what = what_label(screen, window)
+        shared = shared(screen, window)
     )
 }
 
-/// What is shared, for a sentence: your screen, a window, or both.
-pub(crate) fn what_label(screen: bool, window: bool) -> String {
+/// The `$shared` of a message.
+pub(crate) fn shared(screen: bool, window: bool) -> &'static str {
     match (screen, window) {
-        (true, true) => tr!("privacy-what-screen-and-window"),
-        (false, true) => tr!("privacy-what-window"),
-        _ => tr!("privacy-what-screen"),
+        (true, true) => "both",
+        (false, true) => "window",
+        _ => "screen",
     }
 }
 

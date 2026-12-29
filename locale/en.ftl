@@ -4,23 +4,30 @@
 pow-updates-not-set = The updates could not be set to install. { $why }
 # The quoted title is a boot entry's.
 pow-boot-entry-gone = "{ $title }" is no longer a boot entry.
-# The action is a phrase such as "restart the computer".
-pow-could-not = Reprise could not { $action }.
+pow-could-not =
+    Reprise could not { $action ->
+        [restart] restart the computer
+        [stand-by] put the computer on stand by
+        [hibernate] hibernate the computer
+       *[turn-off] turn off the computer
+    }.
 pow-updates-set = Updates will install the next time the computer starts, and Reprise could not change that.
 pow-act-title-turn-off = Turn Off Computer
 pow-act-title-restart = Restart Computer
 pow-act-title-stand-by = Stand By
 pow-act-title-hibernate = Hibernate
-pow-act-on-turn-off = turn off the computer
-pow-act-on-restart = restart the computer
-pow-act-on-stand-by = put the computer on stand by
-pow-act-on-hibernate = hibernate the computer
 # $title names the action, as in Turn Off Computer; $reason is a sentence.
 pow-lock-refused = { $title }: { $reason }
 # The heading of the menu that the lock screen's Restart and Turn Off open before they lose work.
 pow-lock-unsaved = Programs with unsaved work are open
 pow-lock-failed = An error stopped it.
-pow-not-allowed = You are not allowed to { $action }.
+pow-not-allowed =
+    You are not allowed to { $action ->
+        [restart] restart the computer
+        [stand-by] put the computer on stand by
+        [hibernate] hibernate the computer
+       *[turn-off] turn off the computer
+    }.
 pow-unsupported = This computer does not support it.
 pow-held-unnamed = A program is preventing it.
 pow-held = These programs are preventing it:
@@ -346,13 +353,15 @@ bar-bell-unseen =
         [one] 1 new notification
        *[other] { $count } new notifications
     }
-# time is the end of a timed Do Not Disturb.
-bar-bell-until = { " " }until { $time }
-bar-bell-fullscreen = { " " }while a window is full screen
-bar-bell-sharing = { " " }while the screen is shared
-bar-bell-scheduled = { " " }during quiet hours
-# why is one of the bar-bell- reasons above, with its leading space.
-bar-bell-dnd = Do not disturb is on{ $why }
+# $time is the end of a timed Do Not Disturb.
+bar-bell-dnd =
+    Do not disturb is on{ $why ->
+        [until] { " " }until { $time }
+        [fullscreen] { " " }while a window is full screen
+        [sharing] { " " }while the screen is shared
+        [scheduled] { " " }during quiet hours
+       *[manual] {""}
+    }
 # The seconds left, drawn in the tray cell.
 bar-shot-countdown-cell = { $seconds }
 bar-shot-countdown =
@@ -738,18 +747,32 @@ privacy-using-microphone =
 privacy-shared-screen-and-window = Your screen and a window are being shared
 privacy-shared-window = A window is being shared
 privacy-shared-screen = Your screen is being shared
-privacy-what-screen-and-window = your screen and a window
-privacy-what-window = a window
-privacy-what-screen = your screen
-# { $what } is what is shared: your screen, a window, or both.
 privacy-sharing =
     { $count ->
-        [1] { $one } is sharing { $what }
-       *[other] { $rest } and { $last } are sharing { $what }
+        [1] { $one } is sharing { $shared ->
+            [both] your screen and a window
+            [window] a window
+           *[screen] your screen
+        }
+       *[other] { $rest } and { $last } are sharing { $shared ->
+            [both] your screen and a window
+            [window] a window
+           *[screen] your screen
+        }
     }
-# The sharing indicator's menu. { $what } is what is shared, as above; { $app } the app.
-sharing-menu-stop = &Stop sharing { $what } with { $app }
-sharing-menu-stop-unnamed = &Stop sharing { $what } with an application
+# The sharing indicator's menu; { $app } is the app.
+sharing-menu-stop =
+    &Stop sharing { $shared ->
+        [both] your screen and a window
+        [window] a window
+       *[screen] your screen
+    } with { $app }
+sharing-menu-stop-unnamed =
+    &Stop sharing { $shared ->
+        [both] your screen and a window
+        [window] a window
+       *[screen] your screen
+    } with an application
 sharing-menu-stop-control = &Stop { $app } controlling this computer
 sharing-menu-stop-control-unnamed = &Stop an application controlling this computer
 sharing-menu-disconnect = &Disconnect Remote Desktop
@@ -796,13 +819,19 @@ misc-delay-tip-slow = SlowKeys: keys must be held down for { NUMBER($s, minimumF
 misc-delay-tip-bounce = BounceKeys: a key pressed again within { NUMBER($s, minimumFractionDigits: 1) } seconds is ignored
 # $keys is the SlowKeys shortcut as misc-aid-slow-shortcut words it
 misc-delay-tip-slow-off = { $keys } turns SlowKeys off.
-misc-mousekeys-button-left = left
-misc-mousekeys-button-middle = middle
-misc-mousekeys-button-right = right
 misc-mousekeys-tip =
     MouseKeys
-    The keys click the { $button } button
-misc-mousekeys-tip-held = The { $button } button is held down
+    The keys click the { $button ->
+        [middle] middle
+        [right] right
+       *[left] left
+    } button
+misc-mousekeys-tip-held =
+    The { $button ->
+        [middle] middle
+        [right] right
+       *[left] left
+    } button is held down
 misc-mousekeys-tip-paused = Paused while Num Lock is off
 
 ## Keyboard shortcuts taken
@@ -831,25 +860,27 @@ misc-config-started-defaults = Reprise started with the defaults.
 misc-config-late-at-start = The folder of config.toml did not answer, so Reprise started with the defaults. Your settings apply once it answers.
 # $layout is what config.toml calls it: hungarian, us (nosuch)
 misc-config-layout-refused = There is no keyboard layout { $layout }, so Reprise ignored the layouts in config.toml.
-misc-config-error-at = { " " }line { $line }, column { $column }
-# $at is misc-config-error-at or empty, $then says what Reprise runs with
+# $line is "none" when the place is not known, $then says what Reprise runs with
 misc-config-broken =
-    { $name }{ $at }: { $message }.
+    { $name }{ $line ->
+        [none] {""}
+       *[other] { " " }line { $line }, column { $column }
+    }: { $message }.
     { $then } Click here to open the file.
 # $reason is the I/O error kind
 misc-config-unreadable =
     Reprise could not read { $file }: { $reason }.
     { $then }
-misc-config-dropped-kept = kept their previous values
-misc-config-dropped-reset = used the defaults there
-misc-config-dropped-mixed = kept the previous values of { $kept }; { $reset } used the defaults
 # $interface is classic or blue, $scheme the name config.toml gives, $used the scheme worn instead
 misc-config-scheme-missing = config.toml picks the color scheme { $scheme }, which Reprise { $interface ->
         [blue] Blue
        *[classic] Classic
     } does not have. Reprise uses { $used } instead.
-misc-config-dropped = Reprise ignored { $keys } in config.toml and { $what }.
-# The line under misc-config-dropped when it names one key; $why is the config reader's own text
+misc-config-dropped-kept = Reprise ignored { $keys } in config.toml and kept their previous values.
+misc-config-dropped-reset = Reprise ignored { $keys } in config.toml and used the defaults there.
+# $keys has the keys of $kept and $reset
+misc-config-dropped-mixed = Reprise ignored { $keys } in config.toml and kept the previous values of { $kept }; { $reset } used the defaults.
+# The line under a misc-config-dropped message that names one key; $why is the config reader's own text
 misc-config-mistake = The mistake: { $why }
 misc-config-open = Click here to open the file.
 misc-quicklaunch-browser = Launch Web Browser

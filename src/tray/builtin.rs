@@ -175,17 +175,17 @@ fn bell_tip(unseen: usize, quiet: Suppress, until: Option<&str>) -> String {
         n => tr!("bar-bell-unseen", count = n),
     };
     let why = if quiet.manual {
-        until.map(|t| tr!("bar-bell-until", time = t)).unwrap_or_default()
+        if until.is_some() { "until" } else { "manual" }
     } else if quiet.fullscreen {
-        tr!("bar-bell-fullscreen")
+        "fullscreen"
     } else if quiet.sharing {
-        tr!("bar-bell-sharing")
+        "sharing"
     } else if quiet.scheduled {
-        tr!("bar-bell-scheduled")
+        "scheduled"
     } else {
         return count;
     };
-    format!("{count}\n{}", tr!("bar-bell-dnd", why = why))
+    format!("{count}\n{}", tr!("bar-bell-dnd", why = why, time = until.unwrap_or_default()))
 }
 
 /// Whether a right [`click`] opens one.

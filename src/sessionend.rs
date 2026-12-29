@@ -1703,13 +1703,13 @@ impl Act {
         }
     }
 
-    /// As in "restart the computer".
-    fn on(self) -> String {
+    /// The `$action` of a message.
+    fn name(self) -> &'static str {
         match self {
-            Act::TurnOff => tr!("pow-act-on-turn-off"),
-            Act::Restart => tr!("pow-act-on-restart"),
-            Act::StandBy => tr!("pow-act-on-stand-by"),
-            Act::Hibernate => tr!("pow-act-on-hibernate"),
+            Act::TurnOff => "turn-off",
+            Act::Restart => "restart",
+            Act::StandBy => "stand-by",
+            Act::Hibernate => "hibernate",
         }
     }
 }
@@ -1816,12 +1816,12 @@ fn unnamed(why: &Refused) -> Refused {
 }
 
 fn refusal_text(act: Act, why: &Refused) -> String {
-    format!("{}\n\n{}", tr!("pow-could-not", action = act.on()), reason(act, why))
+    format!("{}\n\n{}", tr!("pow-could-not", action = act.name()), reason(act, why))
 }
 
 fn reason(act: Act, why: &Refused) -> String {
     match why {
-        Refused::NotAllowed => tr!("pow-not-allowed", action = act.on()),
+        Refused::NotAllowed => tr!("pow-not-allowed", action = act.name()),
         Refused::Unsupported => tr!("pow-unsupported"),
         Refused::Held(holders) if holders.is_empty() => tr!("pow-held-unnamed"),
         Refused::Held(holders) => {

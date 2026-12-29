@@ -41,12 +41,12 @@ fn menu(
                     _ => tr!("sharing-menu-stop-control", app = escape_mnemonic(n)),
                 },
                 Some(n) => {
-                    let what = escape_mnemonic(&crate::privacy::what_label(s.screen, s.window));
+                    let shared = crate::privacy::shared(s.screen, s.window);
                     match &s.sharer {
                         Sharer::App(id) if id.is_empty() && unnamed.is_none() => {
-                            tr!("sharing-menu-stop-unnamed", what = what)
+                            tr!("sharing-menu-stop-unnamed", shared = shared)
                         }
-                        _ => tr!("sharing-menu-stop", what = what, app = escape_mnemonic(n)),
+                        _ => tr!("sharing-menu-stop", shared = shared, app = escape_mnemonic(n)),
                     }
                 }
                 None => tr!("sharing-menu-disconnect"),

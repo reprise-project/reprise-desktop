@@ -4,23 +4,30 @@
 pow-updates-not-set = A frissítések telepítését nem sikerült előkészíteni. { $why }
 # The quoted title is a boot entry's.
 pow-boot-entry-gone = „{ $title }” már nem szerepel az indítási bejegyzések között.
-# The action is a phrase such as "restart the computer".
-pow-could-not = A Reprise nem tudta { $action }.
+pow-could-not =
+    A Reprise nem tudta { $action ->
+        [restart] újraindítani a számítógépet
+        [stand-by] készenlétbe helyezni a számítógépet
+        [hibernate] hibernálni a számítógépet
+       *[turn-off] kikapcsolni a számítógépet
+    }.
 pow-updates-set = A frissítések a számítógép következő indításakor települnek, és ezen a Reprise nem tudott változtatni.
 pow-act-title-turn-off = Számítógép kikapcsolása
 pow-act-title-restart = Számítógép újraindítása
 pow-act-title-stand-by = Készenlét
 pow-act-title-hibernate = Hibernálás
-pow-act-on-turn-off = kikapcsolni a számítógépet
-pow-act-on-restart = újraindítani a számítógépet
-pow-act-on-stand-by = készenlétbe helyezni a számítógépet
-pow-act-on-hibernate = hibernálni a számítógépet
 # $title names the action, as in Turn Off Computer; $reason is a sentence.
 pow-lock-refused = { $title }: { $reason }
 # The heading of the menu that the lock screen's Restart and Turn Off open before they lose work.
 pow-lock-unsaved = Nem mentett munka van a nyitott programokban
 pow-lock-failed = Egy hiba megakadályozta.
-pow-not-allowed = Ennek a fióknak nincs joga { $action }.
+pow-not-allowed =
+    Ennek a fióknak nincs joga { $action ->
+        [restart] újraindítani a számítógépet
+        [stand-by] készenlétbe helyezni a számítógépet
+        [hibernate] hibernálni a számítógépet
+       *[turn-off] kikapcsolni a számítógépet
+    }.
 pow-unsupported = Ez a számítógép nem képes rá.
 pow-held-unnamed = Egy program megakadályozza.
 pow-held = Ezek a programok akadályozzák meg:
@@ -342,13 +349,15 @@ bar-tip-network-speed = Hálózati sebesség
 
 ## Notification bell tip
 bar-bell-unseen = { $count } új értesítés
-# time is the end of a timed Do Not Disturb.
-bar-bell-until = , eddig: { $time }
-bar-bell-fullscreen = , amíg egy ablak teljes képernyős
-bar-bell-sharing = , amíg a képernyő meg van osztva
-bar-bell-scheduled = , a csendes órák idejére
-# why is one of the bar-bell- reasons above, with its leading space.
-bar-bell-dnd = Ne zavarjanak: bekapcsolva{ $why }
+# $time is the end of a timed Do Not Disturb.
+bar-bell-dnd =
+    Ne zavarjanak: bekapcsolva{ $why ->
+        [until] , eddig: { $time }
+        [fullscreen] , amíg egy ablak teljes képernyős
+        [sharing] , amíg a képernyő meg van osztva
+        [scheduled] , a csendes órák idejére
+       *[manual] {""}
+    }
 # The seconds left, drawn in the tray cell.
 bar-shot-countdown-cell = { $seconds }
 bar-shot-countdown = Képernyőkép { $seconds } másodperc múlva. Kattintással leállítható.
@@ -726,18 +735,32 @@ privacy-using-microphone =
 privacy-shared-screen-and-window = A képernyő és egy ablak meg van osztva
 privacy-shared-window = Egy ablak meg van osztva
 privacy-shared-screen = A képernyő meg van osztva
-privacy-what-screen-and-window = a képernyőt és egy ablakot
-privacy-what-window = egy ablakot
-privacy-what-screen = a képernyőt
-# { $what } is what is shared: your screen, a window, or both.
 privacy-sharing =
     { $count ->
-        [1] { $one } megosztja { $what }
-       *[other] { $rest } és { $last } megosztja { $what }
+        [1] { $one } { $shared ->
+            [both] megosztja a képernyőt és egy ablakot
+            [window] megoszt egy ablakot
+           *[screen] megosztja a képernyőt
+        }
+       *[other] { $rest } és { $last } { $shared ->
+            [both] megosztja a képernyőt és egy ablakot
+            [window] megoszt egy ablakot
+           *[screen] megosztja a képernyőt
+        }
     }
-# The sharing indicator's menu. { $what } is what is shared, as above; { $app } the app.
-sharing-menu-stop = &Leállítás: { $app } megosztja { $what }
-sharing-menu-stop-unnamed = &Leállítás: egy program megosztja { $what }
+# The sharing indicator's menu; { $app } is the app.
+sharing-menu-stop =
+    &Leállítás: { $app } { $shared ->
+        [both] megosztja a képernyőt és egy ablakot
+        [window] megoszt egy ablakot
+       *[screen] megosztja a képernyőt
+    }
+sharing-menu-stop-unnamed =
+    &Leállítás: egy program { $shared ->
+        [both] megosztja a képernyőt és egy ablakot
+        [window] megoszt egy ablakot
+       *[screen] megosztja a képernyőt
+    }
 sharing-menu-stop-control = &Leállítás: { $app } vezérli ezt a számítógépet
 sharing-menu-stop-control-unnamed = &Leállítás: egy program vezérli ezt a számítógépet
 sharing-menu-disconnect = &Távoli asztal lecsatlakoztatása
@@ -784,13 +807,19 @@ misc-delay-tip-slow = Lassú billentyűk: egy billentyűt { NUMBER($s, minimumFr
 misc-delay-tip-bounce = Billentyűpergés-szűrés: ugyanannak a billentyűnek { NUMBER($s, minimumFractionDigits: 1) } másodpercen belüli újabb megnyomása nem számít
 # $keys is the SlowKeys shortcut as misc-aid-slow-shortcut words it
 misc-delay-tip-slow-off = A Lassú billentyűk kikapcsolása: { $keys }.
-misc-mousekeys-button-left = bal
-misc-mousekeys-button-middle = középső
-misc-mousekeys-button-right = jobb
 misc-mousekeys-tip =
     Egérvezérlés billentyűkkel
-    A billentyűk a { $button } egérgombbal kattintanak
-misc-mousekeys-tip-held = A { $button } egérgomb nyomva van tartva
+    A billentyűk a { $button ->
+        [middle] középső
+        [right] jobb
+       *[left] bal
+    } egérgombbal kattintanak
+misc-mousekeys-tip-held =
+    A { $button ->
+        [middle] középső
+        [right] jobb
+       *[left] bal
+    } egérgomb nyomva van tartva
 misc-mousekeys-tip-paused = Szünetel, amíg a Num Lock ki van kapcsolva
 
 ## Keyboard shortcuts taken
@@ -819,25 +848,27 @@ misc-config-started-defaults = A Reprise az alapértékekkel indult el.
 misc-config-late-at-start = A config.toml mappája nem válaszolt, ezért a Reprise az alapértékekkel indult el. A saját beállítások akkor lépnek életbe, amikor a mappa válaszol.
 # $layout is what config.toml calls it: hungarian, us (nosuch)
 misc-config-layout-refused = Nincs ilyen billentyűzetkiosztás: { $layout }. Ezért a Reprise figyelmen kívül hagyta a config.toml kiosztásait.
-misc-config-error-at = , { $line }. sor, { $column }. oszlop
-# $at is misc-config-error-at or empty, $then says what Reprise runs with
+# $line is "none" when the place is not known, $then says what Reprise runs with
 misc-config-broken =
-    { $name }{ $at }: { $message }.
+    { $name }{ $line ->
+        [none] {""}
+       *[other] , { $line }. sor, { $column }. oszlop
+    }: { $message }.
     { $then } A fájl megnyitásához kattintson ide.
 # $reason is the I/O error kind
 misc-config-unreadable =
     Nem sikerült beolvasni: { $file } ({ $reason }).
     { $then }
-misc-config-dropped-kept = Az előző érték maradt érvényben.
-misc-config-dropped-reset = Az alapérték lépett életbe.
-misc-config-dropped-mixed = Az előző érték maradt érvényben itt: { $kept }. Az alapérték lépett életbe itt: { $reset }.
 # $interface is classic or blue, $scheme the name config.toml gives, $used the scheme worn instead
 misc-config-scheme-missing = A config.toml olyan színsémát ad meg, amely a Reprise { $interface ->
         [blue] Blue
        *[classic] Classic
     } felületén nincs meg: { $scheme }. Helyette ez érvényes: { $used }
-misc-config-dropped = A Reprise ezt figyelmen kívül hagyta a config.toml fájlban: { $keys }. { $what }
-# The line under misc-config-dropped when it names one key; $why is the config reader's own text
+misc-config-dropped-kept = A Reprise ezt figyelmen kívül hagyta a config.toml fájlban: { $keys }. Az előző érték maradt érvényben.
+misc-config-dropped-reset = A Reprise ezt figyelmen kívül hagyta a config.toml fájlban: { $keys }. Az alapérték lépett életbe.
+# $keys has the keys of $kept and $reset
+misc-config-dropped-mixed = A Reprise ezt figyelmen kívül hagyta a config.toml fájlban: { $keys }. Az előző érték maradt érvényben itt: { $kept }. Az alapérték lépett életbe itt: { $reset }.
+# The line under a misc-config-dropped message that names one key; $why is the config reader's own text
 misc-config-mistake = A hiba: { $why }
 misc-config-open = A fájl megnyitásához kattintson ide.
 misc-quicklaunch-browser = Webböngésző indítása

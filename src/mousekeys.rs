@@ -392,9 +392,9 @@ pub fn num_lock(state: &State) -> bool {
 /// The cell's tip; `num_lock` is the keyboard's.
 pub fn tip(mk: &MouseKeysHost, num_lock: bool) -> String {
     let name = |b: u32| match b {
-        BTN_MIDDLE => tr!("misc-mousekeys-button-middle"),
-        BTN_RIGHT => tr!("misc-mousekeys-button-right"),
-        _ => tr!("misc-mousekeys-button-left"),
+        BTN_MIDDLE => "middle",
+        BTN_RIGHT => "right",
+        _ => "left",
     };
     let mut tip = tr!("misc-mousekeys-tip", button = name(mk.model.pick()));
     if let Some(b) = mk.model.held() {
