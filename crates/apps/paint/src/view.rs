@@ -103,18 +103,24 @@ pub struct Lay {
     pub map: Map,
 }
 
-/// What typing in the text box changes of the window.
-pub(crate) struct TextShown {
-    /// The box with its ring, cut to the view.
+/// What typing in the text box, a drag on the picture and the pointer over it change of the window.
+pub(crate) struct Marked {
+    view: Rect,
+    /// The text box or [`Doc::marks`] with its ring, past the view too.
     field: Rect,
     status: Option<(StatusBar, Rect)>,
 }
 
-impl TextShown {
-    /// `None` when the window has to draw whole.
-    pub(crate) fn changed(&self, was: &TextShown, ctx: &Ctx) -> Option<Vec<Rect>> {
-        let status = statusbar::changed(was.status.as_ref(), self.status.as_ref(), ctx.theme.text)?;
-        Some([vec![was.field, self.field], status].concat())
+impl Marked {
+    /// `None` when the window has to draw whole. `drew`: in the field too, not the status bar alone.
+    pub(crate) fn changed(&self, was: &Marked, drew: bool, ctx: &Ctx) -> Option<Vec<Rect>> {
+        let mut rects =
+            statusbar::changed(was.status.as_ref(), self.status.as_ref(), ctx.theme.text)?;
+        if drew {
+            rects.push(was.field.join(&self.field).intersect(&self.view));
+        }
+        rects.retain(|r| !r.is_empty());
+        Some(rects)
     }
 }
 
@@ -611,13 +617,12 @@ impl Paint {
         Some(self.text.fit(b).intersect(&self.doc.img.bounds()))
     }
 
-    /// `None` without a text box, and while none of it is in the view.
-    pub(crate) fn text_shown(&self, ctx: &Ctx) -> Option<TextShown> {
-        let l = self.lay(ctx);
+    pub(crate) fn marked(&self, l: &Lay, ctx: &Ctx) -> Marked {
+        let field = self.doc.text_box.map(|b| self.text.fit(b)).or_else(|| self.doc.marks());
+        let field = field.filter(|r| !r.is_empty());
         // Its ring, and the px that a fraction rounds off.
-        let field = self.on_window(&l, self.text.fit(self.doc.text_box?)).inset(-2);
-        let field = field.intersect(&l.view);
-        (!field.is_empty()).then(|| TextShown { field, status: self.status(&l, ctx) })
+        let field = field.map_or(Rect::default(), |r| self.on_window(l, r).inset(-2));
+        Marked { view: l.view, field, status: self.status(l, ctx) }
     }
 
     /// The place in the open box's text by picture px `at`.

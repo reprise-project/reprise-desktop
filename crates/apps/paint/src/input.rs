@@ -159,8 +159,11 @@ impl Paint {
             return self.sizing_tick(ctx);
         }
         if self.doc.spraying() {
+            let l = self.lay(ctx);
+            let was = self.marked(&l, ctx);
             self.doc.tick();
-            return Reply { redraw: true, tick: true, ..Reply::none() };
+            let changed = self.marked(&l, ctx).changed(&was, true, ctx);
+            return Reply { tick: true, ..changed.map_or_else(Reply::redraw, Reply::changed) };
         }
         let moved = self.scroll.tick(&self.lay(ctx).frame, Instant::now());
         Reply { redraw: moved != (0, 0), tick: self.scroll.ticking(), ..Reply::none() }
@@ -281,7 +284,8 @@ impl Paint {
             return Some(Reply::redraw());
         }
         let key = textbox::key_of(k)?;
-        let was = self.text_shown(ctx);
+        let l = self.lay(ctx);
+        let was = self.marked(&l, ctx);
         let mut reply = Reply::none();
         match &key {
             MultiKey::Edit(EditKey::Copy | EditKey::Cut) => {
@@ -292,7 +296,8 @@ impl Paint {
         }
         let w = self.doc.text_box.map_or(1, |b| self.text.fit(b).width);
         self.text.key(key, w);
-        let changed = was.zip(self.text_shown(ctx)).and_then(|(was, now)| now.changed(&was, ctx));
+        // A box out of the view still tells its caret with a draw.
+        let changed = self.marked(&l, ctx).changed(&was, true, ctx).filter(|r| !r.is_empty());
         Some(reply.and(changed.map_or_else(Reply::redraw, Reply::changed)))
     }
 
@@ -741,6 +746,7 @@ impl Paint {
                     false => Interaction::Idle,
                 };
                 let thumb_lit = std::mem::replace(&mut self.zoom_thumb, thumb) != thumb;
+                let was = self.marked(&l, ctx);
                 let at = self.to_picture(&l, x, y);
                 let on = (l.view.contains(x, y) || self.held.is_some()).then_some(at);
                 let moved = std::mem::replace(&mut self.hover, on) != on;
@@ -756,8 +762,15 @@ impl Paint {
                 } else {
                     false
                 };
-                let styled = (lit || tool_lit || thumb_lit || title) && ctx.styled();
-                Reply::redraw_if(drew || moved || styled)
+                // Classic raises the tool under the pointer too.
+                if tool_lit || (lit || thumb_lit || title) && ctx.styled() {
+                    return Reply::redraw();
+                }
+                if !(drew || moved) {
+                    return Reply::none();
+                }
+                let changed = self.marked(&l, ctx).changed(&was, drew, ctx);
+                changed.map_or_else(Reply::redraw, Reply::changed)
             }
             PointerInput::Scroll { x, y, rows }
                 if ctx.ctrl_held && self.held.is_none() && l.view.contains(x, y) =>
@@ -785,7 +798,7 @@ impl Paint {
                     self.zoom_thumb = Interaction::Idle;
                 }
                 let hover = self.hover.take().is_some() && self.held.is_none();
-                Reply::redraw_if(hover || ((title || bars || hot || thumb) && ctx.styled()))
+                Reply::redraw_if(hover || hot || ((title || bars || thumb) && ctx.styled()))
             }
             _ => Reply::none(),
         }

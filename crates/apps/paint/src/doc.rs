@@ -602,6 +602,23 @@ impl Doc {
         }
     }
 
+    /// Around all that the drag last drew or shows on the picture: with the same from before, all
+    /// that a [`Doc::motion`] or a [`Doc::tick`] changed.
+    pub fn marks(&self) -> Option<Rect> {
+        let around = |at: P, by: i32| Rect::new(at.0, at.1, 1, 1).inset(-by);
+        let tip = self.opts.brush.size.max(self.opts.eraser);
+        Some(match self.drag.as_ref()? {
+            Drag::Stroke { last, .. } => around(*last, tip),
+            Drag::Spray { at, .. } => around(*at, self.opts.spray),
+            Drag::Shape { .. } => self.preview.unwrap_or(self.img.bounds()),
+            Drag::Marquee { from, to, cell } | Drag::TextBox { from, to, cell } => {
+                boxed(*from, *to, *cell)
+            }
+            Drag::Lasso { pts } => around(*pts.last()?, 0),
+            Drag::Move { .. } => self.sel.as_ref()?.rect,
+        })
+    }
+
     pub fn lasso_path(&self) -> Option<&[P]> {
         match &self.drag {
             Some(Drag::Lasso { pts }) => Some(pts),
