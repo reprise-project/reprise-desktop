@@ -62,7 +62,7 @@ impl State {
         };
         self.wm.snap.begin_move(w);
         crate::shakeview::begin(self, w, title && self.buttons_down > 0);
-        self.clear_pointer_focus();
+        self.take_press();
         self.set_cursor("move");
     }
 
@@ -220,7 +220,7 @@ impl State {
         if !keyboard {
             self.begin_group_resize(w, edges, start);
         }
-        self.clear_pointer_focus();
+        self.take_press();
         // A keyboard size has no side until an arrow picks one.
         self.set_cursor(if keyboard { "move" } else { edges.cursor_name() });
     }

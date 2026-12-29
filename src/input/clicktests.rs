@@ -3,6 +3,7 @@ use crate::backend::Ask;
 use crate::harness::keys::*;
 use crate::harness::{Harness, LEFT, TestClient};
 use crate::menuview::MenuRoot;
+use smithay::input::pointer::{CursorIcon, CursorImageStatus};
 
 /// TEST-1 with TEST-2 on its left, a focused window on TEST-1, a file on the desktop and two
 /// keyboard layouts (a tray cell). Menu shadows fall right and down, so none reaches TEST-2. The
@@ -308,20 +309,25 @@ fn a_program_starts_no_resize_of_its_maximized_or_full_screen_window() {
         assert_eq!(c.side.buttons, [(LEFT, true)]);
         let serial = c.side.button_serial;
         (c.side.shells[t.shell].toplevel).resize(&seat, serial, ResizeEdge::Right);
+        c.hide_cursor();
         h.roundtrip(c);
         let started = h.state.interaction;
+        let cursor = h.state.cursor.clone();
         h.button(LEFT, false);
-        started
+        (started, cursor)
     };
-    let started = asks(&mut h, &mut c);
+    let (started, cursor) = asks(&mut h, &mut c);
     assert!(matches!(started, Interaction::Resize { .. }), "{started:?}");
+    let arrow = CursorImageStatus::Named(CursorIcon::EResize);
+    assert_eq!(cursor, arrow, "the resize sets the cursor, not the program");
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
-    assert_eq!(asks(&mut h, &mut c), Interaction::Idle, "maximized");
+    let kept = (Interaction::Idle, CursorImageStatus::Hidden);
+    assert_eq!(asks(&mut h, &mut c), kept, "maximized");
     h.state.set_maximized(t.id, false);
     h.state.set_fullscreen(t.id, true);
     h.roundtrip(&mut c);
-    assert_eq!(asks(&mut h, &mut c), Interaction::Idle, "full screen");
+    assert_eq!(asks(&mut h, &mut c), kept, "full screen");
 }
 
 /// Asks for the window menu of `t` at surface point `at` on the last press `c` heard.
