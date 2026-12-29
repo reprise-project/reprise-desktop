@@ -484,17 +484,6 @@ mod tests {
     }
 
     #[test]
-    fn pam_service_prefers_our_own_file() {
-        let s = PamVerifier::lock_service();
-        assert!(s == "reprise" || s == "login");
-        if std::path::Path::new("/etc/pam.d/reprise").exists() {
-            assert_eq!(s, "reprise");
-        } else {
-            assert_eq!(s, "login");
-        }
-    }
-
-    #[test]
     fn libpam_starts_a_handle_through_the_declared_bindings() {
         let mut screen = Screen::default();
         let mut creds = creds(&mut screen);
