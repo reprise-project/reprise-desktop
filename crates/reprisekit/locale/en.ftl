@@ -1416,6 +1416,7 @@ tooltip-app-said = { $app }: { $text }
 tooltip-answer-with = Answer with { $key }
 projection-extend = Extend
 projection-duplicate = Duplicate
+# $display is the number of the display.
 projection-only = Only { $display }
 projection-row-extend = Extend these displays
 projection-row-duplicate = Duplicate these displays
@@ -1493,7 +1494,7 @@ openwith-file-line = { $target ->
     }
 notifyhistory-replied-at = { $replied }, { $time }
 notifyhistory-note-detail = { $body }, { $time }
-notifyhistory-dnd-until = { $dnd } until { $time }
+notifyhistory-dnd-until = Do not disturb until { $time }
 
 ## A ribbon: its name, the quick access toolbar, a split command's arrow
 ribbon-name = Ribbon
@@ -1591,11 +1592,6 @@ deskwidget-cpu = CPU
 deskwidget-memory = Memory
 
 ## Copy, move and delete progress
-copyprogress-items =
-    { $count ->
-        [one] 1 item
-       *[other] { $count } items
-    }
 # What a finished job dealt with, as $what in the lines below it: $name is its first item and
 # $more how many others there were. A balloon says "Copied 3 items", then "'a.txt' and 2 more to Pictures".
 copyprogress-done-what =
@@ -1603,39 +1599,42 @@ copyprogress-done-what =
         [0] '{ $name }'
        *[other] '{ $name }' and { $more } more
     }
-copyprogress-done-copy = Copied { $items }
-copyprogress-done-copy-body = { $what } to { $to }
-copyprogress-done-move = Moved { $items }
-copyprogress-done-delete = Deleted { $items }
-copyprogress-done-delete-body = { $what } from { $from }
-copyprogress-done-restore = Restored { $items }
-copyprogress-done-extract = Extracted { $items }
-copyprogress-done-compress = Compressed { $items }
-copyprogress-done-compress-body = Into { $to }
-copyprogress-shortcuts =
-    { $count ->
-        [one] 1 shortcut
-       *[other] { $count } shortcuts
+# $doing says what the job did. rename, restore and delete stand for the same in a compressed folder.
+copyprogress-done =
+    { $doing ->
+        [copy] Copied
+        [move] Moved
+        [restore] Restored
+        [extract] Extracted
+        [compress] Compressed
+        [shortcut] Created
+        [rotate] Rotated
+        [rename] Renamed
+        [rights] Changed the permissions of
+        [attrs] Changed the attributes of
+        [new] Created
+       *[delete] Deleted
+    } { $doing ->
+        [shortcut] { $count ->
+            [one] 1 shortcut
+           *[other] { $count } shortcuts
+        }
+       *[other] { $count ->
+            [one] 1 item
+           *[other] { $count } items
+        }
     }
-copyprogress-done-shortcut = Created { $shortcuts }
+copyprogress-done-copy-body = { $what } to { $to }
+copyprogress-done-delete-body = { $what } from { $from }
+copyprogress-done-compress-body = Into { $to }
 copyprogress-done-shortcut-body = { $what } in { $to }
-copyprogress-done-rotate = Rotated { $items }
 copyprogress-done-rotate-body = { $what } in { $from }
-copyprogress-done-rename = Renamed { $items }
-copyprogress-done-rights = Changed the permissions of { $items }
-copyprogress-done-attrs = Changed the attributes of { $items }
 copyprogress-done-password = { $doing ->
     [remove] Password removed
     [change] Password changed
    *[add] Password added
 }
-# $doing is what a job did to $items in a compressed folder: delete, rename, new or restore.
-copyprogress-done-in-zip = { $doing ->
-    [rename] Renamed { $items }
-    [new] Created { $items }
-    [restore] Restored { $items }
-   *[delete] Deleted { $items }
-}
+# $doing is what a job did to items in a compressed folder: delete, rename, new or restore.
 copyprogress-done-in-zip-body = { $doing ->
     [delete] From { $zip }
    *[other] In { $zip }
@@ -1665,39 +1664,37 @@ copyprogress-title-in-zip = { $doing ->
    *[delete] Deleting...
 }
 copyprogress-title-properties = Reading Properties...
-copyprogress-verb-copy = Copying
-copyprogress-verb-move = Moving
-copyprogress-verb-delete = Deleting
-copyprogress-verb-empty = Emptying
-copyprogress-verb-restore = Restoring
-copyprogress-verb-extract = Extracting
-copyprogress-verb-compress = Compressing
-copyprogress-verb-shortcut = Creating shortcuts of
-copyprogress-verb-rotate = Rotating
-copyprogress-verb-rename = Renaming
-copyprogress-verb-rights = Changing the permissions of
-copyprogress-verb-attrs = Changing the attributes of
-copyprogress-verb-password = { $doing ->
-    [remove] Decrypting
-    [change] Re-encrypting
-   *[add] Encrypting
-}
-copyprogress-verb-in-zip = { $doing ->
-    [rename] Renaming
-    [new] Creating
-    [restore] Restoring
-   *[delete] Deleting
-}
-copyprogress-verb-properties = Reading the properties of
-# $dest is "no" for a job that has no folder to write to, such as Delete.
-copyprogress-header = { $dest ->
-    [no] { $verb } { $items } from { $from }
-   *[yes] { $verb } { $items } from { $from } to { $to }
-}
-copyprogress-header-size = { $dest ->
-    [no] { $verb } { $items } ({ $size }) from { $from }
-   *[yes] { $verb } { $items } ({ $size }) from { $from } to { $to }
-}
+# $doing is as in copyprogress-done, and add, change and remove are a password job. $size is "none"
+# for a job counted in items alone. $dest is "no" for one that has no folder to write to, such as Delete.
+copyprogress-header =
+    { $doing ->
+        [copy] Copying
+        [move] Moving
+        [empty] Emptying
+        [restore] Restoring
+        [extract] Extracting
+        [compress] Compressing
+        [shortcut] Creating shortcuts of
+        [rotate] Rotating
+        [rename] Renaming
+        [rights] Changing the permissions of
+        [attrs] Changing the attributes of
+        [add] Encrypting
+        [change] Re-encrypting
+        [remove] Decrypting
+        [new] Creating
+        [properties] Reading the properties of
+       *[delete] Deleting
+    } { $count ->
+        [one] 1 item
+       *[other] { $count } items
+    }{ $size ->
+        [none] {""}
+       *[other] { " " }({ $size })
+    } from { $from }{ $dest ->
+        [no] {""}
+       *[yes] { " " }to { $to }
+    }
 copyprogress-finishing-to = Finishing: writing to { $to }...
 copyprogress-finishing = Finishing...
 copyprogress-cancelling = Cancelling...
@@ -1736,25 +1733,31 @@ copyprogress-fewer-details = Fewer &details
 copyprogress-more-details = More &details
 copyprogress-resume = &Resume
 copyprogress-pause = &Pause
-copyprogress-remaining = { $body } remaining
-copyprogress-about = About { $span }
-copyprogress-few-seconds = A few seconds
-copyprogress-seconds =
-    { $count ->
-        [one] 1 second
-       *[other] { $count } seconds
+# How long a job still takes. $span says which of $hours, $minutes and $seconds are told; $place is
+# "row" behind copyprogress-time-remaining, else "line" for a line of its own.
+copyprogress-left =
+    { $span ->
+        [few] A few seconds
+        [seconds] About { $seconds } seconds
+        [minutes] About { $minutes ->
+            [one] 1 minute
+           *[other] { $minutes } minutes
+        }
+        [hours] About { $hours ->
+            [one] 1 hour
+           *[other] { $hours } hours
+        }
+       *[hours-minutes] About { $hours ->
+            [one] 1 hour
+           *[other] { $hours } hours
+        } and { $minutes ->
+            [one] 1 minute
+           *[other] { $minutes } minutes
+        }
+    }{ $place ->
+        [row] {""}
+       *[line] { " " }remaining
     }
-copyprogress-minutes =
-    { $count ->
-        [one] 1 minute
-       *[other] { $count } minutes
-    }
-copyprogress-hours =
-    { $count ->
-        [one] 1 hour
-       *[other] { $count } hours
-    }
-copyprogress-hours-minutes = { $hours } and { $minutes }
 
 ## folderopts tabs
 folderopts-tab-view = View
@@ -1797,9 +1800,45 @@ addfinger-start = &Start
 addfinger-retry = &Try Again
 addfinger-scans = Scans
 addfinger-count = { $done } of { $of } scans
-addfinger-how-press = Put your { $finger } on the reader, then lift it. Do it again each time the bar moves on, until it is full.
-addfinger-how-swipe = Swipe your { $finger } across the reader. Swipe it again each time the bar moves on, until it is full.
-addfinger-added = Your { $finger } is added. It can unlock the screen from now on.
+addfinger-how-press =
+    Put your { $finger ->
+        [left-thumb] left thumb
+        [left-index-finger] left index finger
+        [left-middle-finger] left middle finger
+        [left-ring-finger] left ring finger
+        [left-little-finger] left little finger
+        [right-thumb] right thumb
+        [right-index-finger] right index finger
+        [right-middle-finger] right middle finger
+        [right-ring-finger] right ring finger
+       *[right-little-finger] right little finger
+    } on the reader, then lift it. Do it again each time the bar moves on, until it is full.
+addfinger-how-swipe =
+    Swipe your { $finger ->
+        [left-thumb] left thumb
+        [left-index-finger] left index finger
+        [left-middle-finger] left middle finger
+        [left-ring-finger] left ring finger
+        [left-little-finger] left little finger
+        [right-thumb] right thumb
+        [right-index-finger] right index finger
+        [right-middle-finger] right middle finger
+        [right-ring-finger] right ring finger
+       *[right-little-finger] right little finger
+    } across the reader. Swipe it again each time the bar moves on, until it is full.
+addfinger-added =
+    Your { $finger ->
+        [left-thumb] left thumb
+        [left-index-finger] left index finger
+        [left-middle-finger] left middle finger
+        [left-ring-finger] left ring finger
+        [left-little-finger] left little finger
+        [right-thumb] right thumb
+        [right-index-finger] right index finger
+        [right-middle-finger] right middle finger
+        [right-ring-finger] right ring finger
+       *[right-little-finger] right little finger
+    } is added. It can unlock the screen from now on.
 addfinger-again-press = Lift your finger, then put it on the reader again.
 addfinger-again-swipe = Swipe it again.
 addfinger-hint-retry = That scan couldn't be read. Try again.
@@ -1838,19 +1877,6 @@ finger-name =
         [right-middle-finger] Right middle finger
         [right-ring-finger] Right ring finger
        *[right-little-finger] Right little finger
-    }
-finger-name-mid =
-    { $finger ->
-        [left-thumb] left thumb
-        [left-index-finger] left index finger
-        [left-middle-finger] left middle finger
-        [left-ring-finger] left ring finger
-        [left-little-finger] left little finger
-        [right-thumb] right thumb
-        [right-index-finger] right index finger
-        [right-middle-finger] right middle finger
-        [right-ring-finger] right ring finger
-       *[right-little-finger] right little finger
     }
 
 detailspane-name = Details pane

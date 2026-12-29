@@ -74,6 +74,27 @@ reprisexdg::names! {
 }
 
 impl Kind {
+    /// Its word in the `$doing` selector of `copyprogress-done` and `copyprogress-header`.
+    fn doing(self) -> &'static str {
+        match self {
+            Kind::Copy => "copy",
+            Kind::Move => "move",
+            Kind::Delete | Kind::Erase => "delete",
+            Kind::Empty => "empty",
+            Kind::Restore => "restore",
+            Kind::Extract => "extract",
+            Kind::Compress => "compress",
+            Kind::Shortcut => "shortcut",
+            Kind::Rotate => "rotate",
+            Kind::Rename => "rename",
+            Kind::Rights => "rights",
+            Kind::Attrs => "attrs",
+            Kind::Password(rekey) => rekey.name(),
+            Kind::InZip(doing) => doing.name(),
+            Kind::Properties => "properties",
+        }
+    }
+
     /// Whether the job is measured in items rather than bytes.
     pub fn by_items(self) -> bool {
         !matches!(
@@ -201,76 +222,37 @@ pub fn ended_note(
     if landed == 0 && !matches!(kind, Kind::Password(_)) {
         return None;
     }
-    let items = tr!("copyprogress-items", count = landed as i64);
-    let items = items.as_str();
     let what =
         |name: &str, more: usize| tr!("copyprogress-done-what", name = name, more = more as i64);
     let named = what(first, landed.saturating_sub(1));
     let named = named.as_str();
-    Some(match kind {
-        Kind::Copy => (
-            tr!("copyprogress-done-copy", items = items),
-            tr!("copyprogress-done-copy-body", what = named, to = to),
-        ),
-        Kind::Move => (
-            tr!("copyprogress-done-move", items = items),
-            tr!("copyprogress-done-copy-body", what = named, to = to),
-        ),
-        Kind::Delete | Kind::Erase => (
-            tr!("copyprogress-done-delete", items = items),
-            tr!("copyprogress-done-delete-body", what = named, from = from),
-        ),
-        Kind::Restore => (
-            tr!("copyprogress-done-restore", items = items),
-            tr!("copyprogress-done-delete-body", what = named, from = from),
-        ),
+    let done = |kind: Kind| tr!("copyprogress-done", doing = kind.doing(), count = landed as i64);
+    let body = match kind {
+        Kind::Copy | Kind::Move => tr!("copyprogress-done-copy-body", what = named, to = to),
+        Kind::Delete | Kind::Erase | Kind::Restore => {
+            tr!("copyprogress-done-delete-body", what = named, from = from)
+        }
         Kind::Extract => {
             let archive = what(from, 0);
             let what = if first.is_empty() { archive.as_str() } else { named };
-            (
-                tr!("copyprogress-done-extract", items = items),
-                tr!("copyprogress-done-copy-body", what = what, to = to),
-            )
+            tr!("copyprogress-done-copy-body", what = what, to = to)
         }
-        Kind::Compress => (
-            tr!("copyprogress-done-compress", items = items),
-            tr!("copyprogress-done-compress-body", to = to),
-        ),
-        Kind::Shortcut => {
-            let made = tr!("copyprogress-shortcuts", count = landed as i64);
-            (
-                tr!("copyprogress-done-shortcut", shortcuts = made.as_str()),
-                tr!("copyprogress-done-shortcut-body", what = named, to = to),
-            )
+        Kind::Compress => tr!("copyprogress-done-compress-body", to = to),
+        Kind::Shortcut => tr!("copyprogress-done-shortcut-body", what = named, to = to),
+        Kind::Rotate | Kind::Rename | Kind::Rights | Kind::Attrs => {
+            tr!("copyprogress-done-rotate-body", what = named, from = from)
         }
-        Kind::Rotate => (
-            tr!("copyprogress-done-rotate", items = items),
-            tr!("copyprogress-done-rotate-body", what = named, from = from),
-        ),
-        Kind::Rename => (
-            tr!("copyprogress-done-rename", items = items),
-            tr!("copyprogress-done-rotate-body", what = named, from = from),
-        ),
-        Kind::Rights => (
-            tr!("copyprogress-done-rights", items = items),
-            tr!("copyprogress-done-rotate-body", what = named, from = from),
-        ),
-        Kind::Attrs => (
-            tr!("copyprogress-done-attrs", items = items),
-            tr!("copyprogress-done-rotate-body", what = named, from = from),
-        ),
+        Kind::InZip(doing) => {
+            tr!("copyprogress-done-in-zip-body", doing = doing.name(), zip = to)
+        }
         Kind::Password(rekey) => {
-            (tr!("copyprogress-done-password", doing = rekey.name()), to.to_string())
+            let summary = tr!("copyprogress-done-password", doing = rekey.name());
+            return Some((summary, to.to_string()));
         }
-        Kind::InZip(doing) => (
-            tr!("copyprogress-done-in-zip", doing = doing.name(), items = items),
-            tr!("copyprogress-done-in-zip-body", doing = doing.name(), zip = to),
-        ),
+        Kind::Empty => return Some((tr!("copyprogress-done-empty"), done(Kind::Delete))),
         Kind::Properties => return None,
-        Kind::Empty => {
-            (tr!("copyprogress-done-empty"), tr!("copyprogress-done-delete", items = items))
-        }
-    })
+    };
+    Some((done(kind), body))
 }
 
 impl CopyProgress {
@@ -424,16 +406,16 @@ impl CopyProgress {
     }
 
     pub fn remaining(&self) -> String {
-        self.left(true)
+        self.left("line")
     }
 
-    /// [`CopyProgress::remaining`] without its last word, for the Time remaining row.
+    /// [`CopyProgress::remaining`] for the Time remaining row.
     fn time_left(&self) -> String {
-        self.left(false)
+        self.left("row")
     }
 
-    /// `sentence` ends a known time with "remaining".
-    fn left(&self, sentence: bool) -> String {
+    /// `place` is the `$place` of `copyprogress-left`.
+    fn left(&self, place: &str) -> String {
         let s = &self.status;
         match s.phase {
             Phase::Finishing => {
@@ -447,36 +429,9 @@ impl CopyProgress {
         let (done, all) = self.work(s);
         let left = all.saturating_sub(done) as f64;
         match self.pace {
-            pace if pace > 0.0 && left <= pace * LONGEST_S => {
-                let body = remaining_body(left / pace);
-                if sentence { tr!("copyprogress-remaining", body = body.as_str()) } else { body }
-            }
+            pace if pace > 0.0 && left <= pace * LONGEST_S => left_text(left / pace, place),
             _ => tr!("filesheet-calculating"),
         }
-    }
-
-    fn verb(&self) -> String {
-        match self.kind {
-            Kind::Copy => tr!("copyprogress-verb-copy"),
-            Kind::Move => tr!("copyprogress-verb-move"),
-            Kind::Delete | Kind::Erase => tr!("copyprogress-verb-delete"),
-            Kind::Empty => tr!("copyprogress-verb-empty"),
-            Kind::Restore => tr!("copyprogress-verb-restore"),
-            Kind::Extract => tr!("copyprogress-verb-extract"),
-            Kind::Compress => tr!("copyprogress-verb-compress"),
-            Kind::Shortcut => tr!("copyprogress-verb-shortcut"),
-            Kind::Rotate => tr!("copyprogress-verb-rotate"),
-            Kind::Rename => tr!("copyprogress-verb-rename"),
-            Kind::Rights => tr!("copyprogress-verb-rights"),
-            Kind::Attrs => tr!("copyprogress-verb-attrs"),
-            Kind::Password(rekey) => tr!("copyprogress-verb-password", doing = rekey.name()),
-            Kind::InZip(doing) => tr!("copyprogress-verb-in-zip", doing = doing.name()),
-            Kind::Properties => tr!("copyprogress-verb-properties"),
-        }
-    }
-
-    fn items_text(&self) -> String {
-        tr!("copyprogress-items", count = self.status.total_items as i64)
     }
 
     fn flight(&self) -> Flight {
@@ -814,30 +769,21 @@ impl CopyProgress {
 
     /// "Copying 12 items (1.2 GB) from Downloads to KINGSTON", with `from` and `to` as the folders.
     fn header(&self, from: &str, to: &str) -> String {
-        let (verb, items) = (self.verb(), self.items_text());
-        let dest = if self.kind.has_dest() { "yes" } else { "no" };
-        match self.status.phase {
+        let size = match self.status.phase {
             Phase::Copying | Phase::Finishing if !self.kind.by_items() => {
-                let size = crate::i18n::short_size(self.status.total_bytes);
-                tr!(
-                    "copyprogress-header-size",
-                    dest = dest,
-                    verb = verb,
-                    items = items,
-                    size = size,
-                    from = from,
-                    to = to
-                )
+                crate::i18n::short_size(self.status.total_bytes)
             }
-            _ => tr!(
-                "copyprogress-header",
-                dest = dest,
-                verb = verb,
-                items = items,
-                from = from,
-                to = to
-            ),
-        }
+            _ => "none".into(),
+        };
+        tr!(
+            "copyprogress-header",
+            doing = self.kind.doing(),
+            count = self.status.total_items as i64,
+            size = size,
+            from = from,
+            dest = if self.kind.has_dest() { "yes" } else { "no" },
+            to = to
+        )
     }
 
     /// The folders are in the link ink, each cut to an equal share of what the words leave.
@@ -960,29 +906,26 @@ const SWEEP_MS: u64 = 1400;
 
 /// "A few seconds", seconds in fives, minutes, then hours and minutes; each unit takes over once
 /// the smaller one rounds up to it.
-fn remaining_body(secs: f64) -> String {
+fn left_text(secs: f64, place: &str) -> String {
     let secs = secs.max(0.0).ceil() as u64;
     let fives = secs.div_ceil(5) * 5;
     let minutes = ((secs + 30) / 60).max(1);
-    let about = |span: String| tr!("copyprogress-about", span = span.as_str());
-    if secs <= 5 {
-        tr!("copyprogress-few-seconds")
-    } else if fives < 60 {
-        about(tr!("copyprogress-seconds", count = fives as i64))
-    } else if minutes < 60 {
-        about(tr!("copyprogress-minutes", count = minutes as i64))
-    } else {
-        let (h, m) = (minutes / 60, minutes % 60);
-        let hours = tr!("copyprogress-hours", count = h as i64);
-        match m {
-            0 => about(hours),
-            m => about(tr!(
-                "copyprogress-hours-minutes",
-                hours = hours.as_str(),
-                minutes = tr!("copyprogress-minutes", count = m as i64).as_str()
-            )),
-        }
-    }
+    let (h, m) = (minutes / 60, minutes % 60);
+    let span = match (h, m) {
+        _ if secs <= 5 => "few",
+        _ if fives < 60 => "seconds",
+        (0, _) => "minutes",
+        (_, 0) => "hours",
+        _ => "hours-minutes",
+    };
+    tr!(
+        "copyprogress-left",
+        span = span,
+        hours = h as i64,
+        minutes = m as i64,
+        seconds = fives as i64,
+        place = place
+    )
 }
 
 #[cfg(test)]
@@ -1067,6 +1010,34 @@ mod tests {
             let cp = CopyProgress::new(kind, "Sub", "Sub", SKY);
             assert_eq!(ended(&cp, 0), None, "{kind:?}");
             assert!(ended(&cp, 1).is_some(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_delete_says_that_it_deletes() {
+        let plain = [
+            Kind::Copy,
+            Kind::Move,
+            Kind::Erase,
+            Kind::Empty,
+            Kind::Restore,
+            Kind::Extract,
+            Kind::Compress,
+            Kind::Shortcut,
+            Kind::Rotate,
+            Kind::Rename,
+            Kind::Rights,
+            Kind::Attrs,
+            Kind::Properties,
+        ];
+        let zips = InZip::ALL.map(Kind::InZip).into_iter().chain(Rekey::ALL.map(Kind::Password));
+        for kind in plain.into_iter().chain(zips) {
+            let deletes = matches!(kind, Kind::Erase | Kind::InZip(InZip::Delete));
+            let cp = CopyProgress::new(kind, "a", "b", SKY);
+            assert_eq!(cp.header("a", "b").starts_with("Deleting"), deletes, "{kind:?}");
+            if let Some((summary, _)) = ended(&cp, 1) {
+                assert_eq!(summary.starts_with("Deleted"), deletes, "{kind:?}");
+            }
         }
     }
 
@@ -1185,7 +1156,7 @@ mod tests {
             (7500.0, "About 2 hours and 5 minutes"),
         ];
         for (secs, want) in cases {
-            assert_eq!(remaining_body(secs), want, "{secs} s");
+            assert_eq!(left_text(secs, "row"), want, "{secs} s");
         }
     }
 

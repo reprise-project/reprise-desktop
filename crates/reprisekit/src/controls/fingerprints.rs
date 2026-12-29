@@ -113,11 +113,6 @@ impl Finger {
     pub fn label(self) -> String {
         tr!("finger-name", finger = self.key())
     }
-
-    /// "right index finger".
-    pub fn mid_sentence(self) -> String {
-        tr!("finger-name-mid", finger = self.key())
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
