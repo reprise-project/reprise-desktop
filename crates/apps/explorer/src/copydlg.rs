@@ -358,8 +358,7 @@ impl Explorer {
             }
             Outcome::Cancel => {
                 let mut reply = Reply::redraw();
-                self.acting
-                    .retain(|a| !a.progress.as_ref().is_some_and(|p| look_win(p.kind) == win));
+                self.cancel_acting(win);
                 match win {
                     COPY => self.cancel_puts(),
                     EXTRACT => self.cancel_extracts(),

@@ -516,7 +516,7 @@ fn an_item_that_took_the_name_since_the_page_read_it_is_left_alone() {
         allow: Some(Picked { inside: false, ..picked.clone() }),
         ..Default::default()
     };
-    let w = crate::props::write_set(vec![at("plan")], moves, None, false);
+    let w = crate::props::write_set(vec![at("plan")], None, moves, None, false);
     assert_eq!((w.failed.len(), w.allowed.len()), (1, 0));
     assert_eq!(mode(&at("plan")), 0o600, "nor does it get Read-only");
     std::fs::remove_file(at("plan")).unwrap();
@@ -575,7 +575,7 @@ fn a_copy_that_an_overlay_makes_of_an_item_as_it_is_written_is_still_that_item()
         rights.choices().unwrap().picked(both(Access::Open), inside)
     };
     let write = |name: &str, moves: AttrMoves, tree| {
-        let w = crate::props::write_set(vec![at("low").join(name)], moves, None, tree);
+        let w = crate::props::write_set(vec![at("low").join(name)], None, moves, None, tree);
         assert!(w.failed.is_empty(), "{name}: {:?}", w.failed);
         w
     };

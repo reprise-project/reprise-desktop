@@ -675,8 +675,8 @@ props-choice-differs = Differs between the items
 # The size of a folder the user may not open.
 props-size-not-known = Not known
 props-change-failed = Cannot change { $name }: { $e }
-# Cancel, or a drive that stopped answering, ended a change of a folder and everything in it after
-# $count items.
+# Cancel, or a drive that stopped answering, ended a change of several items, or of a folder and
+# everything in it, after $count items.
 props-change-cut = The change ended part of the way. It reached { $count ->
     [one] 1 item, which stays
    *[other] { $count } items, which stay

@@ -2597,7 +2597,7 @@ fn several_items_write_only_the_choice_that_was_made() {
     let moves = p.attrs();
     let change = moves.allow.as_ref().map(|a| (a.change.group, a.change.others));
     assert_eq!(change, Some((None, Some(Access::Open))));
-    let w = reprisefs::props::write_set(paths.to_vec(), moves, None, false);
+    let w = reprisefs::props::write_set(paths.to_vec(), None, moves, None, false);
     assert!(w.failed.is_empty() && w.allowed.len() == 1, "one had it already");
     assert_eq!(paths.each_ref().map(|p| mode_of(p)), [0o664, 0o644]);
     p.general_mut().set_combo(ALLOW_OTHERS, 0);
@@ -2832,6 +2832,56 @@ fn a_choice_reaches_the_item_whose_icon_or_title_the_same_ok_wrote_on_an_overlay
         assert!(ex.dialog().is_none(), "{names:?}");
         assert!(paths.iter().all(|p| mode_of(p) == 0o705), "{names:?}");
     }
+}
+
+#[test]
+fn cancel_ends_a_change_of_several_items_and_undo_takes_back_what_it_wrote() {
+    use crate::copydlg::REMOVE;
+    use reprisebus::testsession::{StoppedMount, alone_with_mounts};
+    use reprisekit::controls::copyprogress::{Phase, SHOW_AFTER};
+    if !alone_with_mounts() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let nas = dir.folder("nas");
+    let paths = [dir.file("a.txt", "a"), nas.file("b.txt", "b"), dir.file("c.txt", "c")];
+    paths.iter().for_each(|p| with_mode(p, 0o600));
+    let modes = || paths.each_ref().map(|p| mode_of(p));
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    ex.open_paths_properties(&paths, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.watch = None;
+    let p = ex.props.as_mut().expect("the sheet");
+    p.general_mut().set_combo(ALLOW_OTHERS, CAN_OPEN);
+    p.follow_rights();
+    let moves = Moves { attrs: p.attrs(), ..Moves::default() };
+    let form = attr_form(&moves.attrs, None, FOLDER);
+    let set = Some(paths.to_vec());
+    let held = crate::tests::Held::reads(&mut ex);
+    ex.attrs_confirmed(AttrConfirm { set, moves, close: true, form }, &mut ctx);
+    let mount = StoppedMount::over(&nas);
+    held.let_go(&mut ex);
+
+    let look = ex.acting[0].progress.as_mut().expect("its progress");
+    look.started -= SHOW_AFTER;
+    let meter = look.meter.clone();
+    reprisebus::testbus::until("the share holds the second", || meter.snapshot().items == 2);
+    ex.show_progress_dialogs();
+    assert!(ex.children().iter().any(|c| c.id == REMOVE));
+    let shown = meter.snapshot();
+    assert_eq!((shown.phase, shown.total_items), (Phase::Copying, 3));
+    ex.event(REMOVE, repriseapp::Event::CloseRequest, &mut ctx);
+    assert!(ex.busy(), "what it wrote is still to be told");
+    drop(mount);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(modes(), [0o604, 0o600, 0o600]);
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else { panic!("a box") };
+    assert!(text.starts_with("Cannot change b.txt: "), "{text}");
+    assert!(text.contains("It reached 2 items, which stay changed."), "{text}");
+    ex.dismiss_up(&mut ctx);
+    ex.reverse_last(false, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(modes(), [0o600; 3]);
 }
 
 #[test]
