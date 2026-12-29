@@ -298,6 +298,8 @@ fn an_open_colour_popup_works_from_the_keyboard_and_reads_out_its_colours() {
     assert_eq!(names.len(), 21, "{names:?}");
     let name = format!("Color 7: {}", palette[6].hex());
     assert_eq!(tree.get_mut(focus).and_then(|n| n.label()), Some(name.as_str()));
+    let (_, well) = tree.nodes().find(|(_, n)| n.role() == Role::ColorWell).expect("the button");
+    assert_eq!(well.description(), Some(&*palette[5].hex()), "the picked color");
 }
 
 #[test]

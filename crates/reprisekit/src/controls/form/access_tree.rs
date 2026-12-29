@@ -22,6 +22,9 @@ use super::field::visible_from;
 use super::layout::{check_parts, choice_area, icon_list_layout, radio_parts};
 use super::{Control, Form, Indent};
 
+/// The most between an up-down and the label of its unit.
+const UNIT_GAP: i32 = 8;
+
 impl Form {
     /// Each control is inside the group box whose rect holds it. A field without a name is labelled
     /// by the static text before it (a note under a check box only names a field under or beside
@@ -72,6 +75,8 @@ impl Form {
         // An indented label names only a field indented with it or beside it on its row.
         let mut noted: Option<Rect> = None;
         let mut beside: Option<(NodeId, accesskit::Rect, NodeId)> = None;
+        let mut radios: Option<(&str, Option<NodeId>)> = None;
+        let mut spun: Option<(NodeId, Rect)> = None;
         let mut focus = None;
         let cm = self.rendered.controls.get();
         let text = text.dialog(self.font);
@@ -95,6 +100,12 @@ impl Form {
                 .find(|(g, _)| !kept && within(g))
                 .map_or(if kept { parent } else { view.unwrap_or(parent) }, |(_, id)| *id);
             let key = it.id;
+            let above = label.filter(|_| {
+                noted.is_none_or(|l| {
+                    it.indent == Indent::UnderCheck
+                        || (l.y < r.bottom() && r.y < l.bottom() && r.x >= l.right())
+                })
+            });
             let (target, bare) = match &it.control {
                 Control::Label { text: t, enabled, .. } => {
                     let n = access::static_text(r, &spoken(it).unwrap_or_default(), *enabled);
@@ -102,6 +113,14 @@ impl Form {
                         0 => tree.push(up, key, said(it, n)),
                         told => tree.push(up, (key, told), said(it, n)),
                     };
+                    if let Some((spin, s)) = spun.take()
+                        && r.y < s.bottom()
+                        && s.y < r.bottom()
+                        && (0..=UNIT_GAP).contains(&(r.x - s.right()))
+                        && let (Some(unit), Some(n)) = (spoken(it), tree.get_mut(spin))
+                    {
+                        n.set_description(unit);
+                    }
                     label = (!t.is_empty()).then_some(id);
                     noted = (it.indent == Indent::UnderCheck).then_some(r);
                     continue;
@@ -156,7 +175,21 @@ impl Form {
                     let n = access::toggle(Role::CheckBox, b, l, state, *enabled);
                     (tree.push(up, key, renamed(it, n)), None)
                 }
-                Control::Radio { label: l, checked, enabled, .. } => {
+                Control::Radio { label: l, checked, enabled, group } => {
+                    if radios.is_none_or(|(g, _)| g != *group) {
+                        // Orca says the name at every arrow, so a paragraph there is none.
+                        let caption = above.filter(|_| {
+                            let before = self.items[..i].last().map(|p| &p.control);
+                            matches!(before, Some(Control::Label { .. }))
+                        });
+                        let named = |by| {
+                            let mut n = accesskit::Node::new(Role::RadioGroup);
+                            n.push_labelled_by(by);
+                            tree.push(up, ("radios", group), n)
+                        };
+                        radios = Some((group, caption.map(named)));
+                    }
+                    let up = radios.and_then(|(_, node)| node).unwrap_or(up);
                     let b = choice_area(radio_parts(
                         it,
                         i,
@@ -297,12 +330,6 @@ impl Form {
                     *g == up && b.y0 < f.y1 && f.y0 < b.y1 && f.x0 >= b.x1
                 })
                 .map(|(id, _, _)| id);
-            let above = label.filter(|_| {
-                noted.is_none_or(|l| {
-                    it.indent == Indent::UnderCheck
-                        || (l.y < r.bottom() && r.y < l.bottom() && r.x >= l.right())
-                })
-            });
             let edit = matches!(&it.control, Control::Combo(c) if c.edit.is_some())
                 .then(|| bare.map(|b| Tree::id_of(b, "edit")))
                 .flatten();
@@ -340,6 +367,7 @@ impl Form {
                     n.set_description(unit);
                 }
             }
+            spun = matches!(it.control, Control::UpDown(_)).then_some((target, r));
             label = None;
             beside = (matches!(it.control, Control::Check { .. } | Control::Radio { .. }))
                 .then(|| Some((target, tree.get(target)?.bounds()?, up)))
