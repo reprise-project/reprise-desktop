@@ -4,6 +4,7 @@ use crate::snap::{ActiveLayout, ZoneLayout};
 use super::groups::{followed, partner_sides};
 use super::*;
 use crate::harness::{Harness, LEFT};
+use crate::snappickerview::{PickCell, pick};
 use reprisekit::controls::menu::MenuItem;
 
 const WORK: Rect = Rect::new(0, 0, 1920, 1032);
@@ -1570,6 +1571,70 @@ fn a_snapped_window_carried_maximized_or_fullscreen_goes_back_to_the_same_zone_t
 }
 
 #[test]
+fn a_window_of_a_picked_or_corner_layout_keeps_its_zone_on_the_other_output_and_back() {
+    let thirds = ZoneLayout::parse("1|1|1").unwrap();
+    let quarters = crate::snap::quarters();
+    for (layout, zone, corner) in
+        [(&quarters, 0, true), (&quarters, 1, true), (&quarters, 3, false), (&thirds, 1, false)]
+    {
+        for (held, over) in [(false, None), (true, None), (false, Some(true)), (false, Some(false))]
+        {
+            let (mut h, mut c, w, small, big) = two_sizes();
+            if held {
+                let other = h.map_toplevel(&mut c, "other.app", 300, 200).id;
+                h.state.move_to_output(other, &big);
+                super_arrow(&mut h, &mut c, KEY_LEFT);
+                h.state.close_overview();
+                h.state.focus_window(w);
+            }
+            if corner {
+                let y = if zone == 1 { 767.0 } else { 0.0 };
+                caption_drag(&mut h, &mut c, w, &[(500.0, 400.0), (0.0, y)]);
+            } else {
+                pick(&mut h.state, w, &small, &PickCell::Layout(layout.clone()), zone);
+                h.roundtrip(&mut c);
+            }
+            h.state.close_overview();
+            let zone_on =
+                |h: &Harness, o: &Output| layout.zones(h.state.usable_area(Some(o)))[zone];
+            let frame = |h: &Harness| h.state.win(w).expect("window").frame_rect();
+            assert_eq!(frame(&h), zone_on(&h, &small));
+            let to_restore = |h: &mut Harness, on: bool| match over {
+                Some(true) => h.state.set_maximized(w, on),
+                Some(false) => h.state.set_fullscreen(w, on),
+                None => {}
+            };
+            let row = format!("{layout:?} {zone}, another there: {held}, maximized: {over:?}");
+            to_restore(&mut h, true);
+            h.roundtrip(&mut c);
+            super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+            to_restore(&mut h, false);
+            h.roundtrip(&mut c);
+            assert_eq!(frame(&h), zone_on(&h, &big), "there, {row}");
+            // Its group stayed behind, so a further carry knows no layout of its own.
+            if over.is_some() {
+                continue;
+            }
+            if corner && !held {
+                let other = h.map_toplevel(&mut c, "other.app", 300, 200).id;
+                h.state.move_to_output(other, &big);
+                h.state.focus_window(other);
+                super_arrow(&mut h, &mut c, KEY_RIGHT);
+                assert_eq!(
+                    h.state.win(other).expect("window").frame_rect(),
+                    halves().zones(h.state.usable_area(Some(&big)))[1],
+                    "over quarters that a corner drop made, a half"
+                );
+                h.state.close_overview();
+                h.state.focus_window(w);
+            }
+            super_shift_arrow(&mut h, &mut c, KEY_LEFT);
+            assert_eq!(frame(&h), zone_on(&h, &small), "back, {row}");
+        }
+    }
+}
+
+#[test]
 fn super_down_walks_maximized_and_snapped_back_to_restored_then_minimizes() {
     let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     let before = h.state.win(t.id).expect("window").frame_rect();
@@ -2697,7 +2762,6 @@ fn over_quarters_a_corner_drop_made_super_right_takes_a_floating_window_to_the_r
 
 #[test]
 fn beside_two_quarters_super_left_takes_a_floating_window_to_a_quarter() {
-    use crate::snappickerview::{PickCell, pick};
     let text = "[effects]\nreduce_motion = true\n";
     for order in [["drop", "pick"], ["pick", "drop"]] {
         let mut h = crate::harness::Harness::with_toml(text);

@@ -538,6 +538,12 @@ impl Snapping {
         g.members.iter().find(|m| m.1 == w).map(|m| m.0)
     }
 
+    /// Whether or not the group's layout is the active one.
+    pub fn own_zone(&self, w: WindowId) -> Option<(ZoneLayout, usize)> {
+        let g = &self.groups[self.group_index(w)?];
+        g.members.iter().find(|m| m.1 == w).map(|m| (g.layout.clone(), m.0))
+    }
+
     pub fn follows_drag(&self, w: WindowId) -> bool {
         self.partners.iter().any(|p| p.window == w)
     }
