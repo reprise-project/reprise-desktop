@@ -762,8 +762,8 @@ impl State {
             let heir = (l.heir.and_then(|h| self.win(h))).and_then(|x| x.wl_surface().client());
             l.keeps_focus(self.focused, &self.turns, heir.map(|c| c.id()).as_ref())
         });
-        // The window active at the last session's end comes back active, and the restore's
-        // other windows come back behind it, unflagged.
+        // A window of the last session takes the keyboard from one it lay over and opens behind one
+        // it lay under, unflagged.
         let restored_focus = took.and_then(|b| crate::session::restored_focus(self, w, b));
         // A program that asks to start minimized does, unless the plan names a state.
         let starts_minimized = !waits
@@ -796,7 +796,7 @@ impl State {
                 _ => self.takes_focus_on_map(w, a),
             };
             let takes = match restored_focus {
-                Some(RestoredFocus::Active) => true,
+                Some(RestoredFocus::Front) => true,
                 Some(RestoredFocus::Behind) if !a && !self.launched_by_user(w) => {
                     quiet = true;
                     on_top = false;
@@ -844,7 +844,13 @@ impl State {
                 if kept && returning.is_some_and(|l| l.guarded) {
                     self.keyring_grant.arm_window(w);
                 }
+                // The question of a restored window that it comes over.
+                let asks = (self.focused.filter(|_| restored_focus == Some(RestoredFocus::Front)))
+                    .filter(|&f| self.owner(f).is_some());
                 self.focus_window(w);
+                if let Some(f) = asks {
+                    self.ask_attention(f);
+                }
             }
             OnMap::Behind | OnMap::Attention if on_top => match keyless {
                 true => self.open_without_keyboard(w, self.keyed_window()),
@@ -860,6 +866,9 @@ impl State {
                 self.place_behind_focus(w);
             }
             OnMap::Attention => self.map_under_bar_keys(w),
+        }
+        if took.is_some() && !waits {
+            self.stack_restored(w);
         }
         // Pre-map state: the client's request (xdg pending / X11 `_NET_WM_STATE`) or the first
         // configure's plan; a rule's state wins. An xdg request is taken out of pending.

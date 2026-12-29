@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use crate::harness::{Harness, TestClient, Toplevel};
+use crate::mapfocus::NOTE_APP_ID;
 use crate::raster::Rect;
 use crate::snap::ZoneLayout;
 use crate::window::WindowId;
@@ -899,11 +900,21 @@ fn restoring_apps(
     started: impl Fn(&str) -> bool,
     own: impl Fn(&str) -> bool,
 ) -> (Harness, TestClient) {
+    restoring_arranged(ids, |h, open| h.state.focus_window(open[active]), started, own)
+}
+
+/// [`restoring_apps`] with the windows left as `arrange` puts them.
+fn restoring_arranged(
+    ids: &[&str],
+    arrange: impl FnOnce(&mut Harness, &[WindowId]),
+    started: impl Fn(&str) -> bool,
+    own: impl Fn(&str) -> bool,
+) -> (Harness, TestClient) {
     let (mut h, mut c) = desk();
     index(&mut h, ids);
     let open: Vec<WindowId> =
         (ids.iter()).map(|a| h.map_titled(&mut c, a, a, (500, 400)).id).collect();
-    h.state.focus_window(open[active]);
+    arrange(&mut h, &open);
     let (lists, salt) = saved(&mut h);
     drop(h);
     let (mut h, c) = desk();
@@ -948,6 +959,132 @@ fn windows_back_in_another_order_take_their_saved_task_buttons_and_the_active_on
         None,
         "a dragged button keeps its new place"
     );
+}
+
+/// Window `app` from a program of its own.
+fn back_alone(h: &mut Harness, app: &str) -> (TestClient, Toplevel) {
+    let mut c = h.connect_as(i32::MAX - 200 - h.state.windows.len() as i32);
+    let t = h.map_titled(&mut c, app, app, (500, 400));
+    (c, t)
+}
+
+/// The app ids of the windows, the lowest first, on the screen and as the keyboard falls to them.
+fn lying(h: &Harness) -> [Vec<String>; 2] {
+    let app = |w: &WindowId| h.state.win(*w).unwrap().app();
+    [
+        crate::window::tests::stacking(h).iter().map(app).collect(),
+        h.state.focus_order.iter().map(app).filter(|a| a != NOTE_APP_ID).collect(),
+    ]
+}
+
+/// The app with the keyboard.
+fn holder(h: &Harness) -> Option<String> {
+    h.state.focused.and_then(|f| h.state.win(f)).map(|x| x.app())
+}
+
+#[test]
+fn restored_windows_lie_as_they_lay_in_whatever_order_they_come_back() {
+    type Arrange = fn(&mut Harness, &[WindowId]);
+    let opened: Arrange = |_, _| {};
+    let picked: Arrange = |h, w| h.state.focus_window(w[1]);
+    let minimized: Arrange = |h, w| h.state.set_minimized(w[3], true);
+    let written: Arrange = |h, w| {
+        h.state.focus_window(w[2]);
+        h.state.focus_window(w[3]);
+    };
+    let (ids, noted) =
+        (["alpha", "bravo", "charlie", "delta"], ["alpha", "bravo", NOTE_APP_ID, "delta"]);
+    for (ids, arrange, want) in [
+        (ids, opened, ids),
+        (ids, picked, ["alpha", "charlie", "delta", "bravo"]),
+        (ids, minimized, ["delta", "alpha", "bravo", "charlie"]),
+        (noted, written, noted),
+    ] {
+        for order in [[3, 2, 1, 0], [1, 3, 0, 2], [0, 1, 2, 3], [2, 0, 3, 1], [0, 2, 1, 3]] {
+            let (mut h, _c) = restoring_arranged(&ids, arrange, |_| true, |_| false);
+            let program = |i: &&usize| want[**i] != NOTE_APP_ID;
+            let mut back = Vec::new();
+            for n in 0..order.len() {
+                back.push(back_alone(&mut h, want[order[n]]));
+                let top = order[..=n].iter().filter(program).max().map(|&i| want[i]);
+                assert_eq!(holder(&h).as_deref(), top, "{n} of {order:?}");
+            }
+            let programs: Vec<&str> = want.into_iter().filter(|a| *a != NOTE_APP_ID).collect();
+            let [shown, keyed] = lying(&h);
+            assert_eq!(shown, want, "back as {order:?}");
+            assert_eq!(keyed, programs, "back as {order:?}");
+            assert!(h.state.windows.iter().all(|x| x.attention.is_none()), "{order:?}");
+            h.state.destroy_window(h.state.focused.unwrap());
+            let next = programs.iter().nth_back(1).copied();
+            assert_eq!(holder(&h).as_deref(), next, "once that one closed, back as {order:?}");
+        }
+    }
+}
+
+#[test]
+fn a_tab_group_lies_where_its_shown_tab_lay() {
+    // delta shows alpha's group, so the group lies over bravo and under charlie.
+    let group = |h: &mut Harness, w: &[WindowId]| {
+        h.state.join_tabs(w[3], w[0], usize::MAX, false);
+        h.state.focus_window(w[2]);
+    };
+    for order in [["alpha", "bravo", "charlie", "delta"], ["charlie", "alpha", "delta", "bravo"]] {
+        let ids = ["alpha", "bravo", "charlie", "delta"];
+        let (mut h, _c) = restoring_arranged(&ids, group, |_| true, |_| false);
+        let back = order.map(|a| back_alone(&mut h, a));
+        let of = |a: &str| back[order.iter().position(|o| *o == a).unwrap()].1.id;
+        assert_eq!(h.state.tabs.groups.shown_of(of("alpha")), of("delta"), "{order:?}");
+        let depths = ["bravo", "delta", "charlie"].map(|a| depth(&h, of(a)));
+        assert!(depths.is_sorted(), "back as {order:?}: {depths:?}");
+    }
+}
+
+#[test]
+fn a_window_back_late_goes_over_none_the_user_used_since() {
+    type Use = fn(&mut Harness, &mut TestClient, Toplevel);
+    let click: Use = |h, _, alpha| {
+        let (x, y) = h.state.win(alpha.id).unwrap().client_origin();
+        h.click(f64::from(x) + 4.0, f64::from(y) + 4.0);
+    };
+    let typed: Use = |h, _, _| h.tap_key(30);
+    let typed_and_left: Use = |h, c, _| {
+        h.tap_key(30);
+        let own = h.map_toplevel(c, "foot", 500, 400);
+        h.state.focus_window(own.id);
+    };
+    let desktop: Use = |h, _, _| {
+        h.tap_key(30);
+        h.click(1800.0, 900.0);
+    };
+    for (what, used, want, front) in [
+        ("clicked", click, vec!["bravo", "alpha"], Some("alpha")),
+        ("typed into", typed, vec!["bravo", "alpha"], Some("alpha")),
+        ("typed into and left", typed_and_left, vec!["bravo", "alpha", "foot"], Some("foot")),
+        ("typed into, then the desktop pressed", desktop, vec!["bravo", "alpha"], None),
+    ] {
+        let (mut h, mut c) = restoring_apps(&["alpha", "bravo"], 1, |_| true, |_| false);
+        let (_a, alpha) = back_alone(&mut h, "alpha");
+        used(&mut h, &mut c, alpha);
+        let (_b, bravo) = back_alone(&mut h, "bravo");
+        assert_eq!(lying(&h), [want.clone(), want], "{what}");
+        assert_eq!(holder(&h).as_deref(), front, "{what}");
+        assert!(h.state.win(bravo.id).unwrap().attention.is_some(), "{what}");
+    }
+}
+
+#[test]
+fn the_question_of_a_restored_window_that_another_comes_over_flashes_its_button() {
+    let (mut h, _c) = restoring_apps(&["alpha", "bravo", "charlie"], 2, |_| true, |_| false);
+    let (mut b, bravo) = back_alone(&mut h, "bravo");
+    let asks = h.map_modal(&mut b, "bravo", bravo, (200, 100));
+    assert_eq!(h.state.focused, Some(asks.id));
+    let (_a, alpha) = back_alone(&mut h, "alpha");
+    assert!(crate::window::tests::above(&h, bravo.id, alpha.id));
+    assert_eq!(h.state.focused, Some(asks.id));
+    assert!(h.state.win(asks.id).unwrap().attention.is_none());
+    let (_c, charlie) = back_alone(&mut h, "charlie");
+    assert_eq!(h.state.focused, Some(charlie.id));
+    assert!(h.state.win(asks.id).unwrap().attention.is_some());
 }
 
 #[test]

@@ -2556,19 +2556,9 @@ fn an_x11_parent_reprise_does_not_manage_owns_nothing() {
     assert_eq!(h.state.owner_from(Some(handle)), Some(main.id));
 }
 
-/// The windows bottom to top: the normal layer, the on-top one, X11 popups, prompts, then full
-/// screen.
+/// The windows bottom to top.
 pub(crate) fn stacking(h: &crate::harness::Harness) -> Vec<super::WindowId> {
-    let layers = [
-        h.state.layers.windows,
-        h.state.layers.on_top,
-        h.state.layers.popups,
-        h.state.layers.prompts,
-        h.state.layers.fullscreen,
-    ];
-    let trees = layers.map(|l| h.state.scene.children(l)).concat();
-    let window = |t| h.state.windows.iter().find(|w| w.tree.node() == t);
-    trees.iter().filter_map(|&t| window(t).map(|w| w.id)).collect()
+    super::stacked(&h.state.scene, &h.state.windows).map(|w| w.id).collect()
 }
 
 pub(crate) fn above(h: &crate::harness::Harness, a: super::WindowId, b: super::WindowId) -> bool {

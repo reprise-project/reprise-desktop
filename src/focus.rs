@@ -302,6 +302,7 @@ impl State {
     /// since nothing else redraws it while no window takes the focus, and a modal dialog lifted
     /// for the focus drops back ([`State::restack`]).
     pub(crate) fn unfocus(&mut self) {
+        self.restored_used(None);
         if let Some(w) = self.focused.take() {
             self.close_answered = None;
             self.toplevels.dirty = true;
@@ -621,6 +622,7 @@ impl State {
     }
 
     fn raise_and_focus(&mut self, owner: WindowId, keys: Keys) {
+        self.restored_used(Some(owner));
         // A tab its group hides (or a window it owns) shows in the group's place
         // first, coming up with the group if minimized.
         let home = self.home(owner);

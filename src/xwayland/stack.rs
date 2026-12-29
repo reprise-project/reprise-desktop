@@ -32,10 +32,8 @@ impl State {
             return;
         };
         told.changes = changes;
-        let layers = scene.children(scene.root()).iter().rev().filter_map(|&n| scene.as_tree(n));
-        let trees = layers.flat_map(|l| scene.children(l).iter().rev());
-        let mut windows: Vec<(&X11Surface, bool)> = trees
-            .filter_map(|&t| self.windows.iter().find(|w| w.tree.node() == t))
+        let mut windows: Vec<(&X11Surface, bool)> = crate::window::stacked(scene, &self.windows)
+            .rev()
             .filter(|w| !w.override_redirect)
             .filter_map(|w| Some((w.x11()?, scene.coords(w.content)?.1)))
             .collect();

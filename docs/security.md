@@ -434,7 +434,7 @@ What a token or a start gives:
 - While a prompt of another program has the keyboard, a token for a shown window only flashes its task button.
 - A program that asks for a window before it shows it must show it within the 30 s.
 - Another connection of the same process or Flatpak app is the same program. An unsandboxed helper process is another one.
-- What the session starts by itself (autostart, a restored session, a restarted helper) counts from login and only until your first turn. While Welcome has the keyboard, those windows open behind it.
+- What the session starts by itself (autostart, a restored session, a restarted helper) counts from login and only until your first turn. While Welcome has the keyboard, those windows open behind it. Until your first turn, and for at most 120 s, a window of a restored session takes the keyboard from one that it lay over, but a sticky note does not. One that lay under another opens there and flashes nothing.
 
 **From Explorer.** Only the installed `reprise-explorer` can have Reprise start a program (`org.reprise.Tray.Launch`), which then follows the rules above, with 30 s of its own. If you have turned from Explorer by then, the program opens behind. Outside Reprise, under a compositor in a sandbox, or when refused, Explorer starts it itself with a token of its own. A start that Reprise did not get to within 20 s is not made, and Explorer says so. One that hangs on a mount for 30 s gets the same box, but may still happen when the mount answers.
 
