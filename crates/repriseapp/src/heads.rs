@@ -506,9 +506,9 @@ impl Model {
         self.pump(out);
     }
 
+    /// By connector, as Reprise numbers the displays: a head plugged in again is told last.
     fn snapshot(&self) -> Vec<Head> {
-        self.heads
-            .iter()
+        let mut heads: Vec<Head> = (self.heads.iter())
             .map(|(_, d)| {
                 let ids: Vec<ObjId> =
                     d.modes.iter().copied().filter(|m| self.mode_of(*m).is_some()).collect();
@@ -520,7 +520,9 @@ impl Model {
                     .and_then(|c| ids.iter().position(|m| *m == c));
                 h
             })
-            .collect()
+            .collect();
+        heads.sort_by(|a, b| a.name.cmp(&b.name));
+        heads
     }
 }
 
@@ -611,6 +613,17 @@ mod tests {
             let [Out::Heads(h)] = out.as_slice() else { panic!("{out:?}") };
             assert_eq!(h[0].adaptive_sync, want);
         }
+    }
+
+    #[test]
+    fn a_head_plugged_in_again_keeps_its_place_in_the_list() {
+        let mut m = Model::default();
+        feed(&mut m, two_more());
+        feed(&mut m, dp1());
+        let out = m.event(In::Done(7));
+        let [Out::Heads(heads)] = out.as_slice() else { panic!("{out:?}") };
+        let names: Vec<&str> = heads.iter().map(|h| h.name.as_str()).collect();
+        assert_eq!(names, ["DP-1", "DP-2", "HDMI-A-1"]);
     }
 
     #[test]
