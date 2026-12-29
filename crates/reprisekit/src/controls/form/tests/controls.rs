@@ -1067,6 +1067,7 @@ fn a_slider_reads_its_value_label_and_a_spin_button_its_range() {
         Item::value_at("speed_value", 170, 14, 40, ""),
         Item::label_at("delay_label", 10, 50, 40, "&Delay:"),
         Item::new("delay", Rect::new(60, 46, 50, 21), Control::UpDown(UpDown::new(400, 0, 9999))),
+        Item::label_at("delay_units", 114, 50, 20, "ms"),
     ]);
     let ticks = (Some(0.0), Some(10.0));
     let only = |n: f64| (Some(n), Some(n));
@@ -1093,7 +1094,29 @@ fn a_slider_reads_its_value_label_and_a_spin_button_its_range() {
         (spin.numeric_value(), spin.min_numeric_value(), spin.max_numeric_value()),
         (Some(400.0), Some(0.0), Some(9999.0))
     );
-    assert_eq!(spin.numeric_value_step(), Some(1.0));
+    assert_eq!((spin.numeric_value_step(), spin.description()), (Some(1.0), Some("ms")));
+}
+
+#[test]
+fn the_label_before_a_group_of_radios_names_it() {
+    let radio = |id, y, group| Item::radio(id, 10, y, id, group);
+    let f = Form::new(vec![
+        Item::label_at("show_label", 10, 10, 200, "While connected:"),
+        radio("lock", 26, "show"),
+        radio("show", 42, "show"),
+        radio("join", 58, "second"),
+        Item::lines_at("note", 10, 74, 200, &["A paragraph."]),
+        radio("up", 90, "sort"),
+    ]);
+    let mut tree = Tree::window("", (240, 120));
+    f.access(&mut tree, ROOT, &tr(), PX);
+    let group = |radio| {
+        let id = tree.find(Role::RadioButton, radio).expect("a radio");
+        let (_, up) = tree.nodes().find(|(_, n)| n.children().contains(&id)).expect("a parent");
+        tree.name_of(up).filter(|_| up.role() == Role::RadioGroup)
+    };
+    let asked = Some("While connected:".to_string());
+    assert_eq!(["lock", "show", "join", "up"].map(group), [asked.clone(), asked, None, None]);
 }
 
 #[test]

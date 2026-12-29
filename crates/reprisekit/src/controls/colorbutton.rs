@@ -273,6 +273,8 @@ pub fn access(
     let mut n = access::node(Role::ColorWell, button);
     let c = b.color;
     n.set_value(c.hex());
+    // AT-SPI hears no value of a colour well.
+    n.set_description(c.hex());
     n.set_expanded(b.open);
     access::focusable(&mut n, b.enabled);
     let mut focus = tree.push(parent, key, n);
