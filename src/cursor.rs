@@ -1,16 +1,13 @@
-//! Pointer images from the `[cursor]` theme, kept per name and scale. A name the theme lacks falls
-//! back to "default", then to a drawn arrow. Folders and files under home are read on a worker for
-//! [`WAIT`]; a read that lands later is drawn then ([`wake_on_loop`]).
+//! Pointer images from the `[cursor]` theme, kept per name and scale and read on file jobs: until a
+//! read lands the pointer keeps its last picture. A name the theme lacks falls back to "default",
+//! then to a drawn arrow.
 
-use reprisebus::mutex::lock;
 use std::collections::{HashMap, VecDeque};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use reprisekit::cursortheme::{self, Image, Theme};
 use reprisekit::icon::IconSource;
-use reprisexdg::worker::{WAIT, Worker};
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -19,28 +16,11 @@ use smithay::{
             utils::CommitCounter,
         },
     },
-    reexports::calloop::{RegistrationToken, ping::Ping},
+    reexports::calloop::RegistrationToken,
     utils::{Logical, Point, Transform},
 };
 
-/// Home may sit on a network mount that stopped answering.
-static HOME_READS: LazyLock<Worker> = LazyLock::new(|| {
-    Worker::waking("cursor theme", || {
-        if let Some(ping) = lock(&WAKE).as_ref() {
-            ping.ping();
-        }
-    })
-});
-
-static WAKE: Mutex<Option<Ping>> = Mutex::new(None);
-
-/// Redraws the cursor after each read of home's, so one that landed late is drawn.
-pub fn wake_on_loop(state: &mut crate::compositor::State) {
-    crate::fsjobs::on_ping(&state.handle, "cursor theme", |ping| {
-        *lock(&WAKE) = Some(ping);
-        crate::compositor::State::redraw_cursor
-    });
-}
+use crate::compositor::State;
 
 /// The shortest a picture of an animated pointer stays, for a file that says less.
 const MIN_DELAY_MS: u32 = 10;
@@ -54,7 +34,7 @@ pub struct CursorImage {
 
 /// Has the pointer's next picture drawn when it is due, after a frame that drew an animated one.
 /// A pointer that no screen shows is not drawn, so no timer runs for it.
-pub fn arm_next(state: &mut crate::compositor::State) {
+pub fn arm_next(state: &mut State) {
     let Some(due) = state.cursors.due.take() else {
         return;
     };
@@ -69,26 +49,82 @@ pub fn arm_next(state: &mut crate::compositor::State) {
     state.cursors.timer = Some(timer);
 }
 
+/// Reads the theme the config names. The pointer keeps its picture until then.
+pub fn load(state: &mut State) {
+    let picked = state.config.cursor.effective();
+    state.spawn_fs_job(move || {
+        let theme = Theme::read(&picked.0, &cursortheme::roots());
+        Box::new(move |state| {
+            // Another may have been picked meanwhile.
+            if state.config.cursor.effective() == picked {
+                state.cursors.take(theme, picked.1);
+                state.redraw_cursor();
+                state.sync_x11_cursor();
+            }
+        })
+    });
+}
+
+/// Reads what the last frames had no picture of, one job at a time: a disk that does not answer
+/// holds one thread.
+pub fn read_wanted(state: &mut State) {
+    let c = &mut state.cursors;
+    if c.reading || c.wanted.is_empty() {
+        return;
+    }
+    c.reading = true;
+    let wanted = std::mem::take(&mut c.wanted);
+    let read = move |theme: &Theme, size| -> Vec<_> {
+        let of = |(name, scale): Key| {
+            let pictures = pictures(theme, &name, scale, size);
+            ((name, scale), Some(pictures))
+        };
+        wanted.into_iter().map(of).collect()
+    };
+    with_theme(state, read, |state, pictures| {
+        state.cursors.reading = false;
+        state.cursors.loaded.extend(pictures);
+        state.redraw_cursor();
+    });
+}
+
+/// `read` runs on a file job with the theme shown and the pointer's size, then `land` on the loop
+/// unless another theme landed meanwhile.
+pub fn with_theme<T: Send + 'static>(
+    state: &mut State,
+    read: impl FnOnce(&Theme, u32) -> T + Send + 'static,
+    land: impl FnOnce(&mut State, T) + Send + 'static,
+) {
+    let (theme, size) = (state.cursors.theme.clone(), state.cursors.size);
+    state.spawn_fs_job(move || {
+        let got = read(&theme, size);
+        Box::new(move |state| {
+            if Arc::ptr_eq(&theme, &state.cursors.theme) {
+                land(state, got);
+            }
+        })
+    });
+}
+
+type Key = (String, i32);
+
 pub struct Cursors {
-    theme: Theme,
-    /// Where the read of the whole theme leaves it, when it went past its wait.
-    landing: Option<Arc<Mutex<Option<Theme>>>>,
+    theme: Arc<Theme>,
     size: u32,
-    /// Each image's pictures, and None when every file it looked at answered, else
-    /// [`Late::landed`] then.
-    loaded: HashMap<(String, i32), (Vec<CursorImage>, Option<u64>)>,
+    /// None while its pictures are read.
+    loaded: HashMap<Key, Option<Vec<CursorImage>>>,
+    wanted: Vec<Key>,
+    /// Also until the first theme lands.
+    reading: bool,
+    last: Option<CursorImage>,
     /// An animated pointer keeps its first picture.
-    still: bool,
+    pub still: bool,
     /// What the turns of every animated pointer count from.
     started: Instant,
     /// When the animated pointer last drawn has its next picture, until [`arm_next`] takes it.
     due: Option<Instant>,
     resized: VecDeque<Resized>,
     timer: Option<RegistrationToken>,
-    late: Arc<Mutex<Late>>,
-    reads: &'static Worker,
-    wait: Duration,
-    under_home: fn(&Path) -> bool,
     /// The image a running drag shows instead: drag cursors have xcursor names no `CursorIcon` has.
     pub drag: Option<&'static str>,
 }
@@ -102,121 +138,53 @@ struct Resized {
     buffer: MemoryRenderBuffer,
 }
 
-/// A file under home that did not answer in time.
-struct Away;
-
-/// The files under home read past the wait.
-#[derive(Default)]
-struct Late {
-    files: HashMap<PathBuf, LateFile>,
-    /// How many have landed: an image drawn without one is loaded again after the next.
-    landed: u64,
-}
-
-enum LateFile {
-    Reading,
-    Read(Option<Vec<u8>>),
-}
-
 impl Cursors {
     pub fn new(config: &crate::config::Config) -> Cursors {
-        let roots = cursortheme::roots();
-        let theme_size = config.cursor.effective();
-        let cursors =
-            Cursors::load_at(theme_size, &roots, &HOME_READS, WAIT, reprisexdg::under_home);
-        Cursors { still: config.effects.reduce_motion, ..cursors }
-    }
-
-    fn load_at(
-        (name, size): (String, u32),
-        roots: &[PathBuf],
-        reads: &'static Worker,
-        wait: Duration,
-        under_home: fn(&Path) -> bool,
-    ) -> Cursors {
-        let away: Vec<PathBuf> = (roots.iter().filter(|r| !under_home(r)).cloned()).collect();
-        let mut landing = None;
-        let theme = if away.len() == roots.len() {
-            Theme::read(&name, roots)
-        } else {
-            let slot = Arc::new(Mutex::new(None));
-            let late = slot.clone();
-            let (theme, all) = (name.clone(), roots.to_vec());
-            // One theme shows at a time: a later load's read replaces one left behind.
-            let whole = reads.ask_or_leave(
-                "theme",
-                wait,
-                move || Theme::read(&theme, &all),
-                move |whole| *lock(&late) = Some(whole),
-            );
-            whole.unwrap_or_else(|| {
-                log::warn!("cursor theme {name}: home does not answer; its cursors are left out");
-                landing = Some(slot);
-                Theme::read(&name, &away)
-            })
-        };
         Cursors {
-            theme,
-            landing,
-            size,
+            theme: Arc::default(),
+            size: config.cursor.effective().1,
             loaded: HashMap::new(),
-            still: false,
+            wanted: Vec::new(),
+            reading: true,
+            last: None,
+            still: config.effects.reduce_motion,
             started: Instant::now(),
             due: None,
             resized: VecDeque::new(),
             timer: None,
-            late: Default::default(),
-            reads,
-            wait,
-            under_home,
             drag: None,
         }
     }
 
-    pub fn has(&mut self, name: &'static str) -> bool {
-        self.take_landed();
+    fn take(&mut self, theme: Theme, size: u32) {
+        (self.theme, self.size) = (Arc::new(theme), size);
+        self.loaded.clear();
+        self.wanted.clear();
+        self.reading = false;
+    }
+
+    pub fn has(&self, name: &str) -> bool {
         !self.theme.files(name).is_empty()
     }
 
-    pub fn get(&mut self, name: &str, scale: i32) -> &CursorImage {
-        self.take_landed();
+    pub fn get(&mut self, name: &str, scale: i32) -> CursorImage {
         let key = (name.to_string(), scale);
-        let landed = lock(&self.late).landed;
-        let fresh = (self.loaded.get(&key)).is_some_and(|(_, at)| at.is_none_or(|at| at == landed));
-        if !fresh {
-            let pixel_size = self.size * scale as u32;
-            let mut whole = true;
-            let pictures = [name, "default"]
-                .into_iter()
-                .find_map(|n| {
-                    let (pictures, answered) = self.load(n, pixel_size, |images| {
-                        let shown = if self.still { 1 } else { images.len() };
-                        images[..shown].iter().map(|i| to_cursor(i, self.size)).collect()
-                    });
-                    whole &= answered;
-                    pictures
-                })
-                .unwrap_or_else(|| {
-                    log::warn!("cursor: no {name:?} or default in the theme; drawing an arrow");
-                    let (width, height, pixels) = arrow(pixel_size);
-                    let hotspot = (0, 0);
-                    let (size, delay, pixels) = (height, 0, &pixels);
-                    let arrow = Image { size, width, height, hotspot, delay, pixels };
-                    vec![to_cursor(&arrow, self.size)]
-                });
-            let at = (!whole).then_some(landed);
-            self.loaded.insert(key.clone(), (pictures, at));
-        }
-        let pictures = &self.loaded[&key].0;
+        let Some(Some(pictures)) = self.loaded.get(&key) else {
+            if !self.loaded.contains_key(&key) {
+                self.loaded.insert(key.clone(), None);
+                self.wanted.push(key);
+            }
+            return self.last.get_or_insert_with(|| drawn_arrow(self.size, scale)).clone();
+        };
         let mut shown = 0;
-        if pictures.len() > 1 {
+        if pictures.len() > 1 && !self.still {
             let delays: Vec<u32> = pictures.iter().map(|p| p.delay_ms).collect();
             let now = Instant::now();
             let (picture, left) = turn(&delays, now - self.started);
             shown = picture;
             self.due = Some(now + left);
         }
-        &pictures[shown]
+        self.last.insert(pictures[shown].clone()).clone()
     }
 
     /// The pointer image `of`, which `read` gives, at `size` in device pixels. The same buffer
@@ -238,90 +206,26 @@ impl Cursors {
         self.resized.push_front(Resized { of, size, buffer: buffer.clone() });
         Some(buffer)
     }
-
-    /// What `of` makes of the theme's arrow at scale 1.
-    pub fn arrow<T>(&self, of: impl FnMut(&Image<'_>) -> T) -> Option<T> {
-        let mut of = of;
-        self.load("default", self.size, |images| of(&images[0])).0
-    }
-
-    /// What `of` makes of `name`'s pictures of the size nearest `size`, from the first of its files
-    /// that reads, and whether no file under home before it was left out for not answering.
-    fn load<T>(
-        &self,
-        name: &str,
-        size: u32,
-        mut of: impl FnMut(&[Image<'_>]) -> T,
-    ) -> (Option<T>, bool) {
-        let mut answered = true;
-        for path in self.theme.files(name) {
-            match self.read(path) {
-                Ok(file) => {
-                    let images =
-                        file.as_deref().and_then(|f| cursortheme::images(f, |s| nearest(s, size)));
-                    if let Some(images) = images {
-                        return (Some(of(&images)), answered);
-                    }
-                }
-                Err(Away) => answered = false,
-            }
-        }
-        (None, answered)
-    }
-
-    /// Takes the whole theme once its read landed; what was drawn from the roots outside home is
-    /// loaded again.
-    fn take_landed(&mut self) {
-        let Some(landing) = &self.landing else {
-            return;
-        };
-        let Some(theme) = lock(landing).take() else {
-            return;
-        };
-        log::info!("cursor theme: home answered; its cursors are loaded");
-        self.theme = theme;
-        self.landing = None;
-        self.loaded.clear();
-    }
-
-    /// A file under home is read on the worker, and is [`Away`] past the wait.
-    fn read(&self, path: &Path) -> Result<Option<Vec<u8>>, Away> {
-        if (self.under_home)(path) { self.read_home(path) } else { Ok(read_file(path)) }
-    }
-
-    /// A file under home, asked of the worker once: past the wait its bytes land in [`Late`], and
-    /// the file is [`Away`] until a load takes them.
-    fn read_home(&self, path: &Path) -> Result<Option<Vec<u8>>, Away> {
-        let mut late = lock(&self.late);
-        match late.files.remove(path) {
-            Some(LateFile::Read(data)) => return Ok(data),
-            Some(reading) => {
-                late.files.insert(path.to_path_buf(), reading);
-                return Err(Away);
-            }
-            None => late.files.insert(path.to_path_buf(), LateFile::Reading),
-        };
-        drop(late);
-        let (file, key, landing) = (path.to_path_buf(), path.to_path_buf(), self.late.clone());
-        let data = self.reads.ask_or_leave(
-            &path.to_string_lossy(),
-            self.wait,
-            move || read_file(&file),
-            move |data| {
-                let mut late = lock(&landing);
-                late.files.insert(key, LateFile::Read(data));
-                late.landed += 1;
-            },
-        );
-        if data.is_some() {
-            lock(&self.late).files.remove(path);
-        }
-        data.ok_or(Away)
-    }
 }
 
-fn read_file(path: &Path) -> Option<Vec<u8>> {
-    reprisefs::ops::read_regular(path, cursortheme::MAX_FILE).ok()
+/// `name`'s pictures at `scale`, for a pointer of `size`.
+fn pictures(theme: &Theme, name: &str, scale: i32, size: u32) -> Vec<CursorImage> {
+    let of = |images: &[Image<'_>]| images.iter().map(|i| to_cursor(i, size)).collect();
+    [name, "default"].iter().find_map(|n| first(theme, n, size * scale as u32, of)).unwrap_or_else(
+        || {
+            log::warn!("no {name:?} or default in the theme; drawing an arrow");
+            vec![drawn_arrow(size, scale)]
+        },
+    )
+}
+
+/// What `of` makes of `name`'s pictures of the size nearest `size`, from the first of its files
+/// that reads.
+pub fn first<T>(theme: &Theme, name: &str, size: u32, of: impl Fn(&[Image<'_>]) -> T) -> Option<T> {
+    theme.files(name).into_iter().find_map(|path| {
+        let file = reprisefs::ops::read_regular(path, cursortheme::MAX_FILE).ok()?;
+        cursortheme::images(&file, |s| nearest(s, size)).map(|images| of(&images))
+    })
 }
 
 fn nearest(sizes: &[u32], size: u32) -> Option<u32> {
@@ -387,6 +291,12 @@ fn buffer_scale(image_size: u32, base: u32) -> i32 {
     (f64::from(image_size) / f64::from(base.max(1))).round().max(1.0) as i32
 }
 
+fn drawn_arrow(size: u32, scale: i32) -> CursorImage {
+    let (width, height, pixels) = arrow(size * scale as u32);
+    let image = Image { size: height, width, height, hotspot: (0, 0), delay: 0, pixels: &pixels };
+    to_cursor(&image, size)
+}
+
 /// Its width, height and pixels.
 fn arrow(size: u32) -> (u32, u32, Vec<u8>) {
     let h = size.max(8);
@@ -407,6 +317,8 @@ fn arrow(size: u32) -> (u32, u32, Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
+    use std::path::Path;
 
     fn file(size: u32, delays: &[u32]) -> Vec<u8> {
         let pixels = vec![0xff; (size * size * 4) as usize];
@@ -421,91 +333,72 @@ mod tests {
         cursortheme::file_of(&delays.iter().map(image).collect::<Vec<_>>())
     }
 
-    /// Holds `reads` until the sender is dropped or sent to.
-    fn hold(reads: &Worker) -> std::sync::mpsc::Sender<()> {
-        let (release, held) = std::sync::mpsc::channel::<()>();
-        drop(reads.send(move || {
-            let _ = held.recv();
-        }));
-        release
+    fn put(root: &Path, cursor: &str, file: Vec<u8>) {
+        root.file(format!("mine/cursors/{cursor}"), file);
     }
 
-    fn in_home(path: &Path) -> bool {
-        path.components().any(|c| c.as_os_str() == "cursor-home")
-    }
-
-    fn put(root: &Path, cursor: &str, delays: &[u32]) {
-        let dir = root.join("mine/cursors");
-        std::fs::create_dir_all(&dir).expect("mkdir");
-        std::fs::write(dir.join(cursor), file(1, delays)).expect("write");
+    fn mine(root: &Path, size: u32) -> Cursors {
+        let mut cursors = Cursors::new(&Default::default());
+        cursors.take(Theme::read("mine", &[root.into()]), size);
+        cursors
     }
 
     #[test]
-    fn a_home_root_past_the_wait_is_left_out_until_its_read_lands() {
-        static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("cursor test"));
-        let tmp = crate::harness::scratch().join("cursor-landing");
-        let (home, system) = (tmp.join("cursor-home"), tmp.join("system"));
-        put(&home, "text", &[0]);
-        put(&system, "default", &[0]);
-        let release = hold(&READS);
-        let wait = Duration::from_millis(20);
-        let roots = [home, system];
-        let mut cursors = Cursors::load_at(("mine".into(), 1), &roots, &READS, wait, in_home);
-        assert!(READS.stuck(), "the read of home's root waits behind the held job");
-        assert!(!cursors.has("text"));
-        assert!(cursors.has("default"), "the system root's is read");
-        cursors.get("text", 1);
-        drop(release);
-        READS.send(|| ()).recv();
-        assert!(cursors.has("text"), "the landed read brings home's cursor");
-        assert!(cursors.landing.is_none());
-        assert!(cursors.loaded.is_empty(), "what was drawn without it is loaded again");
-    }
-
-    #[test]
-    fn a_cursor_file_under_home_past_the_wait_is_drawn_from_its_late_read_without_asking_again() {
-        static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("cursor test"));
-        let tmp = crate::harness::scratch().join("cursor-file");
-        let (home, system) = (tmp.join("cursor-home"), tmp.join("system"));
-        put(&home, "text", &[0]);
-        put(&system, "text", &[0]);
-        let roots = [home, system];
-        let hang = reprisebus::testbus::CEILING;
-        let mut cursors = Cursors::load_at(("mine".into(), 1), &roots, &READS, hang, in_home);
-        assert!(cursors.landing.is_none(), "home answered in time");
-        cursors.wait = Duration::from_millis(20);
-        let release = hold(&READS);
-        cursors.get("text", 1);
-        let key = ("text".to_string(), 1);
-        assert!(cursors.loaded[&key].1.is_some(), "drawn from the system's copy");
-        cursors.get("text", 1);
-        drop(release);
-        READS.send(|| ()).recv();
-        let release = hold(&READS);
-        cursors.get("text", 1);
-        assert_eq!(cursors.loaded[&key].1, None, "home's copy, from its late read");
-        assert!(!READS.stuck(), "nothing waited on the held worker");
-        drop(release);
-    }
-
-    #[test]
-    fn cursors_never_wait_on_a_stopped_icon_folder() {
-        use crate::compositor::Host;
-        use crate::harness::Harness;
-        use reprisebus::testsession::StoppedMount;
-        if !reprisebus::testsession::alone_with_mounts() {
+    fn a_pointer_whose_file_does_not_answer_keeps_the_last_picture() {
+        use crate::fsjobs::Queue;
+        use reprisebus::testsession::{StoppedMount, alone_with_mounts, dir};
+        if !alone_with_mounts() {
             return;
         }
-        let icons = reprisexdg::data_home().expect("a data home").join("icons");
-        std::fs::create_dir_all(&icons).expect("mkdir");
+        let icons = dir().join("share/icons");
+        for (cursor, hotspot) in [("default", (2, 1)), ("text", (1, 2))] {
+            let (size, pixels) = (24, &[0xff; 36]);
+            let image = Image { size, width: 3, height: 3, hotspot, delay: 0, pixels };
+            put(&icons, cursor, cursortheme::file_of(&[image]));
+        }
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        let mut mine = h.state.config.clone();
+        mine.cursor.theme = "mine".into();
+        let mut other = mine.clone();
+        other.cursor.theme = "other".into();
+        let spot = |s: &mut crate::compositor::State, name| s.cursors.get(name, 1).hotspot;
+        crate::configwatch::reload(&mut h.state, mine.clone());
+        let drawn = |h: &mut crate::harness::Harness, name, at: (i32, i32)| {
+            reprisebus::testbus::until("the pointer's picture", || {
+                h.dispatch();
+                spot(&mut h.state, name) == at.into()
+            });
+        };
+        drawn(&mut h, "default", (2, 1));
         let stopped = StoppedMount::over(&icons);
-        let mut h = Harness::with_host(crate::config::Config::default(), Host::Session);
-        h.output("TEST-1", 1024, 768);
-        assert!(h.state.cursors.landing.is_some(), "home's roots are left out");
-        h.state.cursors.get("text", 1);
-        h.state.cursors = Cursors::new(&h.state.config);
-        h.state.cursors.get("text", 1);
+        for config in [None, Some(other.clone())] {
+            if let Some(config) = config {
+                crate::configwatch::reload(&mut h.state, config);
+            }
+            assert_eq!(spot(&mut h.state, "text"), (2, 1).into());
+            h.dispatch();
+        }
+        assert_eq!(spot(&mut h.state, "wait"), (2, 1).into());
+        h.dispatch();
+        assert_eq!(h.state.cursors.wanted.len(), 1, "behind the read that hangs");
         drop(stopped);
+        crate::configwatch::reload(&mut h.state, mine.clone());
+        drawn(&mut h, "text", (1, 2));
+
+        let read = |h: &crate::harness::Harness| {
+            reprisebus::testbus::until("the read ends", || h.state.fsjobs.idle(Queue::Files));
+        };
+        crate::configwatch::reload(&mut h.state, other);
+        read(&h);
+        h.state.config = mine;
+        h.state.cursors.get("help", 1);
+        h.dispatch();
+        assert!(h.state.cursors.has("text"), "an older pick never lands");
+        read(&h);
+        h.state.cursors.take(Theme::default(), 24);
+        h.dispatch();
+        assert!(h.state.cursors.loaded.is_empty());
     }
 
     #[test]
@@ -525,20 +418,17 @@ mod tests {
 
     #[test]
     fn only_an_animated_pointer_that_was_drawn_asks_for_its_next_picture() {
-        static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("cursor test"));
         let root = crate::harness::scratch().join("cursor-animated");
-        put(&root, "wait", &[1, 60_000]);
-        put(&root, "text", &[0]);
-        let roots = [root];
+        put(&root, "wait", file(1, &[1, 60_000]));
+        put(&root, "text", file(1, &[0]));
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.pointer_to(100.0, 100.0);
         h.state.zoom(crate::magnifier::ZoomStep::In);
         let mut draw = |name, still| {
-            let wait = reprisebus::testbus::CEILING;
-            let mut cursors = Cursors::load_at(("mine".into(), 1), &roots, &READS, wait, in_home);
-            cursors.still = still;
-            h.state.cursors = cursors;
+            h.state.cursors = Cursors { still, ..mine(&root, 1) };
+            h.state.cursors.get(name, 1);
+            h.dispatch();
             h.state.cursors.get(name, 1);
             h.dispatch();
             h.state.cursors.timer.is_some()
@@ -576,11 +466,9 @@ mod tests {
     fn gl_a_pointer_is_no_scaled_element_and_looks_as_the_gpu_scales_its_image() {
         use crate::offscreen::Target;
         use crate::render::OutputElement;
-        use reprisebus::testsession::TestDir as _;
         use smithay::backend::renderer::element::{
             Element as _, Kind, memory::MemoryRenderBufferRenderElement,
         };
-        static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("cursor test"));
         let root = crate::harness::scratch().join("cursor-drawn");
         let mut renderer = reprisefx::headless::renderer();
         let mut h = crate::harness::Harness::new();
@@ -595,9 +483,10 @@ mod tests {
             let hotspot = (size / 3, size / 6);
             let image =
                 Image { size, width: size, height: size, hotspot, delay: 0, pixels: &pixels };
-            root.file("mine/cursors/default", cursortheme::file_of(&[image]));
-            let (roots, wait) = ([root.clone()], reprisebus::testbus::CEILING);
-            h.state.cursors = Cursors::load_at(("mine".into(), 24), &roots, &READS, wait, in_home);
+            put(&root, "default", cursortheme::file_of(&[image]));
+            h.state.cursors = mine(&root, 24);
+            h.state.cursors.get("default", f64::ceil(scale) as i32);
+            read_wanted(&mut h.state);
             let s = &mut h.state;
             let parts = crate::render::Parts {
                 scene: &s.scene,

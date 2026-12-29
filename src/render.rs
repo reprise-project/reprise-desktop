@@ -198,7 +198,7 @@ fn cursor_elements(
             // shrunk to it, so a fractional output gets a sharp pointer.
             let int_scale = scale.x.ceil() as i32;
             let name = scene.cursors.drag.unwrap_or(icon.name());
-            let image = scene.cursors.get(name, int_scale).clone();
+            let image = scene.cursors.get(name, int_scale);
             let hotspot = image.hotspot.to_f64().to_physical(scale).to_i32_round();
             match MemoryRenderBufferRenderElement::from_buffer(
                 renderer,
