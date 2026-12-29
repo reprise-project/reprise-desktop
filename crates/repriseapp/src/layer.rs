@@ -59,13 +59,15 @@ pub(crate) fn parts_in(areas: &[Rect], at: Rect, fraction: f64) -> Vec<Rect> {
     inside.map(|a| part_of(a, at, fraction)).collect()
 }
 
-/// In device px of the layer.
+/// In device px of the layer. Its place and size are each rounded, so its last px can lie past
+/// the scaled edge.
 fn part_of(r: Rect, at: Rect, fraction: f64) -> Rect {
     let px = |v: i32| f64::from(v) * fraction;
     let origin = at.scaled_by(fraction);
     let (x, y) = (px(r.x).floor() as i32, px(r.y).floor() as i32);
-    let (right, bottom) = (px(r.right()).ceil() as i32, px(r.bottom()).ceil() as i32);
-    Rect::new(x - origin.x, y - origin.y, right - x, bottom - y)
+    let (right, bottom) = (px(r.right()).floor() as i32 + 1, px(r.bottom()).floor() as i32 + 1);
+    let part = Rect::new(x - origin.x, y - origin.y, right - x, bottom - y);
+    part.intersect(&Rect::new(0, 0, origin.width, origin.height))
 }
 
 /// `parts` alone over what `c` holds, or all when it holds no draw of `size`. Returns what was
@@ -120,10 +122,8 @@ impl Layer {
         }
     }
 
-    /// Show what `draw` puts on a clear canvas of `at`'s [`Rect::scaled_by`], from the parent's
-    /// next commit on. A `key` the shown buffer was drawn for keeps it: nothing is drawn or
-    /// committed. When only rect `changed` of the window did, that part alone is drawn over the
-    /// last draw's pixels.
+    /// Shows what `draw` puts on a clear canvas from the parent's next commit on. The `key` of the
+    /// last draw keeps its buffer; with `areas`, those parts of the window alone are drawn over it.
     pub(crate) fn show(
         &mut self,
         shm: &Shm,
@@ -211,10 +211,12 @@ mod tests {
         let at = Rect::new(0, 40, 80, 60);
         let size = (100, 75);
         let part = part_of(Rect::new(11, 51, 3, 9), at, 1.25);
-        assert_eq!(part, Rect::new(13, 13, 5, 12), "every device px it touches");
+        assert_eq!(part, Rect::new(13, 13, 5, 13), "every device px it touches");
+        let odd = Rect::new(0, 31, 100, 647);
+        assert_eq!(part_of(odd, odd, 1.5), Rect::new(0, 0, 150, 971), "its last row too");
         let (below, field) = (Rect::new(0, 100, 80, 20), Rect::new(-4, 30, 24, 30));
         let corner = Rect::new(70, 90, 20, 20);
-        let parts = [Rect::new(0, 0, 25, 25), Rect::new(87, 62, 13, 13)];
+        let parts = [Rect::new(0, 0, 26, 26), Rect::new(87, 62, 13, 13)];
         assert_eq!(parts_in(&[below, field, corner], at, 1.25), parts);
         let mut c = Canvas::new(0, 0);
         let fill = |argb: u32| move |c: &mut Canvas| c.fill_rect(c.bounds(), packed(argb));
