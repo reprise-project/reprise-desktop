@@ -4335,24 +4335,45 @@ fn a_start_on_a_home_that_does_not_answer_waits_for_nothing() {
 
 #[test]
 fn yes_on_recovered_text_on_a_home_that_does_not_answer_opens_it_once_read() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let dir = tmp.path().join("recovery");
-    let kept = write_recovery(&dir, 1, "a", &["kept"], Format::default()).expect("write");
-    let mut np = Notepad::new(None);
-    np.rescue_dir = Some(dir);
-    let go = reprisebus::testbus::held(np.home());
-    np.open_recovered(kept.clone(), None);
-    assert_eq!(np.edit.text(), "", "nothing read on the loop");
-    assert!(np.take_recovering().is_none());
+    for saving in [false, true] {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let file = tmp.file("a.txt", "old");
+        let dir = tmp.path().join("recovery");
+        let started = || {
+            let mut np = Notepad::new(Some(file.clone()));
+            np.rescue_dir = Some(dir.clone());
+            np
+        };
+        let mut np = started();
+        np.edit.paste("kept ");
+        np.rescue();
+        let kept = np.rescued.take().expect("kept").path().to_path_buf();
+        drop(np);
 
-    go.send(()).expect("release");
-    let until = Instant::now() + Duration::from_secs(30);
-    while np.take_recovering().is_none() {
-        assert!(Instant::now() < until, "the read never landed");
-        std::thread::yield_now();
+        let mut np = started();
+        let go = reprisebus::testbus::held(np.home());
+        np.open_recovered(kept.clone(), None);
+        assert_eq!(np.edit.text(), "old", "nothing read on the loop");
+        assert!(np.take_recovering().is_none());
+        let (write, gate) = std::sync::mpsc::channel();
+        if saving {
+            np.save_gate = Some(gate);
+            assert!(!np.save() && np.saving());
+        }
+
+        go.send(()).expect("release");
+        reprisebus::testbus::until("the read", || np.take_recovering().is_some());
+        let shown = if saving { "old" } else { "kept old" };
+        assert_eq!(np.edit.text(), shown, "{saving}");
+        if saving {
+            write.send(()).expect("release");
+            reprisebus::testbus::until("the save", || np.take_saving().is_some());
+            assert_eq!(np.open_accepted().spawn, [file::recovered_argv(&kept)]);
+        } else {
+            assert_eq!(np.rescued, Some(Claim::unlocked(&kept)));
+        }
+        assert_eq!(recovered_in(&dir), [kept], "{saving}");
     }
-    assert_eq!(np.edit.text(), "kept");
-    assert_eq!(np.rescued, Some(Claim::unlocked(&kept)));
 }
 
 /// Its write is held until the sender sends.

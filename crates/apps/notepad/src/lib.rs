@@ -692,7 +692,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         Some(flag) if flag.as_os_str() == RECOVERED => (None, args.next()),
         path => (path, None),
     };
-    let mut notepad = Notepad::new(path);
+    let mut notepad = Notepad::new(path.clone());
     notepad.recent = Recent::new(DESKTOP);
     notepad.settings_path = settings::path();
     notepad.load_settings();
@@ -701,6 +701,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     }
     match recovered {
         Some(file) => notepad.open_recovered(file, None),
+        None if reprisebus::instance::restored(DESKTOP) => notepad.offer_own(path.as_deref()),
         None => notepad.offer_recovered(),
     }
     notepad.tell_unsaved();

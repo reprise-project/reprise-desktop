@@ -1505,8 +1505,8 @@ fn start_missing(
     for (s, (argvs, id, dir)) in started.iter().zip(&argvs) {
         log::info!("session: restoring {} ({id})", s.app_id);
         for argv in argvs {
-            let bare = crate::spawn::Launch::at_login();
-            state.spawn_in_folder(argv, Some(&id.app_id()), dir.as_deref(), &bare, |_, _| {});
+            let launch = crate::spawn::Launch::restored(id);
+            state.spawn_in_folder(argv, Some(&id.app_id()), dir.as_deref(), &launch, |_, _| {});
         }
     }
     await_windows(state, &started, &own, now);
@@ -1752,12 +1752,12 @@ pub fn settle_restart(state: &mut State, app_id: &str) {
             return;
         };
         let (id, dir) = (e.id.app_id(), e.path.clone());
+        let launch = crate::spawn::Launch::restored(&e.id);
         if reprisefs::apps::document_file(&argv, dir.as_deref()) != Ok(None) {
             return;
         }
         for _ in 0..n {
-            let bare = crate::spawn::Launch::at_login();
-            state.spawn_in_folder(&argv, Some(&id), dir.as_deref(), &bare, |_, _| {});
+            state.spawn_in_folder(&argv, Some(&id), dir.as_deref(), &launch, |_, _| {});
         }
     });
 }

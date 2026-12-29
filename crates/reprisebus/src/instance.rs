@@ -28,6 +28,15 @@ const BY_KEY: &str = "reprise-keyboard-launch";
 /// `1` on a program started from the keyboard: its first window opens with cues showing.
 pub const KEYBOARD_LAUNCH_ENV: &str = "REPRISE_KEYBOARD_LAUNCH";
 
+/// The desktop file name of a program that the session restore started. Named, so that what a
+/// restored terminal starts does not pass for restored itself.
+pub const RESTORED_ENV: &str = "REPRISE_RESTORED";
+
+/// Whether the session restore started this process, the program of the desktop file `desktop`.
+pub fn restored(desktop: &str) -> bool {
+    std::env::var_os(RESTORED_ENV).is_some_and(|v| v == desktop)
+}
+
 /// What a start hands the running copy: its xdg-activation token, and whether
 /// it came from the keyboard, so the raised window shows its cues.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -70,6 +79,7 @@ impl Handoff {
             true => c.env(KEYBOARD_LAUNCH_ENV, "1"),
             false => c.env_remove(KEYBOARD_LAUNCH_ENV),
         };
+        c.env_remove(RESTORED_ENV);
         crate::appearance::hand_on(c);
     }
 
@@ -660,6 +670,7 @@ mod tests {
             [
                 ("DESKTOP_STARTUP_ID".into(), Some("t".into())),
                 ("REPRISE_KEYBOARD_LAUNCH".into(), Some("1".into())),
+                ("REPRISE_RESTORED".into(), None),
                 ("XDG_ACTIVATION_TOKEN".into(), Some("t".into())),
             ]
         );
@@ -668,6 +679,7 @@ mod tests {
             [
                 ("DESKTOP_STARTUP_ID".into(), None),
                 ("REPRISE_KEYBOARD_LAUNCH".into(), None),
+                ("REPRISE_RESTORED".into(), None),
                 ("XDG_ACTIVATION_TOKEN".into(), None),
             ]
         );
