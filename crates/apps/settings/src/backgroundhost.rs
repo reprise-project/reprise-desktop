@@ -372,7 +372,7 @@ impl SettingsApp {
                 self.set_wallpaper(b.uri());
                 return;
             }
-            Some(backgroundpage::Row::None) if matches!(self.bg_target(), Target::Monitor(_)) => {
+            Some(backgroundpage::Row::None) if self.bg_target() != Target::All => {
                 self.set_wallpaper(repriseconf::config::PLAIN_WALLPAPER.into());
                 return;
             }

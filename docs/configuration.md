@@ -17,7 +17,8 @@ Run `reprise --config FILE` to use another file. Programs get its path in `REPRI
 `[wallpaper] image` takes a picture file or a built-in name from `config.example.toml`. Reprise keeps a copy of your picture (up to 512 MB) in `$XDG_STATE_HOME/reprise/backgrounds` and shows it when the file is moved or deleted. A picture on an encrypted drive gets no copy, so the desktop colour shows until the drive is unlocked.
 
 - **A picture for each desktop:** `desktops`.
-- **A picture for one monitor:** `wallpaper` and `wallpaper_position` in its `[[outputs]]` entry, which win over the rest. `wallpaper = "none"` shows the desktop colour alone. Both are under Settings > Background > Use for.
+- **A picture for one monitor:** `wallpaper` and `wallpaper_position` in its `[[outputs]]` entry, which win over the rest. Both are under Settings > Background > Use for.
+- **The desktop colour alone:** `"none"` as the picture of a desktop or monitor.
 - **A slideshow:** `slideshow` names a folder. Next Desktop Background in the desktop menu skips ahead.
 
 `water` ripples the wallpaper after the pointer, clicks, icons and windows. The `ink`, `glow`, `sparks` and `neon` styles make it a fluid, which needs OpenGL ES 3 with half-float render targets:

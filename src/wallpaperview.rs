@@ -27,7 +27,7 @@ use smithay::{
 
 use crate::{
     compositor::State,
-    config::{OutputWallpaper, WallpaperConfig, wallpaper_entry},
+    config::{DesktopWallpaper, OutputWallpaper, WallpaperConfig, wallpaper_entry},
     dmaupload::{Staged, Uploads},
     fsjobs::on_loop,
     offscreen::physical_size,
@@ -1146,17 +1146,16 @@ impl State {
         });
     }
 
-    /// The outputs' own pictures, and on the rest the desktop's own, else the slideshow's pick,
-    /// else `[wallpaper] image`. None while a slideshow's first pick is under way.
+    /// None while the first pick of a slideshow that desktop `n` shows is under way.
     fn desktop_paths(&self, n: usize) -> Option<Paths> {
-        let own = self.config.wallpaper.desktop(n).map(Path::to_path_buf);
-        let show = self.slideshow.as_ref();
-        let slide = show.and_then(|s| s.shown.clone());
-        if own.is_none() && slide.is_none() && show.is_some_and(|s| s.picking) {
-            return None;
-        }
-        let shared = own.or(slide).or_else(|| self.config.wallpaper.image.clone());
-        Some(Paths::with_own(shared, &self.config.wallpaper))
+        let config = &self.config.wallpaper;
+        let slide = match (&self.slideshow, config.desktop(n)) {
+            (Some(s), DesktopWallpaper::Shared) if s.shown.is_none() && s.picking => return None,
+            (Some(s), DesktopWallpaper::Shared) => s.shown.as_deref(),
+            _ => None,
+        };
+        let paper = slide.or(config.for_desktop(n)).map(Path::to_path_buf);
+        Some(Paths::with_own(paper, config))
     }
 
     fn follow_desktop_wallpaper(&mut self, fade_for: Duration) {
@@ -3497,8 +3496,8 @@ mod tests {
     fn an_empty_slideshow_folder_leaves_the_configured_pictures_until_one_comes() {
         let (folder, _) = slides(&crate::harness::scratch().join("to-come"), "show", &[]);
         let text = format!(
-            "[workspaces]\ncount = 2\n[wallpaper]\nimage = \"reprise:tarn/blue\"\n\
-             slideshow = {folder:?}\ndesktops = [\"\", \"reprise:tarn/dusk\"]\n\
+            "[workspaces]\ncount = 3\n[wallpaper]\nimage = \"reprise:tarn/blue\"\n\
+             slideshow = {folder:?}\ndesktops = [\"\", \"reprise:tarn/dusk\", \"none\"]\n\
              [[outputs]]\nname = \"B-1\"\nwallpaper = \"reprise:fold/sand\"\n"
         );
         let mut h = crate::harness::Harness::with_toml(&text);
@@ -3514,6 +3513,9 @@ mod tests {
         let (_, p) = slides(&crate::harness::scratch().join("to-come"), "show", &["a.png"]);
         h.run_for(SLIDE_RETRY.as_millis() as u64);
         h.until("the picture that came", |s| slide_shown(s) == Some(&p[0]));
+        h.state.switch_desktop(2);
+        assert_eq!(shown(&h), None, "the colour alone");
+        assert!(node_of(&h, "B-1").is_some());
     }
 
     #[test]

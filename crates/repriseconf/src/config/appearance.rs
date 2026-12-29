@@ -281,14 +281,24 @@ pub struct WallpaperConfig {
     pub shuffle: bool,
     pub water: reprisekit::water::Water,
     pub water_rate: reprisekit::water::Rate,
-    /// `desktops`: entry n is desktop n's own picture, None for the one above.
-    pub desktops: Vec<Option<PathBuf>>,
+    /// `desktops`: entry n is for desktop n.
+    pub desktops: Vec<DesktopWallpaper>,
     /// `[[outputs]]` entries with a `wallpaper` or `wallpaper_position` of their own.
     pub outputs: Vec<OutputWallpaper>,
 }
 
-/// The `[[outputs]] wallpaper` of an output that shows no picture, whatever the others show.
+/// The `[[outputs]] wallpaper` or `[wallpaper] desktops` entry of an output or a desktop that shows
+/// no picture, whatever the others show.
 pub const PLAIN_WALLPAPER: &str = "none";
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum DesktopWallpaper {
+    /// The slideshow's or `[wallpaper] image`.
+    Shared,
+    /// [`PLAIN_WALLPAPER`].
+    Plain,
+    Own(PathBuf),
+}
 
 /// One output's own wallpaper keys from its `[[outputs]]` entry.
 #[derive(Clone, Debug, PartialEq)]
@@ -304,12 +314,16 @@ pub struct OutputWallpaper {
 }
 
 impl WallpaperConfig {
-    pub fn desktop(&self, n: usize) -> Option<&std::path::Path> {
-        self.desktops.get(n)?.as_deref()
+    pub fn desktop(&self, n: usize) -> &DesktopWallpaper {
+        self.desktops.get(n).unwrap_or(&DesktopWallpaper::Shared)
     }
 
     pub fn for_desktop(&self, n: usize) -> Option<&std::path::Path> {
-        self.desktop(n).or(self.image.as_deref())
+        match self.desktop(n) {
+            DesktopWallpaper::Own(picture) => Some(picture),
+            DesktopWallpaper::Plain => None,
+            DesktopWallpaper::Shared => self.image.as_deref(),
+        }
     }
 
     /// The outputs that do not follow the shared picture.
@@ -319,8 +333,12 @@ impl WallpaperConfig {
 
     /// Every picture file named here, built-ins left out.
     pub fn picture_files(&self) -> Vec<PathBuf> {
+        let own = self.desktops.iter().filter_map(|d| match d {
+            DesktopWallpaper::Own(picture) => Some(picture),
+            DesktopWallpaper::Plain | DesktopWallpaper::Shared => None,
+        });
         (self.image.iter())
-            .chain(self.desktops.iter().flatten())
+            .chain(own)
             .chain(self.outputs.iter().filter_map(|o| o.image.as_ref()))
             .filter(|p| p.is_absolute())
             .cloned()

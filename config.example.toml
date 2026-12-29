@@ -147,8 +147,9 @@ interface = "classic"        # classic | blue | glass
 #                            # first variant
 # position = "fill"          # fill (cover the screen, cropped) | fit (whole, on the colour) | stretch | tile | center
 #                            # | span (one fill over all the screens that show the same picture with span)
-# desktops = ["", "reprise:tarn/dusk"] # each virtual desktop's own picture, desktop 1 first; "" shows image or the
-#                            # slideshow. For one monitor: [[outputs]] wallpaper
+# desktops = ["", "reprise:tarn/dusk", "none"] # each virtual desktop's own picture, desktop 1 first; "" shows image
+#                            # or the slideshow, "none" the desktop colour alone. For one monitor: [[outputs]]
+#                            # wallpaper
 # slideshow = "~/Pictures/Wallpapers" # a folder whose pictures take turns in place of image
 # interval = 30              # minutes each slideshow picture shows, 1 to 1440
 # shuffle = false            # true: the slideshow in random order instead of by file name
