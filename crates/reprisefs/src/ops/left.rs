@@ -29,8 +29,8 @@ pub enum Why {
     Taken,
     /// A merge did not put it over the file there, which changed after its Yes at the replace prompt.
     Kept,
-    /// It failed for this reason, in a folder merge that keeps what it merged: the host answered
-    /// Cancel, or a file a restore sent to the bin could not go back.
+    /// It failed for this reason: an entry of a folder merge that keeps what it merged, a file a
+    /// restore sent to the bin and could not put back, or the flush of a move's copy.
     Failed(String),
     /// Skipped, and its unfinished copy could not be removed for this reason.
     Unfinished(String),

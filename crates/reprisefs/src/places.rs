@@ -634,13 +634,18 @@ pub fn drive_root(dir: &Path) -> Option<PathBuf> {
 /// An error that names the drive that holds `dir`, once it was pulled out or the folder that udisks
 /// mounted it on is gone: its files may all read as gone.
 pub fn drive_away(dir: &Path) -> Option<std::io::Error> {
+    away(dir).map(not_connected)
+}
+
+/// The name of the drive that [`drive_away`] tells of.
+pub(crate) fn away(dir: &Path) -> Option<String> {
     let near = dir.ancestors().find(|a| a.is_dir())?;
     let top = near.ancestors().take_while(|a| pulled(a)).last().or_else(|| {
         // The folder udisks mounts a drive on goes with it.
         let on = drive_folders(dir).into_iter().next()?;
         (!near.starts_with(on) && !crate::listing::is_mount_root(near)).then_some(on)
     })?;
-    Some(not_connected(crate::trash::drive_name(top)))
+    Some(crate::trash::drive_name(top))
 }
 
 /// The error that names `drive`, which is not there.

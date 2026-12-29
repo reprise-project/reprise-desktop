@@ -2821,7 +2821,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drive_copy_with_a_failing_flush_reports_failure() {
+    fn a_put_onto_a_drive_with_a_failing_flush_reports_failure() {
         ONTO_A_DRIVE.set(Some(true));
         progress::FLUSH_FAULT.set(Some(progress::FlushFault::Eio));
         let eio = ops::PutError::Io(std::io::Error::from_raw_os_error(libc::EIO)).to_string();
@@ -2843,6 +2843,31 @@ mod tests {
                 ),
                 "the item lands, then the flush's failure comes before Finished: {got:?}"
             );
+
+            let dest = t.folder("STICK/docs");
+            let why = match pulled {
+                true => ops::Why::Unplugged("STICK".into()),
+                false => ops::Why::Failed(eio.clone()),
+            };
+            t.file("folder/a", "a");
+            t.file("over", "new");
+            let seen = crate::replace::Seen::of(&dest.file("over", "old")).unwrap();
+            for name in ["a", "folder", "over"] {
+                let over = Replacing { seen, ..Default::default() }.for_good();
+                let replace = (name == "over").then_some(over);
+                let moved = PutItem { replace, ..item(t.path().join(name), DropOp::Move) };
+                crate::places::PULLED.set(pulled.then(|| t.path().join("STICK")));
+                // The one after the new name.
+                progress::FLUSH_FAULT.set(Some(progress::FlushFault::After(1)));
+                crate::trash::CROSS_MOUNTS.set(true);
+                let got = put(vec![moved], dest.clone());
+                crate::trash::CROSS_MOUNTS.set(false);
+                progress::FLUSH_FAULT.set(Some(progress::FlushFault::Eio));
+                crate::places::PULLED.set(None);
+                let [PutEvent::Landed { left, .. }, ..] = &got[..] else { panic!("{got:?}") };
+                assert_eq!(*left, ops::LeftOut::whole(why.clone()), "{name}");
+                assert!(t.path().join(name).exists(), "{name}");
+            }
         }
 
         progress::FLUSH_FAULT.set(None);

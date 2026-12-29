@@ -1,6 +1,6 @@
 use super::left::{LeftOut, Why};
 use crate::netshare::shown_path;
-use crate::places::{drive_away, drive_mount, drive_root, not_connected};
+use crate::places::{away, drive_away, drive_mount, drive_root, not_connected};
 use reprisebus::mutex::lock;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -265,12 +265,21 @@ impl Answered {
     }
 }
 
-/// What a move leaves of `src`, whose copy landed in `dir`, once a drive of the two is
-/// [`unplugged`], or that of `dir` was before ([`super::parts::cut_off_on`]).
-pub(crate) fn kept_original(src: &Path, dir: &Path) -> Option<LeftOut> {
+/// What a move leaves of `src`, whose copy landed in `dir` and was `flushed` there, once a drive of
+/// the two is [`unplugged`], or that of `dir` was before ([`super::parts::cut_off_on`]).
+pub(crate) fn kept_original(src: &Path, dir: &Path, flushed: io::Result<()>) -> Option<LeftOut> {
     let mut drives = [Some(dir), src.parent()].into_iter().flatten();
-    let drive = drives.find_map(unplugged).or_else(|| super::parts::cut_off_on(dir))?;
-    Some(LeftOut::whole(Why::Unplugged(drive)))
+    let drive = drives.find_map(unplugged).or_else(|| super::parts::cut_off_on(dir));
+    let why = match (drive, flushed) {
+        (Some(drive), _) => Why::Unplugged(drive),
+        (None, Ok(())) => return None,
+        // A journal can take the landing back too.
+        (None, Err(e)) => match std::fs::canonicalize(dir).ok().and_then(|dir| away(&dir)) {
+            Some(drive) => Why::Unplugged(drive),
+            None => Why::Failed(reprisekit::ioerr::why(&e)),
+        },
+    };
+    Some(LeftOut::whole(why))
 }
 
 /// The drive or share a folder is on, told from another one that is mounted at the same place later.
