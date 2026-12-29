@@ -22,7 +22,7 @@ pub enum Why {
     /// The move copied it but could not remove it, for this reason.
     Stuck(String),
     /// The move copied it and kept the original, as this drive was unplugged ([`super::unplugged`]).
-    Unplugged(String),
+    Unplugged { drive: String, ntfs: bool },
     /// The put stopped before it, in a folder merge that keeps what it merged.
     Stopped,
     /// Extract Here, or a merge whose prompt did not ask about it, found its name taken.
@@ -47,7 +47,9 @@ impl Why {
             Why::Special => tr!("left-out-special", path = path),
             Why::Changed => tr!("left-out-changed", path = path),
             Why::Stuck(why) => tr!("left-out-stuck", path = path, why = why.as_str()),
-            Why::Unplugged(on) => tr!("left-out-unplugged", path = path, drive = on.as_str()),
+            Why::Unplugged { drive, .. } => {
+                tr!("left-out-unplugged", path = path, drive = drive.as_str())
+            }
             Why::Stopped => tr!("left-out-stopped", path = path),
             Why::Taken => tr!("left-out-taken", path = path),
             Why::Kept => tr!("left-out-kept", path = path),
@@ -66,8 +68,9 @@ impl Why {
             Why::Special => tr!("left-out-special-many", count = count),
             Why::Changed => tr!("left-out-changed-many", count = count),
             Why::Stuck(why) => tr!("left-out-stuck-many", count = count, why = why.as_str()),
-            Why::Unplugged(on) => {
-                tr!("left-out-unplugged-many", count = count, drive = on.as_str())
+            Why::Unplugged { drive, ntfs } => {
+                let (drive, fs) = (drive.as_str(), kind(*ntfs));
+                tr!("left-out-kept-original-many", count = count, drive = drive, fs = fs)
             }
             Why::Stopped => tr!("left-out-stopped-many", count = count),
             Why::Taken => tr!("left-out-taken-many", count = count),
@@ -172,9 +175,10 @@ impl LeftOut {
                     return tr!("left-out-kept-stuck", name = shown.as_str(), why = why.as_str())
                         .into();
                 }
-                Why::Unplugged(on) => {
-                    let (name, drive) = (shown.as_str(), on.as_str());
-                    return tr!("left-out-kept-unplugged", name = name, drive = drive).into();
+                Why::Unplugged { drive, ntfs } => {
+                    let (name, drive, fs) = (shown.as_str(), drive.as_str(), kind(*ntfs));
+                    return tr!("left-out-kept-original", name = name, drive = drive, fs = fs)
+                        .into();
                 }
                 Why::LinkedBack => {
                     return tr!("left-out-kept-linked", name = shown.as_str()).into();
@@ -228,9 +232,12 @@ pub enum Reason {
     /// What a job left unfinished and could not remove.
     Unfinished {
         hidden: bool,
+        ntfs: bool,
     },
     /// Items that were on a drive without a journal for a while before it was unplugged.
-    Unsure,
+    Unsure {
+        ntfs: bool,
+    },
     /// Copies the drive or server refused their dates, which are not named.
     Undated,
     /// Items answered Yes that changed since, with the ones coming in put beside them.
@@ -259,11 +266,11 @@ impl Reason {
             Reason::Rotate(why) => tr!("not-turned-many", count = count, why = why.as_str()),
             Reason::RotateAll(why) => tr!("not-turned-all", count = count, why = why.as_str()),
             Reason::Allow(why) => tr!("left-out-failed-many", count = count, why = why.as_str()),
-            Reason::Unfinished { hidden } => {
+            Reason::Unfinished { hidden, ntfs } => {
                 let hidden = if *hidden { "yes" } else { "no" };
-                tr!("unfinished-copy-many", count = count, hidden = hidden)
+                tr!("half-copy-many", count = count, hidden = hidden, fs = kind(*ntfs))
             }
-            Reason::Unsure => tr!("unsure-many", count = count),
+            Reason::Unsure { ntfs } => tr!("pulled-copy-many", count = count, fs = kind(*ntfs)),
             Reason::Undated => tr!("undated"),
             Reason::Beside => tr!("not-replaced-many", count = count),
             Reason::OldBeside => tr!("old-beside-many", count = count),
@@ -415,11 +422,16 @@ impl ByReason {
     }
 }
 
-/// The text naming what a job left unfinished at `path`.
-pub(crate) fn unfinished_text(path: &Path) -> String {
+/// The `$fs` of the texts that say what to do with a drive that was unplugged.
+fn kind(ntfs: bool) -> &'static str {
+    if ntfs { "ntfs" } else { "other" }
+}
+
+/// The text naming what a job left unfinished at `path`, `ntfs` on an NTFS drive.
+pub(crate) fn unfinished_text(path: &Path, ntfs: bool) -> String {
     let hidden = if crate::hidden::is_hidden(path) { "yes" } else { "no" };
     let path = crate::netshare::shown_path(path);
-    on_a_line(&tr!("unfinished-copy", path = path.as_str(), hidden = hidden))
+    on_a_line(&tr!("half-copy", path = path.as_str(), hidden = hidden, fs = kind(ntfs)))
 }
 
 /// The box at a job's end: the items it failed at and what the ones that landed left out, by
@@ -462,22 +474,22 @@ impl Told {
 
     /// Takes in what a job left unfinished ([`crate::jobs::PutEvent::Unfinished`],
     /// [`crate::extract::ArchiveEvent::Unfinished`]).
-    pub fn unfinished(&mut self, paths: &[PathBuf]) {
+    pub fn unfinished(&mut self, paths: &[PathBuf], ntfs: bool) {
         for path in paths {
             let hidden = crate::hidden::is_hidden(path);
-            let failure = (tr!("unfinished-copy-title"), unfinished_text(path));
+            let failure = (tr!("unfinished-copy-title"), unfinished_text(path, ntfs));
             let path = crate::netshare::shown_path(path);
-            self.failed(failure, &path, Reason::Unfinished { hidden });
+            self.failed(failure, &path, Reason::Unfinished { hidden, ntfs });
         }
     }
 
     /// Takes in what was written to a drive before it was unplugged
     /// ([`crate::jobs::PutEvent::Unsure`], [`crate::extract::ArchiveEvent::Unsure`]).
-    pub fn unsure(&mut self, paths: &[PathBuf]) {
+    pub fn unsure(&mut self, paths: &[PathBuf], ntfs: bool) {
         for path in paths {
             let path = crate::netshare::shown_path(path);
-            let failure = (tr!("unsure-title"), tr!("unsure", path = path.as_str()));
-            self.failed(failure, &path, Reason::Unsure);
+            let line = tr!("pulled-copy", path = path.as_str(), fs = kind(ntfs));
+            self.failed((tr!("unsure-title"), line), &path, Reason::Unsure { ntfs });
         }
     }
 

@@ -388,7 +388,9 @@ impl Removal {
                 crate::ops::collect_left();
                 let done = step.reverse(bins, &mut out);
                 let half = crate::ops::settle_left(&m.cancel);
-                let texts = half.iter().map(|path| crate::ops::unfinished_text(path).into());
+                let texts = (half.iter()).map(|path| {
+                    crate::ops::unfinished_text(path, crate::ops::on_ntfs(path)).into()
+                });
                 out.unmerged.extend(texts);
                 if done.is_err() && !half.is_empty() {
                     log::warn!("reprisefs: unfinished copies that could not be removed: {half:?}");

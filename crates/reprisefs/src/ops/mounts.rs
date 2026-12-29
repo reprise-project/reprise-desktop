@@ -190,31 +190,48 @@ pub(crate) fn out_since(dir: &Path, was: Option<&str>) -> bool {
     mounted(dir).as_deref() != was || was.is_some() && drive_away(dir).is_some()
 }
 
-thread_local! {
-    /// Where the drives without a journal of this thread's job are mounted, each with its first
-    /// [`mounted`].
-    static USED: RefCell<BTreeMap<PathBuf, String>> = const { RefCell::new(BTreeMap::new()) };
+pub(crate) struct Used {
+    /// Its first [`mounted`].
+    first: String,
+    ntfs: bool,
 }
 
-/// This thread's job uses the drive that `dir` is on, for [`unplugged`].
+thread_local! {
+    /// The drives without a journal of this thread's job, by where they are mounted.
+    pub(crate) static USED: RefCell<BTreeMap<PathBuf, Used>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// This thread's job uses the drive that `dir` is on, for [`unplugged`] and [`on_ntfs`].
 pub(crate) fn uses(dir: &Path) {
-    if let Some((now, (_, at))) = mounted(dir).zip(file_system_of(dir)) {
-        USED.with_borrow_mut(|used| _ = used.entry(at).or_insert(now));
+    if let Some((first, (dev, at))) = mounted(dir).zip(file_system_of(dir)) {
+        let new = || Used { first, ntfs: super::unfit::ntfs(dir, dev) };
+        USED.with_borrow_mut(|used| _ = used.entry(at).or_insert_with(new));
     }
 }
 
 /// The name of the drive of `dir` once it was unplugged in this thread's job, which then deletes
 /// nothing of before there: a file the pull cut off can share its space with a later one.
 pub(crate) fn unplugged(dir: &Path) -> Option<String> {
+    let at = used(dir, |at, drive| out_since(at, Some(&drive.first)))?;
+    Some(crate::trash::drive_name(&at))
+}
+
+/// Whether the drive of `dir`, which may be out by now, is an NTFS one that this thread's job
+/// [`uses`].
+pub(crate) fn on_ntfs(dir: &Path) -> bool {
+    used(dir, |_, drive| drive.ntfs).is_some()
+}
+
+/// Where the drive of `dir` that `which` holds for is, or was, mounted.
+fn used(dir: &Path, which: impl Fn(&Path, &Used) -> bool) -> Option<PathBuf> {
     USED.with_borrow(|used| {
         let real = (!used.is_empty()).then(|| std::fs::canonicalize(dir))?;
         let real = real.unwrap_or_else(|_| dir.to_path_buf());
         // The path of an open folder loses its mount point once the mount is detached.
         let now = mounted(dir);
-        let on = |at: &Path, first| real.starts_with(at) || now.as_ref() == Some(first);
-        let (at, _) =
-            (used.iter()).find(|(at, first)| on(at, first) && out_since(at, Some(first)))?;
-        Some(crate::trash::drive_name(at))
+        let on =
+            |at: &Path, drive: &Used| real.starts_with(at) || now.as_ref() == Some(&drive.first);
+        used.iter().find(|(at, drive)| on(at, drive) && which(at, drive)).map(|(at, _)| at.clone())
     })
 }
 
@@ -269,13 +286,14 @@ impl Answered {
 /// the two is [`unplugged`], or that of `dir` was before ([`super::parts::cut_off_on`]).
 pub(crate) fn kept_original(src: &Path, dir: &Path, flushed: io::Result<()>) -> Option<LeftOut> {
     let mut drives = [Some(dir), src.parent()].into_iter().flatten();
-    let drive = drives.find_map(unplugged).or_else(|| super::parts::cut_off_on(dir));
-    let why = match (drive, flushed) {
-        (Some(drive), _) => Why::Unplugged(drive),
+    let pulled = drives.find_map(|at| Some((unplugged(at)?, at)));
+    let suspect = pulled.or_else(|| Some((super::parts::cut_off_on(dir)?, dir)));
+    let why = match (suspect, flushed) {
+        (Some((drive, at)), _) => Why::Unplugged { drive, ntfs: on_ntfs(at) },
         (None, Ok(())) => return None,
         // A journal can take the landing back too.
         (None, Err(e)) => match std::fs::canonicalize(dir).ok().and_then(|dir| away(&dir)) {
-            Some(drive) => Why::Unplugged(drive),
+            Some(drive) => Why::Unplugged { drive, ntfs: false },
             None => Why::Failed(reprisekit::ioerr::why(&e)),
         },
     };

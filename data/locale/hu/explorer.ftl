@@ -235,9 +235,9 @@ volumes-unlock-event-removable-disk = Cserélhető lemez
 volumes-mounting = Csatolás: { $name }...
 # The box over an NTFS drive that was not ejected, titled "Could not open BACKUP", and its button.
 volumes-offer-read-only =
-    A meghajtót valószínűleg kiadás nélkül húzták ki. Semmi sem menthető rá, amíg egy NTFS-meghajtók ellenőrzésére képes számítógép meg nem keresi rajta a hibákat.
+    A meghajtót valószínűleg kiadás nélkül húzták ki, ezért most semmi sem menthető rá.
 
-    Írásvédetten megnyitható, és a fájljai lemásolhatók. A Reprise ekkor semmit sem ír a meghajtóra. A fájlokat még az ellenőrzés előtt másolja le, mert az kárt tehet bennük.
+    Előbb nyissa meg írásvédetten, és másolja le róla a szükséges fájlokat. A Reprise ekkor semmit sem ír a meghajtóra. Ezután futtasson rajta hibaellenőrzést egy olyan számítógépen, amely képes NTFS-meghajtókat ellenőrizni. A fájlokat még az ellenőrzés előtt másolja le, mert az kárt tehet bennük.
 volumes-open-read-only = Megnyitás írásvédetten
 volumes-label-limit-title = Túl hosszú név
 volumes-label-limit = Ennek a meghajtónak a neve legfeljebb { $n } karakterből állhat.

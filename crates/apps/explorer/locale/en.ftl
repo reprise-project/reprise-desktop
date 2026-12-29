@@ -235,9 +235,9 @@ volumes-unlock-event-removable-disk = Removable Disk
 volumes-mounting = Mounting { $name }...
 # The box over an NTFS drive that was not ejected, titled "Could not open BACKUP", and its button.
 volumes-offer-read-only =
-    The drive was probably unplugged without being ejected first. Nothing can be saved to it until a computer that can check NTFS drives has checked it for errors.
+    The drive was probably unplugged without being ejected first, so nothing can be saved to it now.
 
-    You can open it read-only and copy your files off it. Reprise then writes nothing to the drive. Copy them before the check, as the check can damage them.
+    First open it read-only and copy the files you need from it. Reprise then writes nothing to the drive. Then have the drive checked for errors on a computer that can check NTFS drives. Copy the files before the check, as the check can damage them.
 volumes-open-read-only = Open Read-Only
 volumes-label-limit-title = Name too long
 volumes-label-limit = This drive's name can be at most { $n } characters long.

@@ -444,7 +444,7 @@ left-out-special = { $path } (nem fájl és nem mappa)
 left-out-changed = { $path } (áthelyezés közben megváltozott, a másolat hiányos lehet)
 left-out-stuck = { $path } (átmásolva, de az eredetit nem sikerült eltávolítani: { $why })
 # $drive is the name of the drive that the item came from or went to.
-left-out-unplugged = { $path } (az eredeti megmaradt, mert másolás közben kihúzták ezt a meghajtót, vagy nem sikerült rá egy másolás: { $drive })
+left-out-unplugged = { $path } (az eredeti megmaradt, mert másolás közben kihúzták ezt a meghajtót, vagy nem sikerült rá egy másolás: { $drive }; mielőtt törli az eredetit, nézze meg a másolatot)
 left-out-stopped = { $path } (a művelet leállt, mielőtt sorra került volna)
 # A file of an archive, which Extract Here does not put over one there, or of a folder merged into
 # one that got a file of that name after the replace prompt.
@@ -461,7 +461,12 @@ left-out-skipped-many = { $count } elem kihagyva
 left-out-special-many = { $count } elem (nem fájl és nem mappa)
 left-out-changed-many = { $count } elem (áthelyezés közben megváltoztak, a másolatok hiányosak lehetnek)
 left-out-stuck-many = { $count } elem (átmásolva, de az eredetiket nem sikerült eltávolítani: { $why })
-left-out-unplugged-many = { $count } elem eredetije megmaradt, mert másolás közben kihúzták a meghajtót ({ $drive }), vagy nem sikerült rá egy másolás. Mielőtt törli az eredetiket, nézze meg a másolatokat. Ha ez az üzenet újra megjelenik, másolja át a szükséges fájlokat erről a meghajtóról egy másikra, majd formázza ezt: { $drive }
+# $fs is "ntfs" for an NTFS drive and "other" for any other one, here and below.
+left-out-kept-original-many =
+    { $count } elem eredetije megmaradt, mert másolás közben kihúzták a meghajtót ({ $drive }), vagy nem sikerült rá egy másolás. Mielőtt törli az eredetiket, nézze meg a másolatokat. { $fs ->
+        [ntfs] Ha ez az üzenet újra megjelenik, előbb másolja át a szükséges fájlokat erről a meghajtóról egy másikra. Ezután futtasson rajta hibaellenőrzést egy olyan számítógépen, amely képes NTFS-meghajtókat ellenőrizni
+       *[other] Ha ez az üzenet újra megjelenik, másolja át a szükséges fájlokat erről a meghajtóról egy másikra, majd formázza ezt: { $drive }
+    }
 left-out-stopped-many = { $count } elem (a művelet leállt, mielőtt sorra kerültek volna)
 left-out-taken-many = { $count } elem (már vannak ott ilyen nevű elemek)
 left-out-kept-many = { $count } elem (a meglévő elemek a kérdés óta megváltoztak, ezért a cseréjük elmaradt)
@@ -472,22 +477,36 @@ left-out-unfinished-many = { $count } elem (befejezetlen másolatok maradtak ott
 # be removed.
 # $path is the item left there. $hidden is "no" for the folder that Extract All... made.
 unfinished-copy-title = Befejezetlen másolat maradt hátra
-unfinished-copy =
+half-copy =
     { $hidden ->
         [yes] { $path } befejezetlen másolat, amelyet nem sikerült eltávolítani. Rejtve van.
        *[no] { $path } befejezetlen mappa, amelyet nem sikerült eltávolítani.
-    } Ha a meghajtót kihúzták, vagy elment az áram, ne törölje, és ne futtasson hibaellenőrzést a meghajtón. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután formázza a meghajtót, ha az pendrive vagy memóriakártya. Addig új fájlokat csak másolással tegyen a meghajtóra, áthelyezéssel ne. Ha egyik sem történt, törölje. Ha kiszolgálón van, várja meg, amíg az újra válaszol.
+    } { $fs ->
+        [ntfs] Ha a meghajtót kihúzták, vagy elment az áram, ne törölje. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután futtasson hibaellenőrzést a meghajtón egy olyan számítógépen, amely képes NTFS-meghajtókat ellenőrizni. Addig új fájlokat csak másolással tegyen a meghajtóra, áthelyezéssel ne. Ha egyik sem történt, törölje.
+       *[other] Ha a meghajtót kihúzták, vagy elment az áram, ne törölje, és ne futtasson hibaellenőrzést a meghajtón. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután formázza a meghajtót, ha az pendrive vagy memóriakártya. Addig új fájlokat csak másolással tegyen a meghajtóra, áthelyezéssel ne. Ha egyik sem történt, törölje. Ha kiszolgálón van, várja meg, amíg az újra válaszol.
+    }
 # The same for $count items. Their paths follow, a line each, where the box has room for them.
-unfinished-copy-many =
+half-copy-many =
     { $hidden ->
         [yes] { $count } befejezetlen másolatot nem sikerült eltávolítani. Rejtve vannak.
        *[no] { $count } befejezetlen mappát nem sikerült eltávolítani.
-    } Ha a meghajtót kihúzták, vagy elment az áram, ne törölje őket, és ne futtasson hibaellenőrzést a meghajtón. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután formázza a meghajtót, ha az pendrive vagy memóriakártya. Addig új fájlokat csak másolással tegyen a meghajtóra, áthelyezéssel ne. Ha egyik sem történt, törölje őket. Ha kiszolgálón vannak, várja meg, amíg az újra válaszol.
+    } { $fs ->
+        [ntfs] Ha a meghajtót kihúzták, vagy elment az áram, ne törölje őket. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután futtasson hibaellenőrzést a meghajtón egy olyan számítógépen, amely képes NTFS-meghajtókat ellenőrizni. Addig új fájlokat csak másolással tegyen a meghajtóra, áthelyezéssel ne. Ha egyik sem történt, törölje őket.
+       *[other] Ha a meghajtót kihúzták, vagy elment az áram, ne törölje őket, és ne futtasson hibaellenőrzést a meghajtón. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután formázza a meghajtót, ha az pendrive vagy memóriakártya. Addig új fájlokat csak másolással tegyen a meghajtóra, áthelyezéssel ne. Ha egyik sem történt, törölje őket. Ha kiszolgálón vannak, várja meg, amíg az újra válaszol.
+    }
 # What was written to a drive a while before it was unplugged. $path is the item there.
 unsure-title = Néhány elem sérült lehet
-unsure = { $path } még a meghajtó kihúzása előtt íródott ki, ezért lehet, hogy hiányzik vagy sérült. Mielőtt törli az eredetit, nézze meg ezt a példányt. Ha sérült, ne törölje és ne cserélje le, és ne futtasson hibaellenőrzést a meghajtón, mert ez más fájlokat is megrongálhat rajta. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután formázza a meghajtót, ha az pendrive vagy memóriakártya.
+pulled-copy =
+    { $path } még a meghajtó kihúzása előtt íródott ki, ezért lehet, hogy hiányzik vagy sérült. Mielőtt törli az eredetit, nézze meg ezt a példányt. { $fs ->
+        [ntfs] Ha sérült, ne törölje és ne cserélje le. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután futtasson hibaellenőrzést a meghajtón egy olyan számítógépen, amely képes NTFS-meghajtókat ellenőrizni.
+       *[other] Ha sérült, ne törölje és ne cserélje le, és ne futtasson hibaellenőrzést a meghajtón, mert ez más fájlokat is megrongálhat rajta. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután formázza a meghajtót, ha az pendrive vagy memóriakártya.
+    }
 # The same for $count items. Their paths follow, a line each, where the box has room for them.
-unsure-many = { $count } elem még a meghajtó kihúzása előtt íródott ki, ezért lehet, hogy hiányzik vagy sérült. Mielőtt törli az eredetiket, nézze meg ezeket a példányokat. Ha valamelyik sérült, ne törölje és ne cserélje le, és ne futtasson hibaellenőrzést a meghajtón, mert ez más fájlokat is megrongálhat rajta. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután formázza a meghajtót, ha az pendrive vagy memóriakártya.
+pulled-copy-many =
+    { $count } elem még a meghajtó kihúzása előtt íródott ki, ezért lehet, hogy hiányzik vagy sérült. Mielőtt törli az eredetiket, nézze meg ezeket a példányokat. { $fs ->
+        [ntfs] Ha valamelyik sérült, ne törölje és ne cserélje le. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután futtasson hibaellenőrzést a meghajtón egy olyan számítógépen, amely képes NTFS-meghajtókat ellenőrizni.
+       *[other] Ha valamelyik sérült, ne törölje és ne cserélje le, és ne futtasson hibaellenőrzést a meghajtón, mert ez más fájlokat is megrongálhat rajta. Előbb másolja át a szükséges fájlokat a meghajtóról erre a számítógépre. Ezután formázza a meghajtót, ha az pendrive vagy memóriakártya.
+    }
 # Copies on a drive or server that takes files but no change of their dates, as some shares do for a
 # guest. A move to another drive copies too.
 undated-title = Néhány dátum nem maradt meg
@@ -495,7 +514,11 @@ undated = Egyes elemek a mai dátumot kapták, mert a meghajtó vagy a kiszolgá
 # A move of one item whose source stayed whole.
 left-out-kept-changed = { $name } áthelyezés közben megváltozott, ezért a helyén maradt. A másolat hiányos lehet. A lecseréléséhez helyezze át újra.
 left-out-kept-stuck = { $name } másolata elkészült, de az eredeti a helyén maradt, mert nem lehet eltávolítani: { $why }
-left-out-kept-unplugged = { $name } másolata elkészült, de az eredeti megmaradt, mert másolás közben kihúzták a meghajtót ({ $drive }), vagy nem sikerült rá egy másolás. Mielőtt törli az eredetit, nézze meg a másolatot. Ha ez az üzenet újra megjelenik, másolja át a szükséges fájlokat erről a meghajtóról egy másikra, majd formázza ezt: { $drive }
+left-out-kept-original =
+    „{ $name }” eredetije megmaradt, mert másolás közben kihúzták a meghajtót ({ $drive }), vagy nem sikerült rá egy másolás. Mielőtt törli az eredetit, nézze meg a másolatot. { $fs ->
+        [ntfs] Ha ez az üzenet újra megjelenik, előbb másolja át a szükséges fájlokat erről a meghajtóról egy másikra. Ezután futtasson rajta hibaellenőrzést egy olyan számítógépen, amely képes NTFS-meghajtókat ellenőrizni.
+       *[other] Ha ez az üzenet újra megjelenik, másolja át a szükséges fájlokat erről a meghajtóról egy másikra, majd formázza ezt: { $drive }
+    }
 left-out-kept-stopped = Az áthelyezés { $name } átmásolása után leállt, ezért most mindkét helyen megvan.
 left-out-kept-linked = { $name } átkerült az új helyére, de az eredeti helyén is megmaradt. A kettő ugyanaz a fájl, ezért az egyik módosítása a másikban is látszik.
 
@@ -918,7 +941,7 @@ mount-denied =
 mount-damaged =
     { $what ->
         [image] Ezen a lemezképen a fájlrendszer sérült, vagy olyan fajtájú, amelyet ez a számítógép nem tud olvasni.
-        [ntfs] Ezen a meghajtón a fájlrendszer sérült, vagy olyan fajtájú, amelyet ez a számítógép nem tud olvasni. Ha a meghajtót kiadás nélkül húzták ki, olyan számítógépen kell hibaellenőrzést futtatni rajta, amely képes NTFS-meghajtókat ellenőrizni. Előbb azon a számítógépen másolja le róla a szükséges fájlokat, mert az ellenőrzés kárt tehet bennük.
+        [ntfs] Ezen a meghajtón a fájlrendszer sérült, vagy olyan fajtájú, amelyet ez a számítógép nem tud olvasni. Ha a meghajtót kiadás nélkül húzták ki, olyan számítógépet használjon, amely képes NTFS-meghajtókat ellenőrizni. Előbb ott másolja le a meghajtóról a szükséges fájlokat, mert az ellenőrzés kárt tehet bennük. Ezután futtasson rajta hibaellenőrzést.
        *[drive] Ezen a meghajtón a fájlrendszer sérült, vagy olyan fajtájú, amelyet ez a számítógép nem tud olvasni.
     }
 mount-failed =

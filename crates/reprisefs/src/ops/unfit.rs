@@ -68,6 +68,20 @@ pub(super) fn fuse_block(dir: &Path, fs: u64) -> bool {
     fs == FUSE as u64 && fuseblk(dir).is_some()
 }
 
+/// Whether the drive of `dir`, one without a journal ([`super::mounted`]), is NTFS. `dev` is its
+/// device.
+pub(super) fn ntfs(dir: &Path, dev: u64) -> bool {
+    match super::put::fs_type(dir) {
+        Some(fs) if super::put::no_journal(fs) => !FATS.contains(&fs),
+        // The mount of ntfs-3g reads as that of any other FUSE program for a drive.
+        _ => {
+            let at = format!("/sys/dev/block/{}:{}", libc::major(dev), libc::minor(dev));
+            let kind = crate::sysinfo::udev_prop(Path::new("/"), 'b', at.as_ref(), "ID_FS_TYPE");
+            kind.as_deref() == Some("ntfs")
+        }
+    }
+}
+
 /// What a drive refuses in a name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unfit {

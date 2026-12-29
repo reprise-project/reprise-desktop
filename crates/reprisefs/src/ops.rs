@@ -52,9 +52,11 @@ pub use fileio::{
 pub(crate) use fileio::{mount_of, write_beside_open};
 pub(crate) use left::{ByReason, unfinished_text};
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};
+#[cfg(test)]
+pub(crate) use mounts::USED;
 pub(crate) use mounts::{
     Answered, crosses_mounts, drive_gone, kept_original, mount_root_error, mounted, mounted_at,
-    out_since, unplugged, uses,
+    on_ntfs, out_since, unplugged, uses,
 };
 pub use mounts::{
     Drive, file_system_of, is_mount_point, mount_points, mount_root, refuse_holding_mount,

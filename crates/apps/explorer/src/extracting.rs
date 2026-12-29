@@ -627,8 +627,8 @@ impl Explorer {
                     let why = Reason::Extract(text.clone());
                     ex.skipped.failed((title, text), "", why);
                 }
-                ArchiveEvent::Unsure { paths } => ex.skipped.unsure(&paths),
-                ArchiveEvent::Unfinished { paths } => ex.skipped.unfinished(&paths),
+                ArchiveEvent::Unsure { paths, ntfs } => ex.skipped.unsure(&paths, ntfs),
+                ArchiveEvent::Unfinished { paths, ntfs } => ex.skipped.unfinished(&paths, ntfs),
                 ArchiveEvent::Unread { text } => unread = Some(text),
                 ArchiveEvent::Unkept { no_undo } => ex.unkept = Some(no_undo),
                 // Explorer saves into no zip.

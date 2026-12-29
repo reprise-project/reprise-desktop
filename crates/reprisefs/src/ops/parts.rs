@@ -1674,7 +1674,7 @@ mod tests {
             until("the job settles", || job.settled());
             for ev in job.poll() {
                 let PutEvent::Landed { left, .. } = ev else { continue };
-                let kept = Why::Unplugged("STICK".into());
+                let kept = Why::Unplugged { drive: "STICK".into(), ntfs: false };
                 assert!(left.named.iter().all(|l| l.why == kept), "{name}: {left:?}");
             }
         };

@@ -128,14 +128,16 @@ pub enum PutEvent {
         error: ops::PutError,
     },
     /// Copies that landed on a drive without a journal before it was unplugged. Comes before
-    /// [`PutEvent::Finished`].
+    /// [`PutEvent::Finished`]. `ntfs` for an NTFS drive.
     Unsure {
         paths: Vec<PathBuf>,
+        ntfs: bool,
     },
-    /// Hidden parts of failed items that could not be removed, as their drive went away. Comes before
-    /// [`PutEvent::Finished`], or late.
+    /// Hidden parts of failed items that could not be removed, as their drive, `ntfs` for an NTFS
+    /// one, went away. Comes before [`PutEvent::Finished`], or late.
     Unfinished {
         paths: Vec<PathBuf>,
+        ntfs: bool,
     },
     /// The drive or server refused copies the dates of what they are copies of. Comes before
     /// [`PutEvent::Finished`].
@@ -351,7 +353,8 @@ impl PutJob {
                 }
                 let paths = progress::metered(&m, || ops::settle_left(stop));
                 if !paths.is_empty() {
-                    let _ = tx.send(PutEvent::Unfinished { paths });
+                    let ntfs = ops::on_ntfs(&paths[0]);
+                    let _ = tx.send(PutEvent::Unfinished { paths, ntfs });
                 }
                 // A Cancel does not wait for the drive. Else the program can end with the event.
                 if !m.cancelled() {
@@ -631,7 +634,7 @@ impl PutJob {
                 *lock(&fills) = None;
             }
             if !unsure.is_empty() {
-                let _ = tx.send(PutEvent::Unsure { paths: unsure });
+                let _ = tx.send(PutEvent::Unsure { paths: unsure, ntfs: ops::on_ntfs(&dir) });
             }
             if let Some(error) = unflushed
                 && !out
@@ -1210,6 +1213,7 @@ mod tests {
             (DropOp::Copy, fat, true, retry),
             (DropOp::Copy, fat, true, cancel),
             (DropOp::Copy, ntfs, true, retry),
+            (DropOp::Move, ntfs, true, retry),
             (DropOp::Move, fat, false, retry),
             (DropOp::Copy, fat, false, retry),
             (DropOp::Move, None, true, retry),
@@ -1274,11 +1278,18 @@ mod tests {
             let (mut unsure, mut parts, mut kept, mut beside) = (vec![], vec![], 0, 0);
             for ev in &got {
                 match ev {
-                    PutEvent::Unsure { paths } => unsure.extend(paths.clone()),
-                    PutEvent::Unfinished { paths } => parts.extend(paths.clone()),
+                    PutEvent::Unsure { paths, ntfs: said } => {
+                        assert_eq!(*said, fs == ntfs, "{row}");
+                        unsure.extend(paths.clone());
+                    }
+                    PutEvent::Unfinished { paths, ntfs: said } => {
+                        assert_eq!(*said, fs == ntfs, "{row}");
+                        parts.extend(paths.clone());
+                    }
                     PutEvent::OldBeside { .. } => beside += 1,
                     PutEvent::Landed { left, .. } => {
-                        let on = ops::Why::Unplugged("STICK".into());
+                        let (drive, ntfs) = ("STICK".into(), fs == ntfs);
+                        let on = ops::Why::Unplugged { drive, ntfs };
                         kept += left.named.iter().filter(|l| l.why == on).count();
                     }
                     PutEvent::Unflushed { .. } => panic!("{row}: {got:?}"),
@@ -1452,7 +1463,7 @@ mod tests {
             let (mut named, mut whys) = (None, vec![]);
             for ev in &got {
                 match ev {
-                    PutEvent::Unfinished { paths } => named = Some(paths.clone()),
+                    PutEvent::Unfinished { paths, .. } => named = Some(paths.clone()),
                     PutEvent::Landed { left, .. } => {
                         whys.extend(left.named.iter().map(|l| l.why.clone()))
                     }
@@ -1460,7 +1471,7 @@ mod tests {
                 }
             }
             assert_eq!(named, met.map(|half| vec![half.clone()]), "{name}");
-            let why = ops::Why::Unplugged(crate::trash::drive_name(on));
+            let why = ops::Why::Unplugged { drive: crate::trash::drive_name(on), ntfs: false };
             assert_eq!(whys, vec![why; if keeps { 2 } else { 0 }], "{name}");
             other.into_iter().for_each(|cancel| cancel());
         }
@@ -1527,7 +1538,7 @@ mod tests {
             let (mut unsure, mut left) = (Vec::new(), Vec::new());
             for ev in &got {
                 match ev {
-                    PutEvent::Unsure { paths } => unsure.extend(paths.clone()),
+                    PutEvent::Unsure { paths, .. } => unsure.extend(paths.clone()),
                     PutEvent::Landed { left: out, .. } => left.extend(out.named.clone()),
                     _ => {}
                 }
@@ -1540,7 +1551,7 @@ mod tests {
                 "{row}"
             );
             for (name, why) in left.iter().map(|l| (l.path.to_str().unwrap(), &l.why)) {
-                let on = ops::Why::Unplugged("STICK".into());
+                let on = ops::Why::Unplugged { drive: "STICK".into(), ntfs: false };
                 assert_eq!(*why, if name == "mine" { ops::Why::Kept } else { on }, "{row} {name}");
             }
             let told = if op == DropOp::Move { stay.len() } else { 1 };
@@ -2356,8 +2367,11 @@ mod tests {
         );
         ops::LOST.set(false);
         let got = run_deciding(job, woke, |job| job.meter().decide(Decision::Abort));
-        let [PutEvent::Failed { index: 0, .. }, PutEvent::Unfinished { paths }, PutEvent::Finished] =
-            got.as_slice()
+        let [
+            PutEvent::Failed { index: 0, .. },
+            PutEvent::Unfinished { paths, .. },
+            PutEvent::Finished,
+        ] = got.as_slice()
         else {
             panic!("{got:?}");
         };
@@ -2846,7 +2860,7 @@ mod tests {
 
             let dest = t.folder("STICK/docs");
             let why = match pulled {
-                true => ops::Why::Unplugged("STICK".into()),
+                true => ops::Why::Unplugged { drive: "STICK".into(), ntfs: false },
                 false => ops::Why::Failed(eio.clone()),
             };
             t.file("folder/a", "a");
@@ -2880,7 +2894,8 @@ mod tests {
         ops::FS_TYPE.set(None);
         crate::places::PULLED.set(None);
         progress::FLUSH_FAULT.set(Some(progress::FlushFault::Eio));
-        let [PutEvent::Landed { .. }, PutEvent::Unsure { paths }, PutEvent::Finished] = &got[..]
+        let [PutEvent::Landed { .. }, PutEvent::Unsure { paths, .. }, PutEvent::Finished] =
+            &got[..]
         else {
             panic!("without a journal the box names what landed: {got:?}");
         };

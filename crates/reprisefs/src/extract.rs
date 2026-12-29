@@ -272,13 +272,15 @@ pub enum ArchiveEvent {
         text: String,
     },
     /// What landed on a drive without a journal before it was unplugged. Comes after every
-    /// [`ArchiveEvent::Landed`].
+    /// [`ArchiveEvent::Landed`]. `ntfs` for an NTFS drive.
     Unsure {
         paths: Vec<PathBuf>,
+        ntfs: bool,
     },
-    /// What failed tries left on a drive that was pulled out. Comes last.
+    /// What failed tries left on a drive that was pulled out. Comes last. `ntfs` for an NTFS drive.
     Unfinished {
         paths: Vec<PathBuf>,
+        ntfs: bool,
     },
     /// An encrypted zip: the job waits for a password ([`ArchiveJob::unlock`]).
     Locked {
@@ -399,7 +401,8 @@ impl Flushes {
             }
         }
         if !self.unsure.is_empty() {
-            send(ArchiveEvent::Unsure { paths: self.unsure });
+            let ntfs = crate::ops::on_ntfs(&self.unsure[0]);
+            send(ArchiveEvent::Unsure { paths: self.unsure, ntfs });
         }
         if let Some(e) = unflushed {
             let text = tr!("put-unflushed", why = e.to_string());
@@ -539,7 +542,8 @@ impl ArchiveJob {
                     // The program can end with the event.
                     crate::ops::end_builds();
                     if !paths.is_empty() {
-                        let _ = tx.send(ArchiveEvent::Unfinished { paths });
+                        let ntfs = crate::ops::on_ntfs(&paths[0]);
+                        let _ = tx.send(ArchiveEvent::Unfinished { paths, ntfs });
                     }
                 }
                 let sent = tx.send(ev).is_ok();
@@ -765,7 +769,8 @@ fn run(
     };
     let paths: Vec<PathBuf> = halves.into_iter().filter_map(still).collect();
     if !paths.is_empty() {
-        send(ArchiveEvent::Unfinished { paths });
+        let ntfs = crate::ops::on_ntfs(&paths[0]);
+        send(ArchiveEvent::Unfinished { paths, ntfs });
     }
     send(ArchiveEvent::Finished);
 }
@@ -2878,7 +2883,7 @@ pub(crate) mod tests {
             Limits::of(dir)
         }
         let stick = crate::testfs::stick();
-        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
+        let (fat, ntfs) = (Some(libc::MSDOS_SUPER_MAGIC as u64), Some(0x7366_746e));
         let t = tempfile::tempdir().unwrap();
         t.file("a.txt", "a");
         t.file("cut.gz", b"\x1f\x8b\x08");
@@ -2888,6 +2893,8 @@ pub(crate) mod tests {
             (fat, "a.tar", Some("a.tar"), Limits::of, false),
             (None, "a.tar", None, Limits::of, false),
             (fat, "cut.gz", None, replugs, false),
+            (ntfs, "a.tar", None, Limits::of, false),
+            (ntfs, "cut.gz", None, replugs, false),
             (None, "cut.gz", None, replugs, false),
             (None, "a.tar", None, Limits::of, true),
             (fat, "cut.gz", None, replugs, true),
@@ -2908,8 +2915,14 @@ pub(crate) mod tests {
                         }
                         m.decide(Decision::Skip);
                     }
-                    ArchiveEvent::Unsure { paths } => _ = unsure.replace(paths),
-                    ArchiveEvent::Unfinished { paths } => _ = half.replace(paths),
+                    ArchiveEvent::Unsure { paths, ntfs: said } => {
+                        assert_eq!(said, fs == ntfs);
+                        unsure.replace(paths);
+                    }
+                    ArchiveEvent::Unfinished { paths, ntfs: said } => {
+                        assert_eq!(said, fs == ntfs);
+                        half.replace(paths);
+                    }
                     _ => {}
                 }
                 true
@@ -2962,7 +2975,7 @@ pub(crate) mod tests {
                     said.borrow_mut().extend(why);
                     m.decide(if first { Decision::Retry } else { Decision::Skip });
                 }
-                ArchiveEvent::Unfinished { paths } => _ = half.replace(paths),
+                ArchiveEvent::Unfinished { paths, .. } => _ = half.replace(paths),
                 _ => {}
             }
             true
@@ -3027,7 +3040,7 @@ pub(crate) mod tests {
                         }
                         m.decide(answer);
                     }
-                    ArchiveEvent::Unfinished { paths } => got.borrow_mut().extend(paths),
+                    ArchiveEvent::Unfinished { paths, .. } => got.borrow_mut().extend(paths),
                     _ => {}
                 }
                 true
@@ -5010,8 +5023,9 @@ pub(crate) mod tests {
         assert!(left_in(&got).contains(&("top.txt".to_string(), away)), "{got:?}");
         let half = d.join(".pack.extracting");
         assert!(
-            (got.iter())
-                .any(|ev| matches!(ev, ArchiveEvent::Unfinished { paths } if *paths == [&*half])),
+            (got.iter()).any(
+                |ev| matches!(ev, ArchiveEvent::Unfinished { paths, .. } if *paths == [&*half])
+            ),
             "{got:?}"
         );
     }

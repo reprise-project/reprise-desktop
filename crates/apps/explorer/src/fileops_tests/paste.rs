@@ -1333,7 +1333,7 @@ fn a_folder_that_stays_out_whole_for_one_item_in_it_says_so() {
 #[test]
 fn a_put_that_left_an_unfinished_copy_on_a_lost_drive_names_it() {
     let ended = put_ending_with(vec![
-        PutEvent::Unfinished { paths: vec!["/mnt/nas/.reprise-1-2.part".into()] },
+        PutEvent::Unfinished { paths: vec!["/mnt/nas/.reprise-1-2.part".into()], ntfs: false },
         PutEvent::Finished,
     ]);
     let (title, text) = ended.expect("a box");
