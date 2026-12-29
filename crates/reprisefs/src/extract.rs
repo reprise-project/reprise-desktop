@@ -1079,7 +1079,8 @@ fn extract(
     (limits, ask): (fn(&Path) -> Limits, &AskTaken),
 ) -> Result<Extracted, Failure> {
     let io = |e: std::io::Error| Failure::of(&e);
-    let to = target.open().map_err(io)?;
+    let open = || target.open().map_err(|e| Failure::Tool(reprisekit::ioerr::why_ended(&e)));
+    let to = open()?;
     let (dir, at) = (&*to.shown, &*to.path());
     // Of a path in `at`, the one it is known by.
     let shown = |path: &Path| dir.join(path.file_name().unwrap_or_default());
@@ -1357,7 +1358,7 @@ fn extract(
         .filter_map(|(item, verdict)| Some((item.file_name()?.into(), verdict)))
         .collect();
     // Anew, as the question may have been open for long.
-    let to = target.open().map_err(io).map_err(undo)?;
+    let to = open().map_err(undo)?;
     let from = (into_fd.as_fd(), &*shown(&into));
     let merged = merge_into(from, &to, (answered, bins.as_deref()), m);
     if !matches!(merged, Err(Failure::Kept(_))) {
