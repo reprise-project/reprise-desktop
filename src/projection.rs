@@ -115,6 +115,7 @@ impl State {
         reqs.sort_by_key(|(_, r)| !r.enabled);
         log::info!("display switcher: {p:?}");
         self.save_side_by_side();
+        self.saved_layouts.loose = false;
         for (h, req) in &reqs {
             if !req.enabled {
                 crate::power::lid_forgets(self, &h.output.name());
