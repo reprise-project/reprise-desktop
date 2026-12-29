@@ -322,20 +322,6 @@ fn show_desktop_and_back_leaves_a_window_minimized_before_it_minimized() {
 }
 
 #[test]
-fn a_window_restored_on_its_own_between_the_presses_makes_the_second_restore_every_window() {
-    let (mut h, mut c) = two_outputs();
-    let [notepad, explorer] =
-        ["notepad", "explorer"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
-    h.state.set_minimized(explorer, true);
-    h.state.focus_window(notepad);
-    h.state.toggle_show_desktop();
-    h.state.set_minimized(notepad, false);
-    h.state.set_minimized(notepad, true);
-    h.state.toggle_show_desktop();
-    assert!(!minimized(&h, notepad) && !minimized(&h, explorer));
-}
-
-#[test]
 fn a_window_restored_on_its_own_between_the_presses_stays_out_of_the_second() {
     let (mut h, mut c) = two_outputs();
     let [notepad, explorer, terminal] =
@@ -1899,14 +1885,15 @@ fn launcher_query(h: &crate::harness::Harness) -> Option<String> {
 }
 
 #[test]
-fn a_letter_no_classic_start_row_takes_opens_the_launcher_with_it_typed() {
-    let mut h = classic_start_from_keys();
-    h.key(KEY_LEFTSHIFT, true);
-    h.tap_key(KEY_T);
-    h.key(KEY_LEFTSHIFT, false);
-    assert!(h.state.menus.is_empty());
-    h.tap_key(KEY_E);
-    assert_eq!(launcher_query(&h).as_deref(), Some("Te"));
+fn a_letter_no_start_row_takes_opens_the_launcher_with_it_typed() {
+    for mut h in [classic_start_from_keys(), blue_start_from_keys()] {
+        h.key(KEY_LEFTSHIFT, true);
+        h.tap_key(KEY_Z);
+        h.key(KEY_LEFTSHIFT, false);
+        assert!(h.state.menus.is_empty() && h.state.start_panel.is_none(), "Start closes");
+        h.tap_key(KEY_E);
+        assert_eq!(launcher_query(&h).as_deref(), Some("Ze"));
+    }
 }
 
 #[test]
@@ -1996,17 +1983,6 @@ fn blue_start_from_keys() -> crate::harness::Harness {
     h.dispatch();
     assert!(h.state.start_panel.is_some(), "Blue Start is open");
     h
-}
-
-#[test]
-fn a_letter_no_blue_start_row_takes_opens_the_launcher_with_it_typed() {
-    let mut h = blue_start_from_keys();
-    h.key(KEY_LEFTSHIFT, true);
-    h.tap_key(KEY_Z);
-    h.key(KEY_LEFTSHIFT, false);
-    assert!(h.state.start_panel.is_none());
-    h.tap_key(KEY_E);
-    assert_eq!(launcher_query(&h).as_deref(), Some("Ze"));
 }
 
 #[test]

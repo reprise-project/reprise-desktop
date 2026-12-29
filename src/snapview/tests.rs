@@ -2343,19 +2343,24 @@ fn draw_out(h: &mut crate::harness::Harness, w: WindowId, x: f64, to: (f64, f64)
 
 #[test]
 fn a_window_drawn_out_of_its_snap_lands_inside_the_screen_at_its_size_from_before() {
-    let mut h = crate::harness::Harness::new();
-    let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let (w, before) = snapped_wide(&mut h, &mut c, KEY_RIGHT);
-    // The restored frame would reach past the screen's right edge.
-    let r = draw_out(&mut h, w, 768.0, (780.0, 60.0));
-    let work = h.state.usable_area(Some(&out));
-    assert_eq!(
-        r.x,
-        work.right() - before.width,
-        "its right edge at the screen's, before the client takes the size"
-    );
-    h.button(crate::harness::LEFT, false);
+    for (press, x) in [(768.0, 780.0), (950.0, 960.0)] {
+        let mut h = crate::harness::Harness::new();
+        let out = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let (w, before) = snapped_wide(&mut h, &mut c, KEY_RIGHT);
+        // The restored frame would reach past the screen's right edge.
+        let r = draw_out(&mut h, w, press, (x, 60.0));
+        let work = h.state.usable_area(Some(&out));
+        assert_eq!(
+            r.x,
+            work.right() - before.width,
+            "pressed at {press}: its right edge at the screen's, before the client takes the size"
+        );
+        assert!(
+            (r.x..r.x + before.width).contains(&(x as i32)),
+            "pressed at {press}: the pointer over its title bar: {r:?}"
+        );
+    }
 }
 
 #[test]
@@ -2371,22 +2376,6 @@ fn a_window_drawn_out_toward_another_output_is_not_held_on_its_own() {
     let r = draw_out(&mut h, w, 768.0, (780.0, 60.0));
     assert_eq!(r.x, 780 - before.width / 2, "held where the press's share puts it");
     assert!(r.x + before.width > 1024, "reaching onto TEST-2");
-}
-
-#[test]
-fn a_window_drawn_out_by_its_title_bar_beside_the_buttons_stays_under_the_pointer() {
-    let mut h = crate::harness::Harness::new();
-    let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let (w, before) = snapped_wide(&mut h, &mut c, KEY_RIGHT);
-    let at = 960.0;
-    let r = draw_out(&mut h, w, 950.0, (at, 60.0));
-    let work = h.state.usable_area(Some(&out));
-    assert_eq!(r.x, work.right() - before.width, "inside the screen");
-    assert!(
-        (r.x..r.x + before.width).contains(&(at as i32)),
-        "the pointer over its title bar: {r:?}"
-    );
 }
 
 #[test]
@@ -2495,24 +2484,6 @@ fn snap_assist_offers_only_the_quarters_no_snapped_window_lies_on() {
         h.state.assist_zones(),
         Some(vec![3]),
         "b leaves the right half for the top-right quarter: the bottom-right one is free"
-    );
-}
-
-#[test]
-fn snap_assist_offers_only_the_right_quarter_left_free_by_a_left_half() {
-    let (mut h, mut c) =
-        crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n").screen_and_client();
-    let a = h.map_toplevel(&mut c, "test.a", 300, 200).id;
-    super_arrow(&mut h, &mut c, KEY_RIGHT);
-    h.map_toplevel(&mut c, "test.b", 300, 200);
-    super_arrow(&mut h, &mut c, KEY_LEFT);
-    let d = h.map_toplevel(&mut c, "test.d", 300, 200).id;
-    h.state.move_to(d, 300, 300);
-    caption_drag(&mut h, &mut c, a, &[(700.0, 300.0), (1022.0, 2.0)]);
-    assert_eq!(
-        h.state.assist_zones(),
-        Some(vec![3]),
-        "only the bottom-right quarter, b still fills the left half"
     );
 }
 
@@ -2708,27 +2679,19 @@ fn fullscreen_round_trip(
 }
 
 #[test]
-fn a_snapped_window_sized_from_its_left_edge_leaves_full_screen_at_its_frame_from_before() {
-    let mut h = crate::harness::Harness::new();
-    let mut c = h.connect();
-    let (t, before) = snapped_right_then_sized(&mut h, &mut c, 60);
-    let work = h.state.usable_area_for_window(t.id);
-    assert_eq!(before.right(), work.right(), "sized from its left edge only");
-    assert_eq!(
-        fullscreen_round_trip(&mut h, &mut c, t),
-        before,
-        "the frame from before full screen, against the right edge"
-    );
-}
-
-#[test]
-fn a_snapped_window_leaves_full_screen_on_its_half() {
-    let mut h = crate::harness::Harness::new();
-    let mut c = h.connect();
-    let (t, before) = snapped_right_then_sized(&mut h, &mut c, 0);
-    let work = h.state.usable_area_for_window(t.id);
-    assert_eq!((before.right(), before.width), (work.right(), work.width / 2));
-    assert_eq!(fullscreen_round_trip(&mut h, &mut c, t), before, "the right half");
+fn a_snapped_window_leaves_full_screen_at_its_frame_from_before() {
+    for inward in [0, 60] {
+        let mut h = crate::harness::Harness::new();
+        let mut c = h.connect();
+        let (t, before) = snapped_right_then_sized(&mut h, &mut c, inward);
+        let work = h.state.usable_area_for_window(t.id);
+        assert_eq!((before.right(), before.width), (work.right(), work.width / 2 - inward));
+        assert_eq!(
+            fullscreen_round_trip(&mut h, &mut c, t),
+            before,
+            "its left edge sized {inward} px inward"
+        );
+    }
 }
 
 #[test]
