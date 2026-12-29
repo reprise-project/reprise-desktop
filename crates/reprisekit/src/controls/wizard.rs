@@ -304,14 +304,17 @@ impl Wizard {
             true => (head_text(u), u.len(INTERIOR_BODY.y)),
             false => (interior_text(u), u.len(HEADER_H)),
         };
-        let mut heading = access::heading(title_r, title);
-        heading.set_live(accesskit::Live::Polite);
-        tree.push(parent, "title", heading);
+        tree.push(parent, "title", access::heading(title_r, title));
+        let from = tree.pushed();
         if let Some(subtitle) = subtitle {
             let r = subtitle_span(text, subtitle, subtitle_r, end, px);
             tree.push(parent, "subtitle", access::static_text(r, subtitle, true));
         }
-        self.fit.access_view(&self.form, tree, parent, text, px)
+        let shown = self.fit.access_view(&self.form, tree, parent, text, px);
+        // One text, as a reader says several that change at once in any order.
+        let said = format!("{title}\n{}", tree.loose_texts(from));
+        tree.push(parent, "page", access::live_text(Rect::default(), &said));
+        shown
     }
 }
 
@@ -667,7 +670,9 @@ mod tests {
         use crate::access::{Tree, accesskit::Role};
         let theme = orb_theme(false, false);
         let text = TextRenderer::load(&theme.fonts);
-        let mut w = interior();
+        let note = Item::lines_at("note", 44, 84, 300, &["A paragraph", "in two lines."]);
+        let passkey = Item::label_at("shown", 60, 122, 284, "482913");
+        let mut w = Wizard::new(header(), vec![note, passkey], false, false);
         w.arrange(&theme.paint());
         let (title_r, subtitle_r) = head_text(TextUnits::ONE);
         assert_eq!(title_r, Rect::new(38, 0, CLIENT.0 - 38 - 60, 36));
@@ -679,7 +684,9 @@ mod tests {
             (tree.nodes()).find(|(_, n)| n.role() == Role::Heading).expect("the title");
         let b = title.bounds().unwrap();
         assert_eq!((b.x0, b.y0, b.x1), (38.0, 0.0, f64::from(CLIENT.0 - 60)));
-        assert!(title.live().is_some(), "read out as the page turns");
+        let said =
+            (tree.nodes()).find(|(_, n)| n.live().is_some()).expect("read as the page turns");
+        assert_eq!(said.1.value(), Some("Title\nSubtitle\nA paragraph in two lines.\n482913"));
         let back = tree.find(Role::Button, "Back").expect("Back by its name");
         assert!(!tree.get(back).unwrap().is_disabled());
 
@@ -765,6 +772,7 @@ mod tests {
                 (Role::ScrollView, String::new()),
                 (Role::DefaultButton, "Next >".into()),
                 button("Cancel"),
+                (Role::Label, "Title\nSubtitle".into()),
             ],
             "title, subtitle, Back, the body, then the row, as Tab goes"
         );

@@ -651,7 +651,13 @@ pub fn access(t: &mut TaskMgr, tree: &mut Tree, ctx: &Ctx) {
         });
     }
     let view = (lay.perf.as_ref()).and_then(|perf| perf::column_access(t, tree, perf));
+    let from = tree.pushed();
     let form_focus = t.form.access_in(tree, ROOT, view, &ctx.text, px);
+    if let Some(view) = view {
+        // In the name, as Orca says the description of a panel with the keyboard twice.
+        let named = format!("{}\n{}", tr!("figures-column"), tree.loose_texts(from));
+        tree.get_mut(view).expect("the figures").set_label(named);
+    }
     let mut sensors = None;
     if let Some(perf) = &lay.perf {
         let (sidebar, list) = perf::access(t, tree, ctx, perf, view);

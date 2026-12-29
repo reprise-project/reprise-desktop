@@ -133,6 +133,31 @@ impl Tree {
         self.push(ROOT, "aloud", n);
     }
 
+    /// The texts pushed from `from` on that no control says, a line for each row they stand in. A
+    /// reader that comes to a page leaves out those of one or two words.
+    pub fn loose_texts(&self, from: usize) -> String {
+        let nodes = &self.nodes[from..];
+        let said = |id: NodeId, text: &str| {
+            nodes.iter().any(|(_, n)| {
+                n.labelled_by().contains(&id)
+                    || is_control(n) && [n.label(), n.description()].contains(&Some(text))
+            })
+        };
+        let mut out = String::new();
+        let mut row: Option<accesskit::Rect> = None;
+        for (id, n) in nodes {
+            let text = n.value().filter(|t| n.role() == Role::Label && !t.is_empty());
+            // A live text is announced by itself, when it comes and at each change.
+            let Some(text) = text.filter(|t| n.live().is_none() && !said(*id, t)) else { continue };
+            let b = n.bounds().unwrap_or_default();
+            if let Some(r) = row.replace(b) {
+                out.push(if b.y0 < r.y1 && r.y0 < b.y1 { ' ' } else { '\n' });
+            }
+            out.push_str(text);
+        }
+        out
+    }
+
     pub fn set_focus(&mut self, id: NodeId) {
         self.focus = id;
     }
@@ -344,6 +369,8 @@ pub struct Published {
     focused: bool,
     /// It was told so once: a reader went there and said what the window asks.
     heard: bool,
+    /// The window lost the keyboard, and no tree came since it is back: a hidden one sends none.
+    left: bool,
     /// Set as the adapter starts over, which it does before the host reads [`Msg::Activate`].
     anew: Arc<AtomicBool>,
 }
@@ -374,6 +401,7 @@ impl Published {
             next.insert(id, n);
         }
         self.nodes = next;
+        self.left &= !self.focused;
         self.opening = tree.opening;
         self.starts = tree.starts;
         accesskit::TreeUpdate {
@@ -389,8 +417,10 @@ impl Published {
     }
 
     /// Holds back what a reader says though nobody asked: a row picked in a list without the
-    /// keyboard.
+    /// keyboard, new figures in the focused row, and a page read whole for its few new lines.
     fn hush(&self, tree: &mut Tree, parents: &HashMap<NodeId, NodeId>) {
+        let was: HashSet<NodeId> =
+            self.focus.map(|f| path(&self.parents, f).collect()).unwrap_or_default();
         let around: HashSet<NodeId> = path(parents, tree.focus).collect();
         let role = |id: &NodeId| tree.get(*id).map(Node::role);
         let attended = |list: NodeId| {
@@ -412,6 +442,33 @@ impl Published {
         let rows: Vec<NodeId> = tree.nodes.iter().filter(unasked).map(|(id, _)| *id).collect();
         for id in rows {
             tree.get_mut(id).expect("a row of the tree").clear_selected();
+        }
+        let words = |text: &str| text.replace(|c| matches!(c, '0'..='9' | '.' | ','), "");
+        let mut news: Vec<String> = Vec::new();
+        for id in was.intersection(&around).filter(|_| !self.left) {
+            let (Some(old), Some(n)) = (self.nodes.get(id), tree.get_mut(*id)) else { continue };
+            let [had, has] = [old, &*n].map(|n| n.description().unwrap_or_default());
+            let held = match n.role() {
+                Role::ScrollView => true,
+                // Another item can take the node over: a file list keys its rows by place.
+                Role::ListBoxOption => n.label() == old.label() && words(has) == words(had),
+                Role::Group if !had.is_empty() => {
+                    let known: Vec<String> = had.lines().map(words).collect();
+                    let new = has.lines().filter(|l| !known.contains(&words(l)));
+                    news.extend(new.map(str::to_owned));
+                    true
+                }
+                _ => false,
+            };
+            if let Some(d) = old.description().filter(|_| held) {
+                n.set_description(d);
+            }
+            if let Some(l) = old.label().filter(|_| n.role() == Role::ScrollView) {
+                n.set_label(l);
+            }
+        }
+        if !news.is_empty() {
+            tree.push(ROOT, "news", live_text(Rect::default(), &news.join("\n")));
         }
     }
 
@@ -640,7 +697,9 @@ impl Published {
     pub fn window_focus(&mut self, on: bool) -> Option<bool> {
         let on = on && self.live;
         self.heard |= on;
-        (std::mem::replace(&mut self.focused, on) != on).then_some(on)
+        let moved = std::mem::replace(&mut self.focused, on) != on;
+        self.left |= moved && !on;
+        moved.then_some(on)
     }
 }
 
@@ -1354,6 +1413,75 @@ mod tests {
         assert_eq!(told(&mut p, "field", 1), [false, true]);
         assert_eq!(told(&mut p, "pictures", 1), [true, true]);
         assert_eq!(told(&mut p, "pictures", 2), [true, false]);
+    }
+
+    #[test]
+    fn a_group_tells_only_its_lines_with_new_words_while_the_keyboard_is_in_it() {
+        let mut p = Published::default();
+        let mut told = |focus: &str, size: &str| {
+            let mut t = Tree::window("Properties", (200, 100));
+            let whole = Rect::new(0, 0, 100, 50);
+            let page = t.push(ROOT, "page", node(Role::Group, whole));
+            let from = t.pushed();
+            let name = t.push(page, "name", node(Role::TextInput, whole));
+            t.push(page, "others_label", static_text(whole, "Everyone else:", true));
+            let mut others = titled(Role::ComboBox, whole, "Everyone else:");
+            focusable(&mut others, true);
+            t.push(page, "others", others);
+            let by = t.push(page, "caption", static_text(Rect::new(0, 60, 40, 13), "Name:", true));
+            t.get_mut(name).unwrap().push_labelled_by(by);
+            t.push(page, "size_label", static_text(Rect::new(0, 80, 40, 13), "Size:", true));
+            t.push(page, "size", static_text(Rect::new(50, 80, 40, 13), size, true));
+            t.push(page, "note", static_text(Rect::new(0, 95, 40, 13), "A folder", true));
+            t.push(page, "live", live_text(Rect::new(0, 110, 40, 13), "Caps Lock is on"));
+            let texts = t.loose_texts(from);
+            t.get_mut(page).unwrap().set_description(texts);
+            let ok = t.push(ROOT, "ok", node(Role::Button, whole));
+            t.set_focus(if focus == "ok" { ok } else { name });
+            p.update(t);
+            p.window_focus(true);
+            let news = p.nodes.get(&Tree::id_of(ROOT, "news")).and_then(|n| n.value());
+            [p.nodes[&page].description(), news].map(|t| t.map(str::to_owned))
+        };
+        let [first, last] =
+            ["Size: 1 KB\nA folder", "Size: 9 KB\nA folder"].map(|s| Some(s.into()));
+        assert_eq!(told("name", "1 KB"), [first.clone(), None]);
+        assert_eq!(told("name", "9 KB"), [first.clone(), None]);
+        assert_eq!(told("name", "Not known"), [first, Some("Size: Not known".into())]);
+        assert_eq!(told("ok", "9 KB"), [last.clone(), None]);
+        assert_eq!(told("name", "9 KB"), [last, None]);
+    }
+
+    #[test]
+    fn a_row_s_new_figures_wait_only_for_the_same_item_in_a_window_with_the_keyboard() {
+        let (cpu, size) = ("CPU: 0%, Status: Running", "Size: 1 KB");
+        let (here, away, back): (&[bool], &[bool], &[bool]) =
+            (&[true], &[true, false], &[true, false, true]);
+        for (mut keyboard, from, to, held) in [
+            (here, ("sh", cpu), ("sh", "CPU: 1,5%, Status: Running"), [true, false]),
+            (here, ("sh", cpu), ("sh", "CPU: 2%, Status: Stopped"), [false, false]),
+            (here, ("a.txt", size), ("b.txt", "Size: 9 KB"), [false, false]),
+            (away, ("a.txt", size), ("a.txt", "Size: 9 KB"), [false, false]),
+            (back, ("a.txt", size), ("a.txt", "Size: 9 KB"), [false, true]),
+        ] {
+            let mut p = Published::default();
+            let mut told = |(label, text): (&str, &str)| {
+                let mut t = Tree::window("Window", (200, 100));
+                let whole = Rect::new(0, 0, 100, 50);
+                let mut n = named(Role::ListBoxOption, whole, label);
+                n.set_description(text);
+                let id = t.push(ROOT, "item", n);
+                t.set_focus(id);
+                p.update(t);
+                for &on in std::mem::take(&mut keyboard) {
+                    p.window_focus(on);
+                }
+                p.nodes[&id].description().map(str::to_owned).unwrap_or_default()
+            };
+            assert_eq!(told(from), from.1);
+            assert_eq!(told(to), if held[0] { from.1 } else { to.1 }, "{from:?} {to:?}");
+            assert_eq!(told(from), if held[1] { to.1 } else { from.1 }, "{to:?} {from:?}");
+        }
     }
 
     #[test]
