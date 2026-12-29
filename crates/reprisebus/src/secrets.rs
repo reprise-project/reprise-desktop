@@ -29,9 +29,8 @@ pub const CALL: Duration = Duration::from_secs(5);
 /// prompt: time to type a keyring password, after which a prompt nobody answers frees the thread.
 pub const PROMPT_WAIT: Duration = Duration::from_secs(120);
 
-/// The compositor view that gives each keyring prompt the keyboard, and the turn its prompts take
-/// one at a time, as gnome-keyring shows them, so the window a grant focuses is that prompt's.
-/// Built once per view; every [`Secrets`] armed with a clone shares the turn.
+/// The compositor view that closes a withdrawn prompt's window. Its clones show one prompt at a
+/// time, as gnome-keyring does, so the window of a grant is that prompt's.
 #[derive(Clone)]
 pub struct Arming {
     view: String,
@@ -99,8 +98,7 @@ pub struct Item {
 pub struct Secrets {
     conn: Connection,
     session: OwnedObjectPath,
-    /// Asked to give each prompt the keyboard before it shows; its turn is held from the arm to
-    /// the disarm.
+    /// Told of each prompt before it shows; its turn is held from the arm to the disarm.
     arm: Option<Arming>,
 }
 
@@ -151,8 +149,8 @@ impl Secrets {
         Ok(Secrets { conn, session, arm: None })
     }
 
-    /// Asks the compositor `arming` names to give each prompt's window the keyboard while that
-    /// prompt is up ([`crate::view::arm_keyring_prompt`]).
+    /// Tells the compositor `arming` names of each prompt, to have its window closed when the wait
+    /// on it ends early ([`crate::view::arm_keyring_prompt`]).
     pub fn arming(self, arming: Arming) -> Secrets {
         Secrets { arm: Some(arming), ..self }
     }
@@ -469,23 +467,22 @@ impl Secrets {
         answer
     }
 
-    /// The unique name of the compositor that gave the next prompt the keyboard and the grant's
-    /// serial, if one did. Its disarm and close go to that name, never to whoever holds the view
-    /// name by then.
+    /// The unique name of the compositor that noted the next prompt, where its disarm and close go
+    /// whoever holds the view name by then, and the grant's serial.
     async fn arm(&self) -> Option<(String, u64)> {
         let arming = self.arm.as_ref()?;
         let view = arming.view.as_str();
         let owner = match crate::view::owner(&self.conn, view, arming.compositor).await {
             Ok(owner) => owner,
             Err(e) => {
-                log::info!("the prompt maps without the keyboard ({e})");
+                log::info!("the compositor does not know the prompt ({e})");
                 return None;
             }
         };
         match crate::view::arm_keyring_prompt(&self.conn, &owner).await {
             Ok(serial) => Some((owner, serial)),
             Err(e) => {
-                log::info!("the prompt maps without the keyboard ({view} at {owner}: {e})");
+                log::info!("the compositor does not know the prompt ({view} at {owner}: {e})");
                 None
             }
         }

@@ -32,7 +32,7 @@ impl ViewObject {
         lock(&self.0.view).locked
     }
 
-    /// Lets the keyring's next prompt window take the keyboard ([`crate::mapfocus::KEYRING_GRANT`]);
+    /// Notes the keyring's next prompt window as the caller's ([`crate::mapfocus::KEYRING_GRANT`]);
     /// answered with the grant's serial once armed. Only the installed reprise-netagent may ask.
     async fn arm_keyring_prompt(
         &self,

@@ -88,9 +88,11 @@ pub fn offered(state: &State, w: WindowId) -> bool {
     let Some(win) = state.win(w) else {
         return false;
     };
-    let prompt = (state.prompt_pid(w))
-        .is_some_and(|pid| crate::mapfocus::is_prompt_window(pid, win.device_prompt));
-    !win.is_modal() && !prompt && !state.keyring_grant.focuses(w)
+    let prompt = (state.prompt_pid(w)).is_some_and(|pid| {
+        crate::mapfocus::is_prompt_window(pid, win.device_prompt)
+            || crate::mapfocus::runs_prompter(pid)
+    });
+    !win.is_modal() && !prompt
 }
 
 fn open(state: &mut State, w: WindowId) {

@@ -362,10 +362,13 @@ Any unsandboxed program can focus any window through `ActivateWindow` on `org.re
 
 ### Password prompts of other programs
 
-**The keyring.** `gcr-prompter` gets the keyboard only for `reprise-netagent`: while its window or one of `reprise-network` has the focus, for 5 s after it asked for the prompt, and only with the prompter's first window. Any other prompter window opens behind.
+**The keyring.** Each window of `gcr-prompter`, which asks for the keyring's password, opens in front with the keyboard, whichever program asked and whatever you type into, except [another prompt](#prompts-wait-for-each-other). Otherwise a browser that waits for it after an automatic log on would cover it.
 
-- The prompt names no caller, so Reprise cannot tell whose it is. Any program that may ask the keyring to unlock can win that window: unsandboxed code of yours, or a sandboxed app with access to the Secret Service or the Secret portal. What you type still goes only to the keyring. A sandboxed app's own window never counts as the prompter's.
-- When the agent withdraws its request, Reprise closes that first window, which may be another program's unlock prompt. That program sees it cancelled. If the window had the keyboard, your keys then go nowhere until you click or use a shortcut, not even into a window that opens. A prompt that shows only after the request was withdrawn stays until you close it.
+- What you type at that moment can land in the box, past its first half second (below).
+- The prompt names no caller, so Reprise cannot tell whose it is. Any program that may ask the keyring to unlock can bring it up again and again: unsandboxed code of yours, or a sandboxed app with access to the Secret Service or the Secret portal. What you type goes only to the keyring.
+- A program that may call `org.gnome.keyring.SystemPrompter` on the session bus can have the box show its own wording and gets the password typed into it, as GnuPG's `pinentry-gnome3` does. An unsandboxed program always may, a sandboxed one only with that name or the whole session bus in its permissions.
+- The prompter is known by its installed program file. A sandboxed app's window or an X11 window never counts as its.
+- When `reprise-netagent` withdraws its request, Reprise closes the prompter's first window from the 5 s after that request, which may be another program's unlock prompt. That program sees it cancelled. If the window had the keyboard, your keys then go nowhere until you click or use a shortcut, not even into a window that opens. A prompt that shows only after the request was withdrawn stays until you close it.
 
 **Listed programs.** A modal dialog of a program in `[focus] prompts` gets the keyboard within 10 s of your last input in a program's window, but not from Reprise's own taskbar, menus or boxes. The default list is `ksecretd` (KDE wallet) and `kiod6` (KDE file transfers), and Settings > Privacy > Password Prompts... edits it. Its other windows open behind.
 
@@ -860,7 +863,7 @@ Each session runs `reprise-netagent`, a secret agent for NetworkManager. When a 
 
 - It takes the keyboard only when you are joining that network in a network program of this session and have not turned to another program since. Otherwise it opens in front without the keyboard and flashes on the taskbar.
 - A box for a join started elsewhere, by `nmcli` or a reconnect, opens behind the focused window, and only in the session in front of its seat.
-- The keyring's unlock prompt shows only for a connect started in this session or for Saved Network Keys. It takes the keyboard only while a window of Network Connections or the agent has it. A connection that starts by itself reads an unlocked keyring or gets nothing.
+- The agent has the keyring's unlock prompt shown only for a connect started in this session or for Saved Network Keys. A connection that starts by itself reads an unlocked keyring or gets nothing.
 
 **VPN plugins.** The plugin's own login dialog gets the profile, the secrets found for it and a cleared environment without the session bus, so it cannot read or write the keyring. A dialog with its own window gets the accessibility bus too, and [the token](#tokens-and-starts) of your click on Connect in Network Connections or its tray menu, so it opens in front. For a connect started elsewhere it opens behind. A secret the dialog brings from elsewhere is dropped when the agent keeps that secret, and the box asks for it. When the VPN asks again while it connects, the stored secret goes to nobody and the box asks.
 

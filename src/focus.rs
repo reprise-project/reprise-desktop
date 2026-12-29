@@ -752,7 +752,7 @@ impl State {
         }
         let holder = self.holder_over(w);
         let new_prompt = self.prompt_pid(w);
-        let keyring = self.keyring_grant.focuses(w);
+        let keyring = new_prompt.is_some_and(mapfocus::runs_prompter);
         let new = mapfocus::Arrival {
             activated,
             client: self.connection_key(w),
@@ -775,7 +775,7 @@ impl State {
             log::info!("window {w:?} is a [focus] prompts program's box and takes the keyboard");
             self.keyring_grant.arm_window(w);
         }
-        // Minimised, the prompt would leave the connect waiting with nothing on screen.
+        // Minimised, the prompt would leave its program waiting with nothing on screen.
         if keyring && let Some(win) = self.win_mut(w) {
             win.dialog_tag = crate::window::DialogTag::Fixed;
             self.ownership_changed(w);
@@ -1123,24 +1123,14 @@ impl State {
                 .is_some_and(|pid| mapfocus::runs_listed_prompt(pid, &self.config.focus.prompts))
     }
 
-    /// Fills the keyring prompt's slot with `w`, mapping, before anything decides where it goes, so
-    /// a window mapping while locked or on another desktop counts too.
+    /// Notes `w`, mapping, where it is the keyring's prompt, before anything decides where it goes,
+    /// so a window mapping while locked or on another desktop counts too.
     pub fn keyring_on_map(&mut self, w: WindowId) {
-        let Some(pid) = self.prompt_pid(w) else {
+        if !self.prompt_pid(w).is_some_and(mapfocus::runs_prompter) {
             return;
-        };
-        let reprise = self.dialogs.active || self.bar_shared.keys.is_some();
-        // By its Wayland peer, as an X11 window may claim any pid.
-        let caller = (!reprise)
-            .then(|| {
-                (self.focused)
-                    .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
-                    .and_then(|f| self.prompt_pid(f))
-            })
-            .flatten();
-        let now = std::time::Instant::now();
-        if let Some((serial, focus)) = self.keyring_grant.map(pid, w, caller, now) {
-            log::info!("window {w:?} is the keyring's armed prompt {serial}, focus {focus}");
+        }
+        if let Some(serial) = self.keyring_grant.map(w, std::time::Instant::now()) {
+            log::info!("window {w:?} is the keyring's armed prompt {serial}");
         }
     }
 
@@ -1151,7 +1141,7 @@ impl State {
         match call {
             KeyringCall::Arm => {
                 let serial = self.keyring_grant.arm(std::time::Instant::now());
-                log::info!("the keyring's next prompt window may take the keyboard ({serial})");
+                log::info!("the keyring's next prompt window is the network agent's ({serial})");
                 return serial;
             }
             KeyringCall::Disarm(serial) => {

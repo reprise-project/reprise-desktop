@@ -4,7 +4,7 @@
 //! - A prompt is a window that [`State::queues`], with the boxes it owns. One that maps while another
 //!   has the keyboard `waits` under it, and the oldest comes up as that one goes, as if it had just
 //!   mapped. Any other window is `held` under it ([`State::held_under_prompt`]), the keyring prompt
-//!   under a box for a key too, in spite of its grant ([`crate::mapfocus::KeyringGrant`]).
+//!   under a box for a key too, in spite of its arm ([`crate::mapfocus::KeyringGrant`]).
 //! - A password box is a prompt only until its password is sent, so one that needs opens over it.
 //! - The location prompt, a dialog of Reprise's own, is held back unopened (`dialogs.held`).
 //! - The prompt with the keyboard, and one that has not had it yet, lies over every other window
