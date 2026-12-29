@@ -161,7 +161,7 @@ pub struct DesktopView {
     place_dirs: HashMap<PathBuf, bool>,
     /// The places' folders with a stat out; no second one starts.
     place_stats: HashSet<PathBuf>,
-    pictures: pictures::Pictures,
+    pub(crate) pictures: pictures::Pictures,
 }
 
 /// How long the icons' area holds still before an icon new to it pins its cell.

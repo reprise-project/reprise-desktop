@@ -190,9 +190,8 @@ pub struct DesktopEntry {
     pub is_dir: bool,
     /// An untrusted application `.desktop` file, as the scan read it: the menu's Allow Launching.
     pub allow_launching: bool,
-    /// A folder's picture as the scan read it, which the icon wears once the thumbnail helper has
-    /// made it.
-    pub picture: Option<FolderPicture>,
+    /// As the scan read it; the icon wears it once the thumbnail helper has made it.
+    pub picture: Option<IconPicture>,
     /// A zip that opens as a compressed folder, as the scan found it.
     pub zip: Option<Zip>,
     pub facts: Facts,
@@ -259,13 +258,13 @@ pub struct Zip {
     pub locked: bool,
 }
 
-/// A folder's picture ([`reprisefs::meta::folder_look`]), or an AppImage, whose thumbnail is its
-/// icon. One outside the folder may sit on a mount that never answers, so it has no stamp.
+/// A picture, a video or an AppImage, or a folder's picture ([`reprisefs::meta::folder_look`]). One
+/// outside its folder may sit on a mount that never answers, so it has no stamp.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FolderPicture {
+pub struct IconPicture {
     pub path: PathBuf,
     pub stamp: Option<PictureStamp>,
-    /// The icon itself, not a picture standing in a drawn folder.
+    /// The thumbnail itself, not standing in a drawn folder.
     pub whole: bool,
 }
 
@@ -278,14 +277,14 @@ fn picture_stamp(m: impl std::borrow::Borrow<std::fs::Metadata>) -> Option<Pictu
     Some((m.modified().ok()?, (m.ctime(), m.ctime_nsec()), m.len()))
 }
 
-impl FolderPicture {
+impl IconPicture {
     /// `path`, the picture of `folder`, stamped by lstat when it is inside `folder`.
-    fn read(folder: &Path, path: PathBuf) -> FolderPicture {
+    fn read(folder: &Path, path: PathBuf) -> IconPicture {
         let stamp = (path.starts_with(folder))
             .then(|| std::fs::symlink_metadata(&path).ok())
             .flatten()
             .and_then(picture_stamp);
-        FolderPicture { path, stamp, whole: false }
+        IconPicture { path, stamp, whole: false }
     }
 }
 
@@ -569,7 +568,9 @@ pub fn scan(
     items.retain(|it| show_hidden || !it.hidden);
     let has_look = |it: &Item| match it.is_dir {
         true => !it.mount_root,
-        false => it.mime.as_deref() == Some(reprisefs::appimage::MIME),
+        false => (it.mime.as_deref()).is_some_and(|m| {
+            m == reprisefs::appimage::MIME || m.starts_with("image/") || m.starts_with("video/")
+        }),
     };
     let links = (items.iter()).filter(|it| it.is_link && has_look(it)).map(|it| it.path.clone());
     let mut followed =
@@ -602,21 +603,21 @@ pub fn scan(
 #[derive(Default)]
 struct Look {
     icon: Option<String>,
-    picture: Option<FolderPicture>,
+    picture: Option<IconPicture>,
 }
 
 impl Look {
-    /// A folder's own icon and picture ([`reprisefs::meta::folder_look`]), or an AppImage's.
+    /// A folder's own icon and picture ([`reprisefs::meta::folder_look`]), or the file itself.
     fn of(path: &Path) -> Look {
         let Ok(meta) = std::fs::metadata(path) else {
             return Look::default();
         };
         if meta.is_dir() {
             let (icon, picture) = reprisefs::meta::folder_look(path);
-            return Look { icon, picture: picture.map(|p| FolderPicture::read(path, p)) };
+            return Look { icon, picture: picture.map(|p| IconPicture::read(path, p)) };
         }
         let stamp = picture_stamp(&meta);
-        let picture = FolderPicture { path: path.to_path_buf(), stamp, whole: true };
+        let picture = IconPicture { path: path.to_path_buf(), stamp, whole: true };
         Look { icon: None, picture: Some(picture) }
     }
 }
@@ -1354,7 +1355,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn scan_reads_a_folders_picture_and_keeps_its_icon() {
+    fn scan_reads_the_picture_of_a_folder_and_of_a_photo_or_video_and_keeps_its_icon() {
         let dir = fixture("picture");
         let trip = dir.folder("Trip");
         std::os::unix::fs::symlink(&trip, dir.join("Trip link")).unwrap();
@@ -1362,10 +1363,12 @@ pub(crate) mod tests {
         let look =
             reprisefs::meta::FolderLook { picture: Some(Some(&picture)), ..Default::default() };
         reprisefs::meta::set_folder_look(&trip, look).unwrap();
-        let list = scan(&dir, &apps::MimeDb::empty(), names::Extensions::Hide, false);
-        let worn: Vec<(&str, &str, Option<&Path>)> = (list.iter())
+        let [clip, photo] = ["clip.mp4", "photo.jpg"].map(|n| dir.file(n, "x"));
+        dir.file("notes.txt", "x");
+        let list = scan(&dir, &apps::mime_globs(), names::Extensions::Show, false);
+        let worn: Vec<_> = (list.iter())
             .map(|e| {
-                let picture = e.picture.as_ref().map(|p| p.path.as_path());
+                let picture = e.picture.as_ref().map(|p| (p.path.as_path(), p.whole));
                 (e.name.as_str(), e.icon.as_str(), picture)
             })
             .collect();
@@ -1373,8 +1376,11 @@ pub(crate) mod tests {
         assert_eq!(
             worn,
             [
-                ("Trip", "folder", Some(picture.as_path())),
-                ("Trip link", "folder", Some(through_link.as_path())),
+                ("Trip", "folder", Some((picture.as_path(), false))),
+                ("clip.mp4", "video-x-generic", Some((clip.as_path(), true))),
+                ("notes.txt", "text-x-generic", None),
+                ("photo.jpg", "image-x-generic", Some((photo.as_path(), true))),
+                ("Trip link", "folder", Some((through_link.as_path(), false))),
             ],
             "a picture inside the folder is named through the link"
         );

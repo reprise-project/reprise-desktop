@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use reprisefs::apps::AppEntry;
 use reprisefs::progress::go_on;
@@ -27,7 +28,7 @@ use crate::{
     input::{BTN_LEFT, BTN_RIGHT, Hit, Interaction},
     menuview::MenuKind,
     output::upload_scaled,
-    raster::Rect,
+    raster::{Canvas, Rect},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -583,8 +584,16 @@ impl State {
             return;
         };
         let view = self.desktop.as_ref();
-        // Every cell to draw: name, icon, shortcut arrow and offset from the image's top-left (layout px).
-        let mut cells: Vec<(String, String, bool, Rect)> = Vec::new();
+        let px = desktop::ICON_PX * scale;
+        struct Dragged {
+            label: String,
+            icon: String,
+            /// Worn in place of `icon`.
+            picture: Option<Arc<Canvas>>,
+            shortcut: bool,
+            cell: Rect,
+        }
+        let mut cells: Vec<Dragged> = Vec::new();
         let grid = self.desktop_grid();
         let mut offset = (grid.w / 2, grid.h / 2);
         let around = Rect::new(x - grid.w / 2, y - grid.h / 2, grid.w, grid.h);
@@ -595,41 +604,44 @@ impl State {
                     let entry = index.and_then(|i| view?.entries.get(i));
                     let icon =
                         entry.map(|e| e.icon.clone()).unwrap_or_else(|| "text-x-generic".into());
+                    let picture = (entry.and_then(|e| e.picture.as_ref()))
+                        .and_then(|p| view?.pictures.shown(p, px))
+                        .map(|(_, p)| p);
                     let shortcut = entry.is_some_and(|e| e.shortcut);
                     let cell = view
                         .zip(index)
                         .and_then(|(v, i)| v.cells.get(i).copied())
                         .unwrap_or(around);
                     let label = entry.map(|e| e.label.clone()).unwrap_or_else(|| name.clone());
-                    cells.push((label, icon, shortcut, cell));
+                    cells.push(Dragged { label, icon, picture, shortcut, cell });
                 }
-                DragSource::App { entry, .. } => cells.push((
-                    entry.name.clone(),
-                    entry.icon.clone().unwrap_or_else(|| "application-x-executable".into()),
-                    true,
-                    around,
-                )),
+                DragSource::App { entry, .. } => cells.push(Dragged {
+                    label: entry.name.clone(),
+                    icon: entry.icon.clone().unwrap_or_else(|| "application-x-executable".into()),
+                    picture: None,
+                    shortcut: true,
+                    cell: around,
+                }),
                 DragSource::File { .. } => {}
             }
         }
-        let Some(first) = cells.first().map(|c| c.3) else {
+        let Some(first) = cells.first().map(|c| c.cell) else {
             return;
         };
-        let bounds = cells.iter().skip(1).fold(first, |b, c| b.union(&c.3));
+        let bounds = cells.iter().skip(1).fold(first, |b, c| b.union(&c.cell));
         // Desktop icons show only round the pointer: a big set is cut to a square there.
         let icons = matches!(d.sources.first(), Some(DragSource::Icon { .. }));
         let shown = if icons { desktop::desktop_drag_window(bounds, (x, y)) } else { bounds };
         if icons {
             offset = (x - shown.x, y - shown.y);
         }
-        let mut canvas = reprisekit::raster::Canvas::new(
-            (shown.width * scale) as u32,
-            (shown.height * scale) as u32,
-        );
-        let in_view = cells.iter().filter(|c| !c.3.intersect(&shown).is_empty());
-        for (name, icon_name, shortcut, cell) in in_view {
-            let px = desktop::ICON_PX * scale;
-            let icon = crate::icon::unread(&mut self.icons, icon_name, px);
+        let mut canvas = Canvas::new((shown.width * scale) as u32, (shown.height * scale) as u32);
+        let in_view = cells.iter().filter(|c| !c.cell.intersect(&shown).is_empty());
+        for Dragged { label, icon, picture, shortcut, cell } in in_view {
+            let icon = match picture {
+                Some(p) => Some(p.clone()),
+                None => crate::icon::unread(&mut self.icons, icon, px),
+            };
             // A desktop icon drags as it shows, selected; a menu program has no selection.
             let selected = match icons {
                 true => desktop::CellMark::selected(false, (cell.x, cell.y)),
@@ -638,7 +650,7 @@ impl State {
             let one = desktop::draw_cell(
                 &theme,
                 self.text.for_output(scale),
-                name,
+                label,
                 icon.as_deref(),
                 *shortcut,
                 selected,

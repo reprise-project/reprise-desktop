@@ -513,12 +513,12 @@ pub fn fit_thumb(thumb: Canvas, dims: (u32, u32), side: u32, scale: i32) -> Canv
 /// The edge of a tile's picture, so that a white page shows on a white view.
 const TILE_EDGE: Color = Color::rgb(0xb4, 0xb4, 0xb4);
 
-/// Fitted inside [`TILE_ICON`], never past the picture's own size, centred on a clear square, in
-/// device px at `scale`. One that fills it and is opaque at its corners has a 1 px [`TILE_EDGE`].
-pub fn tile_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
+/// [`fit_thumb`] centred on a clear square of `side`, in device px at `scale`. One that fills
+/// it and is opaque at its corners has a 1 px [`TILE_EDGE`].
+pub fn tile_thumb(thumb: &Canvas, dims: (u32, u32), side: u32, scale: i32) -> Canvas {
     let s = scale.max(1) as u32;
-    let side = TILE_ICON as u32 * s;
-    let mut pic = fit_thumb(thumb.clone(), dims, TILE_ICON as u32, scale).at_scale(1);
+    let mut pic = fit_thumb(thumb.clone(), dims, side, scale).at_scale(1);
+    let side = side * s;
     let (w, h) = (pic.width, pic.height);
     let corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)];
     let opaque = |(x, y): (u32, u32)| pic.pixels[(y * w + x) as usize] >> 24 == 0xff;

@@ -52,7 +52,7 @@ pub(super) fn landing_cell(
 pub(super) struct CellKey<'a> {
     pub(super) label: Cow<'a, str>,
     pub(super) icon: Cow<'a, str>,
-    /// The serial of the folder picture worn in place of `icon`.
+    /// The serial of the picture worn in place of `icon`.
     pub(super) picture: Option<u64>,
     pub(super) shortcut: bool,
     pub(super) broken: bool,
@@ -328,7 +328,7 @@ impl State {
         let keyed = boxed.then(|| self.desktop_has_keyboard());
         view.keyed = keyed;
         let mut waiting = false;
-        // A folder whose picture has not landed at this size wears its icon meanwhile.
+        // An entry whose picture has not landed at this size wears its icon meanwhile.
         let mut unworn = false;
         let dropping = view.rename.as_ref().zip(view.rename_drop).map(|((_, e), at)| {
             let mut e = e.clone();
@@ -352,7 +352,7 @@ impl State {
                 dim: keyed == Some(false),
                 lead: false,
             };
-            let picture = (e.picture.as_ref()).and_then(|p| view.pictures.shown(&p.path, px));
+            let picture = (e.picture.as_ref()).and_then(|p| view.pictures.shown(p, px));
             unworn |= e.picture.is_some() && picture.is_none();
             let room = editing.and_then(|_| desks::rename_room(&desks, *cell));
             let key = CellKey {
