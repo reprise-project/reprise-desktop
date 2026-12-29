@@ -651,7 +651,7 @@ pub(crate) fn dated(it: &Item) -> bool {
 pub(crate) mod tests {
     use super::*;
     use crate::commands::Command;
-    use crate::tests::{test_ctx, test_explorer, wake_until};
+    use crate::tests::{test_ctx, test_explorer, undo_at_a_link, wake_until};
     use reprisebus::testsession::TestDir as _;
     use reprisefs::jobs::{PutEvent, PutJob};
     use reprisekit::controls::form::Control;
@@ -825,6 +825,8 @@ pub(crate) mod tests {
         );
         assert_eq!(listed(&t.path().join("2024-12")), ["b.jpg"]);
         t.file("2024-07/kept.txt", "kept");
+        let away = tempfile::tempdir().unwrap();
+        undo_at_a_link(&mut ex, (&t.path().join("2024-07"), away.path()), &mut ctx);
         ex.run(Command::Undo, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         let mut after = vec!["2024-07"];
@@ -1373,7 +1375,8 @@ pub(crate) mod tests {
     fn a_photo_that_lands_late_brings_its_folder_into_the_undo() {
         let mut ctx = test_ctx();
         let (t, mut ex) = folder(&mut ctx);
-        let (src, sub) = (t.path().join("late.jpg"), t.path().join("2022"));
+        let (from, sub) = (t.folder("in"), t.path().join("2022"));
+        let src = from.join("late.jpg");
         let item = PutItem {
             sub: Some("elsewhere".into()),
             ..PutItem::new(src.clone(), "late.jpg", DropOp::Move)
@@ -1398,10 +1401,13 @@ pub(crate) mod tests {
                 relinked: Default::default(),
             },
         ];
-        ex.put.as_mut().unwrap().job = PutJob::replaying(events);
+        let places = [t.path(), &from].map(Target::of).into();
+        ex.put.as_mut().unwrap().job = PutJob::replaying(events, places);
         ex.poll_put(&mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Sort));
         ex.take_up();
+        let away = tempfile::tempdir().unwrap();
+        undo_at_a_link(&mut ex, (&from, away.path()), &mut ctx);
         ex.run(Command::Undo, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         assert!(src.exists() && !sub.exists());

@@ -6,6 +6,7 @@ use crate::archive::{Scratch, Store, excluding};
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure};
 use crate::ops::{self, LeftOut, Why};
 use crate::progress::{Cause, Decision, Meter, Phase, Totals};
+use crate::undo::Label;
 use crate::zipwrite::leaving_out;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
@@ -116,16 +117,16 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
     let folder = c.zip.parent().unwrap_or(Path::new("/"));
     let mut flushes = extract::Flushes::default();
     flushes.before(folder);
+    let place = ops::Target::of(folder);
     let ev = match zip(c, m, path, send) {
         Ok((into, left)) => {
             if !tell_left(left, into.is_some(), send) {
                 return;
             }
-            into.map(|into| ArchiveEvent::Landed {
-                index: 0,
-                put: Vec::new(),
-                undo: extract::ForUndo::made(&into, crate::undo::Label::Compress),
-                into,
+            into.map(|into| {
+                let landed = crate::undo::landed(&into);
+                let undo = extract::ForUndo::made(into.clone(), landed, place, Label::Compress);
+                ArchiveEvent::Landed { index: 0, put: Vec::new(), undo, into }
             })
         }
         Err(Failure::Cancelled) => {

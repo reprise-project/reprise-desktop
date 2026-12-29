@@ -320,7 +320,7 @@ fn turn_all(paths: &[PathBuf], cw: bool) -> Turned {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::undo::{Label, SharedUndo, landed};
+    use crate::undo::{About, Label, SharedUndo, landed};
     use reprisebus::testsession::TestDir as _;
 
     fn jpeg() -> Vec<u8> {
@@ -374,7 +374,7 @@ mod tests {
         let turned = turn_all(std::slice::from_ref(&path), false);
         std::fs::write(&path, jpeg()).unwrap();
         let mut out = crate::undo::Reversed::default();
-        let e = turned.undos[0].reverse(None, false, Since::Copied, &mut out);
+        let e = turned.undos[0].reverse(None, &[], false, Since::Copied, &mut out);
         assert_eq!(e.unwrap_err().to_string(), "'a.jpg' has changed since it was rotated");
         assert_eq!(std::fs::read(&path).unwrap(), jpeg());
     }
@@ -535,7 +535,7 @@ mod tests {
             (
                 back.clone(),
                 Undoable::Batch(
-                    None,
+                    About::default(),
                     vec![Undoable::Landed(back.clone(), landed(&back), Label::Restore)],
                 ),
             ),

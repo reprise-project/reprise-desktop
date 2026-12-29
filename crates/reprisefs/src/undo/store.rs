@@ -47,7 +47,7 @@ const LOOK: Duration = Duration::from_millis(if cfg!(test) { 30_000 } else { 50 
 /// For `.putting`, held alone only while a history is read.
 const PUT_PATIENCE: Duration = Duration::from_secs(5);
 
-const MAGIC: &[u8] = b"reprise-undo 15";
+const MAGIC: &[u8] = b"reprise-undo 16";
 
 /// Holds [`MAGIC`] and twice the longest [`Label::name`] and [`EntryId`], the history's and Redo's.
 const HEAD: u64 = 256;
@@ -783,7 +783,7 @@ fn save(file: &Path, stack: &mut UndoStack) -> io::Result<Stamp> {
 }
 
 fn json(value: &impl serde::Serialize) -> Vec<u8> {
-    serde_json::to_vec(value).expect("no map, whose keys alone can fail")
+    serde_json::to_vec(value).expect("a map has text for keys, and only others can fail")
 }
 
 /// What a line holds: the number of its [`EntryId`], for one of Redo the label, and the entry.
@@ -891,7 +891,7 @@ mod tests {
     use super::*;
     use crate::rights::Stand;
     use crate::trash::Trashed;
-    use crate::undo::{Dates, ItemId, Landed, ZipFile};
+    use crate::undo::{About, Dates, ItemId, Landed, ZipFile};
     use crate::zipwrite::{Entries, ZipUndo};
 
     fn two_windows() -> (tempfile::TempDir, SharedUndo, SharedUndo) {
@@ -1059,9 +1059,15 @@ mod tests {
                 deleted: Some(-5),
             }),
             Undoable::Emptied("/a/Reports".into(), 0o750),
-            Undoable::Batch(Some(Label::Sort), vec![Undoable::Emptied("/a/b".into(), 0o700)]),
             Undoable::Batch(
-                None,
+                About {
+                    label: Some(Label::Sort),
+                    places: vec![crate::ops::Target::of(Path::new("/a"))],
+                },
+                vec![Undoable::Emptied("/a/b".into(), 0o700)],
+            ),
+            Undoable::Batch(
+                About::default(),
                 vec![
                     Undoable::FromBin(folder.clone(), 0o2755),
                     Undoable::Landed(
@@ -1217,7 +1223,8 @@ mod tests {
         let new = flat.find("{\"New\"").unwrap();
         let item = flat[new..].trim_end().strip_suffix(']').unwrap();
         let nested = |depth: usize| {
-            let (open, close) = ("{\"Batch\":[null,[".repeat(depth), "]]}".repeat(depth));
+            let open = "{\"Batch\":[{\"label\":null,\"places\":[]},[".repeat(depth);
+            let close = "]]}".repeat(depth);
             format!("{}{open}{item}{close}]\n", &flat[..new])
         };
         std::fs::write(&file, nested(2)).unwrap();
@@ -1470,7 +1477,10 @@ mod tests {
         let mut stack = UndoStack::default();
         stack.push(copied("/old"));
         stack.push(copied("/mid"));
-        stack.push(Undoable::Batch(None, (0..100).map(|n| copied(&format!("/big/{n}"))).collect()));
+        stack.push(Undoable::Batch(
+            About::default(),
+            (0..100).map(|n| copied(&format!("/big/{n}"))).collect(),
+        ));
         stack.push(copied("/new"));
         let one = line(stack.entries[0].0, None, &stack.entries[0].1).len() as u64;
         let max = 2 * HEAD + 2 * one + one / 2;

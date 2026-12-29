@@ -16,11 +16,13 @@ use std::time::Duration;
 use crate::bincap::{self, Fate, Policy, Rule};
 use crate::bindir::{self, BinDir};
 use crate::locale;
-use crate::ops::{Held, LeftOut, Stayed, Why, build_dir, refuse_holding_mount, refuse_mount_point};
+use crate::ops::{
+    Held, LeftOut, Stayed, Target, Why, build_dir, refuse_holding_mount, refuse_mount_point,
+};
 use crate::places;
 use crate::progress::Meter;
 use crate::replace::Replacing;
-use crate::undo::{Filled, SharedUndo, Undoable};
+use crate::undo::{About, Filled, SharedUndo, Undoable};
 
 mod unmerge;
 pub use crate::bindir::Arrival;
@@ -45,7 +47,7 @@ pub fn trash_in(root: &Path, path: &Path) -> io::Result<Trashed> {
         None => std::path::absolute(path)?,
     };
     let id = crate::undo::file_id(&path).ok_or(io::ErrorKind::NotFound)?;
-    trash_at(root, &path, id, None)
+    trash_at(root, (&path, &path), id, None)
 }
 
 /// Whether `path` sits on the same file system as the trash at `root`, so trashing it is a rename.
@@ -78,6 +80,8 @@ pub struct Trashing {
     bins: Option<Bins>,
     filled: Option<Filled>,
     trashed: Vec<Undoable>,
+    /// [`crate::undo::About::places`] of `trashed`.
+    places: Vec<Target>,
 }
 
 impl Trashing {
@@ -86,15 +90,19 @@ impl Trashing {
     }
 
     pub(crate) fn into(bins: Option<Bins>) -> Trashing {
-        Trashing { bins, filled: None, trashed: Vec::new() }
+        Trashing { bins, filled: None, trashed: Vec::new(), places: Vec::new() }
     }
 
     /// [`Bins::trash`] of `path`, but for the room.
     pub fn trash(&mut self, path: &Path, known: Option<bincap::Measured>) -> io::Result<Trashed> {
         let bins = self.bins.as_ref().ok_or_else(no_trash)?;
         let filled = (self.filled).get_or_insert_with(|| bins.history.hold_bins());
+        let from = Target::of(path.parent().unwrap_or(path));
         let trashed = bins.trash_only(path, known)?;
         filled.deleted(&trashed.files);
+        if !self.places.contains(&from) {
+            self.places.push(from);
+        }
         self.trashed.push(Undoable::trashed(trashed.clone()));
         Ok(trashed)
     }
@@ -103,7 +111,10 @@ impl Trashing {
 impl Drop for Trashing {
     fn drop(&mut self) {
         if let (Some(bins), Some(filled)) = (&self.bins, self.filled.take()) {
-            bins.history.push_all(std::mem::take(&mut self.trashed));
+            let about = About { label: None, places: std::mem::take(&mut self.places) };
+            if let Some(entry) = about.entry(std::mem::take(&mut self.trashed)) {
+                bins.history.push(entry);
+            }
             bins.history.make_room(bins, filled);
         }
     }
@@ -426,13 +437,17 @@ impl Bins {
         Ok(t)
     }
 
-    /// The trash that takes `path` ([`Bins::bin_for`]) and the path it records there: by its real
-    /// folder off the home drive, so that the record is relative to the drive's top.
-    pub(crate) fn record_of(&self, path: &Path, make: bool) -> io::Result<(PathBuf, PathBuf)> {
-        let root = self.bin_for(path, make).ok_or_else(no_bin)?;
+    /// The trash that takes the item `path`, reached as `at` ([`Bins::bin_for`]), and the path it
+    /// records: off the home drive the real one, as a record there is relative to the top.
+    pub(crate) fn record_of(
+        &self,
+        (path, at): (&Path, &Path),
+        make: bool,
+    ) -> io::Result<(PathBuf, PathBuf)> {
+        let root = self.bin_for(at, make).ok_or_else(no_bin)?;
         let path = match root == self.home {
             true => std::path::absolute(path)?,
-            false => real(path)?,
+            false => real(at)?,
         };
         Ok((root, path))
     }
@@ -444,20 +459,20 @@ impl Bins {
         path: &Path,
         known: Option<bincap::Measured>,
     ) -> io::Result<Trashed> {
-        self.trash_listed(path, known, None)
+        self.trash_listed((path, path), known, None)
     }
 
-    /// [`Bins::trash_only`] of an item that came out of a trash, which goes back as `was`
-    /// ([`listed_as`]), dated now where the next clean-up would erase it for its age.
+    /// [`Bins::trash_only`] of the item `path`, reached as `at`. One that came out of a trash goes
+    /// back as `was` ([`listed_as`]), dated now where the next clean-up would erase it for its age.
     pub(crate) fn trash_listed(
         &self,
-        path: &Path,
+        (path, at): (&Path, &Path),
         known: Option<bincap::Measured>,
         was: Option<&Trashed>,
     ) -> io::Result<Trashed> {
         use std::os::unix::fs::MetadataExt;
         // Trashed again, an item would lose its record and the place it came from.
-        if within_bin(path) {
+        if within_bin(at) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("trash-in-bin")));
         }
         // The bin would free its space later, under what was written since.
@@ -466,20 +481,22 @@ impl Bins {
         }
         // Taken before the walk, so the item that moves is the one measured, and before the bin is
         // looked for, so that one that is gone is told as gone.
-        let id = std::fs::symlink_metadata(path).map(|m| (m.dev(), m.ino()))?;
+        let id = std::fs::symlink_metadata(at).map(|m| (m.dev(), m.ino()))?;
         let folder = path.parent().unwrap_or(path);
-        let (root, path) =
-            self.record_of(path, true).map_err(|e| crate::ops::full_in(e, folder))?;
+        let (root, record) =
+            self.record_of((path, at), true).map_err(|e| crate::ops::full_in(e, folder))?;
+        // The record of a drive's bin has the links resolved that the item is reached through.
+        let (path, at) = (&*record, if at == path { &*record } else { at });
         self.refuse_immediate(&root)?;
         // An item on another drive is refused before any walk or move.
-        if !recyclable_in(&root, &path) {
-            refuse_holding_mount(&path)?;
+        if !recyclable_in(&root, at) {
+            refuse_holding_mount(at)?;
             return Err(no_bin());
         }
         let cap = self.cap(&root);
-        let size = match known.and_then(|m| m.still(&path)) {
+        let size = match known.and_then(|m| m.still(at)) {
             Some(size) => size,
-            None => bincap::item_size(&path, cap)?,
+            None => bincap::item_size(at, cap)?,
         };
         if size > cap {
             return Err(io::Error::new(io::ErrorKind::FileTooLarge, tr!("trash-too-big")));
@@ -494,8 +511,8 @@ impl Bins {
         let days = self.policy.older_than_days;
         let kept = |d: &i64| !crate::binage::expired(*d, now(), days);
         let was = was.map(|w| Trashed { deleted: w.deleted.filter(kept), ..w.clone() });
-        let t =
-            trash_at(&root, &path, id, was.as_ref()).map_err(|e| crate::ops::full_in(e, folder))?;
+        let t = trash_at(&root, (path, at), id, was.as_ref())
+            .map_err(|e| crate::ops::full_in(e, folder))?;
         bincap::took(&root, &t, size, before);
         Ok(t)
     }
@@ -895,18 +912,18 @@ impl Arrival {
     }
 }
 
-/// Moves the absolute `path` into the trash at `root` while it is `id` ([`take_into`]), making the
-/// home trash if need be. For a drive's trash the links in `path`'s folder are resolved already.
+/// Moves the item `path`, reached as `at`, into the trash at `root` while it is `id`
+/// ([`take_into`]), making the home trash if need be. On a drive no link leads to either's folder.
 fn trash_at(
     root: &Path,
-    path: &Path,
+    (path, at): (&Path, &Path),
     id: (u64, u64),
     was: Option<&Trashed>,
 ) -> io::Result<Trashed> {
     use std::os::fd::AsFd;
-    refuse_holding_mount(path)?;
-    refuse_mount_point(path)?;
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+    refuse_holding_mount(at)?;
+    refuse_mount_point(at)?;
+    let (Some(dir), Some(name)) = (at.parent(), at.file_name()) else {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"));
     };
     let dir = folder_of(root, dir)?;
@@ -917,7 +934,7 @@ fn trash_at(
     }
     let listed = listed_as(root, path, was);
     let t = take_into(root, (dir.as_fd(), &name), listed, id).map_err(off_drive)?;
-    crate::ops::sync_renamed(path, &t.files)?;
+    crate::ops::sync_renamed(at, &t.files)?;
     Ok(t)
 }
 
@@ -938,11 +955,11 @@ pub(crate) fn listed_as<'a>(
 }
 
 /// Opens the folder `dir` of an item that goes into the trash at `root` or comes back out of it,
-/// for a drive's trash from the drive's top through no link.
+/// for a drive's trash from the drive's top through no link. `dir` may be an open one's path.
 fn folder_of(root: &Path, dir: &Path) -> io::Result<std::os::fd::OwnedFd> {
     use crate::ops::at::{c_path, cwd, open_at};
     match topdir_of(root) {
-        Some(top) => bindir::open_beneath(top, dir),
+        Some(top) => bindir::open_beneath(top, &crate::ops::at::led_to(dir)),
         None => open_at(cwd(), &c_path(dir)?, libc::O_PATH | libc::O_DIRECTORY),
     }
 }
@@ -1053,12 +1070,18 @@ pub(crate) fn topdir_of(root: &Path) -> Option<&Path> {
 /// A drive's item goes back only into its folder opened from the drive's top, through no link,
 /// and is never copied: one whose folder lies on another drive now fails with `CrossesDevices`.
 pub fn restore(t: &Trashed) -> io::Result<LeftOut> {
-    if let Some(top) = topdir_of(bin_root(&t.files)?) {
+    restore_to(t, &t.original)
+}
+
+/// [`restore`] of `t` to its original path, reached as `to`.
+pub(crate) fn restore_to(t: &Trashed, to: &Path) -> io::Result<LeftOut> {
+    let root = bin_root(&t.files)?;
+    if topdir_of(root).is_some() {
         use std::os::fd::AsFd;
-        let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
+        let (Some(dir), Some(name)) = (to.parent(), to.file_name()) else {
             return Err(bindir::outside());
         };
-        let at = bindir::open_beneath(top, dir)?;
+        let at = folder_of(root, dir)?;
         return match unmerge::put_back(t, at.as_fd(), &crate::ops::at::c_name(name)?) {
             Ok(()) => Ok(LeftOut::default()),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(taken_error(&t.original)),
@@ -1066,7 +1089,11 @@ pub fn restore(t: &Trashed) -> io::Result<LeftOut> {
             Err(e) => Err(e),
         };
     }
-    let left = move_to_free_until(&t.files, &t.original, &AtomicBool::new(false))?;
+    let left =
+        move_to_free_until(&t.files, to, &AtomicBool::new(false)).map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => taken_error(&t.original),
+            _ => e,
+        })?;
     forget_restored(t);
     Ok(left)
 }
@@ -2603,6 +2630,7 @@ mod tests {
         let mut out = crate::undo::Reversed::default();
         let undone = crate::undo::Undoable::trashed(put.clone()).reverse(
             Some(&bins),
+            &[],
             false,
             crate::undo::Since::Restored,
             &mut out,
@@ -2612,6 +2640,25 @@ mod tests {
         assert!(names(&outside).is_empty());
         assert_eq!(read(&put.files), "a");
         assert!(put.info.exists());
+    }
+
+    #[test]
+    fn undo_and_redo_of_a_delete_touch_nothing_where_a_link_in_place_of_its_folder_leads() {
+        for (base, linked) in ["home", "media/STICK"].map(|b| [(b, false), (b, true)]).concat() {
+            let (t, mut bins, _) = drives();
+            bins.history = SharedUndo::at(t.path().join("history"));
+            let (real, link) = (t.folder(base), t.path().join("link"));
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            let work = if linked { link } else { real }.folder("Work");
+            let at = work.file("a.txt", "a");
+            Trashing::into(Some(bins.clone())).trash(&at, None).unwrap();
+            let away = t.folder("away");
+            for back in [true, false] {
+                let turn = (&bins.history, !back);
+                crate::undo::tests::turned_past_a_link(turn, &bins, (&work, &away));
+                assert_eq!(at.exists(), back, "{base}, linked {linked}");
+            }
+        }
     }
 
     #[test]
@@ -3894,13 +3941,18 @@ mod tests {
     }
 
     fn as_removal_records(back: RestoredOver) -> Undoable {
-        Undoable::Batch(Some(crate::undo::Label::Restore), back.merged)
+        let places = vec![Target::of(back.to.parent().unwrap())];
+        Undoable::Batch(About { label: Some(crate::undo::Label::Restore), places }, back.merged)
     }
 
     /// The merge's Undo as the history runs it: its failure and what it did besides.
     fn undo_merge(back: RestoredOver, bins: &Bins) -> (Option<io::Error>, crate::undo::Reversed) {
+        undo_recorded(as_removal_records(back), bins)
+    }
+
+    fn undo_recorded(merge: Undoable, bins: &Bins) -> (Option<io::Error>, crate::undo::Reversed) {
         let mut u = crate::undo::UndoStack::default();
-        u.push(as_removal_records(back));
+        u.push(merge);
         assert_eq!(u.label(), Some(crate::undo::Label::Restore));
         let (_, error, reversed) = u.take().unwrap().reverse(Some(bins), false);
         (error, reversed)
@@ -4539,15 +4591,16 @@ mod tests {
         let work = drive.join("Work");
         let old = [("a.txt", "a"), ("r.txt", "old r")];
         let (_, put, back) = restore_merge(&bins, &work, &old, &[("r.txt", "new r")], &["r.txt"]);
+        let merge = as_removal_records(back);
         let other = drive.join("Other");
         fs::rename(&work, &other).unwrap();
         std::os::unix::fs::symlink(&other, &work).unwrap();
 
-        let (error, reversed) = undo_merge(back, &bins);
+        let (error, reversed) = undo_recorded(merge, &bins);
 
         assert!(error.is_none(), "{error:?}");
-        let line = |name| format!("{name}: its original folder is a link or a file now");
-        assert_eq!(told(&reversed), ["D/r.txt", "D/a.txt"].map(line));
+        let line = |name| format!("D/{name}: {}", tr!("undo-link-changed", name = name));
+        assert_eq!(told(&reversed), ["r.txt", "a.txt"].map(line));
         assert_eq!(names(&other.join("D")), ["a.txt", "r.txt"]);
         assert_eq!(read(&other.join("D/r.txt")), "old r");
         assert!(names(&put.files).is_empty());

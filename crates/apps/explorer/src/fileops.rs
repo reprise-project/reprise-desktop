@@ -26,7 +26,7 @@ use reprisefs::replace::{self, Asker, Clash, KeepBoth, Step, Verdict};
 use reprisefs::sendto::{self, SendTo};
 use reprisefs::stillfile;
 use reprisefs::trash::{Arrival, Bins};
-use reprisefs::undo::{Hold, Label, Undoable};
+use reprisefs::undo::{About, Hold, Label, Undoable};
 use reprisefs::zipwrite::{NoUndo, delete_undo};
 use reprisekit::controls::copyprogress::Kind;
 use reprisekit::controls::menu::{ContextBitmaps, MenuStyle};
@@ -194,14 +194,6 @@ pub struct PendingPut {
     pub(crate) target: Option<ops::Target>,
     /// Extract Here's hold on the job that puts the items itself ([`Explorer::extract_over`]).
     extract: Option<Asked>,
-}
-
-/// `batch` as the history takes it, under `label` where its steps do not tell what was done.
-fn named(label: Option<Label>, batch: Vec<Undoable>) -> Vec<Undoable> {
-    match label {
-        Some(label) if !batch.is_empty() => vec![Undoable::Batch(Some(label), batch)],
-        _ => batch,
-    }
 }
 
 impl PendingPut {
@@ -1761,7 +1753,7 @@ impl Explorer {
                 }
             }
             let own = batch.split_off(before);
-            batch.extend(named(u.label, own));
+            batch.extend(About { label: u.label, places: u.job.places() }.entry(own));
             if settled {
                 filled.extend(u.job.filled());
             }
@@ -1897,6 +1889,7 @@ impl Explorer {
             return Some(Reply::none());
         }
         let mut put = self.put.take()?;
+        let places = put.job.places();
         self.job_ended(&put.progress.meter, ctx);
         // Kept even when settled: what landed late may be waiting in it.
         self.unsettled.push(Unsettled {
@@ -1916,10 +1909,11 @@ impl Explorer {
         let told = failed.as_ref().map(|(t, x)| (&**t, &**x));
         put.progress.ended(&first, put.landed.len(), told);
         self.publish_task_progress();
-        let batch = named(put.label, std::mem::take(&mut put.batch));
+        let about = About { label: put.label, places };
+        let entry = about.entry(std::mem::take(&mut put.batch));
         match put.gone {
             true => self.record_undos(ctx, |undos| undos.clear()),
-            false => self.record_undos(ctx, move |undos| undos.push_all(batch)),
+            false => self.record_undos(ctx, |undos| undos.push_all(entry.into_iter().collect())),
         }
         if put.landed_folder {
             let moved = (put.items.iter())

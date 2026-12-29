@@ -14,6 +14,7 @@ use crate::replace::Replacing;
 use crate::trash::Bins;
 use crate::undo::{Filled, SharedUndo, Undoable};
 use reprisebus::mutex::lock;
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -149,6 +150,7 @@ pub struct PutJob {
     settled: Arc<AtomicBool>,
     /// Set while a put that may replace files runs, and until the host takes it.
     filled: Arc<Mutex<Option<Filled>>>,
+    places: Arc<Mutex<Vec<ops::Target>>>,
 }
 
 #[cfg(test)]
@@ -305,6 +307,8 @@ impl PutJob {
         let m = meter.clone();
         let filled: Arc<Mutex<Option<Filled>>> = Arc::default();
         let fills = filled.clone();
+        let places: Arc<Mutex<Vec<ops::Target>>> = Arc::default();
+        let noted = places.clone();
         let settled = Arc::new(AtomicBool::new(false));
         let settle = Settle { settled: settled.clone(), wake: wake.clone() };
         #[cfg(test)]
@@ -375,6 +379,14 @@ impl PutJob {
             };
             m.set_phase(Phase::Copying);
             let target = target.unwrap_or_else(|| ops::Target::of(&dir));
+            let moved = items.iter().filter(|it| it.op == DropOp::Move);
+            let from: BTreeSet<_> = moved.filter_map(|it| it.src.parent()).collect();
+            // Before the first item goes: Undo puts each back where it was then.
+            let from = progress::metered(&m, || {
+                let read = from.into_iter().inspect(|_| progress::step()).map(ops::Target::of);
+                read.collect::<Vec<_>>()
+            });
+            lock(&noted).extend(std::iter::once(target.clone()).chain(from));
             let mut flush_dir = open_for_flush(&dir);
             let mut drive = drive_of(&dir);
             let mut any_landed = false;
@@ -630,7 +642,7 @@ impl PutJob {
             finish();
             progress::metered(&m, ops::end_builds);
         });
-        PutJob { events, meter, finished: false, settled, filled }
+        PutJob { events, meter, finished: false, settled, filled, places }
     }
 
     pub fn meter(&self) -> &Arc<Meter> {
@@ -682,9 +694,14 @@ impl PutJob {
         self.settled().then(|| lock(&self.filled).take()).flatten()
     }
 
-    /// For tests in other crates: a settled put whose polls read `events`.
+    /// The folder it puts into and those it moves from, for [`crate::undo::About::places`].
+    pub fn places(&self) -> Vec<ops::Target> {
+        lock(&self.places).clone()
+    }
+
+    /// For tests in other crates: a settled put with [`PutJob::places`] whose polls read `events`.
     #[doc(hidden)]
-    pub fn replaying(events: Vec<PutEvent>) -> PutJob {
+    pub fn replaying(events: Vec<PutEvent>, places: Vec<ops::Target>) -> PutJob {
         let (tx, rx) = mpsc::channel();
         for ev in events {
             let _ = tx.send(ev);
@@ -695,6 +712,7 @@ impl PutJob {
             finished: false,
             settled: Arc::new(AtomicBool::new(true)),
             filled: Arc::default(),
+            places: Arc::new(Mutex::new(places)),
         }
     }
 }
@@ -1853,6 +1871,99 @@ mod tests {
             }
         }
         steps
+    }
+
+    #[test]
+    fn undo_and_redo_of_a_put_touch_nothing_where_a_link_in_place_of_its_folder_leads() {
+        use crate::undo::{About, tests::turned_past_a_link};
+        // The item, the folder it goes into, the one that a link takes the place of, and where that
+        // leads. Those behind a link at the put go on working. A folder that merged has no Redo.
+        let rows = [
+            (DropOp::Copy, "a.txt", "to", "to", "away"),
+            (DropOp::Move, "a.txt", "to", "to", "away"),
+            (DropOp::Move, "a.txt", "to", "from", "away"),
+            (DropOp::Move, "a.txt", "to/2024", "to", "away"),
+            (DropOp::Move, "a.txt", "to/2024", "to", "bare"),
+            (DropOp::Move, "a.txt", "to/2024", "to/2024", "away"),
+            (DropOp::Move, "R", "to", "to", "away"),
+            (DropOp::Move, "R", "to", "from", "away"),
+        ];
+        let bases = [("home", false), ("home", true), ("STICK", false), ("STICK", true)];
+        for ((base, linked), (op, name, into, swapped, away)) in
+            bases.into_iter().flat_map(|base| rows.map(|row| (base, row)))
+        {
+            let t = tempfile::tempdir().unwrap();
+            let bins = Bins::new(t.folder("home/Trash"), vec![t.path().into(), t.folder("STICK")]);
+            let (real, link) = (t.path().join(base), t.path().join("link"));
+            let file = if name == "R" { "R/a.txt" } else { name };
+            real.folder("from").file(file, "new");
+            real.folder("to");
+            real.folder("away/2024");
+            real.folder("bare");
+            let sub = into.strip_prefix("to/");
+            if linked {
+                std::os::unix::fs::symlink(&real, &link).unwrap();
+                if sub.is_some() {
+                    std::os::unix::fs::symlink(real.folder("years"), real.join(into)).unwrap();
+                }
+            }
+            let base = if linked { &link } else { &real };
+            let p = |n: &str| base.join(n);
+            let old = p(into).file(file, "old");
+            let history = SharedUndo::at(t.path().join("history"));
+            let (src, dest) = (p("from").join(name), p(into).join(name));
+            let over = Replacing {
+                seen: crate::replace::Seen::of(&dest).unwrap(),
+                files: ops::merge_clashes(&src, &dest, true).into_iter().collect(),
+                ..Default::default()
+            };
+            let over = PutItem {
+                sub: sub.map(str::to_string),
+                replace: Some(over),
+                ..item(src.clone(), op)
+            };
+            let batch = Batch {
+                items: vec![over],
+                bins: Some(bins.clone()),
+                history: Some(history.clone()),
+                target: Some(ops::Target::of(&p("to")).with(&sub.into_iter().collect())),
+            };
+            let (wake, woke) = waker();
+            let mut job = PutJob::start_asking(batch, p("to"), ACTION_DEADLINE, wake);
+            let mut steps = Vec::new();
+            while !(job.is_finished() && job.settled()) {
+                woke.recv_timeout(CEILING).expect("a wake");
+                for ev in job.poll() {
+                    let PutEvent::Landed { landed, id, copied, unlisted, left, over, .. } = ev
+                    else {
+                        continue;
+                    };
+                    steps.extend(over.steps);
+                    if !over.merge {
+                        steps.push(Undoable::landed(
+                            (&src, op == DropOp::Move),
+                            p("to").join(landed),
+                            unlisted,
+                            id,
+                            copied,
+                            left.stayed,
+                            None,
+                        ));
+                    }
+                }
+            }
+            let entry = About { label: None, places: job.places() }.entry(steps);
+            history.push(entry.expect("the put"));
+            let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+            let new = p("from").join(file);
+            let done = [read(&new), "new".into()];
+            let turns = [(false, ["new".into(), "old".into()]), (true, done)];
+            for (redo, there) in turns.into_iter().take(if name == "R" { 1 } else { 2 }) {
+                turned_past_a_link((&history, redo), &bins, (&p(swapped), &p(away)));
+                let case = format!("{base:?} {op:?} {name} {swapped} {away}, redo {redo}");
+                assert_eq!([read(&new), read(&old)], there, "{case}");
+            }
+        }
     }
 
     #[test]

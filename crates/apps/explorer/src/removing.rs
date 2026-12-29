@@ -16,7 +16,7 @@ use reprisefs::removal::{Removal, RemoveEvent, RemoveJob, Removed};
 use reprisefs::replace::Replacing;
 use reprisefs::rights::{Picked, Room};
 use reprisefs::trash::{Bins, Counted, Emptied};
-use reprisefs::undo::{Running, Undo, Undoable};
+use reprisefs::undo::{About, Running, Undo, Undoable};
 use reprisefs::zipwrite::ZipUndo;
 use reprisekit::controls::copyprogress::{InZip, Kind};
 use reprisekit::controls::msgbox::Message;
@@ -120,6 +120,8 @@ pub(crate) struct Removing {
     purpose: Purpose,
     pub(crate) progress: Progress,
     batch: Vec<Undoable>,
+    /// [`reprisefs::undo::About::places`] of `batch`.
+    places: Vec<reprisefs::ops::Target>,
     /// Paths whose undos no longer apply: erased or restored.
     gone: Vec<PathBuf>,
     /// What a Delete removed for good, which no Undo puts back: the history drops the entries
@@ -166,8 +168,11 @@ impl Removing {
         self.done += 1;
         let path = self.paths[index].clone();
         match removed {
-            Removed::Trashed { trashed } => {
+            Removed::Trashed { trashed, from } => {
                 departures.removed(path);
+                if !self.places.contains(&from) {
+                    self.places.push(from);
+                }
                 self.batch.push(Undoable::trashed(trashed));
             }
             Removed::Erased => {
@@ -538,6 +543,7 @@ impl Explorer {
             purpose: p.purpose,
             progress,
             batch: Vec::new(),
+            places: Vec::new(),
             gone: Vec::new(),
             erased: Vec::new(),
             cleared: false,
@@ -806,6 +812,8 @@ impl Explorer {
             _ => r.turning.take(),
         };
         let renamed = names_given(&batch);
+        let about = About { label: None, places: take(&mut r.places) };
+        let batch = about.entry(batch).into_iter().collect();
         self.record_undos(ctx, move |undos| {
             undos.forget_erased(&erased);
             // A Restore erases nothing, so what it freed is forgotten before its own steps: a
