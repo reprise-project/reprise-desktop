@@ -17,6 +17,7 @@ use reprisekit::controls::batchrename as renamebox;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::{addressbar, navrow, searchfield, shellview, sortphotos};
+use reprisekit::raster::Rect;
 use reprisekit::textedit::{EditKey, TextEdit, keysym};
 use reprisekit::tr;
 use reprisexdg::worker::StopOnDrop;
@@ -153,6 +154,35 @@ impl Explorer {
             Focus::Address => self.address.combo.edit.as_mut(),
             Focus::Search => Some(&mut self.navrow.search.edit),
             _ => None,
+        }
+    }
+
+    /// Where [`Explorer::text_field`] draws; `None` without one, and while a balloon stands beside
+    /// the rename box.
+    pub(crate) fn field_rects(&self, ctx: &Ctx) -> Option<Vec<Rect>> {
+        let px = ctx.theme.fonts.size_px;
+        let field = match (self.rename_box(), self.focus) {
+            (Some(_), _) if self.rename_balloon.is_some() => None,
+            (Some(RenameBox::List(i)), _) => {
+                let sl = self.view_layout(self.layout(ctx).view, ctx);
+                shellview::rename_rect(&self.sv, &sl, i, &ctx.text, px)
+            }
+            (Some(RenameBox::Tree(_)), _) => {
+                self.tree.edit_bounds(&self.tree_layout(ctx)?, &ctx.text, px)
+            }
+            (None, Focus::Address) => return self.address_rects(ctx),
+            (None, Focus::Search) => self.search_rect(ctx),
+            (None, _) => None,
+        };
+        Some(vec![field?])
+    }
+
+    /// The answer to an edit in [`Explorer::text_field`] that changed nothing else, `was` its
+    /// [`Explorer::field_rects`] before.
+    pub(crate) fn field_changed(&self, was: Option<Vec<Rect>>, ctx: &Ctx) -> Reply {
+        match was.zip(self.field_rects(ctx)) {
+            Some((was, now)) => Reply::changed([was, now].concat()),
+            None => Reply::redraw(),
         }
     }
 
@@ -440,6 +470,7 @@ impl Explorer {
             return Some(Reply::redraw());
         }
         let key = k.edit.clone()?;
+        let was = self.field_rects(ctx);
         if let Some(ed) = self.rename_edit_mut() {
             let refused = match &key {
                 EditKey::Insert(s) if !s.is_empty() && !ed.fits(s) => Some(s.clone()),
@@ -448,7 +479,7 @@ impl Explorer {
             ed.key(key);
             self.rename_balloon = self.limit_balloon(refused.as_deref());
         }
-        Some(Reply::redraw())
+        Some(self.field_changed(was, ctx))
     }
 
     /// The balloon a drive's Rename box shows after a key or a paste of `refused`, which its name

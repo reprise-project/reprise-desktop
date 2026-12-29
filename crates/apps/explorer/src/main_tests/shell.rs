@@ -6,6 +6,7 @@ use reprisekit::classic::widgets::FIELD_PAD;
 use reprisekit::controls::breadcrumb;
 use reprisekit::controls::shellview::Mode;
 use reprisekit::controls::shellview::Mode::Details;
+use reprisekit::glass::Style;
 use reprisekit::interface::Interface;
 use reprisekit::pins::fnv_in;
 
@@ -516,7 +517,7 @@ fn a_search_miss_note_pins_in_classic_and_glass_at_scale_1_and_2() {
 fn the_onyx_shell_pins_light_and_dark_at_scale_1_and_2() {
     let mut got = Vec::new();
     for dark in [false, true] {
-        let mut ctx = glass_in(reprisekit::glass::Style::Onyx, dark);
+        let mut ctx = glass_in(Style::Onyx, dark);
         let dir = tempfile::tempdir().expect("a temp dir");
         let docs = dir.folder("Documents");
         let ex = test_explorer(Place::Folder(docs), &mut ctx);
@@ -764,7 +765,7 @@ fn the_navigation_divider_pins_light_and_dark_at_scale_1_and_2() {
 fn the_command_bar_draws_the_keyboards_command_only_while_it_holds_the_keyboard() {
     reprisekit::pins::fonts();
     let tab = || Event::Key(key(keysym::TAB, None, false));
-    for style in reprisekit::glass::Style::ALL {
+    for style in Style::ALL {
         let mut ctx = glass_in(style, false);
         let (_dir, mut ex) = in_folder(&mut ctx);
         ex.event(MAIN, Event::Focus(true), &mut ctx);
@@ -1084,7 +1085,6 @@ fn sweep(mut ctx: Ctx, mode: reprisekit::controls::shellview::Mode, pct: u32) ->
 
 #[test]
 fn a_hover_in_details_draws_its_rows_as_a_whole_frame_does() {
-    use reprisekit::glass::Style;
     assert!(sweep(plain(Interface::Blue), Details, 100) > 4, "its titles");
     assert!(sweep(glass_in(Style::Glass, false), Details, 200) > 20);
     assert!(sweep(glass_in(Style::Onyx, true), Details, 100) > 20);
@@ -1093,7 +1093,6 @@ fn a_hover_in_details_draws_its_rows_as_a_whole_frame_does() {
 #[test]
 fn a_hover_over_icons_draws_its_cells_as_a_whole_frame_does() {
     use reprisekit::controls::shellview::Mode::{Icons, Thumbnails};
-    use reprisekit::glass::Style;
     sweep(plain(Interface::Blue), Thumbnails, 200);
     assert!(sweep(glass_in(Style::Glass, true), Icons, 100) > 20);
     assert!(sweep(glass_in(Style::Onyx, false), Thumbnails, 100) > 20);
@@ -1185,13 +1184,23 @@ fn typing(mut ctx: Ctx, pct: u32, hosted: bool) -> i32 {
             let up = frames.event(&mut app, Event::KeyUp(k), &mut ctx);
             assert_eq!(up, Frame::None, "{what}");
         }
+        let ex = app.inner.as_ref().expect("the window");
+        let r = match field {
+            Focus::Address => ex.address_layout(&ctx).map(|l| l.combo.text),
+            _ => ex.search_rect(&ctx),
+        };
+        let r = r.expect("the field");
+        let y = r.y + r.height / 2;
+        frames.event(&mut app, Event::Pointer(press_input(r.x + 9, y, 0)), &mut ctx);
+        let swept = PointerInput::Motion { x: r.right() - 30, y };
+        let frame = frames.event(&mut app, Event::Pointer(swept), &mut ctx);
+        assert!(matches!(frame, Frame::Parts(..)), "{field:?}: {frame:?}");
     }
     most
 }
 
 #[test]
 fn typing_in_a_field_draws_the_field_as_a_whole_frame_does() {
-    use reprisekit::glass::Style;
     for (ctx, pct) in [
         (plain(Interface::Classic), 100),
         (plain(Interface::Blue), 200),
@@ -1206,7 +1215,85 @@ fn typing_in_a_field_draws_the_field_as_a_whole_frame_does() {
 #[test]
 fn typing_with_the_list_on_a_popup_draws_the_field_alone() {
     typing(plain(Interface::Classic), 100, true);
-    typing(glass_in(reprisekit::glass::Style::Glass, false), 200, true);
+    typing(glass_in(Style::Glass, false), 200, true);
+}
+
+/// Types in the rename box of the view, then of the folders beside it, and sweeps over the text,
+/// comparing every frame with a whole one.
+fn renaming(ctx: &mut Ctx, mode: Mode) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join("deep")).expect("a folder");
+    for i in 0..30 {
+        dir.file(format!("Report {i} gj.txt"), "x");
+    }
+    ctx.size = (900, 600);
+    for (in_tree, scale) in [(false, 1), (false, 2), (true, 1), (true, 2)] {
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+        ex.sv.set_mode(mode);
+        ex.sv.selection.set_only(Some(3));
+        let mut app = window(ex);
+        let _ = app.event(MAIN, Event::Resized, ctx);
+        let _ = app.event(MAIN, Event::Focus(true), ctx);
+        if in_tree {
+            app.inner.as_mut().expect("the window").focus = Focus::Tree;
+        }
+        let _ = app.event(MAIN, Event::Key(key(keysym::F2, None, false)), ctx);
+        let ex = app.inner.as_mut().expect("the window");
+        until("the folders' expanders stop fading", || !ex.nav_fade().1);
+        let target = reprisekit::raster::Target::plain(scale);
+        let mut frames = FrameCheck::new(&mut app, MAIN, target, ctx);
+        let box_of = |app: &Lazy, ctx: &Ctx| {
+            let rects = app.inner.as_ref().expect("the window").field_rects(ctx);
+            rects.expect("the rename box")[0]
+        };
+        let mods = |shift| repriseapp::Mods { shift, ..Default::default() };
+        let mut keys: Vec<_> = ("a long name that takes more than one line gj".chars())
+            .map(|c| KeyInput::pressed(c as u32, Some(&c.to_string()), mods(false)))
+            .collect();
+        for (sym, shift) in [(keysym::LEFT, true), (keysym::HOME, true), (keysym::BACKSPACE, false)]
+        {
+            keys.push(KeyInput::pressed(sym, None, mods(shift)));
+        }
+        for k in keys {
+            let was = box_of(&app, ctx);
+            let frame = frames.event(&mut app, Event::Key(k.clone()), ctx);
+            let both = was.join(&box_of(&app, ctx));
+            assert!(
+                matches!(&frame, Frame::Parts(areas, _) if areas[..] == [both]),
+                "{mode:?} {in_tree} {k:?}: {frame:?} for {both:?}"
+            );
+            assert_eq!(frames.event(&mut app, Event::KeyUp(k), ctx), Frame::None);
+        }
+        for c in "swept".chars() {
+            let k = KeyInput::pressed(c as u32, Some(&c.to_string()), mods(false));
+            frames.event(&mut app, Event::Key(k.clone()), ctx);
+            frames.event(&mut app, Event::KeyUp(k), ctx);
+        }
+        let r = box_of(&app, ctx);
+        let (x, y) = (r.x + 4, r.y + 8);
+        let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: mods(false) };
+        for p in [press, PointerInput::Motion { x: r.right() - 3, y }] {
+            let frame = frames.event(&mut app, Event::Pointer(p), ctx);
+            assert!(
+                matches!(&frame, Frame::Parts(areas, _) if areas[..] == [r]),
+                "{mode:?} {in_tree} {p:?}: {frame:?} for {r:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn typing_and_sweeping_in_a_rename_box_draw_the_box_as_a_whole_frame_does() {
+    use reprisekit::controls::shellview::Mode::{Icons, List, Thumbnails, Tiles};
+    for (mut ctx, mode) in [
+        (plain(Interface::Classic), Icons),
+        (plain(Interface::Blue), List),
+        (glass_in(Style::Glass, false), Details),
+        (glass_in(Style::Glass, true), Tiles),
+        (glass_in(Style::Onyx, false), Thumbnails),
+    ] {
+        renaming(&mut ctx, mode);
+    }
 }
 
 /// The wheel and a drag of the bar's thumb, each frame compared with a whole one
@@ -1262,7 +1349,6 @@ fn scroll_through(
 
 #[test]
 fn a_scrolled_view_moves_its_rows_and_draws_the_rest_as_a_whole_frame_does() {
-    use reprisekit::glass::Style;
     // The task pane, or the folders in its place, stands beside the view.
     for (look, mut ctx, tasks) in [
         ("Classic", plain(Interface::Classic), false),
@@ -1290,7 +1376,7 @@ fn a_scrolled_folder_tree_draws_its_pane_as_a_whole_frame_does() {
     for (look, mut ctx, scale) in [
         ("Classic", plain(Interface::Classic), 1),
         ("Blue", plain(Interface::Blue), 2),
-        ("Glass", glass_in(reprisekit::glass::Style::Glass, false), 1),
+        ("Glass", glass_in(Style::Glass, false), 1),
     ] {
         ctx.size = (620, 430);
         let mut ex = test_explorer(Place::Folder(open.clone()), &mut ctx);
@@ -1334,7 +1420,7 @@ fn a_scroll_asks_for_the_thumbnails_of_what_came_near() {
     for i in 0..90 {
         dir.file(format!("{i}.png"), "x");
     }
-    let mut ctx = glass_in(reprisekit::glass::Style::Glass, false);
+    let mut ctx = glass_in(Style::Glass, false);
     ctx.size = (620, 430);
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.set_mode(reprisekit::controls::shellview::Mode::Thumbnails);

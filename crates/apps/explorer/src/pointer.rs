@@ -782,7 +782,7 @@ impl Explorer {
             press.press(ed, at, ctx.theme.metrics.click(x, y, time), shift);
         }
         self.rename_press = press;
-        Reply::redraw()
+        self.field_changed(self.field_rects(ctx), ctx)
     }
 
     fn drag_rename(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
@@ -800,7 +800,7 @@ impl Explorer {
             (Some(at), Some(ed)) => press.motion(ed, at),
             _ => false,
         };
-        Reply::redraw_if(moved)
+        if moved { self.field_changed(self.field_rects(ctx), ctx) } else { Reply::none() }
     }
 
     /// `None` while no press on the address or the search field is held.
@@ -818,7 +818,9 @@ impl Explorer {
         } else {
             return None;
         };
-        Some(Reply { redraw: moved, pointer: Shape::Text, ..Reply::none() })
+        let reply =
+            if moved { self.field_changed(self.field_rects(ctx), ctx) } else { Reply::none() };
+        Some(Reply { pointer: Shape::Text, ..reply })
     }
 
     fn motion(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
