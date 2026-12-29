@@ -344,6 +344,7 @@ impl Meter {
             d == Decision::Pending
         });
         self.decision.store(0, Ordering::Relaxed);
+        crate::ops::at::remove_own_left();
         self.stir();
         d
     }
