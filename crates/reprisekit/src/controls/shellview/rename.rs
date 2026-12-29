@@ -50,7 +50,7 @@ pub(crate) fn draw_rename(
 }
 
 /// The rename box of entry `i` in Thumbnails and Tiles, wrapping in the label's `room`
-/// ([`wrapped_box`]). `c` is the view; `label` and `cell` are in its device px.
+/// ([`wrapped_box`]). `label`, `cell` and the `view` are in `c`'s device px.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_wrapped_rename(
     c: &mut Canvas,
@@ -60,14 +60,13 @@ pub(crate) fn draw_wrapped_rename(
     i: usize,
     label: Rect,
     room: i32,
-    cell: Rect,
+    (cell, view): (Rect, Rect),
 ) {
     let Some((_, ed)) = sv.edit.as_ref().filter(|(j, _)| *j == i) else {
         return;
     };
     let (s, px) = (theme.scale, theme.fonts.size_px);
     let caret = Caret::new(theme.active, c.caret_on());
-    let view = c.bounds();
     iconview::draw_edit(c, theme, text, ed, caret, label, |ed, dev| {
         let mut el = wrapped_box(sv.mode, label, room, ed, text, px, theme.text, (s, dev));
         el.moved(0, rename_rise(el.rect, cell, view));

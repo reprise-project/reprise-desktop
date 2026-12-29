@@ -1,5 +1,6 @@
 //! The pointer goes over every row, cell, gap, title, bar and edge of the list controls: the
-//! rects they name for it, drawn alone over the last frame, give the frame drawn whole.
+//! rects they name for it, drawn alone over the last frame, give the frame drawn whole. So does any
+//! other part.
 
 use std::collections::HashMap;
 
@@ -11,6 +12,7 @@ use crate::interfaces::theme_with;
 use crate::look::widgets::item;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
+use crate::textedit::TextEdit;
 use crate::theme::Theme;
 
 const SIZE: (u32, u32) = (330, 230);
@@ -145,6 +147,22 @@ fn sweep<L: Lit>(what: &str, control: &mut L, theme: &Theme, text: &TextRenderer
             }
         }
         assert!(frames > 0 || !item::boxed(&theme.paint()), "{what}: nothing lit");
+        let (mut want, _) = whole(control);
+        let caret = want.take_caret();
+        for x in (3..SIZE.0 as i32).step_by(61) {
+            for y in (5..SIZE.1 as i32).step_by(47) {
+                let r = Rect::new(x, y, 61, 47);
+                let mut part = want.clone();
+                part.with_clip(r, |c| {
+                    c.clear_rect(r);
+                    ground(c);
+                    control.draw(c, theme, text);
+                });
+                let off = part.differing_rect(&want);
+                assert!(off.is_empty(), "{what} at scale {scale}, {r:?} drawn alone: {off:?}");
+                assert_eq!(part.take_caret(), caret, "{what} at scale {scale}, {r:?}: the caret");
+            }
+        }
     }
 }
 
@@ -166,6 +184,8 @@ fn sweep_views(look: Interface, settings: &Settings) {
             sv.names_changed();
             sv.selection.set_only(Some(2));
             sv.focus_ring = true;
+            sv.marquee = Some(Rect::new(40, 60, 151, 75));
+            sv.edit = Some((3, TextEdit::new("renamed", true)));
             sweep(&format!("{name}, {mode:?}"), &mut sv, &theme, &text);
         }
     }
