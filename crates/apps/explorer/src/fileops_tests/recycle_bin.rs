@@ -1248,28 +1248,15 @@ fn a_restore_from_a_sheet_its_closed_window_left_tells_its_failure() {
     quit_after(&mut app, win, key_event_escape(), &mut ctx);
 }
 
-/// Leaves the records in the bin what another program writes, and lists them anew.
-fn listed_by_another_program(home: &Path, ex: &mut Explorer, ctx: &mut repriseapp::Ctx) {
-    for record in std::fs::read_dir(home.join("Trash/info")).expect("the records").flatten() {
-        let body = read(&record.path());
-        let foreign: Vec<&str> = body.lines().take(3).collect();
-        std::fs::write(record.path(), foreign.join("\n")).expect("write");
-    }
-    ex.run(Command::Refresh, ctx);
-    ex.finish_puts(ctx);
-}
-
-/// `bin_under_new_files`, listed by another program, with a link to the folder `away` in place of
-/// theirs.
+/// [`bin_under_new_files`] with a link to the folder `away` in place of theirs.
 fn bin_under_a_link(
     home: &Path,
     files: &[(&str, &str)],
     ctx: &mut repriseapp::Ctx,
 ) -> (PathBuf, Explorer) {
-    let (dir, mut ex) = bin_under_new_files(home, files, ctx);
+    let (dir, ex) = bin_under_new_files(home, files, ctx);
     std::fs::rename(&dir, home.join("moved")).expect("rename");
     std::os::unix::fs::symlink(home.folder("away"), &dir).expect("link");
-    listed_by_another_program(home, &mut ex, ctx);
     (home.join("away"), ex)
 }
 
@@ -1301,7 +1288,8 @@ fn a_restore_through_a_link_asks_once_for_each_link_and_enter_leaves_its_items_i
         for path in [&beside, &plain] {
             reprisefs::trash::trash(path).expect("trash");
         }
-        listed_by_another_program(home.path(), &mut ex, &mut ctx);
+        ex.run(Command::Refresh, &mut ctx);
+        ex.finish_puts(&mut ctx);
         let folder = beside.parent().expect("a folder");
         std::fs::remove_dir(folder).expect("rmdir");
         std::os::unix::fs::symlink(home.path().folder("away/other"), folder).expect("link");

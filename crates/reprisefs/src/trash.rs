@@ -1477,26 +1477,33 @@ impl Detour {
         let folder = leads.components().chain(below).collect();
         Some(Detour { link: link.to_path_buf(), leads, folder })
     }
+
+    /// Whether `t` goes there without a question: its record says so, or it says nothing and the
+    /// link is at the home folder or above. Who can change that one can replace all of home.
+    fn expected(&self, t: &Trashed) -> bool {
+        match &t.folder {
+            Some(folder) => *folder == self.folder,
+            None => crate::places::holds_home(&self.link),
+        }
+    }
 }
 
-/// What a Restore of `t` asks about first: the link on its way back, when the record does not say
-/// where its folder was. Who can change one at the home folder or above can replace all of that.
+/// What a Restore of `t` asks about first: a link on its way back that may lead elsewhere than to
+/// its folder.
 pub fn detour(t: &Trashed) -> Option<Detour> {
-    let unsure = t.folder.is_none() && entry_drive(&t.files).is_none();
-    let to = Detour::to(t.original.parent().filter(|_| unsure)?);
-    to.filter(|d| !crate::places::holds_home(&d.link))
+    let dir = t.original.parent().filter(|_| entry_drive(&t.files).is_none());
+    Detour::to(dir?).filter(|d| !d.expected(t))
 }
 
-/// The folder of `t`, open, its missing end made; None on a drive. It follows a link only to where
-/// that led at the delete, to `agreed` ([`Detour::folder`]) or where [`detour`] asks nothing.
+/// The folder of `t`, open, its missing end made; None on a drive. It follows a link only to
+/// `agreed` ([`Detour::folder`]) or where [`detour`] asks nothing.
 pub(crate) fn way_back(t: &Trashed, agreed: Option<&Path>) -> io::Result<Option<Held>> {
     if entry_drive(&t.files).is_some() {
         return Ok(None);
     }
     let dir = t.original.parent().unwrap_or(&t.original);
     let real = match Detour::to(dir) {
-        Some(d) if t.folder.is_none() && crate::places::holds_home(&d.link) => d.folder,
-        Some(d) if ![t.folder.as_deref(), agreed].contains(&Some(&d.folder)) => {
+        Some(d) if !d.expected(t) && agreed != Some(&*d.folder) => {
             return Err(bindir::no_folder());
         }
         Some(d) => d.folder,
