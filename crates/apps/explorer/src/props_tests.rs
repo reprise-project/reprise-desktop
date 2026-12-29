@@ -948,6 +948,9 @@ fn hidden_over_a_set_renames_each_item() {
         assert!(dir.path().join(f).exists(), "{f}");
     }
     assert_eq!(ex.sv.selection.len(), n);
+    ex.reverse_last(false, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(["a.txt", "b.txt"].iter().all(|f| dir.path().join(f).exists()));
 }
 
 #[test]

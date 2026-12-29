@@ -1115,11 +1115,11 @@ impl Explorer {
             let Moves { icon, attrs, hidden, .. } = moves;
             let icon = icon.as_ref().map(|i| i.as_deref());
             let mut w = reprisefs::props::write_set(paths, icon, attrs, hidden, tree);
-            let mut undos: Vec<_> = (w.renames.iter().cloned())
-                .map(|(from, to, id)| vec![Undoable::Rename { from, to, id }])
+            let mut undo: Vec<_> = (w.renames.iter().cloned())
+                .map(|(from, to, id)| Undoable::Rename { from, to, id })
                 .collect();
-            undos.extend(Some(std::mem::take(&mut w.allowed)).filter(|a| !a.is_empty()));
-            (Some(w), undos)
+            undo.append(&mut w.allowed);
+            (Some(w), vec![undo])
         };
         self.act_undoably(
             ctx,
