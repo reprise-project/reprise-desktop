@@ -82,7 +82,8 @@ pub fn console_key(state: &State) {
 }
 
 fn types_text(keysym: u32, mods: u32) -> bool {
-    mods & (MOD_CTRL | MOD_ALT | MOD_LOGO) == 0 && reprisekit::compose::makes_text(keysym)
+    mods & (MOD_CTRL | MOD_ALT | MOD_LOGO) == 0
+        && (reprisekit::compose::makes_text(keysym) || reprisebus::keymonitor::picks_letter(keysym))
 }
 
 /// A box of Reprise's own counts whole, as the mark of its field comes only with a picture.
@@ -428,8 +429,7 @@ mod tests {
             let capital = held(KEY_LEFTSHIFT, KEY_S);
             keys(&mut h, &[tap(KEY_SPACE), tap(KEY_ENTER)].concat());
             keys(&mut h, &capital);
-            let told = [tap(KEY_ENTER), tap(KEY_LEFTSHIFT)].concat();
-            assert_eq!(heard(&reports), told, "marked window: {marked_window}");
+            assert_eq!(heard(&reports), tap(KEY_ENTER), "marked window: {marked_window}");
             let chords = [KEY_INSERT, KEY_LEFTCTRL].map(|by| held(by, KEY_S)).concat();
             keys(&mut h, &chords);
             keys(&mut h, &held(KEY_LEFTCTRL, KEY_A));

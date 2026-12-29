@@ -323,7 +323,9 @@ In a password field of any other program the monitor does not report what you ty
 
 Nor does it report a letter typed into a box in which one of Reprise's own programs asks for a password ([Focus](#focus)), from the moment the box has the keyboard. This includes a plain field in it, such as a user name. Where the password field opens only later, as on another page of a sheet, it begins a moment after that.
 
-A reader can hold back only Insert, keypad Insert or Caps Lock as its own key, never Shift, Control, Alt or Super. It cannot take the power and sleep keys, a VT switch, or the shortcuts that lock, log off, turn off, exit, open Task Manager or stop the screen reader. So a reader that hangs cannot hold the keyboard.
+Shift and AltGr are not reported there either, as they tell which letters are capitals. The accessibility registry, which any unsandboxed program can listen to, hears from Reprise's own password fields a dot for each letter and the other keys, but no letter, Shift or AltGr. Accepted: Caps Lock is told, so capitals typed with it can be known.
+
+A reader can hold back only Insert, keypad Insert or Caps Lock as its own key, never Shift, Control, Alt or Super. It cannot take Shift or AltGr alone, the power and sleep keys, a VT switch, or the shortcuts that lock, log off, turn off, exit, open Task Manager or stop the screen reader. So a reader that hangs cannot hold the keyboard.
 
 Typing never waits for the bus. Reprise drops presses when 256 are waiting, or when the accessibility registry leaves one unanswered for 5 seconds. A reader that hangs behind a working registry gets all the keys once it goes on.
 
