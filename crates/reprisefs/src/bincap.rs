@@ -753,8 +753,8 @@ impl DeleteMode {
 
 /// What to do before a Yes that erases what is cut off on `drives`; None without any.
 pub(crate) fn cut_off_text(drives: &BTreeSet<String>) -> Option<String> {
-    let drives = Vec::from_iter(drives.iter().map(String::as_str)).join(", ");
-    (!drives.is_empty()).then(|| tr!("delete-cut-off", drives = drives.as_str()))
+    let names = Vec::from_iter(drives.iter().map(String::as_str)).join(", ");
+    (!drives.is_empty()).then(|| tr!("delete-cut-off", drives = names, count = drives.len()))
 }
 
 /// `items` has what each path holds now. With `confirm`, the settings' prompt, off, only what Undo

@@ -1327,7 +1327,8 @@ fn already_off(names: &[String]) -> String {
         [] => String::new(),
         [one] => format!(" {}", tr!("already-unmounted-one", name = one.as_str())),
         [rest @ .., last] => {
-            let rest: Vec<String> = rest.iter().map(|n| format!("'{n}'")).collect();
+            let quoted = |n: &String| tr!("already-unmounted-name", name = n.as_str());
+            let rest: Vec<String> = rest.iter().map(quoted).collect();
             let rest = rest.join(", ");
             format!(
                 " {}",
