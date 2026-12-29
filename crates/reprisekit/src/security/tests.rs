@@ -194,9 +194,12 @@ fn security_page_pins_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
     for (look, i, g) in looks() {
+        let mut seen = std::collections::HashSet::new();
         for (state, m) in states(i) {
             for s in [1, 2] {
-                got.push((format!("{look} {state} @{s}"), fnv(&drawn(&m, &g, s).0)));
+                let hash = fnv(&drawn(&m, &g, s).0);
+                assert!(seen.insert(hash), "{look}: {state} draws as another state does");
+                got.push((format!("{look} {state} @{s}"), hash));
             }
         }
     }
@@ -212,15 +215,8 @@ fn security_page_pins_at_scale_1_and_2() {
 }
 
 #[test]
-fn each_state_draws_apart_and_every_part_lies_on_the_output_apart() {
+fn every_part_lies_on_the_output_apart() {
     for (look, i, g) in looks() {
-        let shown: Vec<(&str, u64)> =
-            (states(i).into_iter()).map(|(name, m)| (name, fnv(&drawn(&m, &g, 1).0))).collect();
-        for (a, x) in &shown {
-            for (b, y) in &shown {
-                assert!(a == b || x != y, "{look}: {a} and {b} draw alike");
-            }
-        }
         let (_, l) = drawn(&Security::new(i, Vec::new()), &g, 1);
         let halves = if i == Interface::Glass { 2 } else { 1 };
         assert_eq!(l.parts.len(), 6 + halves, "{look}: five items, Cancel and power");

@@ -834,33 +834,17 @@ mod tests {
     }
 
     #[test]
-    fn sky_keeps_its_pieces() {
-        let all = parts(&Settings::default(), 1);
-        let got: Vec<_> = all.iter().map(|(p, img)| (format!("{p:?}"), fnv(&img.atlas))).collect();
-        crate::pins::check("glass/start_parts", &got);
-        for (p, x, y, want, what) in [
-            (Part::StartPane, 7, 5, 0xFFFF_FFFFu32, "the pane's white"),
-            (Part::StartPane, 7, 8, 0xFFCA_D6E9, "the band's rule"),
-            (Part::StartPane, 7, 30, 0xFFF0_F4FB, "the band"),
-            (Part::StartPane, 0, 20, 0x3D3D_3D3D, "the pane's light line"),
-            (Part::StartHotLeft, 1, 1, 0xFF9F_B8DD, "a lit row's corner"),
-            (Part::StartHotLeft, 0, 18, 0xFF7A_9BCD, "its outline"),
-            (Part::StartHotLeft, 5, 2, 0xFFDC_EAFD, "its fill's first row"),
-            (Part::StartHotRight, 69, 1, 0xFF00_0000, "a lit place's outline"),
-            (Part::StartHotRight, 69, 3, 0x5252_5252, "its face's top"),
-            (Part::StartShutdown, 36, 1, 0xB5B5_B5B5, "Shut down's light line"),
-            (Part::StartShutdown, 36, 2, 0x847E_7F7F, "its upper band"),
-            (Part::StartShutdown, 36, 11, 0x2C00_0000, "its lower band"),
-            (Part::StartPictureFrame, 20, 4, 0xDCCA_D3D7, "the frame's upper body"),
-            (Part::StartPictureFrame, 6, 40, 0x934D_5B69, "its lower body"),
-            (Part::StartPictureFrame, 59, 30, 0xF413_AACD, "its cyan rim"),
-            (Part::StartPictureFrame, 30, 30, 0, "the picture's hole"),
-            (Part::StartMagnifier, 4, 4, 0xD900_4F95, "the magnifier's stroke"),
+    fn sky_keeps_its_pieces_at_scale_1_and_2() {
+        let s = Settings::default();
+        for (d, pin, all) in [
+            (1, "glass/start_parts", parts(&s, 1)),
+            (2, "glass/start_parts_at_2", crate::glass::startpanel::parts(&s, 2)),
         ] {
-            let img = find(&all, p);
-            let f = img.frame(State::Normal);
-            let got = img.atlas.get(f.x + x, f.y + y);
-            assert_eq!(got, want, "{p:?} ({x}, {y}): {what}");
+            let got: Vec<_> = (all.iter())
+                .filter(|(_, img)| img.scale == d)
+                .map(|(p, img)| (format!("{p:?}"), fnv(&img.atlas)))
+                .collect();
+            crate::pins::check(pin, &got);
         }
     }
 
@@ -1069,16 +1053,6 @@ mod tests {
             assert!(alphas.iter().any(|&a| a > 0 && a < 0xD0), "{p:?}: soft edges at 2");
             assert!(alphas.iter().any(|&a| a >= 0xB0), "{p:?}: a solid stroke at 2");
         }
-    }
-
-    #[test]
-    fn sky_keeps_its_pieces_at_scale_2() {
-        let got: Vec<_> = crate::glass::startpanel::parts(&Settings::default(), 2)
-            .iter()
-            .filter(|(_, img)| img.scale == 2)
-            .map(|(p, img)| (format!("{p:?}"), fnv(&img.atlas)))
-            .collect();
-        crate::pins::check("glass/start_parts_at_2", &got);
     }
 
     #[test]

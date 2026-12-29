@@ -550,21 +550,23 @@ mod tests {
     }
 
     #[test]
-    fn with_transparency_off_a_panel_at_scale_2_is_opaque_but_its_corners_edge() {
+    fn with_transparency_off_a_panel_is_opaque_but_its_corners_edge_and_its_shadow() {
         let opaque = Settings { transparency: false, ..Settings::default() };
-        for (name, p, w, h) in popups().into_iter().chain([("Start", startpanel::PANEL, 60, 80)]) {
-            let m = p.shadow.map_or(Insets::ZERO, |sh| sh.margin).scaled(2);
-            let (c, glass) = (draw(&p, &opaque, w, h, 2), draw(&p, &Settings::default(), w, h, 2));
+        let panels = popups().into_iter().chain([("Start", startpanel::PANEL, 60, 80)]);
+        for ((name, p, w, h), d) in panels.flat_map(|p| [(p, 1), (p, 2)]) {
+            let m = p.shadow.map_or(Insets::ZERO, |sh| sh.margin).scaled(d);
+            let (c, glass) = (draw(&p, &opaque, w, h, d), draw(&p, &Settings::default(), w, h, d));
             for y in 0..c.height as i32 {
                 for x in 0..c.width as i32 {
                     let (px, py) = (x - m.left, y - m.top);
-                    let on = rings_at(p.corners, px, py, w, h, 2)[0];
+                    let on = rings_at(p.corners, px, py, w, h, d)[0];
                     let got = c.get(x, y);
-                    let what = format!("{name} ({px}, {py}): {got:08X}");
+                    let what = format!("{name} at {d} ({px}, {py}): {got:08X}");
                     if on == 1.0 {
                         assert_eq!(got >> 24, 0xFF, "{what}: opaque");
                     } else if on == 0.0 {
                         assert_eq!(got, glass.get(x, y), "{what}: the shadow");
+                        assert!(got >> 24 < 0xFF, "{what}: the shadow");
                     } else {
                         let a = got >> 24;
                         assert!(
@@ -665,7 +667,7 @@ mod tests {
     }
 
     #[test]
-    fn no_setting_clips_a_panels_colour() {
+    fn no_setting_clips_a_panels_colour_or_makes_a_popups_glass_opaque() {
         // Before rounding, so `pack` has nothing to clamp.
         let panels = [("Start", startpanel::PANEL, 411, 480)].into_iter().chain(popups());
         for (name, p, w, h) in panels {
@@ -676,74 +678,24 @@ mod tests {
                 .collect();
             inputs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
             inputs.dedup();
-            let mut clipped = Vec::new();
+            let mut wrong = Vec::new();
             for s in every_setting() {
                 let glass = Glass::new(&s, Surface::Active, p.density);
-                let worst = inputs
-                    .iter()
-                    .map(|&(sheen, deepen)| clip(glass.at(sheen, deepen)))
-                    .fold(0.0, f64::max);
-                if worst > 1e-9 {
-                    clipped.push(format!(
-                        "{:?} {:?} {}: {worst:.1}",
+                let (mut worst, mut densest) = (0.0, 0.0);
+                for &(sheen, deepen) in &inputs {
+                    let at = glass.at(sheen, deepen);
+                    worst = f64::max(worst, clip(at));
+                    densest = f64::max(densest, at.0);
+                }
+                if worst > 1e-9 || name != "Start" && densest >= 254.5 {
+                    wrong.push(format!(
+                        "{:?} {:?} {}: clips {worst:.1}, alpha {densest:.1}",
                         s.color, s.material, s.intensity
                     ));
                 }
             }
-            assert!(clipped.is_empty(), "{name}: {clipped:#?}");
+            assert!(wrong.is_empty(), "{name}: {wrong:#?}");
         }
-    }
-
-    #[test]
-    fn with_transparency_on_no_setting_makes_the_glass_opaque() {
-        let ruby = SWATCHES.iter().find(|w| w.name == "ruby").unwrap().color;
-        for (name, p, w, h) in popups() {
-            let m = p.shadow.unwrap().margin;
-            for color in [Settings::default().color, ruby] {
-                for material in Material::ALL {
-                    for intensity in (0..=100).step_by(5) {
-                        let s = Settings { color, material, intensity, ..Settings::default() };
-                        let c = draw(&p, &s, w, h, 1);
-                        let densest = (0..h)
-                            .flat_map(|y| (0..w).map(move |x| (x, y)))
-                            .filter(|&(x, y)| on_glass(&p, x, y, w, h))
-                            .map(|(x, y)| c.get(m.left + x, m.top + y) >> 24)
-                            .max()
-                            .unwrap();
-                        assert!(
-                            densest < 0xFF,
-                            "{name}, {color:?} {material:?} at {intensity}: densest glass {densest}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn with_transparency_off_the_panel_is_opaque_and_its_shadow_is_not() {
-        let opaque = Settings { transparency: false, ..Settings::default() };
-        for (name, p, w, h) in popups() {
-            let m = p.shadow.unwrap().margin;
-            let (c, glass) = (draw(&p, &opaque, w, h, 1), draw(&p, &Settings::default(), w, h, 1));
-            for y in 0..c.height as i32 {
-                for x in 0..c.width as i32 {
-                    let (px, py) = (x - m.left, y - m.top);
-                    let on = rings(p.corners, px, py, w, h)[0];
-                    if on == 1.0 {
-                        assert_eq!(c.get(x, y) >> 24, 0xFF, "{name}: ({px}, {py}) is opaque");
-                    } else if on == 0.0 {
-                        assert_eq!(c.get(x, y), glass.get(x, y), "{name}: ({px}, {py}) the shadow");
-                        assert!(c.get(x, y) >> 24 < 0xFF, "{name}: ({px}, {py}) the shadow");
-                    }
-                }
-            }
-        }
-        let start = draw(&startpanel::PANEL, &opaque, 30, 60, 1);
-        assert!(
-            start.pixels.iter().all(|&px| px == 0 || px >> 24 == 0xFF),
-            "the Start panel is opaque but for its cut corners"
-        );
     }
 
     #[test]
