@@ -553,7 +553,7 @@ impl DiskUsage {
             text,
             icon: Some(repriseapp::box_icon(&["user-trash-full"])),
             buttons: buttons.iter().map(|b| b.to_string()).collect(),
-            default: dlgtemplate::delete_default_index(&buttons, false),
+            default: dlgtemplate::delete_default_index(&buttons, mode.risks()),
             min_text_h: (kind == ConfirmKind::Folder).then_some(FOLDER_TEXT_H),
             max_w: repriseapp::dialog_max_w(),
             ..Default::default()

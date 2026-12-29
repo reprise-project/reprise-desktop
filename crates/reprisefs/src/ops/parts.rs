@@ -171,14 +171,72 @@ pub(super) fn cut_off_on(dir: &Path) -> Option<String> {
     let here = (!stayed.is_empty()).then(|| mounted(dir))??;
     let half = stayed.into_iter().find(|path| cut_off(path, &here))?;
     name_left(half);
-    let at = super::mounts::file_system_of(dir).map_or(dir.to_path_buf(), |(_, at)| at);
-    Some(crate::trash::drive_name(&at))
+    Some(drive_of(dir))
 }
 
-/// Whether `path` can be a part that is [`cut_off`]. A bin would hold on to the space it names, and
-/// free it later under what was written since.
+/// The name of the drive that holds `path`.
+fn drive_of(path: &Path) -> String {
+    let at = super::mounts::file_system_of(path).map_or(path.to_path_buf(), |(_, at)| at);
+    crate::trash::drive_name(&at)
+}
+
+/// Whether `path` is, or lies in, a half item that can be [`cut_off`], also one of a zip.
 pub(crate) fn may_be_cut_off(path: &Path) -> bool {
-    path.file_name().is_some_and(|n| owner(n).is_some()) && super::put::unjournalled(path)
+    path.iter().any(half) && super::put::unjournalled(path)
+}
+
+/// Whether [`may_be_cut_off`] holds for `path` or for anything in it; true for a look cut short.
+pub(crate) fn holds_cut_off(path: &Path) -> bool {
+    let mut found = path.iter().any(half);
+    let mut folders = Vec::from_iter(crate::props::is_real_dir(path).then(|| path.to_path_buf()));
+    // Last, as a server is asked for each `statfs`.
+    if !found && folders.is_empty() || !super::put::unjournalled(path) {
+        return false;
+    }
+    while let Some(dir) = folders.pop().filter(|_| !found) {
+        found = !crate::progress::go_on();
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            found |= half(&entry.file_name());
+            folders.extend(entry.file_type().is_ok_and(|t| t.is_dir()).then(|| entry.path()));
+        }
+    }
+    found
+}
+
+/// The names of the drives of those of `paths` that [`holds_cut_off`] is true of.
+pub(crate) fn drives_cut_off(paths: &[PathBuf]) -> BTreeSet<String> {
+    paths.iter().filter(|path| holds_cut_off(path)).map(|path| drive_of(path)).collect()
+}
+
+/// Refuses to erase what [`holds_cut_off`], as only a Delete that warned first may: the space it
+/// names can hold what was written since.
+pub(crate) fn refuse_cut_off(path: &Path) -> io::Result<()> {
+    match holds_cut_off(path) {
+        true => Err(cut_off_stays()),
+        false => Ok(()),
+    }
+}
+
+/// Why a copy leaves out the entry `name` of `dir`: once back on the formatted drive, it would be
+/// taken for one cut off there.
+pub(super) fn left_out(name: &OsStr, dir: &Path) -> Option<super::Why> {
+    (half(name) && super::put::unjournalled(dir))
+        .then(|| super::Why::Failed(cut_off_stays().to_string()))
+}
+
+pub(crate) fn cut_off_stays() -> io::Error {
+    io::Error::other(reprisekit::tr!("cut-off-stays"))
+}
+
+/// Whether `name` is one that a put, an Extract Here, a zip or a save is built under.
+fn half(name: &OsStr) -> bool {
+    use crate::{compress, extract::STAGING, zipwrite};
+    owner(name).is_some()
+        || name.to_str().is_some_and(|name| {
+            let built = [compress::TEMP_SUFFIX, zipwrite::TEMP_SUFFIX, super::fileio::TEMP_SUFFIX];
+            name.starts_with('.') && name.ends_with(STAGING)
+                || built.iter().any(|suffix| super::fileio::temp_of(name, suffix).is_some())
+        })
 }
 
 /// `from` on a drive without a journal is at `to` now, with the parts in it.
@@ -732,10 +790,11 @@ pub(crate) fn own() -> OsString {
     }
 }
 
-/// The pid and start time a part name (numbered too: `.reprise-1-2 (3).part`) holds.
+/// The pid and start time a part name holds, one numbered here (`.reprise-1-2 (3).part`) or by a
+/// bin (`.reprise-1-2.3.part`) too.
 fn owner(name: &OsStr) -> Option<(u32, u64)> {
     let stem = name.to_str()?.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
-    let stem = stem.split_once(" (").map_or(stem, |(s, _)| s);
+    let stem = stem.split([' ', '.']).next()?;
     let (pid, start) = stem.split_once('-')?;
     Some((pid.parse().ok()?, start.parse().ok()?))
 }
@@ -871,6 +930,7 @@ mod tests {
     fn a_part_name_tells_its_owner_numbered_or_not() {
         assert_eq!(owner(OsStr::new(".reprise-12-345.part")), Some((12, 345)));
         assert_eq!(owner(OsStr::new(".reprise-12-345 (2).part")), Some((12, 345)));
+        assert_eq!(owner(OsStr::new(".reprise-12-345.2.part")), Some((12, 345)));
         assert_eq!(owner(OsStr::new(".reprise.part")), None);
         assert_eq!(owner(OsStr::new(".reprise-12.part")), None);
     }

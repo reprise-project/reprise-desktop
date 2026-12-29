@@ -56,7 +56,8 @@ fn erase_old(root: &Path, bin: &BinDir, old: &[(OsString, Arrival)]) -> usize {
             continue;
         }
         let files = root.join("files").join(name);
-        match trash::erase_counted(&files, Some(arrival), None) {
+        let whole = crate::ops::refuse_cut_off(&files);
+        match whole.and_then(|()| trash::erase_counted(&files, Some(arrival), None)) {
             Ok(()) => count += 1,
             Err(e) => log::warn!("recycle bin: kept {}: {e}", files.display()),
         }

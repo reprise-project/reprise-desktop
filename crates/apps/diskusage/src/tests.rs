@@ -403,13 +403,18 @@ fn the_question_before_the_recycle_bin_is_led_by_why_it_comes() {
     files(t.path());
     let anna = Others { people: vec!["Anna".into()], files: 1, ..Default::default() };
     let unread = "The settings cannot be read.";
-    for (confirm, unread, others, lead) in [
-        (false, None, anna, "This file belongs to Anna."),
-        (true, Some(unread), Others::default(), unread),
+    let mut half = bincap::delete_mode(true, &[(bincap::Fate::Recycle, None)], false);
+    half.cut_off = ["STICK".to_string()].into();
+    let text = half.lead(String::new());
+    for (confirm, unread, cut_off, others, lead, default) in [
+        (false, None, [].into(), anna, "This file belongs to Anna.", "&Yes"),
+        (true, Some(unread), [].into(), Others::default(), unread, "&Yes"),
+        (true, None, half.cut_off.clone(), Others::default(), text.trim_end(), "&No"),
     ] {
         let mut d = counted(t.path());
         let mut mode = bincap::delete_mode(confirm, &[(bincap::Fate::Recycle, None)], false);
         mode.unread = unread.map(String::from);
+        mode.cut_off = cut_off;
         let looked = Trashed::Looked {
             path: t.path().join("notes.txt"),
             kind: ConfirmKind::File,
@@ -423,6 +428,7 @@ fn the_question_before_the_recycle_bin_is_led_by_why_it_comes() {
             b.fields.text,
             format!("{lead} Are you sure you want to send 'notes.txt' to the Recycle Bin?")
         );
+        assert_eq!(b.fields.buttons[b.fields.default], default);
     }
 }
 

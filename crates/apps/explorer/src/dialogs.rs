@@ -100,6 +100,8 @@ pub struct Confirm {
     pub template: Template,
     pub icon: IconSlot,
     pub(crate) asks: Asks,
+    /// Whether No is the default of a Delete that sends its items to the Recycle Bin too.
+    pub(crate) risks: bool,
     /// The button Tab and the arrows moved the focus to, which each
     /// event's new form gets back; `None` ([`Confirm::default_button`]) when the prompt opens.
     pub focus: Option<&'static str>,
@@ -164,6 +166,7 @@ impl Confirm {
             template: Template::MessageBox,
             icon,
             asks,
+            risks: false,
             focus: None,
             consent: false,
             form: None,
@@ -225,7 +228,9 @@ impl Confirm {
             | Asks::EraseFromBin(_)
             | Asks::InZip { .. }
             | Asks::TooBig(_)
-            | Asks::Undo { .. }) => dlgtemplate::delete_default_index(&buttons, asks.erases()),
+            | Asks::Undo { .. }) => {
+                dlgtemplate::delete_default_index(&buttons, self.risks || asks.erases())
+            }
         }
     }
 

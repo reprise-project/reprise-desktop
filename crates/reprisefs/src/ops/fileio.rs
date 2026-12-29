@@ -296,6 +296,9 @@ pub fn read_opened(file: &std::fs::File, max: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Ends the name of a [`create_temp_beside`] file.
+pub(super) const TEMP_SUFFIX: &str = "tmp";
+
 /// Create the temp file for a write-then-rename save of `path`, beside it as
 /// `.{name}.{random}.tmp`. `O_EXCL` means a file or symlink someone planted at that name is never
 /// opened or followed; a clash retries under a fresh name. `mode` is the replaced file's, set past
@@ -304,7 +307,7 @@ pub fn create_temp_beside(
     path: &Path,
     mode: Option<std::fs::Permissions>,
 ) -> io::Result<(std::fs::File, PathBuf)> {
-    create_temp_ending(path, mode, "tmp")
+    create_temp_ending(path, mode, TEMP_SUFFIX)
 }
 
 /// `.{name}.{random}.{suffix}` beside `path`, `name` cut to its [`temp_part`].
@@ -330,7 +333,7 @@ pub(crate) fn temp_part<'a>(name: &'a str, suffix: &str) -> &'a str {
 
 /// The name whose [`create_temp_ending`] temp file with `suffix` is called `name`, cut as
 /// [`temp_part`] cuts it.
-fn temp_of<'a>(name: &'a str, suffix: &str) -> Option<&'a str> {
+pub(super) fn temp_of<'a>(name: &'a str, suffix: &str) -> Option<&'a str> {
     let inner = name.strip_prefix('.')?.strip_suffix(suffix)?.strip_suffix('.')?;
     let (of, tag) = inner.rsplit_once('.')?;
     let tagged = tag.len() == 16 && tag.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));

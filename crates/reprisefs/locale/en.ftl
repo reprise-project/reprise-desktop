@@ -482,18 +482,18 @@ unfinished-copy =
     { $hidden ->
         [yes] { $path } is an unfinished copy that could not be removed. It is hidden.
        *[no] { $path } is an unfinished folder that could not be removed.
-    } Delete it once the drive or server answers again. If the drive was unplugged, first copy the files you need from it to this computer: deleting it, or checking the drive for errors, can damage them. Until then, copy new files to the drive and do not move them.
+    } If the drive was unplugged, do not delete it, and do not check the drive for errors. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card. Until then, copy new files to the drive and do not move them. If a server stopped answering, delete it once the server answers again.
 # The same for $count items. Their paths follow, a line each, where the box has room for them.
 unfinished-copy-many =
     { $hidden ->
         [yes] { $count } unfinished copies could not be removed. They are hidden.
        *[no] { $count } unfinished folders could not be removed.
-    } Delete them once the drive or server answers again. If the drive was unplugged, first copy the files you need from it to this computer: deleting them, or checking the drive for errors, can damage those files. Until then, copy new files to the drive and do not move them.
+    } If the drive was unplugged, do not delete them, and do not check the drive for errors. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card. Until then, copy new files to the drive and do not move them. If a server stopped answering, delete them once the server answers again.
 # What was written to a drive a while before it was unplugged. $path is the item there.
 unsure-title = Some Items May Be Damaged
-unsure = { $path } was written before the drive was unplugged, so it may be missing or damaged. Look at it before you delete the original. If it is damaged, first copy the files you need from the drive to this computer: deleting or replacing it, or checking the drive for errors, can damage them.
+unsure = { $path } was written before the drive was unplugged, so it may be missing or damaged. Look at it before you delete the original. If it is damaged, do not delete or replace it, and do not check the drive for errors: that can damage other files there. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card.
 # The same for $count items. Their paths follow, a line each, where the box has room for them.
-unsure-many = { $count } items were written before the drive was unplugged, so they may be missing or damaged. Look at them before you delete the originals. If one is damaged, first copy the files you need from the drive to this computer: deleting or replacing it, or checking the drive for errors, can damage those files.
+unsure-many = { $count } items were written before the drive was unplugged, so they may be missing or damaged. Look at them before you delete the originals. If one is damaged, do not delete or replace it, and do not check the drive for errors: that can damage other files there. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card.
 # Copies on a drive or server that takes files but no change of their dates, as some shares do for a
 # guest. A move to another drive copies too.
 undated-title = Some Dates Were Not Kept
@@ -584,6 +584,13 @@ delete-hidden-in-bin = { $hidden ->
     [one] { $hidden } item in the Recycle Bin is hidden.
    *[other] { $hidden } items in the Recycle Bin are hidden.
 }
+# Before the question of a Delete, of Empty Recycle Bin and of Clean Up, whose Yes can damage other
+# files. No is the button that Enter presses.
+# $drives is the name of the drive, or the names of several.
+delete-cut-off = An unfinished copy on { $drives }, left when the drive was unplugged, is among what you delete. Deleting it can damage or remove other files on { $drives }, also ones that you save there later. Answer No, copy all files you need from { $drives } to another drive, and then format { $drives } with a disk program.
+# Why an item stays where it was, or was not put into the Recycle Bin, after "Cannot delete NAME: "
+# and the like.
+cut-off-stays = it is, or holds, an unfinished copy from when the drive was unplugged; copy the files you need from the drive to another one, then format it
 # The lead sentence and the question, one after the other.
 delete-prompt-lead = { $lead } { $question }
 # Why a Delete of $count items inside a compressed folder cannot be undone.
@@ -840,7 +847,6 @@ trash-no-bin = it is on a drive without a Recycle Bin
 trash-removes-immediately = its drive removes files immediately when deleted
 trash-too-big = it is too big for the Recycle Bin
 trash-in-bin = it is in the Recycle Bin already
-trash-unfinished = it is an unfinished copy, which can only be deleted permanently
 # Why an item was not moved, copied or restored over another, after "Cannot copy NAME: "; $why is one of the reasons above or of io-why in reprisekit.
 replace-bin-refused = { $now ->
     [beside] the existing file could not go to the Recycle Bin: { $why }

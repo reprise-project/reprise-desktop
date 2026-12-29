@@ -1831,7 +1831,7 @@ impl Host {
                 let buttons = [dlgtemplate::yes(), dlgtemplate::no()];
                 let fields = msgbox::Fields {
                     min_text_h: (kind == ConfirmKind::Folder).then_some(FOLDER_TEXT_H),
-                    default: dlgtemplate::delete_default_index(&buttons, erases),
+                    default: dlgtemplate::delete_default_index(&buttons, mode.risks()),
                     ..box_fields(text, &buttons)
                 };
                 let icon = match erases {
@@ -1887,7 +1887,7 @@ impl Host {
             ],
             false => vec![dlgtemplate::yes(), dlgtemplate::no()],
         };
-        let text = bincap::too_big_text(&bincap::label(&path));
+        let text = asker.text(&path);
         let fields = msgbox::Fields {
             default: dlgtemplate::delete_default_index(&buttons, true),
             ..box_fields(text, &buttons)

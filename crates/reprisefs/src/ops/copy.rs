@@ -386,6 +386,10 @@ fn copy_entries(
             hook(&to_path);
             BEFORE_ENTRY.set(Some(hook));
         }
+        if let Some(why) = super::parts::left_out(os, from.path) {
+            made.left.push((os.to_os_string(), why));
+            continue;
+        }
         let entry_from = Held { dir: from.dir, path: &from_path };
         let entry_to = Held { dir: to.dir, path: &to_path };
         let mut cut: Option<Cut> = None;

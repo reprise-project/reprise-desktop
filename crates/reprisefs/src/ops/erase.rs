@@ -3,7 +3,9 @@ use super::copy::{Ident, Made, in_tree};
 use super::left::{LeftOut, Stayed, Why};
 use super::put::fs_type;
 use super::unfit::{fuse_block, renumbers};
-use super::{refuse_holding_mount, refuse_mount_point};
+use super::{
+    cut_off_stays, may_be_cut_off, refuse_cut_off, refuse_holding_mount, refuse_mount_point,
+};
 use crate::progress::Meter;
 use crate::props::FUSE;
 use crate::undo::{FileId, ItemId};
@@ -15,13 +17,14 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// A folder goes with everything under it. A mount point, or a folder holding one, is refused
-/// before anything goes.
+/// before anything goes, as is what [`refuse_cut_off`] keeps.
 pub fn erase(path: &Path) -> io::Result<()> {
+    refuse_cut_off(path)?;
     erase_tree(path, None, |_| Is::Unchanged)
 }
 
-/// [`erase`] while `path` is the item `asked`, one file at a time into `meter`; a cancel stops with
-/// `Interrupted`. Folders are opened without following links, so one swapped for a link is safe.
+/// Erases `path` while it is the item `asked`, whose question told of [`super::drives_cut_off`]; a
+/// cancel stops with `Interrupted`, and a folder swapped for a link is not followed.
 pub(crate) fn erase_asked(
     path: &Path,
     asked: Option<Marked>,
@@ -97,6 +100,9 @@ fn replaced() -> io::Error {
 /// before the walk.
 pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<LeftOut> {
     refuse_mount_point(path)?;
+    if may_be_cut_off(path) {
+        return Err(cut_off_stays());
+    }
     let meta = match std::fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(LeftOut::default()),
         meta => meta?,
@@ -319,7 +325,10 @@ pub(super) fn remove_tree_at(
                     stack[top].left = Vec::new();
                 }
                 let at = reopen(&mut stack, None, dev).map_err(|e| stopped(e, keep_going))?;
-                let stays = if is_dir {
+                let half = entry.is_some() && may_be_cut_off(&path_in(at, &child));
+                let stays = if half {
+                    settle(&mut failed, under(&stack, &child), cut_off_stays())?
+                } else if is_dir {
                     match level(at, &child, dev, made, tree) {
                         Ok(next) => {
                             stack.push(next);

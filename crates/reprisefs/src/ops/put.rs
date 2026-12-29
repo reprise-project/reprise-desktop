@@ -641,6 +641,8 @@ thread_local! {
     pub(super) static FAIL_LOOK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: the file system type [`fs_type`] gives in place of `statfs`'s.
     pub(crate) static FS_TYPE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    /// Tests: how often [`fs_type`] was asked.
+    pub(crate) static FS_ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// Tests: the birth time [`swap_in`] reads before its plain rename is another file's, as when a
     /// file made anew took the freed inode number of the one put.
     pub(super) static REBORN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1074,6 +1076,8 @@ pub(super) fn no_journal(fs: u64) -> bool {
 
 /// The `statfs` type of the file system holding `dir`.
 pub(super) fn fs_type(dir: &Path) -> Option<u64> {
+    #[cfg(test)]
+    FS_ASKED.set(FS_ASKED.get() + 1);
     #[cfg(test)]
     if let Some(t) = FS_TYPE.get() {
         return Some(t);
@@ -1747,9 +1751,14 @@ fn merge_held(
             let mut left = LeftOut::default();
             let meta = std::fs::symlink_metadata(&from)?;
             let kind = meta.file_type();
-            if !merges(kind, moving) {
+            let skips = match merges(kind, moving) {
+                false => Some(Why::Special),
+                true if moving => None,
+                true => super::parts::left_out(name.as_os_str(), src.shown),
+            };
+            if let Some(why) = skips {
                 run.elsewhere.insert(under.clone(), None);
-                left.add(PathBuf::new(), Why::Special);
+                left.add(PathBuf::new(), why);
                 return Ok((left, false));
             }
             let mut kept = false;
@@ -2253,6 +2262,9 @@ pub(super) fn replace_file(
     if is_itself(src, from, &std::fs::symlink_metadata(dest)?) {
         return Err(PutError::SameFile);
     }
+    if super::may_be_cut_off(there.shown) {
+        return Err(super::cut_off_stays().into());
+    }
     let dir = dest.parent().unwrap_or(Path::new("."));
     // Also between two mounts of one drive, which share a device number.
     let crosses = |e: &io::Error| e.raw_os_error() == Some(libc::EXDEV);
@@ -2353,6 +2365,9 @@ fn settled(src: &Path, read: Option<Ident>) -> io::Result<()> {
 /// whose number `linked` is. Returns what stayed: one that is no longer what was `read`, or that
 /// will not go.
 pub(crate) fn remove_moved(src: &Path, read: Option<Ident>, linked: Option<FileId>) -> LeftOut {
+    if super::may_be_cut_off(src) {
+        return kept_whole(src, super::cut_off_stays());
+    }
     if let Some(read) = read {
         let still = |now: &std::fs::Metadata| match linked == Some(id_of(now)) {
             // What was written since is in the new name's file too. sshfs numbers by path.

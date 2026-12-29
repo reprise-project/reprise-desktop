@@ -53,7 +53,7 @@ const DEADLINE_ENV: &str = "REPRISE_ZIP_DEADLINE_SECS";
 
 /// What a rewrite's temp file ends in, apart from a document save's `.tmp`, which only its
 /// sweep removes.
-const TEMP_SUFFIX: &str = "zipwrite";
+pub(crate) const TEMP_SUFFIX: &str = "zipwrite";
 
 /// How often a rewrite waiting for another rewrite of its zip tries the zip's lock.
 const HELD_EVERY: Duration = Duration::from_millis(50);

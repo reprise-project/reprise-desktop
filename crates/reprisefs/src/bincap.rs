@@ -550,7 +550,8 @@ impl Room<'_> {
         Some(self.root.join("files").join(&h.name))
     }
 
-    /// Takes [`Room::oldest`] out of the bin; false when it stays, for a mount in it or an error.
+    /// Takes [`Room::oldest`] out of the bin; false when it stays, for a mount in it, what
+    /// [`crate::ops::refuse_cut_off`] keeps or an error.
     pub(crate) fn take(&mut self) -> bool {
         let Some(h) = self.items.pop_front() else {
             return false;
@@ -558,6 +559,7 @@ impl Room<'_> {
         let files = self.root.join("files").join(&h.name);
         let aside = refuse_mount_point(&files)
             .and_then(|()| refuse_holding_mount(&files))
+            .and_then(|()| crate::ops::refuse_cut_off(&files))
             .and_then(|()| self.bin.set_aside(&h.name, |st| id(st) == h.id));
         self.seen = stamp(self.root);
         match aside {
@@ -574,7 +576,14 @@ impl Room<'_> {
     }
 }
 
-pub fn too_big_text(name: &str) -> String {
+/// `question` behind `leads`, the last one first.
+pub(crate) fn led(leads: impl IntoIterator<Item = Option<String>>, question: String) -> String {
+    leads.into_iter().flatten().fold(question, |question, lead| {
+        tr!("delete-prompt-lead", lead = lead.as_str(), question = question.as_str())
+    })
+}
+
+pub(crate) fn too_big_text(name: &str) -> String {
     tr!("too-big-text", name = name)
 }
 
@@ -602,6 +611,8 @@ pub struct TooBig {
     paths: Vec<PathBuf>,
     plans: Vec<Plan>,
     answers: Vec<Option<bool>>,
+    /// [`crate::ops::drives_cut_off`] of all the items it asks about.
+    cut_off: BTreeSet<String>,
     cancelled: bool,
 }
 
@@ -609,7 +620,17 @@ impl TooBig {
     /// A trashed item too big for its bin is asked about.
     pub fn new(paths: Vec<PathBuf>, plans: Vec<Plan>) -> TooBig {
         let answers = vec![None; paths.len()];
-        TooBig { paths, plans, answers, cancelled: false }
+        let mut asker =
+            TooBig { paths, plans, answers, cut_off: BTreeSet::new(), cancelled: false };
+        let big = (0..asker.paths.len()).filter(|&i| asker.big(i));
+        let big = Vec::from_iter(big.map(|i| asker.paths[i].clone()));
+        asker.cut_off = crate::ops::drives_cut_off(&big);
+        asker
+    }
+
+    /// The question about `path`, of [`TooBigStep::Ask`].
+    pub fn text(&self, path: &Path) -> String {
+        led([cut_off_text(&self.cut_off)], too_big_text(&label(path)))
     }
 
     pub fn many(&self) -> bool {
@@ -702,16 +723,23 @@ pub struct DeleteMode {
     pub no_bin: BinLack,
     /// [`crate::trash::Bins::unread`], for the question to tell ([`DeleteMode::lead`]).
     pub unread: Option<String>,
+    /// [`crate::ops::drives_cut_off`] of the items.
+    pub cut_off: BTreeSet<String>,
 }
 
 impl DeleteMode {
-    /// `text`, the question put to the person, led by why the settings could not be read.
+    /// `text`, the question put to the person, led by why the settings could not be read and by
+    /// [`cut_off_text`].
     pub fn lead(&self, text: String) -> String {
-        let Some(unread) = &self.unread else {
-            return text;
-        };
-        lock(&TOLD).insert(crate::configfile::path());
-        tr!("delete-prompt-lead", lead = unread.as_str(), question = text.as_str())
+        if self.unread.is_some() {
+            lock(&TOLD).insert(crate::configfile::path());
+        }
+        led([cut_off_text(&self.cut_off), self.unread.clone()], text)
+    }
+
+    /// Whether No is the button that Enter presses.
+    pub fn risks(&self) -> bool {
+        self.erases() || !self.cut_off.is_empty()
     }
 
     pub fn erases_all(&self) -> bool {
@@ -721,6 +749,12 @@ impl DeleteMode {
     pub fn erases(&self) -> bool {
         self.plans.iter().any(Plan::erases)
     }
+}
+
+/// What to do before a Yes that erases what is cut off on `drives`; None without any.
+pub(crate) fn cut_off_text(drives: &BTreeSet<String>) -> Option<String> {
+    let drives = Vec::from_iter(drives.iter().map(String::as_str)).join(", ");
+    (!drives.is_empty()).then(|| tr!("delete-cut-off", drives = drives.as_str()))
 }
 
 /// `items` has what each path holds now. With `confirm`, the settings' prompt, off, only what Undo
@@ -741,7 +775,7 @@ pub fn delete_mode(confirm: bool, items: &[(Fate, Option<Marked>)], shift: bool)
     };
     let plans: Vec<Plan> = items.iter().map(plan).collect();
     let ask = confirm || plans.iter().any(Plan::erases);
-    DeleteMode { plans, ask, no_bin, unread: None }
+    DeleteMode { plans, ask, no_bin, unread: None, cut_off: BTreeSet::new() }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1401,6 +1435,7 @@ mod tests {
             ask,
             no_bin,
             unread: None,
+            cut_off: BTreeSet::new(),
         };
         let delete_mode = |confirm, fates: &[Fate], shift| {
             let items: Vec<_> = fates.iter().map(|fate| (*fate, None)).collect();
