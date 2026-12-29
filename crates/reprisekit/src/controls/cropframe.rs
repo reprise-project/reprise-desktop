@@ -411,6 +411,14 @@ pub fn layout(m: &CropFrame, view: Rect, origin: (i32, i32), scale: f64, d: f64)
     Layout { view, picture: at(Rect::new(0, 0, m.size.0, m.size.1)), frame: at(m.rect), scale, d }
 }
 
+/// All that [`draw`] draws otherwise for `now` than for `was`, in the same view.
+pub fn changed(was: &Layout, now: &Layout) -> [Rect; 4] {
+    // A handle at the view's edge lies whole inside the frame's.
+    let by = now.px(HANDLE);
+    let (all, both) = (was.frame.join(&now.frame), was.frame.intersect(&now.frame));
+    all.inset(-by).intersect(&now.view).around(&both.inset(by))
+}
+
 /// Over the picture drawn on `c`, whose (0, 0) is device px `origin` of the layout.
 pub fn draw(c: &mut Canvas, lay: &Layout, origin: (i32, i32)) {
     let at = |r: Rect| Rect::new(r.x - origin.0, r.y - origin.1, r.width, r.height);

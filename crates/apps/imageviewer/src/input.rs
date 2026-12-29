@@ -242,7 +242,7 @@ impl Viewer {
                     let redraw = self.bar.motion(x, y, &blay, &ctx.text, m);
                     return Reply { redraw, ..Reply::none() };
                 }
-                if let Some(r) = self.crop_drag((x, y), &lay) {
+                if let Some(r) = self.crop_drag((x, y), &lay, ctx) {
                     return r;
                 }
                 let title = menus && self.bar.hover(x, y, &blay);

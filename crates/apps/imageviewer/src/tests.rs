@@ -2,7 +2,7 @@ use super::*;
 use menu::{row, title};
 use repriseapp::decode::Frame;
 use repriseapp::print::Doc;
-use repriseapp::{KeyInput, Mods, PointerInput};
+use repriseapp::{FrameCheck, KeyInput, Mods, PointerInput};
 use reprisebus::testbus::until;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::imageview::Zoom;
@@ -4887,6 +4887,62 @@ mod cropping {
         assert!(r.tick && r.redraw);
         assert_eq!(v.view.top, 24);
         assert_eq!(frame(&v).unwrap().height, before.height + 24);
+    }
+
+    #[test]
+    fn a_drag_or_a_key_draws_what_the_frame_changes() {
+        reprisekit::pins::fonts();
+        // The second is larger than its box at 100%, so handles are held at the box's edges.
+        let dir = folder(&[("a.bmp", 200, 120), ("b.bmp", 2400, 1800)]);
+        for (look, d, file) in [
+            (Interface::Classic, 1.0, "a.bmp"),
+            (Interface::Blue, 1.5, "b.bmp"),
+            (Interface::Glass, 2.0, "b.bmp"),
+            (Interface::Classic, 1.25, "a.bmp"),
+        ] {
+            let mut ctx = test_ctx().with_size((1000, 800));
+            ctx.theme = reprisekit::interfaces::theme_for(look);
+            let mut v = opened(dir.path().join(file));
+            ctrl(&mut v, u32::from(b'0'), &mut ctx);
+            v.command(title::IMAGE, row::CROP, &ctx);
+            v.sync_menus();
+            let mut w = FrameCheck::at_scale(&mut v, MAIN, d, &mut ctx);
+            let shown = v.view.picture_rect(&v.view_layout(&ctx));
+            let at = |x: i32, y: i32| {
+                (shown.x + shown.width * x / 100, shown.y + shown.height * y / 100)
+            };
+            let drags = [
+                ("a new frame", [(20, 20), (60, 50), (80, 80), (70, 75)]),
+                ("a corner", [(70, 75), (72, 70), (100, 100), (90, 90)]),
+                ("a side", [(20, 50), (24, 50), (0, 60), (10, 60)]),
+                ("the frame", [(40, 40), (42, 41), (60, 60), (44, 45)]),
+            ];
+            for (name, path) in drags {
+                let [from, path @ ..] = path.map(|(x, y)| at(x, y));
+                w.event(&mut v, left(from.0, from.1), &mut ctx);
+                let mut drawn = Vec::new();
+                for (x, y) in path {
+                    let was = frame(&v);
+                    let ev = Event::Pointer(PointerInput::Motion { x, y });
+                    drawn.push(w.event(&mut v, ev, &mut ctx));
+                    assert_ne!(frame(&v), was, "{look:?} {name}");
+                }
+                // The press names nothing, so the frame after it is whole.
+                let parts = |f: &repriseapp::Frame| matches!(f, repriseapp::Frame::Parts(..));
+                assert!(drawn[1..].iter().all(parts), "{look:?} {name}: {drawn:?}");
+                let [.., to] = path;
+                w.event(&mut v, up(to.0, to.1), &mut ctx);
+            }
+            for mods in [Mods::default(), Mods::SHIFT] {
+                let drawn = w.event(&mut v, key(keysym::LEFT, mods), &mut ctx);
+                let repriseapp::Frame::Parts(areas, _) = drawn else {
+                    panic!("{look:?}: {drawn:?}");
+                };
+                let (x, y) = at(65, 65);
+                let inside = areas.iter().any(|r| r.contains(x, y));
+                assert!(!inside || file == "a.bmp", "inside a large frame: {areas:?}");
+            }
+        }
     }
 
     #[test]

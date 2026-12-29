@@ -10,8 +10,9 @@ use reprisekit::raster::{Rect, Scrolled};
 /// icons at scale 2.
 const PASS: i64 = 20_000;
 
-/// Passes one frame draws at most: its nearest areas join.
-const PASSES: usize = 4;
+/// Passes one frame draws at most, its nearest areas join: the four sides of a frame that a drag
+/// moves, and a bar that names its size.
+const PASSES: usize = 5;
 
 /// Past this many rects the two cheapest to draw as one join.
 const MOST: usize = 16;
@@ -182,10 +183,10 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_takes_at_most_four_passes() {
+    fn a_frame_takes_at_most_five_passes() {
         let parts: Vec<Rect> = (0..9).map(|i| Rect::new(i * 200, i * 100, 20, 20)).collect();
         let areas = areas(parts.iter().copied(), (1900, 1000));
-        assert!((1..=4).contains(&areas.len()), "{areas:?}");
+        assert!((1..=5).contains(&areas.len()), "{areas:?}");
         assert!((parts.iter()).all(|p| areas.iter().any(|a| a.intersect(p) == *p)));
     }
 
