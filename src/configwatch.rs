@@ -6,10 +6,12 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use inotify::WatchMask;
+use reprisekit::interface::Interface;
+use reprisekit::theme::FontConfig;
 use reprisekit::tr;
 use smithay::output::Output;
 
-use crate::compositor::State;
+use crate::compositor::{LookText, State};
 use crate::config::{Config, Notice, keeps_settings, primary_output};
 use crate::dirwatch::{DirWatch, Want, coming};
 use crate::fsjobs::on_ping;
@@ -145,11 +147,18 @@ where
     };
     let path = state.config_path.clone();
     let base = state.config_file.clone();
+    let worn = font_keys(&state.config);
     state.spawn_fs_job(move || {
         // Before the read, so a write between the two is not missed.
         let (want, added) = job.adder.run_tree(find);
         let cfg =
             (job.hit || since.is_some_and(|s| stamp(&path) != s)).then(|| self::read(&path, &base));
+        if let Some(Read::Parsed(cfg, ..)) = &cfg
+            && font_keys(cfg) != worn
+        {
+            // `load_fonts` then finds the files in memory.
+            LookText::load(cfg).page_in();
+        }
         Box::new(move |state: &mut State| {
             if state.config_watch.landed(&want, added) {
                 // A later read follows; this one may be older than the file.
@@ -297,13 +306,17 @@ fn keyboard_changed(old: &Config, new: &Config) -> bool {
         != new.keyboard
 }
 
+/// What [`LookText`] follows: an interface and a Start menu bring fonts of their own.
+fn font_keys(c: &Config) -> (FontConfig, Interface, Interface) {
+    (c.theme.fonts.clone(), c.interface, c.startmenu_style)
+}
+
 fn load_fonts(state: &mut State) {
     state.fonts_landed = reprisekit::text::fonts_landed();
-    state.text = crate::text::TextRenderer::load(&state.config.theme.fonts);
-    let style = state.config.theme.look.style();
-    state.caption_text = style.map(reprisekit::look::caption_text);
-    state.start_text = style.map(|s| crate::text::TextRenderer::load(&s.start_text.font()));
-    state.start_panel_text = crate::compositor::start_panel_text(&state.config);
+    let LookText { text, caption_text, start_text, start_panel_text, .. } =
+        LookText::load(&state.config);
+    (state.text, state.caption_text) = (text, caption_text);
+    (state.start_text, state.start_panel_text) = (start_text, start_panel_text);
     state.invalidate_desktop();
     state.widgets.redraw_all();
     for bar in &mut state.bars {
@@ -450,9 +463,7 @@ pub fn reload(state: &mut State, cfg: Config) {
         state.close_clipview();
         state.clear_history();
     }
-    // A new interface brings its own caption and Start fonts.
-    let new_fonts =
-        old.theme.fonts != state.config.theme.fonts || old.interface != state.config.interface;
+    let new_fonts = font_keys(&old) != font_keys(&state.config);
     if new_fonts {
         load_fonts(state);
     }
@@ -630,14 +641,12 @@ pub fn redraw_for_scale(state: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisebus::testsession::TestDir as _;
-    use reprisekit::interface::Interface;
+    use reprisebus::testsession::{StoppedMount, TestDir as _};
     use std::time::{Duration, Instant};
 
     #[test]
     fn a_font_under_a_home_that_answers_late_is_loaded_once_it_does() {
         use crate::harness::Harness;
-        use reprisebus::testsession::StoppedMount;
         if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
@@ -656,6 +665,30 @@ mod tests {
         h.until("the fonts are loaded again", |s| s.text.face_stamp() != loaded);
         let opens = |_: &State| reprisekit::text::TextRenderer::from_file(&font, 0).is_some();
         h.until("the font opens", opens);
+    }
+
+    #[test]
+    fn a_look_whose_font_does_not_answer_is_put_on_once_it_does() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let fonts = crate::harness::scratch().join("system-fonts");
+        let tahoma = std::fs::read(reprisekit::pins::fonts().join("tahoma.ttf")).expect("read");
+        let font = fonts.file("dialog.ttf", tahoma);
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        let path = crate::harness::scratch().join("configwatch-font/config.toml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        h.state.config_path = path.clone();
+        h.state.config_watch.watch = Some(DirWatch::new().unwrap());
+        let stopped = StoppedMount::over(&fonts);
+        let text = format!("[fonts]\nshell_dlg = \"{}\"\n", font.display());
+        std::fs::write(&path, text).unwrap();
+        sync_with(&mut h.state, move || wants(&path), Some(Stamp(None)));
+        h.run_for(200);
+        assert_eq!(h.state.config.theme.fonts.shell_dlg, None, "the old look stays");
+        drop(stopped);
+        h.until("the new look", |s| s.config.theme.fonts.shell_dlg.is_some());
     }
 
     #[test]
@@ -924,6 +957,7 @@ mod tests {
         cfg.startmenu_style = Interface::Glass;
         reload(&mut h.state, cfg);
         assert!(h.state.menus.is_empty());
+        assert!(h.state.start_panel_text.has_read_fonts());
     }
 
     #[test]

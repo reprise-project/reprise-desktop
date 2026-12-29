@@ -960,6 +960,18 @@ impl TextRenderer {
         self.faces();
     }
 
+    /// Reads the whole files of the faces read so far: a mapped one otherwise reads its glyphs from
+    /// the disk as they are first drawn.
+    pub fn page_in(&self) {
+        let Some(faces) = self.faces.get() else {
+            return;
+        };
+        for face in [&faces.regular, &faces.bold].into_iter().flatten() {
+            face.face.bytes.chunks(4096).for_each(|page| _ = std::hint::black_box(page[0]));
+        }
+        faces.shell_dlg.iter().for_each(|second| second.page_in());
+    }
+
     fn faces(&self) -> &Faces {
         (self.faces).get_or_init(|| self.config.as_ref().map(Faces::read).unwrap_or_default())
     }

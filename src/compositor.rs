@@ -689,11 +689,8 @@ impl State {
         let layers = Layers::new(&mut scene);
         let fonts_landed = reprisekit::text::fonts_landed();
         reprisekit::text::set_contrast(config.text_contrast, config.theme.fonts.antialias);
-        let text = TextRenderer::load(&config.theme.fonts);
-        let style = config.theme.look.style();
-        let caption_text = style.map(reprisekit::look::caption_text);
-        let start_text = style.map(|s| TextRenderer::load(&s.start_text.font()));
-        let start_panel_text = start_panel_text(&config);
+        let LookText { text, caption_text, start_text, start_panel_text, .. } =
+            LookText::load(&config);
         let roots = if matches!(host, Host::Session | Host::Greeter) {
             IconTheme::default_roots()
         } else {
@@ -1351,19 +1348,44 @@ pub(crate) enum Host {
     Bare,
 }
 
-/// Read ahead while the Start menu is Glass's, and the italic of the search cue also while the
-/// launcher is, so that no first opening waits for a font.
-pub fn start_panel_text(config: &Config) -> TextRenderer {
-    let text = reprisekit::interfaces::start_panel_text();
-    let glass = reprisekit::interface::Interface::Glass;
-    if config.startmenu_style == glass {
-        text.read_fonts();
+/// The renderers of a look.
+pub struct LookText {
+    pub text: TextRenderer,
+    pub caption_text: Option<Rc<TextRenderer>>,
+    pub start_text: Option<TextRenderer>,
+    pub start_panel_text: TextRenderer,
+    /// The kit keeps it for the thread; held for [`LookText::page_in`].
+    cue: Option<Rc<TextRenderer>>,
+}
+
+impl LookText {
+    pub fn load(config: &Config) -> LookText {
+        let style = config.theme.look.style();
+        let start_panel_text = reprisekit::interfaces::start_panel_text();
+        let glass = reprisekit::interface::Interface::Glass;
+        // Read ahead, so that no first opening of Start or the launcher waits for a font.
+        if config.startmenu_style == glass {
+            start_panel_text.read_fonts();
+        }
+        let cue = [config.interface, config.startmenu_style].contains(&glass).then(|| {
+            let font = reprisekit::glass::startpanel::font();
+            reprisekit::startpanel::search::italic(&font)
+        });
+        LookText {
+            text: TextRenderer::load(&config.theme.fonts),
+            caption_text: style.map(reprisekit::look::caption_text),
+            start_text: style.map(|s| TextRenderer::load(&s.start_text.font())),
+            start_panel_text,
+            cue,
+        }
     }
-    if [config.interface, config.startmenu_style].contains(&glass) {
-        let font = reprisekit::glass::startpanel::font();
-        reprisekit::startpanel::search::italic(&font);
+
+    /// Reads the font files whole, for a thread off the loop.
+    pub fn page_in(&self) {
+        let own = [&self.text, &self.start_panel_text].into_iter().chain(&self.start_text);
+        let shared = [&self.caption_text, &self.cue].into_iter().flatten().map(|t| &**t);
+        own.chain(shared).for_each(TextRenderer::page_in);
     }
-    text
 }
 
 /// How far a client may fall behind on its events, past the ~280 writes its
