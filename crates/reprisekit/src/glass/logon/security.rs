@@ -3,9 +3,10 @@
 
 use super::{
     BUTTON_H, BUTTON_MIN_W, BUTTON_PAD, BUTTON_R, Face, INK, Ink, LIFT, MARK_PX, SWITCH_GAP,
-    contrast_power_button, glass_box, keyed_label, label, lit_cell, mark_rect, plain, power_button,
-    power_rects, ui_px, wordmark,
+    TEXT_BOX, contrast_power_button, glass_box, keyed_label, label, lit_cell, mark_rect, plain,
+    power_button, power_rects, ui_px, wordmark,
 };
+use crate::glass::panel;
 use crate::raster::{Canvas, Rect};
 use crate::schemes::is_high_contrast;
 use crate::security::{Part, Security, SecurityLayout};
@@ -72,6 +73,14 @@ pub fn draw(
     let contrast = is_high_contrast(&theme.colors).then_some(&theme.colors);
     if let Some(cs) = contrast {
         c.fill_rect(c.bounds(), cs.background);
+    } else if let Some(items) = (l.parts.iter())
+        .filter(|(part, _)| matches!(part, Part::Item(_)))
+        .map(|&(_, r)| r)
+        .reduce(|a, b| a.union(&b))
+    {
+        let frame = items.inset(-theme.text.len(ITEM_GAP));
+        let ground = panel::light_box(&TEXT_BOX, frame.width, frame.height, s);
+        c.blit_over(at(frame).x, at(frame).y, &ground);
     }
     for &(part, r) in &l.parts {
         let f = face(m, part);
