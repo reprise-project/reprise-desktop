@@ -5,25 +5,22 @@ use std::path::Path;
 
 use super::read_trim;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Ethernet,
-    WiFi,
-    Bridge,
-    /// tun, WireGuard, IP-in-IP, GRE.
-    Tunnel,
-    Other,
+reprisexdg::names! {
+    /// By its word in the `$kind` selector of its messages.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Kind {
+        Ethernet = "ethernet",
+        WiFi = "wifi",
+        Bridge = "bridge",
+        /// tun, WireGuard, IP-in-IP, GRE.
+        Tunnel = "tunnel",
+        Other = "other",
+    }
 }
 
 impl Kind {
     pub fn label(self) -> String {
-        match self {
-            Kind::Ethernet => reprisekit::tr!("kind-ethernet"),
-            Kind::WiFi => reprisekit::tr!("kind-wifi"),
-            Kind::Bridge => reprisekit::tr!("kind-bridge"),
-            Kind::Tunnel => reprisekit::tr!("kind-tunnel"),
-            Kind::Other => reprisekit::tr!("kind-other"),
-        }
+        reprisekit::tr!("net-kind", kind = self.name())
     }
 }
 

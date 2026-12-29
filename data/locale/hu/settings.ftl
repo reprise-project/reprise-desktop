@@ -1181,10 +1181,12 @@ import-input-method = Beviteli mód
 import-shortcut = Gyorsbillentyű
 import-title-bar-buttons = Címsorgombok
 
-thunderbolthost-forgotten = elfelejtése
-thunderbolthost-authorized = engedélyezése
-thunderbolthost-failed =
-    { $device } { $what } nem sikerült.
+thunderbolthost-forget-failed =
+    { $device } elfelejtése nem sikerült.
+
+    { $why }
+thunderbolthost-authorize-failed =
+    { $device } engedélyezése nem sikerült.
 
     { $why }
 

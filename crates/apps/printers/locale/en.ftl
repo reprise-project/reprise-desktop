@@ -127,16 +127,20 @@ props-settings-unreadable = The settings could not be read. { $why }
 
 ## Add Printer wizard
 wizard-searching = Searching for printers...
-wizard-none-found = No printers were found
 wizard-not-running = CUPS is not running. Install cups and enable cups.socket.
 wizard-search-asks = Press Search Again to look for printers.
-wizard-found =
+wizard-found-network =
     { $count ->
-        [one] 1 printer was found
-       *[other] { $count } printers were found
+        [0] No printers were found on the network.
+        [one] 1 printer was found on the network.
+       *[other] { $count } printers were found on the network.
     }
-wizard-found-network = { $found } on the network.
-wizard-found-local = { $found }.
+wizard-found-local =
+    { $count ->
+        [0] No printers were found.
+        [one] 1 printer was found.
+       *[other] { $count } printers were found.
+    }
 wizard-found-radio = A printer &found by this computer:
 wizard-search-again = &Search Again
 wizard-typed-radio = The printer is not listed. Its &address:

@@ -38,10 +38,17 @@ status-sized =
         [one] { $size } in { $count } file
        *[other] { $size } in { $count } files
     }
-status-counting = Counting... { $sized } so far
-# $sized is the text of status-sized, for the folders that could be read.
+status-counting =
+    Counting... { $count ->
+        [one] { $size } in { $count } file
+       *[other] { $size } in { $count } files
+    } so far
+# $size and $count are for the folders that could be read.
 status-at-least =
-    At least { $sized }. { $missed ->
+    At least { $count ->
+        [one] { $size } in { $count } file
+       *[other] { $size } in { $count } files
+    }. { $missed ->
         [one] { $missed } folder
        *[other] { $missed } folders
     } cannot be read.

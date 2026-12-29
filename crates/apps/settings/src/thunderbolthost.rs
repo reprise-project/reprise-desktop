@@ -35,16 +35,16 @@ fn carry_out(d: bolt::Device, change: Change) -> Reading {
     let failed = match bolt::carry_out(&d, change) {
         Ok(()) | Err(None) => None,
         Err(Some(why)) => {
-            let what = match change {
-                Change::Forget => tr!("thunderbolthost-forgotten"),
-                Change::Authorize | Change::Always => tr!("thunderbolthost-authorized"),
-            };
-            Some(tr!(
-                "thunderbolthost-failed",
-                device = reprisefs::names::thunderbolt_label(&d),
-                what = what,
-                why = reprisebus::told_text!(why)
-            ))
+            let (device, why) =
+                (reprisefs::names::thunderbolt_label(&d), reprisebus::told_text!(why));
+            Some(match change {
+                Change::Forget => {
+                    tr!("thunderbolthost-forget-failed", device = device, why = why)
+                }
+                Change::Authorize | Change::Always => {
+                    tr!("thunderbolthost-authorize-failed", device = device, why = why)
+                }
+            })
         }
     };
     Reading { found: bolt::read(), failed }

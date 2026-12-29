@@ -97,15 +97,15 @@ pub fn arrow(sort: Sort, flipped: bool) -> (usize, bool) {
 pub fn status(t: &Tree, at: Option<NodeId>, answered: bool, waited_out: bool) -> String {
     let n = at.map(|at| t.node(at));
     let (files, size) = n.map_or((0, 0), |n| (n.files, n.size));
-    let sized = tr!("status-sized", count = files, size = short_size(size));
+    let size = short_size(size);
     match n {
         _ if !answered && waited_out => not_responding(false, false),
         Some(n) if n.unreadable => tr!("unreadable"),
         Some(n) if n.done() && n.missed > 0 => {
-            tr!("status-at-least", sized = sized, missed = n.missed)
+            tr!("status-at-least", count = files, size = size, missed = n.missed)
         }
-        Some(n) if n.done() => sized,
-        _ => tr!("status-counting", sized = sized),
+        Some(n) if n.done() => tr!("status-sized", count = files, size = size),
+        _ => tr!("status-counting", count = files, size = size),
     }
 }
 

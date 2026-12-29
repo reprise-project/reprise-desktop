@@ -275,11 +275,14 @@ device-sensors = Sensors
 gpu-asleep = Asleep
 gpu-no-data = No usage data
 sensors-none = None
-kind-ethernet = Ethernet
-kind-wifi = Wi-Fi
-kind-bridge = Bridge
-kind-tunnel = Tunnel
-kind-other = Network
+net-kind =
+    { $kind ->
+        [ethernet] Ethernet
+        [wifi] Wi-Fi
+        [bridge] Bridge
+        [tunnel] Tunnel
+       *[other] Network
+    }
 net-unavailable = Unavailable
 tile-send = Send: { $rate }
 tile-receive = Receive: { $rate }
@@ -291,7 +294,14 @@ gpu-named = { $driver } GPU
 installed = { $size } installed
 # The memory installed and its type: "16.0 GB DDR5".
 installed-kind = { $size } { $kind }
-adapter-heading = { $kind } adapter { $name }
+adapter-heading =
+    { $kind ->
+        [ethernet] Ethernet
+        [wifi] Wi-Fi
+        [bridge] Bridge
+        [tunnel] Tunnel
+       *[other] Network
+    } adapter { $name }
 scaled-title = { $title } (scale { $scale })
 gpu-note-asleep = The GPU is asleep; it is not read, so it stays asleep.
 gpu-note-no-data = No usage data.
