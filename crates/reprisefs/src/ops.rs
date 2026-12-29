@@ -49,7 +49,7 @@ pub use fileio::{
     write_private, write_refused,
 };
 pub(crate) use fileio::{mount_of, write_beside_open};
-pub(crate) use left::ByReason;
+pub(crate) use left::{ByReason, unfinished_text};
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};
 pub(crate) use mounts::{
     Answered, crosses_mounts, drive_gone, kept_original, mount_root_error, mounted, mounted_at,
@@ -62,7 +62,8 @@ pub use mounts::{
 #[cfg(test)]
 pub(crate) use parts::own as own_part;
 pub(crate) use parts::{
-    Part, collect_left, finish_replaced, made_at_once, note_left, remove_made, settle_left,
+    Part, collect_left, finish_replaced, made_at_once, may_be_cut_off, note_left, remove_made,
+    settle_left,
 };
 pub(crate) use program::{close_written, full_in, is_full, read_back, sync_written, written};
 pub(crate) use put::make_stage;

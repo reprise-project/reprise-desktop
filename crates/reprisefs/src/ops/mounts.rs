@@ -248,9 +248,11 @@ impl Answered {
     }
 }
 
-/// What a move leaves of `src`, whose copy landed in `dir`, when a drive of the two is [`unplugged`].
+/// What a move leaves of `src`, whose copy landed in `dir`, once a drive of the two is
+/// [`unplugged`], or that of `dir` was before ([`super::parts::cut_off_on`]).
 pub(crate) fn kept_original(src: &Path, dir: &Path) -> Option<LeftOut> {
-    let drive = [Some(dir), src.parent()].into_iter().flatten().find_map(unplugged)?;
+    let mut drives = [Some(dir), src.parent()].into_iter().flatten();
+    let drive = drives.find_map(unplugged).or_else(|| super::parts::cut_off_on(dir))?;
     Some(LeftOut::whole(Why::Unplugged(drive)))
 }
 

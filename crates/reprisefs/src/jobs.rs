@@ -898,6 +898,7 @@ fn existing_names(dir: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::removal::{Removal, RemoveEvent, RemoveJob, Removed};
     use crate::testfs::{dead, waker};
     use reprisebus::testbus::{CEILING, until};
     use reprisebus::testsession::TestDir as _;
@@ -1192,9 +1193,9 @@ mod tests {
             let part = stick.join(ops::own_part());
             let got = decided(&mut job, &woke, |job| {
                 home.file("late", "new");
-                // A file that landed can still have its first name on the disk.
-                std::fs::write(&part, "half").unwrap();
                 if replug {
+                    // A file that landed can still have its first name on the disk.
+                    std::fs::write(&part, "half").unwrap();
                     crate::testfs::replug();
                 }
                 job.meter().decide(answer);
@@ -1243,6 +1244,145 @@ mod tests {
             until("the job settles", || job.settled());
             assert_eq!(job.filled().is_none(), out, "{row}");
         }
+    }
+
+    #[test]
+    fn a_move_onto_a_drive_that_was_pulled_keeps_its_original_while_the_half_file_is_there() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let (t, stick) = (tempfile::tempdir().unwrap(), crate::testfs::stick());
+        let fat = Some(libc::MSDOS_SUPER_MAGIC as u64);
+        let big = t.file("big", "x".repeat(3 << 20));
+        let halfway = || {
+            let (big, to) = (big.clone(), stick.clone());
+            let meter = Arc::new(Meter::default());
+            meter.set_paused(true);
+            let m = meter.clone();
+            let put = std::thread::spawn(move || {
+                ops::FS_TYPE.set(fat);
+                let put = || ops::put_in(&big, "big", false, &to, DropOp::Move, &[], &|_| None);
+                progress::metered(&m, put).is_err()
+            });
+            until("the move writes", || meter.snapshot().bytes > 0);
+            move || {
+                meter.cancel();
+                assert!(put.join().unwrap());
+            }
+        };
+        let cancel = halfway();
+        // Back as another device, which still has what the job removes on the one that is out.
+        let back = format!("umount -l {0}; mount --bind /run/new {0}", stick.display());
+        crate::testfs::sh("mkdir /run/new; mount -t tmpfs none /run/new");
+        crate::testfs::sh(&format!("cp -a /run/stick/. /run/new; {back}"));
+        cancel();
+        ops::FS_TYPE.set(fat);
+        let half = stick.join(ops::own_part());
+        assert!(half.exists());
+        // As a program that is gone, or another computer, leaves one.
+        let theirs = stick.join(format!("docs/.reprise-{}-1.part", std::process::id()));
+        let bins = Bins::new(t.path().join("Trash"), vec!["/".into(), stick.clone()]);
+        let bin = stick.join(format!(".Trash-{}", bins.uid));
+        let remove = |items: Vec<Removal>| {
+            let (wake, woke) = waker();
+            let mut job = RemoveJob::start(items, Some(bins.clone()), wake);
+            let mut undone = crate::undo::Reversed::default();
+            while !job.is_finished() {
+                woke.recv_timeout(CEILING).expect("a wake");
+                for ev in job.poll() {
+                    match ev {
+                        RemoveEvent::Failed { error, .. } => panic!("{error}"),
+                        RemoveEvent::Done { removed: Removed::Undone(done), .. } => {
+                            undone.extend(done)
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            undone
+        };
+        let delete = |path: &Path| {
+            let looked = [(bins.fate(path), ops::Marked::at(path))];
+            let mode = crate::bincap::delete_mode(true, &looked, false);
+            remove(vec![Removal::planned(path.into(), mode.plans[0])]);
+            assert!(!path.exists());
+            mode
+        };
+        let binned = bin.join("files").join(theirs.strip_prefix(&stick).unwrap());
+        let merged = stick.join("other").join(theirs.strip_prefix(&stick).unwrap());
+        for (name, dir, met) in [
+            ("a", "docs", Some(&half)),
+            ("b", "", Some(&half)),
+            ("c", "", None),
+            ("d", "docs", Some(&theirs)),
+            ("e", "", Some(&binned)),
+            ("back", "", Some(&theirs)),
+            ("merged", "", Some(&merged)),
+            ("f", "", None),
+        ] {
+            let mut other = None;
+            match name {
+                "c" => {
+                    assert!(bins.trash(&half, None).is_err());
+                    let mode = delete(&half);
+                    assert!(mode.erases_all() && mode.no_bin == crate::bincap::BinLack::None);
+                    assert!(!bin.exists());
+                    // A copy that still runs may take the name.
+                    other = Some(halfway());
+                    assert!(half.exists());
+                }
+                "d" => {
+                    std::fs::write(&theirs, "half").unwrap();
+                    crate::testfs::sh(&back);
+                }
+                "e" => assert!(!delete(&stick.join("docs")).erases()),
+                "back" => {
+                    let step =
+                        Undoable::trashed(crate::trash::trashed(&bin.join("files/docs")).unwrap());
+                    remove(vec![Removal::Undo(Box::new(crate::undo::Step::alone(step)))]);
+                }
+                "merged" => {
+                    let seen = crate::replace::Seen::of(&stick.folder("other/docs")).unwrap();
+                    let over = Replacing { seen, ..Default::default() };
+                    let docs = item(stick.join("docs"), DropOp::Move);
+                    let (wake, woke) = waker();
+                    let items = vec![PutItem { replace: Some(over), ..docs }];
+                    let got = run(PutJob::start(items, stick.join("other"), wake), woke);
+                    assert!(merged.exists() && !theirs.exists(), "{got:?}");
+                }
+                "f" => assert!(delete(&merged).erases()),
+                _ => {}
+            }
+            let src = t.file(name, "new");
+            let dir = stick.folder(dir);
+            let (wake, woke) = waker();
+            let items = vec![item(src.clone(), DropOp::Move)];
+            let got = run(PutJob::start(items, dir.clone(), wake), woke);
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"new", "{name}: {got:?}");
+            assert_eq!(src.exists(), met.is_some(), "{name}: {got:?}");
+            let named = got.iter().find_map(|ev| match ev {
+                PutEvent::Unfinished { paths } => Some(paths.clone()),
+                _ => None,
+            });
+            assert_eq!(named, met.map(|half| vec![half.clone()]), "{name}");
+            other.into_iter().for_each(|cancel| cancel());
+            if name != "d" {
+                continue;
+            }
+            // An Undo of a move off the stick.
+            let undo = |name: &str| {
+                let to = t.file(name, "new");
+                let id = crate::undo::item_id(&to);
+                let from = stick.join(name);
+                let step = Undoable::Move { from, to, listed: false, id, left: None, link: None };
+                Removal::Undo(Box::new(crate::undo::Step::alone(step)))
+            };
+            let (_, text) = remove(vec![undo("x"), undo("y")]).unmerged_box(None).unwrap();
+            assert!(["x", "y"].iter().all(|kept| t.path().join(kept).exists()));
+            let named = text.whole.matches(theirs.to_str().unwrap()).count();
+            assert_eq!(named, 1, "{}", text.whole);
+        }
+        ops::FS_TYPE.set(None);
     }
 
     #[test]

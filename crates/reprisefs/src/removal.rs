@@ -364,7 +364,15 @@ impl Removal {
             Removal::Attrs(inside) => Ok(Removed::Attrs(Box::new(inside.write(m)))),
             Removal::Undo(step) => {
                 let mut out = crate::undo::Reversed::default();
-                step.reverse(bins, &mut out).map(|()| Removed::Undone(out))
+                crate::ops::collect_left();
+                let done = step.reverse(bins, &mut out);
+                let half = crate::ops::settle_left(&m.cancel);
+                let texts = half.iter().map(|path| crate::ops::unfinished_text(path).into());
+                out.unmerged.extend(texts);
+                if done.is_err() && !half.is_empty() {
+                    log::warn!("reprisefs: unfinished copies that could not be removed: {half:?}");
+                }
+                done.map(|()| Removed::Undone(out))
             }
         }
     }

@@ -1613,7 +1613,9 @@ impl Reversed {
         self.replaced.extend(later.replaced);
         self.inverses.extend(later.inverses);
         self.lost |= later.lost;
-        self.unmerged.extend(later.unmerged);
+        // Each step names the same unfinished copy.
+        let new = later.unmerged.into_iter().filter(|text| !self.unmerged.contains(text));
+        self.unmerged.extend(new.collect::<Vec<_>>());
         self.passed.extend(later.passed);
         self.redoing |= later.redoing;
     }

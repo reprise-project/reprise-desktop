@@ -482,13 +482,13 @@ unfinished-copy =
     { $hidden ->
         [yes] { $path } is an unfinished copy that could not be removed. It is hidden.
        *[no] { $path } is an unfinished folder that could not be removed.
-    } Delete it once the drive or server answers again. If the drive was unplugged, first copy the files you need from it to this computer: deleting it, or checking the drive for errors, can damage them.
+    } Delete it once the drive or server answers again. If the drive was unplugged, first copy the files you need from it to this computer: deleting it, or checking the drive for errors, can damage them. Until then, copy new files to the drive and do not move them.
 # The same for $count items. Their paths follow, a line each, where the box has room for them.
 unfinished-copy-many =
     { $hidden ->
         [yes] { $count } unfinished copies could not be removed. They are hidden.
        *[no] { $count } unfinished folders could not be removed.
-    } Delete them once the drive or server answers again. If the drive was unplugged, first copy the files you need from it to this computer: deleting them, or checking the drive for errors, can damage those files.
+    } Delete them once the drive or server answers again. If the drive was unplugged, first copy the files you need from it to this computer: deleting them, or checking the drive for errors, can damage those files. Until then, copy new files to the drive and do not move them.
 # What was written to a drive a while before it was unplugged. $path is the item there.
 unsure-title = Some Items May Be Damaged
 unsure = { $path } was written before the drive was unplugged, so it may be missing or damaged. Look at it before you delete the original. If it is damaged, first copy the files you need from the drive to this computer: deleting or replacing it, or checking the drive for errors, can damage them.
@@ -840,6 +840,7 @@ trash-no-bin = it is on a drive without a Recycle Bin
 trash-removes-immediately = its drive removes files immediately when deleted
 trash-too-big = it is too big for the Recycle Bin
 trash-in-bin = it is in the Recycle Bin already
+trash-unfinished = it is an unfinished copy, which can only be deleted permanently
 # Why an item was not moved, copied or restored over another, after "Cannot copy NAME: "; $why is one of the reasons above or of io-why in reprisekit.
 replace-bin-refused = { $now ->
     [beside] the existing file could not go to the Recycle Bin: { $why }
