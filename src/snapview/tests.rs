@@ -2542,6 +2542,23 @@ fn a_press_in_a_window_under_snap_assist_closes_it_and_reaches_the_program() {
 }
 
 #[test]
+fn a_click_on_a_task_button_under_snap_assist_closes_it_and_brings_the_window_up() {
+    let (mut h, mut c) =
+        crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n").screen_and_client();
+    let [b, a] = ["test.b", "test.a"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    assert!(h.state.snap_assist_open(), "snap assist offers b");
+    assert_eq!(h.state.focused, Some(a));
+    let bar = &h.state.bars[0];
+    let i = bar.slots.iter().position(|s| s.windows.contains(&b)).expect("b's button");
+    let (x, y) = h.bar_centre(0, bar.layout.tasks[i]);
+    h.click(x, y);
+    h.roundtrip(&mut c);
+    assert!(!h.state.snap_assist_open());
+    assert_eq!(h.state.focused, Some(b));
+}
+
+#[test]
 fn over_quarters_a_corner_drop_made_super_right_takes_a_floating_window_to_the_right_half() {
     let mut h = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n");
     let out = h.output("TEST-1", 1024, 768);

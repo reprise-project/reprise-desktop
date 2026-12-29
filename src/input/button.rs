@@ -108,13 +108,13 @@ impl State {
             return;
         }
         // A press on a window closes snap assist and goes on to that window, so a drag on its title
-        // bar, ours or the program's, moves it.
+        // bar, ours or the program's, moves it. One on a taskbar goes on too.
         if !locked
             && state == ButtonState::Pressed
             && self.snap_assist_open()
             && matches!(
                 self.scene_hit(pos),
-                Hit::Frame { .. } | Hit::Surface { window: Some(_), .. }
+                Hit::Frame { .. } | Hit::Surface { window: Some(_), .. } | Hit::Taskbar { .. }
             )
         {
             self.close_overview();
