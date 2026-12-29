@@ -388,13 +388,36 @@ pub(crate) fn fs_type(file: impl AsFd) -> io::Result<u64> {
     if let Some(answer) = crate::flock::tests::type_on_share(file) {
         return answer;
     }
-    let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // SAFETY: `file` is open and `fs` points at room for a statfs.
-    if unsafe { libc::fstatfs(file.as_raw_fd(), fs.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
+    type_at(&proc_path(file), || {
+        let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+        // SAFETY: `file` is open and `fs` points at room for a statfs.
+        if unsafe { libc::fstatfs(file.as_raw_fd(), fs.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: fstatfs returned 0, so it filled `fs`.
+        Ok(unsafe { fs.assume_init() }.f_type as u64)
+    })
+}
+
+thread_local! {
+    /// The SMB share that this thread met last: its [`super::fileio::unique_mount_id`] and type.
+    static SHARE: std::cell::Cell<Option<(u64, u64)>> = const { std::cell::Cell::new(None) };
+}
+
+/// What `ask` tells of `path`. It is asked once for all of an SMB share, which sends each `statfs`
+/// to its server.
+pub(super) fn type_at(path: &Path, ask: impl FnOnce() -> io::Result<u64>) -> io::Result<u64> {
+    let mount = || super::fileio::unique_mount_id(path);
+    if let Some((share, fs)) = SHARE.get()
+        && mount() == Some(share)
+    {
+        return Ok(fs);
     }
-    // SAFETY: fstatfs returned 0, so it filled `fs`.
-    Ok(unsafe { fs.assume_init() }.f_type as u64)
+    let fs = ask()?;
+    if super::unfit::SERVED.contains(&fs) {
+        SHARE.set(mount().map(|share| (share, fs)));
+    }
+    Ok(fs)
 }
 
 /// Whether `moved`, looked at under its new name, is the item `held`, which was `id` before. It is
