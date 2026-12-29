@@ -596,26 +596,32 @@ fn a_merged_extract_here_leaves_undo_nothing_from_before_it_to_reach() {
 }
 
 #[test]
-fn an_extract_here_names_the_files_it_left_as_they_were() {
-    let (dir, zip) = pack();
-    let d = dir.path();
-    d.file("docs/a.txt", "mine");
-    let (mut ctx, mut ex) = folder_window(d);
-    ex.select_paths(std::slice::from_ref(&zip));
-    ex.extract(true, &mut ctx);
-    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    let kept = std::fs::read_to_string(d.join("docs/a.txt")).expect("kept");
-    assert_eq!(kept, "mine");
-    assert!(d.join("top.txt").is_file(), "the rest comes out");
-    let Some(crate::dialogs::Dialog::Message { title, text, .. }) = ex.dialog() else {
-        panic!("a box names the file left");
-    };
-    assert_eq!(title, "Some Items Were Not Extracted");
-    assert_eq!(
-        *text,
-        "This item of pack.zip was not extracted:\n\n\
-         pack.zip/docs/a.txt (an item of that name is there already)"
-    );
+fn a_closed_windows_extract_here_names_the_files_it_left_as_they_were() {
+    for asks in [false, true] {
+        let (dir, zip) = pack();
+        let d = dir.path();
+        d.file("docs/a.txt", "mine");
+        let (mut ctx, mut ex) = folder_window(d);
+        ex.select_paths(std::slice::from_ref(&zip));
+        ex.extract(true, &mut ctx);
+        if asks {
+            wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        }
+        ex.run(Command::Close, &mut ctx);
+        ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+        let kept = std::fs::read_to_string(d.join("docs/a.txt")).expect("kept");
+        assert_eq!(kept, "mine");
+        assert!(d.join("top.txt").is_file(), "the rest comes out");
+        let Some(crate::dialogs::Dialog::Message { title, text, .. }) = ex.dialog() else {
+            panic!("a box names the file left, asks={asks}");
+        };
+        assert_eq!(title, "Some Items Were Not Extracted");
+        assert_eq!(
+            *text,
+            "This item of pack.zip was not extracted:\n\n\
+             pack.zip/docs/a.txt (an item of that name is there already)"
+        );
+    }
 }
 
 /// `name` holding `body`, opened by a double click in a compressed folder of it alone.

@@ -168,6 +168,7 @@ impl JobBox {
                 | ArchiveEvent::Unsure { .. }
                 | ArchiveEvent::Unfinished { .. }
                 | ArchiveEvent::Locked { .. }
+                | ArchiveEvent::Taken(_)
                 | ArchiveEvent::Unkept { .. } => {}
                 ArchiveEvent::Finished => finished = true,
             }

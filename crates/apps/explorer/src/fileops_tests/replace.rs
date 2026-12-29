@@ -1,5 +1,5 @@
 use super::*;
-use reprisekit::controls::replacebox::Inside;
+use reprisekit::controls::replacebox::{Inside, Work};
 
 pub(super) fn paste_onto_taken_names(
     ctx: &mut repriseapp::Ctx,
@@ -646,8 +646,41 @@ fn do_this_for_all_ends_with_its_paste() {
 }
 
 #[test]
+fn extract_here_asks_before_it_replaces_a_file_and_bins_that_file() {
+    let t = OwnBin::new();
+    let d = t.folder();
+    std::fs::create_dir(t.path().join("src")).expect("mkdir");
+    for name in ["a.txt", "b.txt"] {
+        std::fs::write(t.path().join("src").join(name), "new").expect("write");
+    }
+    let packed = std::process::Command::new("bsdtar")
+        .current_dir(t.path().join("src"))
+        .args(["-cf", "../folder/pack.tar", "a.txt", "b.txt"])
+        .status();
+    assert!(packed.expect("bsdtar runs").success());
+    std::fs::write(d.join("a.txt"), "old").expect("write");
+    let (mut ctx, mut ex) = folder_window(&d);
+    let cancel = key_event_escape as fn() -> repriseapp::Event;
+    for (answer, there, binned) in [(cancel, "old", &[][..]), (|| alt('y'), "new", &["a.txt"][..])]
+    {
+        ex.select_paths(&[d.join("pack.tar")]);
+        ex.run(Command::Extract { here: true }, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        match ex.dialog() {
+            Some(Dialog::Replace(r)) => assert_eq!(r.fields.cancels, Some(Work::Extract)),
+            _ => panic!("the replace prompt is up"),
+        }
+        assert!(!d.join("b.txt").exists(), "nothing lands before the answer");
+        ex.dialog_event(answer(), &mut ctx);
+        ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+        assert_eq!(std::fs::read_to_string(d.join("a.txt")).expect("read"), there);
+        assert_eq!(d.join("b.txt").exists(), there == "new");
+        assert_eq!(t.names(), binned);
+    }
+}
+
+#[test]
 fn the_prompt_names_the_work_cancel_stops() {
-    use reprisekit::controls::replacebox::Work;
     let (_t, src, dest) = two_folders(&[("a.txt", "x"), ("b.txt", "x")], &[("a.txt", "x")]);
     let (mut ctx, mut ex) = folder_window(&dest);
     let (a, b) = (src.join("a.txt"), src.join("b.txt"));

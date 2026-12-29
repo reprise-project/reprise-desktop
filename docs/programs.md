@@ -81,7 +81,7 @@ The date is the one the camera wrote, else one in the file name, as phones write
 This needs `libarchive` ([install.md](install.md#optional)).
 
 - **Open one** like a folder. Files inside open as read-only copies; a program has to be extracted first. To open archives in another program, choose it with `Open With` > `Always use`.
-- **Extract** with `Extract Here`, `Extract to` or `Extract All...`: `zip`, `7z`, `tar`, or a lone `.gz`, `.xz`, `.zst` or `.bz2` file, within these [limits](security.md#programs-and-files). `Extract Here` replaces nothing.
+- **Extract** with `Extract Here`, `Extract to` or `Extract All...`: `zip`, `7z`, `tar`, or a lone `.gz`, `.xz`, `.zst` or `.bz2` file, within these [limits](security.md#programs-and-files). `Extract Here` asks before it replaces a file, as a paste does. The old file goes to the Recycle Bin, or the question says that it is deleted for good.
 - **Make a zip** with `Send To` or `New > Compressed (zipped) Folder`.
 - **Change a zip** with Paste, a drop, `New`, `Delete` and `Rename`, in the window or with a drop on its icon. `Ctrl+Z` takes this back, but not a file that you replaced in the zip, nor a delete of more than 64 items or 256 MiB.
 - **Password.** `Add a Password...` encrypts the contents of every file; names, sizes and dates stay readable. `Remove Password...` and `Change Password...` ask for the old one. While a zip has a password, nothing in it can be changed.

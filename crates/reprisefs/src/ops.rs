@@ -14,9 +14,9 @@ mod program;
 mod put;
 pub mod unfit;
 
-#[cfg(test)]
-pub(crate) use copy::BEFORE_READ;
 pub use copy::copy_dir_all;
+#[cfg(test)]
+pub(crate) use copy::{BEFORE_ENTRY, BEFORE_READ};
 pub(crate) use copy::{
     Declined, Ident, Top, build_dir, copy_dir_until, copy_new, copy_read, in_tree, of_entry,
     open_source,

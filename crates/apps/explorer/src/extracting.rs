@@ -11,9 +11,11 @@ use crate::{AfterRead, Explorer, Since};
 use repriseapp::{CopyLater, Ctx, Reply};
 use reprisefs::archive::{self, Scratch, Store};
 use reprisefs::compress::{self, Compress};
-use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, ForUndo};
+use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, ForUndo, Taken};
 use reprisefs::listing::Item;
 use reprisefs::ops::{DropOp, LeftOut, Reason, Told};
+use reprisefs::progress::Asked;
+use reprisefs::replace::{Asker, Verdict};
 use reprisekit::controls::copyprogress::{InZip, Kind};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
@@ -548,6 +550,7 @@ impl Explorer {
         let mut ask = None;
         let mut unread = None;
         let mut locked = None;
+        let mut taken_names = None;
         let mut finished = false;
         let mut barrier = false;
         let mut rewrote = Vec::new();
@@ -611,6 +614,7 @@ impl Explorer {
                 // Explorer saves into no zip.
                 ArchiveEvent::Changed { .. } => {}
                 ArchiveEvent::Locked { index, ask } => locked = Some((index, ask)),
+                ArchiveEvent::Taken(taken) => taken_names = Some(taken),
                 ArchiveEvent::Finished => finished = true,
             }
         }
@@ -623,22 +627,21 @@ impl Explorer {
         if let Some((index, ask)) = locked.filter(|_| !finished)
             && let Some(zip) = ex.sources.get(index).cloned()
         {
-            let asked = reprisefs::progress::Asked::new(ex.job.meter().clone());
+            let asked = Asked::new(ex.job.meter().clone());
             return Some(self.ask_extract_key(&zip, ask, asked, ctx));
         }
+        if let Some(taken) = taken_names.filter(|_| !finished) {
+            let asked = Asked::new(ex.job.meter().clone());
+            return Some(self.ask_extract_over(taken, asked, ctx));
+        }
         if let Some(text) = unread.filter(|_| !finished) {
-            let asked = reprisefs::progress::Asked::new(ex.job.meter().clone());
+            let asked = Asked::new(ex.job.meter().clone());
             return Some(self.ask_failed(asked, &compress::failure_title(), text, ctx));
         }
         // A job that ended does not wait for an answer: its end tells the failure.
         if let Some(text) = ask.take_if(|_| !zipping && !copying && !finished) {
             let meter = ex.job.meter().clone();
-            return Some(self.ask_failed(
-                reprisefs::progress::Asked::new(meter),
-                &extract::failure_title(),
-                text,
-                ctx,
-            ));
+            return Some(self.ask_failed(Asked::new(meter), &extract::failure_title(), text, ctx));
         }
         let ask = ask.map(|text| (extract::failure_title(), text));
         let last = (ask.clone()).or_else(|| ex.skipped.last_failed().cloned());
@@ -782,6 +785,25 @@ impl Explorer {
             Some(b) => reply.and(b),
             None => reply,
         })
+    }
+
+    fn ask_extract_over(&mut self, taken: Taken, asked: Asked, ctx: &mut Ctx) -> Reply {
+        let Taken { items, dir, found, gone } = taken;
+        let pending = crate::fileops::PendingPut::extracting(items, dir, asked);
+        let asker = Asker::new(found).losing(gone);
+        self.ask_replace(crate::fileops::Pending::Put(pending), asker, ctx)
+    }
+
+    /// A closed window, which can ask nothing, gives no verdicts: nothing is replaced, and the end
+    /// of the job names what stayed out.
+    pub(crate) fn extract_over(&mut self, verdicts: Vec<Verdict>, asked: Asked) -> Reply {
+        let verdicts = if self.closing { Vec::new() } else { verdicts };
+        match &self.extracting {
+            Some(ex) if asked.is_for(ex.job.meter()) => ex.job.put_over(verdicts, asked),
+            _ => drop(asked),
+        }
+        self.show_progress_dialogs();
+        Reply::redraw_all()
     }
 
     /// Cancel on the dialog: the running job stops and the batches queued behind it never start.

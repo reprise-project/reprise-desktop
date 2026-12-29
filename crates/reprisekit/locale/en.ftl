@@ -1399,6 +1399,7 @@ replacebox-cancels = { $work ->
     [move] If you cancel, none of the items is moved.
     [zip] If you cancel, nothing is added to the compressed folder.
     [restore] If you cancel, none of the items is restored.
+    [extract] If you cancel, nothing is extracted from this archive.
    *[copy] If you cancel, none of the items is copied.
 }
 ## The size line of a picture: the file's size, then its width and height in pixels.

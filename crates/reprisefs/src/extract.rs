@@ -3,13 +3,14 @@
 
 use crate::archive::{Key, Listings};
 use crate::ops::at::proc_path;
-use crate::ops::{LeftOut, Why};
+use crate::ops::{DropOp, LeftOut, Why};
 use crate::progress::{Asked, Cause, Decision, Meter, Phase, Totals};
+use crate::replace::{Clashes, FileAt, Found, Seen, Verdict};
 use crate::undo::Undoable;
 use reprisebus::mutex::lock;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::hash::{BuildHasher, RandomState};
 use std::io::Read;
@@ -272,6 +273,8 @@ pub enum ArchiveEvent {
         index: usize,
         ask: Ask,
     },
+    /// Extract Here waits for what to do about the names taken ([`ArchiveJob::put_over`]).
+    Taken(Taken),
     /// A Delete inside a zip deleted nothing, as Undo could not take it back: the host may ask to
     /// delete for good ([`crate::zipwrite::Keep::ForGood`]).
     Unkept {
@@ -283,6 +286,17 @@ pub enum ArchiveEvent {
         now: Option<crate::archivecopy::Sum>,
     },
     Finished,
+}
+
+/// The items of an archive, out in their hidden folder, and what holds their names in `dir`, for an
+/// [`Asker`](crate::replace::Asker).
+#[derive(Debug)]
+pub struct Taken {
+    pub items: Vec<PathBuf>,
+    pub dir: PathBuf,
+    pub found: Vec<Option<Found>>,
+    /// [`Clashes::gone`].
+    pub gone: BTreeSet<FileAt>,
 }
 
 /// What an archive or a write into a zip that landed leaves for Undo ([`ArchiveEvent::Landed`]).
@@ -389,8 +403,14 @@ pub struct ArchiveJob {
     given: Given,
 }
 
-/// A password on its way from the host to the job's thread.
-type Given = Arc<Mutex<Option<Key>>>;
+/// The host's answer on its way to the job's thread.
+#[derive(Default)]
+struct Answer {
+    key: Option<Key>,
+    verdicts: Vec<Verdict>,
+}
+
+type Given = Arc<Mutex<Answer>>;
 
 /// Why an archive did not come out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -509,7 +529,14 @@ impl ArchiveJob {
 
     /// Answers `asked`'s [`ArchiveEvent::Locked`]; None, for a cancelled box, leaves the archive out.
     pub fn unlock(&self, key: Option<Key>, asked: Asked) {
-        *lock(&self.given) = key;
+        lock(&self.given).key = key;
+        asked.answer(Decision::Retry);
+    }
+
+    /// Answers `asked`'s [`ArchiveEvent::Taken`], a verdict for each item. An item without one
+    /// replaces nothing, and what stays out is named. Letting go of `asked` cancels the job.
+    pub fn put_over(&self, verdicts: Vec<Verdict>, asked: Asked) {
+        lock(&self.given).verdicts = verdicts;
         asked.answer(Decision::Retry);
     }
 
@@ -620,11 +647,12 @@ fn run(
         flushes.before(dir);
         [Some(dir), a.src.parent()].into_iter().flatten().for_each(crate::ops::uses);
         let mut half = None;
+        let ask = |taken| ask_taken(taken, passwords.1, m, send);
         let r = match &lists[index] {
             Ok(l) => loop {
                 let mut failed = Vec::new();
                 let on = (a, keys[index].as_slice(), apart[index].as_slice());
-                match extract(on, &mut failed, &mut half, m, done, *l, limits) {
+                match extract(on, &mut failed, &mut half, m, done, *l, (limits, &ask)) {
                     Err(Failure::WrongKey) if keys[index].len() < MOST_KEYS => {
                         match ask_key(index, Ask::Another, passwords.1, m, send) {
                             Ok(typed) => {
@@ -644,7 +672,7 @@ fn run(
             Ok(_) => Cause::Item,
         };
         // The folder's removal did not reach the drive.
-        if r.is_err()
+        if !matches!(&r, Ok(Extracted { made: true, .. }))
             && (crate::places::drive_away(dir).is_some()
                 || flushes.open.iter().any(|f| f.dir == dir && f.unplugged()))
         {
@@ -660,6 +688,7 @@ fn run(
                 Some(ArchiveEvent::Landed {
                     undo: match made {
                         true => ForUndo::made(&into, crate::undo::Label::Extract),
+                        false if put.is_empty() => ForUndo::Nothing,
                         false => ForUndo::Barrier,
                     },
                     index,
@@ -825,11 +854,26 @@ fn ask_key(
         return Err(Failure::Cancelled);
     }
     let decided = m.decision();
-    let typed = lock(given).take();
+    let typed = lock(given).key.take();
     if decided != Decision::Retry {
         return Err(Failure::Cancelled);
     }
     typed.ok_or(Failure::Locked)
+}
+
+/// Cancel at the box ends the whole job.
+fn ask_taken(
+    taken: Taken,
+    given: &Given,
+    m: &Meter,
+    send: &dyn Fn(ArchiveEvent) -> bool,
+) -> Result<Vec<Verdict>, Failure> {
+    m.ask(Cause::Item);
+    if !send(ArchiveEvent::Taken(taken)) || m.decision() != Decision::Retry {
+        m.cancel();
+        return Err(Failure::Cancelled);
+    }
+    Ok(std::mem::take(&mut lock(given).verdicts))
 }
 
 /// The listing of `archive`; an encrypted zip is [`Failure::Locked`] unless it is `keyed`.
@@ -997,6 +1041,9 @@ impl Extracted {
     }
 }
 
+/// Gets the answers about [`Taken`] from the host.
+type AskTaken<'a> = dyn Fn(Taken) -> Result<Vec<Verdict>, Failure> + 'a;
+
 /// The folder an extraction made to fill, and when.
 type Made = (PathBuf, std::time::SystemTime);
 
@@ -1009,7 +1056,7 @@ fn extract(
     m: &Meter,
     before: Totals,
     listed: Listed,
-    limits: fn(&Path) -> Limits,
+    (limits, ask): (fn(&Path) -> Limits, &AskTaken),
 ) -> Result<Extracted, Failure> {
     let dir = (a.to.as_deref())
         .or(a.src.parent())
@@ -1261,10 +1308,32 @@ fn extract(
         }
         return Ok(Extracted { left: replaced, ..Extracted::made(into) });
     }
-    let merged = merge_into(&into, dir);
+    let mut items: Vec<PathBuf> =
+        tops.iter().map(|(name, _)| into.join(OsStr::from_bytes(name.to_bytes()))).collect();
+    items.sort();
+    // Not by its path, and before the question: whoever may write there can put links in the
+    // place of folders meanwhile.
+    let dir_fd =
+        crate::ops::at::open_dir(into_fd.as_fd(), c"..", false).map_err(io).map_err(undo)?;
+    let moves = || items.iter().map(|it| (it.as_path(), DropOp::Move));
+    let found = crate::replace::clashes(moves().map(|(it, op)| (it, op, false)), dir);
+    let Clashes { found, gone, bins } = Clashes::read(found, moves(), |_| dir.to_path_buf());
+    let verdicts = match found.iter().all(Option::is_none) {
+        true => Vec::new(),
+        false => {
+            let (items, dir) = (items.clone(), dir.to_path_buf());
+            ask(Taken { items, dir, found, gone }).map_err(undo)?
+        }
+    };
+    let answered = (items.iter().zip(verdicts))
+        .filter(|(_, verdict)| *verdict != Verdict::Put)
+        .filter_map(|(item, verdict)| Some((item.file_name()?.into(), verdict)))
+        .collect();
+    let (from, to) = ((into_fd.as_fd(), &*into), (dir_fd.as_fd(), dir));
+    let merged = merge_into(from, to, (answered, bins.as_deref()), m);
     if let Ok((moved, _)) = &merged {
         let landed = |rel: &Path| moved.iter().any(|m| rel.starts_with(m));
-        if let Err(e) = set_modes(dir, &modes, landed) {
+        if let Err(e) = set_modes(&proc_path(dir_fd.as_fd()), &modes, landed) {
             log::warn!("reprisefs: cannot set the folder modes of {}: {e}", a.src.display());
         }
     }
@@ -1557,25 +1626,31 @@ fn resolves(base: &std::fs::File, rel: &Path) -> std::io::Result<Resolves> {
     }
 }
 
-/// Move `from`'s entries into `to`, merging folders (never through a link) and refusing over a
-/// non-folder; returns the moved paths and the entries whose names `to` holds, which stay. A failure
-/// moves them back, or `Kept` says some stayed.
-fn merge_into(from: &Path, to: &Path) -> Result<(Vec<PathBuf>, LeftOut), Failure> {
-    use crate::ops::at::{c_path, cwd, open_dir, rename_free};
-    let io = |e: std::io::Error| Failure::of(&e);
-    let from_fd = open_dir(cwd(), &c_path(from).map_err(io)?, true).map_err(io)?;
-    let to_fd = open_dir(cwd(), &c_path(to).map_err(io)?, true).map_err(io)?;
+/// The items of the archive that were asked about, by name.
+type Answered = BTreeMap<PathBuf, Verdict>;
+
+/// Returns the paths under `to` that landed, and what stays out. A failure moves them back, or
+/// `Kept` says some stayed: what was asked about comes after the last that can.
+fn merge_into(
+    (from_fd, from): (BorrowedFd, &Path),
+    (to_fd, to): (BorrowedFd, &Path),
+    (answered, bins): (Answered, Option<&crate::trash::Bins>),
+    m: &Meter,
+) -> Result<(Vec<PathBuf>, LeftOut), Failure> {
+    use crate::ops::at::rename_free;
     let (mut moved, mut left) = (Vec::new(), LeftOut::default());
     let top = Path::new("");
-    let merged = merge_at(from_fd.as_fd(), to_fd.as_fd(), top, &mut moved, &mut left);
+    let merged = merge_at(from_fd, to_fd, top, &answered, (&mut moved, &mut left));
     let Err(why) = merged else {
+        let out = (&mut moved, &mut left);
+        put_answered(from_fd, (to_fd, to), answered, bins, m, out);
         return Ok((moved, left));
     };
     let back = |rel: &Path| -> std::io::Result<()> {
         let parent = rel.parent().unwrap_or(Path::new(""));
         let name = crate::ops::at::c_name(rel.file_name().unwrap_or_default())?;
-        let there = steps(to_fd.as_fd(), parent)?;
-        let here = steps(from_fd.as_fd(), parent)?;
+        let there = steps(to_fd, parent)?;
+        let here = steps(from_fd, parent)?;
         rename_free(there.as_fd(), &name, here.as_fd(), &name)
     };
     let mut stuck = false;
@@ -1595,6 +1670,84 @@ fn merge_into(from: &Path, to: &Path) -> Result<(Vec<PathBuf>, LeftOut), Failure
     })
 }
 
+/// A Yes names `to` by its path, which the bin records; the put checks where that leads
+/// ([`crate::replace::Replacing::folder`]).
+fn put_answered(
+    from_fd: BorrowedFd,
+    (to_fd, to): (BorrowedFd, &Path),
+    answered: Answered,
+    bins: Option<&crate::trash::Bins>,
+    m: &Meter,
+    (moved, left): (&mut Vec<PathBuf>, &mut LeftOut),
+) {
+    let why = |e: std::io::Error| Why::Failed(reprisekit::ioerr::why(&e));
+    for (name, verdict) in answered {
+        let (over, dir) = match &verdict {
+            Verdict::Skip => continue,
+            Verdict::Replace(over) => (Some(over), to.to_path_buf()),
+            Verdict::Put | Verdict::Beside => (None, proc_path(to_fd)),
+        };
+        let there = std::fs::symlink_metadata(to.join(&name)).map(|meta| Seen::of_meta(&meta));
+        let refused = match (over, there) {
+            _ if m.hold().is_err() => Some(Why::Stopped),
+            (Some(_), Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Some(why(e)),
+            (Some(over), ref there) if !over.seen.still_as(there.as_ref().ok().copied()) => {
+                Some(Why::Kept)
+            }
+            _ => None,
+        };
+        let src = proc_path(from_fd).join(&name);
+        // A link keeps its text, as what it names comes out of the archive with it.
+        let says = std::fs::read_link(&src).ok();
+        let put = || {
+            crate::ops::put_in_until(
+                &src,
+                "",
+                false,
+                None,
+                &dir,
+                DropOp::Move,
+                &[],
+                &|_| None,
+                over,
+                bins,
+                says.as_deref(),
+                &m.cancel,
+            )
+        };
+        let named = Box::new(move |_: &Path, e| (Decision::Skip, why(e)));
+        let put = match refused {
+            Some(why) => Err((why, Vec::new())),
+            None => crate::progress::asking_entries(Some(named), put)
+                .map_err(|e| (Why::Failed(e.error.to_string()), e.over.steps)),
+        };
+        let steps = match put {
+            Ok(landing) => {
+                left.absorb(&name, landing.left);
+                if !landing.over.merge {
+                    moved.push(landing.name.into());
+                }
+                landing.over.steps
+            }
+            Err((why, steps)) => {
+                let why = match crate::ops::drive_gone(to) {
+                    _ if m.cancelled() => Why::Stopped,
+                    Some(e) => Why::Failed(reprisekit::ioerr::why(&e)),
+                    None => why,
+                };
+                left.add(name, why);
+                steps
+            }
+        };
+        moved.extend(steps.iter().filter_map(|step| match step {
+            Undoable::Move { to: at, .. } | Undoable::Landed(at, ..) => {
+                at.strip_prefix(to).ok().map(Path::to_path_buf)
+            }
+            _ => None,
+        }));
+    }
+}
+
 /// Folder `rel` under `base`, each step opened without following a link.
 fn steps(base: std::os::fd::BorrowedFd, rel: &Path) -> std::io::Result<std::os::fd::OwnedFd> {
     use crate::ops::at::{c_name, open_dir};
@@ -1605,19 +1758,22 @@ fn steps(base: std::os::fd::BorrowedFd, rel: &Path) -> std::io::Result<std::os::
     Ok(at)
 }
 
-/// [`merge_into`] of the folder open as `from`, `rel` under the archive's top, into `to`; an entry
-/// that fails is named by its path under the top ([`crate::ops::in_tree`]).
+/// [`merge_into`] of the folder at `rel`, never through a link. Leaves the items of `answered`; an
+/// entry that fails is named by its path under the top ([`crate::ops::in_tree`]).
 fn merge_at(
     from: std::os::fd::BorrowedFd,
     to: std::os::fd::BorrowedFd,
     rel: &Path,
-    moved: &mut Vec<PathBuf>,
-    left: &mut LeftOut,
+    answered: &Answered,
+    (moved, left): (&mut Vec<PathBuf>, &mut LeftOut),
 ) -> Result<(), Failure> {
     use crate::ops::at::{open_dir, rename_free};
     let io = |rel: &Path, e| Failure::of(&crate::ops::in_tree(rel, e));
     for (name, is_dir) in crate::ops::entries_at(from).map_err(|e| io(rel, e))? {
         let rel = rel.join(OsStr::from_bytes(name.to_bytes()));
+        if answered.contains_key(&rel) {
+            continue;
+        }
         match rename_free(from, &name, to, &name) {
             Ok(()) => {
                 moved.push(rel);
@@ -1634,7 +1790,7 @@ fn merge_at(
             Failure::Refused(tr!("extract-not-a-folder", folder = rel.display().to_string()))
         })?;
         let here = open_dir(from, &name, false).map_err(|e| io(&rel, e))?;
-        merge_at(here.as_fd(), there.as_fd(), &rel, moved, left)?;
+        merge_at(here.as_fd(), there.as_fd(), &rel, answered, (&mut *moved, &mut *left))?;
     }
     Ok(())
 }
@@ -2321,7 +2477,9 @@ pub(crate) mod tests {
     use super::*;
     use crate::archive::tests::{Raw, SECRET_BY_PW, garbling_zip, raw_zip, two_password_zip};
     use crate::progress::{FLUSH_FAULT, FlushFault};
+    use crate::replace::Step;
     use reprisebus::testsession::TestDir as _;
+    use reprisekit::controls::replacebox::Answer::{self, Cancel, KeepBoth, No, Yes};
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
 
@@ -2411,7 +2569,8 @@ pub(crate) mod tests {
         let listed = Listed { entries: 1, bytes: 4 << 20, longest: 7, ..Listed::default() };
         let before = Totals { bytes: 100, items: 5 };
         let on = (&a, &[][..], &[][..]);
-        let out = extract(on, &mut Vec::new(), &mut None, &m, before, listed, Limits::of);
+        let out =
+            extract(on, &mut Vec::new(), &mut None, &m, before, listed, (Limits::of, &unasked));
         assert!(out.is_ok(), "{out:?}");
         let half = half.join().unwrap();
         assert_eq!((half.current.as_str(), half.items), ("big.bin", 5));
@@ -2421,16 +2580,17 @@ pub(crate) mod tests {
 
     #[test]
     fn an_extraction_and_a_compression_end_once_the_drive_holds_what_landed() {
-        let t = tempfile::tempdir().unwrap();
-        let d = t.path();
-        d.file("a.txt", "a");
-        bsdtar(d, &["-cf", "a.tar", "a.txt"]);
         let finished = |onto_a_drive, fault| {
+            let t = tempfile::tempdir().unwrap();
+            let d = t.path();
+            d.file("a.txt", "a");
+            std::fs::create_dir(d.join("packed")).unwrap();
+            bsdtar(d, &["-cf", "packed/a.tar", "a.txt"]);
             crate::jobs::ONTO_A_DRIVE.set(Some(onto_a_drive));
             FLUSH_FAULT.set(fault);
             let mut ended = Vec::new();
             let archives =
-                [false, true].map(|here| Archive { src: d.join("a.tar"), here, to: None });
+                [false, true].map(|here| Archive { src: d.join("packed/a.tar"), here, to: None });
             for zips in [false, true] {
                 let m = Meter::default();
                 let got = std::cell::RefCell::new(Vec::new());
@@ -2884,6 +3044,10 @@ pub(crate) mod tests {
         assert!(st.success(), "bsdtar {args:?}");
     }
 
+    fn unasked(_: Taken) -> Result<Vec<Verdict>, Failure> {
+        Ok(Vec::new())
+    }
+
     fn run_job(items: Vec<Archive>, pick: Decision) -> Vec<ArchiveEvent> {
         run_keyed(items, pick, &[])
     }
@@ -2901,6 +3065,18 @@ pub(crate) mod tests {
         pick: Decision,
         keys: &[Option<&str>],
     ) -> (Vec<ArchiveEvent>, Arc<Meter>) {
+        run_over(archives, items, pick, keys, &|_| Some(Vec::new()))
+    }
+
+    /// [`run_keyed_on`], answering each [`ArchiveEvent::Taken`] with `over`, None for its box
+    /// closed.
+    fn run_over(
+        archives: Listings,
+        items: Vec<Archive>,
+        pick: Decision,
+        keys: &[Option<&str>],
+        over: &dyn Fn(Taken) -> Option<Vec<Verdict>>,
+    ) -> (Vec<ArchiveEvent>, Arc<Meter>) {
         let (wtx, woke) = mpsc::channel();
         let mut job = ArchiveJob::extract(items, archives, move || {
             let _ = wtx.send(());
@@ -2917,6 +3093,13 @@ pub(crate) mod tests {
                         let key = typed.map(|k| Key::new(zeroize::Zeroizing::new(k.into())).ok());
                         let asked = Asked::new(job.meter().clone());
                         job.unlock(key.map(|k| k.expect("a key")), asked);
+                    }
+                    ArchiveEvent::Taken(taken) => {
+                        let asked = Asked::new(job.meter().clone());
+                        if let Some(verdicts) = over(taken) {
+                            job.put_over(verdicts, asked);
+                        }
+                        continue;
                     }
                     _ => {}
                 }
@@ -3207,7 +3390,7 @@ pub(crate) mod tests {
                 m,
                 Totals::default(),
                 listed,
-                limits,
+                (limits, &unasked),
             ));
         };
         type Job<'a> = (&'a str, &'a dyn Fn(&Meter));
@@ -3491,7 +3674,7 @@ pub(crate) mod tests {
                     &Meter::default(),
                     Totals::default(),
                     lying,
-                    room
+                    (room, &unasked)
                 ),
                 Err(Failure::Refused("it holds more than its listing says.".into())),
                 "{files} files, write counts read: {counts}"
@@ -3528,7 +3711,7 @@ pub(crate) mod tests {
                 &m,
                 Totals::default(),
                 lying,
-                |_| { Limits::from_free(u64::MAX, None) }
+                (|_| Limits::from_free(u64::MAX, None), &unasked)
             ),
             Err(Failure::Refused("it holds more than its listing says.".into()))
         );
@@ -4053,8 +4236,16 @@ pub(crate) mod tests {
         let lying = Listed { entries: 1, ..Listed::default() };
         let room = |_: &Path| Limits::from_free(u64::MAX, None);
         let m = Meter::default();
-        extract((&a, &[], &[]), &mut Vec::new(), &mut None, &m, Totals::default(), lying, room)
-            .unwrap();
+        extract(
+            (&a, &[], &[]),
+            &mut Vec::new(),
+            &mut None,
+            &m,
+            Totals::default(),
+            lying,
+            (room, &unasked),
+        )
+        .unwrap();
         assert_eq!(names_in(t.path()), ["pack", "pack.tar", "src"]);
     }
 
@@ -4298,5 +4489,237 @@ pub(crate) mod tests {
         );
         assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "old");
         assert_eq!(std::fs::read_to_string(d.join("b.txt")).unwrap(), "b");
+    }
+
+    /// The verdicts once `answer` was given to each question; None for a Cancel.
+    fn verdicts(taken: Taken, mut answer: impl FnMut() -> Answer) -> Option<Vec<Verdict>> {
+        let gone = crate::replace::every_file(&taken.found);
+        let mut asker = crate::replace::Asker::new(taken.found).losing(gone);
+        loop {
+            match asker.step() {
+                Step::Ask { .. } => _ = asker.answer(answer()),
+                Step::Done(verdicts) => return Some(verdicts),
+                Step::Cancelled => return None,
+            }
+        }
+    }
+
+    #[test]
+    fn extract_here_replaces_only_the_file_a_yes_was_about() {
+        // The questions come for docs, docs/.hidden, docs/a.txt, link and top.txt.
+        let old = ["docs/.hidden=old", "docs/a.txt=old", "link=old", "top.txt=old"];
+        let new = ["docs/.hidden=a.txt", "docs/a.txt=new", "docs/new.txt=new", "link>top.txt"];
+        /// The answers, a file edited after them, what is there then, and what is named.
+        type Row<'a> = (&'a [Answer], Option<&'a str>, Vec<&'a str>, &'a [&'a str]);
+        let rows: [Row; 6] = [
+            (&[Yes; 5], None, [&new[..], &["top.txt=new"]].concat(), &[]),
+            (&[Yes, Yes, Yes, Yes, Cancel], None, old.to_vec(), &[]),
+            (&[No; 3], None, old.to_vec(), &[]),
+            (&[No, No, Yes], None, [&old[..3], &["top.txt=new"]].concat(), &[]),
+            (
+                &[Yes, No, KeepBoth, No, KeepBoth],
+                None,
+                vec![
+                    "docs/.hidden=old",
+                    "docs/a (2).txt=new",
+                    "docs/a.txt=old",
+                    "docs/new.txt=new",
+                    "link=old",
+                    "top (2).txt=new",
+                    "top.txt=old",
+                ],
+                &[],
+            ),
+            (
+                &[Yes; 5],
+                Some("docs/a.txt"),
+                vec![new[0], "docs/a.txt=edited", new[2], new[3], "top.txt=new"],
+                &["docs/a.txt"],
+            ),
+        ];
+        for (answers, edited, there, named) in rows {
+            let t = tempfile::tempdir().unwrap();
+            let (d, src) = (t.path().join("d"), t.path().join("src"));
+            for file in ["docs/a.txt", "docs/new.txt", "top.txt"] {
+                src.file(file, "new");
+            }
+            src.file("docs/.hidden", "a.txt");
+            std::os::unix::fs::symlink("top.txt", src.join("link")).unwrap();
+            for file in ["docs/a.txt", "docs/.hidden", "link", "top.txt"] {
+                d.file(file, "old");
+            }
+            let pack = t.path().join("pack.tar");
+            bsdtar(&src, &["-cf", pack.to_str().unwrap(), "docs", "link", "top.txt"]);
+            let answer = |taken: Taken| {
+                let mut answers = answers.iter();
+                let verdicts =
+                    verdicts(taken, || *answers.next().expect("an answer for each question"));
+                if let Some(file) = edited {
+                    d.file(file, "edited");
+                }
+                verdicts
+            };
+            let to = Some(d.clone());
+            let items = vec![Archive { src: pack, here: true, to }];
+            let (got, _) = run_over(Listings::default(), items, Decision::Abort, &[], &answer);
+            assert_eq!(tree(&d), there, "{answers:?}, {got:?}");
+            let named: Vec<_> = named.iter().map(|file| (file.to_string(), Why::Kept)).collect();
+            assert_eq!(left_in(&got), named, "{answers:?}");
+            let ends_undo =
+                |ev: &_| matches!(ev, ArchiveEvent::Landed { undo: ForUndo::Barrier, .. });
+            assert_eq!(got.iter().any(ends_undo), there != old, "{answers:?}");
+        }
+    }
+
+    fn left_in(got: &[ArchiveEvent]) -> Vec<(String, Why)> {
+        (got.iter())
+            .filter_map(|ev| match ev {
+                ArchiveEvent::Left { left, .. } => Some(&left.named),
+                _ => None,
+            })
+            .flatten()
+            .map(|left| (left.path.to_str().unwrap().to_string(), left.why.clone()))
+            .collect()
+    }
+
+    /// Extracts `pack` into `to` on this thread, for its hooks: a Yes to each folder and `file` to
+    /// each file, then calls `answered`.
+    fn run_here(
+        (pack, to): (&Path, &Path),
+        file: Answer,
+        answered: &dyn Fn(),
+    ) -> Vec<ArchiveEvent> {
+        let (m, given) = (Meter::default(), Given::default());
+        m.ask_on_failure();
+        let got = std::cell::RefCell::new(Vec::new());
+        let send = |ev| {
+            match ev {
+                ArchiveEvent::Taken(taken) => {
+                    let mut asked = 0;
+                    let verdicts = verdicts(taken, || {
+                        asked += 1;
+                        if asked == 1 { Yes } else { file }
+                    });
+                    lock(&given).verdicts = verdicts.unwrap();
+                    answered();
+                    m.decide(Decision::Retry);
+                }
+                ev => {
+                    if matches!(ev, ArchiveEvent::Failed { .. }) {
+                        m.decide(Decision::Skip);
+                    }
+                    got.borrow_mut().push(ev);
+                }
+            }
+            true
+        };
+        let archive = Archive { src: pack.into(), here: true, to: Some(to.into()) };
+        run(&[archive], (&Listings::default(), &given), Limits::of, &m, &send);
+        got.into_inner()
+    }
+
+    /// `t/pack.tar` of `docs/a.txt`, `docs/b.txt` and `top.txt`, and folder `t/d` with the same.
+    fn packed_over(t: &Path) -> (PathBuf, PathBuf) {
+        let (d, src, pack) = (t.join("d"), t.join("src"), t.join("pack.tar"));
+        for file in ["docs/a.txt", "docs/b.txt", "top.txt"] {
+            src.file(file, "new");
+            d.file(file, "old");
+        }
+        bsdtar(&src, &["-cf", pack.to_str().unwrap(), "docs", "top.txt"]);
+        (pack, d)
+    }
+
+    #[test]
+    fn a_link_put_in_the_place_of_a_folder_after_the_question_leads_no_file_out_or_in() {
+        for file in [KeepBoth, Yes] {
+            for (swapped, merging) in
+                [("d/docs", false), ("d/docs", true), ("d/.pack.extracting", false), ("d", false)]
+            {
+                let t = tempfile::tempdir().unwrap();
+                let (pack, d) = packed_over(t.path());
+                let away = t.path().join("away");
+                away.file("docs/mine.txt", "mine");
+                away.file("top.txt", "mine");
+                let before = tree(&away);
+                let (at, aside) = (t.path().join(swapped), t.path().join("aside"));
+                let to = away.clone();
+                let swap = move || {
+                    if !aside.exists() {
+                        std::fs::rename(&at, &aside).unwrap();
+                        std::os::unix::fs::symlink(&to, &at).unwrap();
+                    }
+                };
+                if merging {
+                    let swap = swap.clone();
+                    crate::ops::BEFORE_ENTRY.set(Some(Box::new(move |_: &Path| swap())));
+                }
+                let got = run_here((&pack, &d), file, &|| {
+                    if !merging {
+                        swap();
+                    }
+                });
+                crate::ops::BEFORE_ENTRY.set(None);
+                assert!(d.with_file_name("aside").exists(), "{swapped} was swapped");
+                assert_eq!(tree(&away), before, "{file:?}, {swapped}, {merging}: {got:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_cannot_be_put_over_its_file_is_named_with_the_reason_and_the_rest_lands() {
+        let t = tempfile::tempdir().unwrap();
+        let (pack, d) = packed_over(t.path());
+        t.path().file("src/docs/shut/x.txt", "new");
+        bsdtar(&t.path().join("src"), &["-rf", "../pack.tar", "docs/shut"]);
+        d.file("docs/shut/x.txt", "old");
+        std::fs::set_permissions(d.join("docs/shut"), std::fs::Permissions::from_mode(0o555))
+            .unwrap();
+        let got = run_here((&pack, &d), Yes, &|| {});
+        writable(&d, &["docs/shut"]);
+        let denied = Why::Failed("Access is denied".into());
+        assert_eq!(left_in(&got), [("docs/shut/x.txt".to_string(), denied)]);
+        let landed = ["docs/a.txt=new", "docs/b.txt=new", "docs/shut/x.txt=old", "top.txt=new"];
+        assert_eq!(tree(&d), landed);
+    }
+
+    #[test]
+    fn a_drive_pulled_out_during_the_puts_is_the_reason_and_the_hidden_folder_is_named() {
+        let t = tempfile::tempdir().unwrap();
+        let (pack, d) = packed_over(t.path());
+        let stick = d.clone();
+        // FAT then finds nothing where it cannot read.
+        crate::ops::BEFORE_ENTRY.set(Some(Box::new(move |_: &Path| {
+            crate::places::PULLED.set(Some(stick.clone()));
+            let _ = std::fs::remove_file(stick.join("top.txt"));
+        })));
+        let got = run_here((&pack, &d), Yes, &|| {});
+        crate::ops::BEFORE_ENTRY.set(None);
+        crate::places::PULLED.set(None);
+        let away = Why::Failed("the drive d is not connected".into());
+        assert!(left_in(&got).contains(&("top.txt".to_string(), away)), "{got:?}");
+        let half = d.join(".pack.extracting");
+        assert!(
+            (got.iter())
+                .any(|ev| matches!(ev, ArchiveEvent::Unfinished { paths } if *paths == [&*half])),
+            "{got:?}"
+        );
+    }
+
+    /// Each file below `dir` with its text, and each link with its own.
+    fn tree(dir: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for name in names_in(dir) {
+            let at = dir.join(&name);
+            match std::fs::read_link(&at) {
+                Ok(says) => found.push(format!("{name}>{}", says.display())),
+                Err(_) if at.is_dir() => {
+                    found.extend(tree(&at).into_iter().map(|below| format!("{name}/{below}")));
+                }
+                Err(_) => {
+                    found.push(format!("{name}={}", std::fs::read_to_string(&at).unwrap()));
+                }
+            }
+        }
+        found
     }
 }
