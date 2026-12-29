@@ -528,6 +528,8 @@ pub fn type_keep(dlg: &FileDlg) -> impl Fn(&Item) -> bool + Clone + Send + 'stat
 pub enum Step {
     Closed,
     Redraw,
+    /// Only these parts changed ([`FileDlg::edited_rect`]).
+    Changed(Vec<Rect>),
     /// The wheel scrolled the list ([`FileDlg::scrolled`]).
     Scrolled(Scrolled, Vec<Rect>),
     None,
@@ -1499,7 +1501,7 @@ impl Host {
         }
         more |= self.complete(dlg);
         step = match (step, was) {
-            (Step::None, _) if more => Step::Redraw,
+            (Step::None | Step::Changed(_), _) if more => Step::Redraw,
             (Step::Redraw, Some(was)) if !more => {
                 dlg.scrolled(&was).map_or(Step::Redraw, |(by, rects)| Step::Scrolled(by, rects))
             }
@@ -1522,6 +1524,8 @@ impl Host {
         let (w, h) = dlg.client();
         let r = Rect::new(0, 0, w, h);
         let mods = |m: &crate::Mods| Mods { ctrl: m.ctrl, shift: m.shift };
+        let key = matches!(ev, Event::Key(_));
+        let was = key.then(|| dlg.edited_rect(text, px, r)).flatten();
         let out = match ev {
             Event::CloseRequest => return Step::Closed,
             Event::Focus(has) => {
@@ -1616,6 +1620,11 @@ impl Host {
             }
             _ => return Step::None,
         };
+        if matches!(out, reprisekit::controls::filedlg::Event::Edited)
+            && let Some(now) = dlg.edited_rect(text, px, r)
+        {
+            return Step::Changed(was.into_iter().chain([now]).collect());
+        }
         self.outcome(dlg, out)
     }
 
@@ -1660,7 +1669,7 @@ impl Host {
                 None => Step::Out(E::Accept(vec![name])),
             },
             E::None => Step::None,
-            E::Redraw => Step::Redraw,
+            E::Redraw | E::Edited => Step::Redraw,
             E::Resize => Step::Resize,
             out => Step::Out(out),
         }
@@ -2305,11 +2314,15 @@ impl Host {
         Routed::Done(match step {
             Step::Closed => Driven::Cancelled,
             Step::Redraw => Driven::Reply(Box::new(crate::Reply::redraw())),
+            Step::Changed(rects) => Driven::Reply(Box::new(crate::Reply::changed(rects))),
             Step::Scrolled(by, rects) => {
                 Driven::Reply(Box::new(crate::Reply::scrolled(Some((by, rects)))))
             }
             Step::Resize => Driven::Reply(Box::new(crate::Reply::resize())),
-            Step::None => Driven::Reply(Box::new(crate::Reply::none())),
+            Step::None => Driven::Reply(Box::new(crate::Reply {
+                unchanged: matches!(ev, Event::Key(_) | Event::KeyUp(_)),
+                ..crate::Reply::none()
+            })),
             Step::Out(reprisekit::controls::filedlg::Event::Accept(names)) => {
                 return Routed::Names(names);
             }

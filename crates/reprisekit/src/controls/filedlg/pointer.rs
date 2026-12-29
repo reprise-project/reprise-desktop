@@ -835,11 +835,11 @@ impl FileDlg {
             self.pressed = Some((hit, self.hit(text, px, r, x, y) == Some(hit)));
         }
         let dragged = (self.thumb).map(|held| self.drag_thumb(held, text, px, r, (x, y)));
-        if let Some(moved) = dragged.or_else(|| self.sweep_field(text, px, r, x, y)) {
-            return match moved {
-                true => Event::Redraw,
-                false => Event::None,
-            };
+        if let Some(moved) = dragged {
+            return if moved { Event::Redraw } else { Event::None };
+        }
+        if let Some(moved) = self.sweep_field(text, px, r, x, y) {
+            return if moved { Event::Edited } else { Event::None };
         }
         let hit = self.hit(text, px, r, x, y);
         let listed =
