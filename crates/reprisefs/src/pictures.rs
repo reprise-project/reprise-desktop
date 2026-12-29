@@ -10,10 +10,10 @@ use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
 /// The extensions of the formats the compositor decodes a wallpaper from.
-pub const EXTS: [&str; 7] = ["bmp", "dib", "jpg", "jpeg", "png", "jxl", "avif"];
+pub const EXTS: [&str; 8] = ["bmp", "dib", "jpg", "jpeg", "png", "webp", "jxl", "avif"];
 
 /// The extensions of the formats the Photos saver shows beside [`EXTS`].
-pub const PHOTO_EXTS: [&str; 6] = ["heic", "heif", "tif", "tiff", "webp", "gif"];
+pub const PHOTO_EXTS: [&str; 5] = ["heic", "heif", "tif", "tiff", "gif"];
 
 /// Told by content. The image crate decodes BMP, JPEG and PNG, reprise-decode the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,12 +23,13 @@ pub enum Format {
     Png,
     Jxl,
     Avif,
+    WebP,
 }
 
 impl Format {
     /// The format `head`, a file's first bytes, starts; None for one the compositor cannot show.
     pub fn of(head: &[u8]) -> Option<Format> {
-        use crate::imagesize::{is_avif, is_jxl};
+        use crate::imagesize::{is_avif, is_jxl, is_webp};
         if is_jxl(head) {
             Some(Format::Jxl)
         } else if is_avif(head) {
@@ -39,6 +40,8 @@ impl Format {
             Some(Format::Jpeg)
         } else if head.starts_with(b"BM") {
             Some(Format::Bmp)
+        } else if is_webp(head) {
+            Some(Format::WebP)
         } else {
             None
         }
@@ -396,7 +399,8 @@ mod tests {
             (crate::imagesize::JXL_CONTAINER, Some(Format::Jxl)),
             (avif, Some(Format::Avif)),
             (b"GIF89a\0\0", None),
-            (b"RIFF\0\0\0\0WEBPVP8 ", None),
+            (b"RIFF\0\0\0\0WEBPVP8 ", Some(Format::WebP)),
+            (b"RIFF\0\0\0\0WAVEfmt ", None),
             (b"II*\0", None),
             (b"", None),
         ] {

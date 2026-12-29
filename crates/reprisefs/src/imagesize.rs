@@ -24,7 +24,7 @@ pub fn dimensions(head: &[u8]) -> Option<(u32, u32)> {
         Some((u16_le(head, 6)?.into(), u16_le(head, 8)?.into()))
     } else if head.starts_with(b"BM") {
         bmp(head)
-    } else if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP") {
+    } else if is_webp(head) {
         webp(head)
     } else if head.starts_with(&[0xff, 0x0a]) {
         jxl_codestream(&head[2..])
@@ -310,6 +310,10 @@ pub fn is_jxl(bytes: &[u8]) -> bool {
 /// brands with an AV1 configuration among the first boxes.
 pub fn is_avif(bytes: &[u8]) -> bool {
     is_heif(bytes, &[b"avif", b"avis"], b"av1C")
+}
+
+pub fn is_webp(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")
 }
 
 pub fn is_heic(bytes: &[u8]) -> bool {

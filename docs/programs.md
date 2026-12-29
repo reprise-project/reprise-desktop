@@ -137,7 +137,7 @@ Image Viewer opens PNG, JPEG, GIF, BMP, WebP, TIFF, ICO, QOI, PNM, HDR, OpenEXR,
 - **Crop.** Drag a frame, or pick `Square`, `3:2`, `4:3`, `4:5` or `16:9`. The arrows move the frame, `Shift`+arrows size it, and `Ctrl` with either goes one pixel. `Enter` saves, `Esc` cancels.
 - **Slideshow.** `F5` starts it and `F11` is full screen. `Space` pauses, `T` shows titles, `Esc` ends. A right click sets the pace, Shuffle and Loop.
 - **Print.** `Ctrl+P` prints as large as the margins allow, or with Page Setup's `Actual size` at the size the file states.
-- **More.** `Alt+Enter` opens Properties, `Ctrl+C` copies, `Delete` moves to the Recycle Bin and `Shift+Delete` erases. `Edit` opens Paint. `Set as Desktop Background` takes PNG, JPEG, BMP, JPEG XL and AVIF, for all screens or this one.
+- **More.** `Alt+Enter` opens Properties, `Ctrl+C` copies, `Delete` moves to the Recycle Bin and `Shift+Delete` erases. `Edit` opens Paint. `Set as Desktop Background` takes PNG, JPEG, BMP, WebP, JPEG XL and AVIF, for all screens or this one.
 
 ## Document Viewer
 

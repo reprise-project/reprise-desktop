@@ -314,6 +314,8 @@ fn dimensions(picture: &File) -> Option<(u32, u32)> {
         Format::Bmp => header(image::ImageFormat::Bmp),
         Format::Jpeg => header(image::ImageFormat::Jpeg),
         Format::Png => header(image::ImageFormat::Png),
+        // The prompt's preview would decode an app's WebP in this process.
+        Format::WebP => None,
     }
 }
 
@@ -438,7 +440,7 @@ mod tests {
                 .write_to(&mut std::io::Cursor::new(&mut other), format)
                 .unwrap();
             let path = dir.file("other", &other);
-            assert!(read_picture(&path).is_none(), "the desktop shows no {format:?}");
+            assert!(read_picture(&path).is_none(), "the prompt takes no {format:?}");
         }
         let to = dir.path().join("wallpapers");
         assert_eq!(file_name(&png), "dot.png");
