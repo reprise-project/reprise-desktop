@@ -25,6 +25,7 @@ fn mix(apps: &[AppLevel]) -> Mix {
     Mix {
         master: Level { percent: 50, mute: false, live: true, icon: None },
         outputs: vec!["Speakers".into(), "Headphones".into()],
+        offers: Vec::new(),
         output: Some(0),
         inputs: vec!["Microphone".into()],
         input: Some(0),
@@ -1556,9 +1557,11 @@ fn one_output(apps: &[AppLevel]) -> Mix {
 fn with_two_outputs_a_program_column_ends_in_its_output_combo() {
     let mut on_headphones = app("mpv", 8);
     on_headphones.output = Some(1);
-    let vp = VolumePopup::new(&mix(&[app("firefox", 16), on_headphones]));
+    let apps = [app("firefox", 16), on_headphones];
+    let vp = VolumePopup::new(&Mix { offers: vec!["TV".into()], ..mix(&apps) });
     let l = lay(&vp);
     assert!(vp.columns[0].output.is_none(), "master has none");
+    assert_eq!(vp.output.items.last().unwrap().text, "TV", "only the default's list has offers");
     let rows = |i: usize| {
         let c = vp.columns[i].output.as_ref().expect("a combo");
         let texts: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();

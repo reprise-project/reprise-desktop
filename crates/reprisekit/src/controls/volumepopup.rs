@@ -150,6 +150,8 @@ pub struct Mix {
     /// The default sink.
     pub master: Level,
     pub outputs: Vec<String>,
+    /// More outputs, which only Master's list has: they play once they are the default.
+    pub offers: Vec<String>,
     /// The default's index into `outputs`.
     pub output: Option<usize>,
     pub inputs: Vec<String>,
@@ -183,7 +185,8 @@ pub enum Event {
     Close,
     Volume(Channel, usize),
     Mute(Channel, bool),
-    /// The new default device, an index into `Mix::outputs` or `Mix::inputs`.
+    /// The new default device, an index into `Mix::outputs` and on into `Mix::offers`, or into
+    /// `Mix::inputs`.
     Default(Dir, usize),
     /// The program's key, and an index into `Mix::outputs`; `None` follows the default.
     AppOutput(String, Option<usize>),
@@ -259,6 +262,10 @@ impl Column {
             meter: None,
         }
     }
+}
+
+fn default_outputs(mix: &Mix) -> Vec<String> {
+    mix.outputs.iter().chain(&mix.offers).cloned().collect()
 }
 
 fn app_outputs(mix: &Mix) -> Vec<String> {
@@ -338,7 +345,7 @@ impl VolumePopup {
     pub fn new(mix: &Mix) -> VolumePopup {
         VolumePopup {
             columns: columns(mix),
-            output: device_combo(&mix.outputs, mix.output),
+            output: device_combo(&default_outputs(mix), mix.output),
             input: device_combo(&mix.inputs, mix.input),
             first: 0,
             focus: Focus::Thumb(0),
@@ -388,7 +395,7 @@ impl VolumePopup {
             f => f,
         };
         self.hover.follow(&remap);
-        let output = sync_device(&mut self.output, &mix.outputs, mix.output);
+        let output = sync_device(&mut self.output, &default_outputs(mix), mix.output);
         let input = sync_device(&mut self.input, &mix.inputs, mix.input);
         let bar = columns.len() - 1 > lay.fits;
         self.ptr = std::mem::take(&mut self.ptr).carry(|p| match p {

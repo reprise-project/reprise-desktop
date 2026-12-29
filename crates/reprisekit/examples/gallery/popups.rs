@@ -860,6 +860,7 @@ fn sample_mix(apps: usize) -> volumepopup::Mix {
     volumepopup::Mix {
         master: volumepopup::Level { percent: 70, mute: false, live: true, icon: Some(speaker) },
         outputs: vec!["Speakers".into(), "Headphones".into()],
+        offers: Vec::new(),
         output: Some(0),
         inputs: vec!["Microphone".into()],
         input: Some(0),

@@ -187,6 +187,7 @@ fn mix(
     volumepopup::Mix {
         master,
         outputs: labels(&snap.sinks),
+        offers: snap.offers.iter().map(|o| o.device.label.clone()).collect(),
         output,
         inputs: labels(&snap.sources),
         input: pipewire::named_index(&snap.sources, snap.default_source.as_deref()),
@@ -580,8 +581,8 @@ impl Sound {
                     Dir::Output => pipewire::Direction::Output,
                     Dir::Input => pipewire::Direction::Input,
                 };
-                if let Some(d) = self.snapshot.devices(direction).get(i) {
-                    pipewire::set_default(direction, &d.name);
+                if let Some(d) = self.snapshot.clone().with_offers().devices(direction).get(i) {
+                    self.snapshot.set_default(direction, &d.name);
                 }
                 Reply::redraw()
             }
@@ -786,7 +787,7 @@ fn write(snap: &pipewire::Snapshot, changes: &[sheet::Change]) -> Result<(), &'s
     for change in changes {
         let queued = match *change {
             sheet::Change::Profile(card, index) => pipewire::set_profile(card, index),
-            sheet::Change::Default(direction, ref name) => pipewire::set_default(direction, name),
+            sheet::Change::Default(direction, ref name) => snap.set_default(direction, name),
             sheet::Change::Volume(id, v) => pipewire::set_volume(snap, id, v),
             sheet::Change::Mute(id, on) => pipewire::set_mute(id, on),
             sheet::Change::Target(id, sink) => pipewire::set_target(id, sink),
@@ -1177,16 +1178,21 @@ mod tests {
         assert_eq!(m.apps[1].icon, Some(icon));
     }
 
+    fn dumped(json: &str) -> pipewire::Snapshot {
+        let mut store = pipewire::Store::new();
+        store.apply(&serde_json::from_str(json).unwrap());
+        store.snapshot()
+    }
+
+    /// Playing on the first; the second is an offer.
+    pub(crate) fn two_monitors() -> pipewire::Snapshot {
+        dumped(include_str!("../../../repriseaudio/tests/fixtures/pw-dump-two-monitors.json"))
+    }
+
     #[test]
     fn every_sink_in_the_dump_is_an_output() {
-        let mut store = pipewire::Store::new();
-        store.apply(
-            &serde_json::from_str(include_str!(
-                "../../../repriseaudio/tests/fixtures/pw-dump.json"
-            ))
-            .unwrap(),
-        );
-        let snap = store.snapshot();
+        assert_eq!(mix(&two_monitors(), &BTreeMap::new(), false).offers.len(), 1);
+        let snap = dumped(include_str!("../../../repriseaudio/tests/fixtures/pw-dump.json"));
         let m = mix(&snap, &BTreeMap::new(), false);
         let labels: Vec<_> = snap.sinks.iter().map(|d| d.label.clone()).collect();
         assert!(!labels.is_empty());
