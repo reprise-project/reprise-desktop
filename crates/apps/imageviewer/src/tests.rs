@@ -1782,7 +1782,7 @@ fn the_toolbar_is_pinned_per_interface_and_scale() {
 fn the_desktop_defaults_open_every_type_the_viewer_declares() {
     let entry = include_str!("../../../../data/apps/reprise-imageviewer.desktop");
     let defaults = include_str!("../../../../data/reprise-mimeapps.list");
-    let declared = entry.lines().find_map(|l| l.strip_prefix("MimeType="));
+    let declared = entry.lines().find_map(|l| l.strip_prefix("X-Reprise-MimeType="));
     let declared: Vec<&str> = declared.unwrap().split(';').filter(|t| !t.is_empty()).collect();
     assert!(declared.contains(&"image/jxl") && declared.contains(&"image/avif"));
     for t in declared {

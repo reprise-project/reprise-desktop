@@ -3,7 +3,8 @@
 //! that is already up (`dialog::run_live`).
 
 use crate::dialog;
-use reprisefs::dropdata::uri_host;
+use reprisefs::apps::{AppEntry, DesktopId};
+use reprisefs::dropdata::{file_uri_path, uri_host};
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -60,11 +61,25 @@ impl AppChooser {
         handle: ObjectPath<'_>,
         app_id: String,
         parent_window: String,
-        choices: Vec<String>,
+        mut choices: Vec<String>,
         options: HashMap<String, Variant<'_>>,
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
+        if choices.is_empty() {
+            let mime = crate::text(&options, "content_type");
+            let (apps, default) = crate::appchoose::installed(mime.as_deref());
+            add_own(&mut choices, &apps, mime.as_deref(), default.as_ref());
+            let path = crate::text(&options, "uri").and_then(|u| file_uri_path(&u));
+            if let Some((mime, path)) = mime.zip(path) {
+                let (listed, token) = (choices.clone(), crate::text(&options, "activation_token"));
+                let open = move || open_in_sole(&listed, &apps, &mime, &path, token.as_deref());
+                if blocking::unblock(open).await {
+                    log::info!("AppChooser for {app_id:?}: opened in {choices:?}");
+                    return Ok((crate::RESPONSE_OK, HashMap::new()));
+                }
+            }
+        }
         if choices.is_empty() {
             log::info!("AppChooser for {app_id:?}: no choices");
             let Some((path, input)) = no_program(&options, reprisefs::wine::entry) else {
@@ -167,6 +182,61 @@ impl Input {
     }
 }
 
+/// Adds Reprise's own programs that open `content_type`, its `default` also when Start does not
+/// show it: the portal asks GIO, which does not read [`reprisefs::apps::OWN_TYPES_KEY`].
+pub fn add_own(
+    choices: &mut Vec<String>,
+    apps: &[AppEntry],
+    content_type: Option<&str>,
+    default: Option<&DesktopId>,
+) {
+    let Some(mime) = content_type else {
+        return;
+    };
+    let declared = reprisefs::apps::declares(apps, mime);
+    for id in declared.iter().map(|&i| &apps[i].id).chain(default) {
+        let known = choices.iter().any(|c| DesktopId::named(c).as_ref() == Some(id));
+        if id.stem().starts_with("reprise-") && !known {
+            choices.push(id.stem().to_string());
+        }
+    }
+}
+
+/// Reprise's program that needs no box, as the portal starts a type's only program with none.
+/// None with a pick `kept` in the portal's store, which can say to ask each time.
+fn sole<'a>(
+    choices: &[String],
+    apps: &'a [AppEntry],
+    kept: zbus::Result<Vec<(String, Vec<String>)>>,
+) -> Option<&'a AppEntry> {
+    let ([only], true) = (choices, kept.is_ok_and(|k| k.is_empty())) else {
+        return None;
+    };
+    let id = DesktopId::named(only).filter(|id| reprisefs::apps::maker(id).is_some())?;
+    apps.iter().find(|a| a.id == id)
+}
+
+/// Whether the file at `path` was opened in its [`sole`] program. The portal does not start it, as
+/// it would count that as the person's pick and stay with it when another program comes. Blocking.
+fn open_in_sole(
+    choices: &[String],
+    apps: &[AppEntry],
+    mime: &str,
+    path: &Path,
+    token: Option<&str>,
+) -> bool {
+    let kept = reprisebus::permissions::answers("desktop-used-apps", mime);
+    let Some(app) = sole(choices, apps, kept) else {
+        return false;
+    };
+    let terminal = repriseconf::current().terminal.clone();
+    let started = (reprisefs::props::open_file(path, app, &terminal).map_err(|e| e.to_string()))
+        .and_then(|open| {
+            crate::email::start(&open.argv, &app.id.app_id(), token).map_err(|e| e.to_string())
+        });
+    started.inspect_err(|e| log::warn!("{} {}: {e}", app.id, path.display())).is_ok()
+}
+
 /// The file, None for a link, is what the buttons act on. The portal never starts it, not for Run
 /// ([`offering`]) either: Explorer asks before it runs one ([`reprisefs::wine::entry`]).
 fn no_program(
@@ -180,7 +250,7 @@ fn no_program(
     if input.link {
         return Some((None, no_program_for_link(uri, &input)));
     }
-    let path = reprisefs::dropdata::file_uri_path(uri)?;
+    let path = file_uri_path(uri)?;
     let runs = is_appimage(options)
         || (input.content_type.as_deref())
             .is_some_and(|t| wine().is_some_and(|w| reprisefs::wine::runs(&w, t)));
@@ -356,6 +426,25 @@ mod tests {
         o.insert("filename".into(), Variant::from("a.txt"));
         let i = Input::from_call(None, vec![], &o);
         assert_eq!(i.file, "a.txt", "the filename wins over the URI");
+    }
+
+    #[test]
+    fn only_a_single_program_of_reprises_opens_a_file_with_no_box() {
+        let ids = ["reprise-docview", "reprise-install", "reprise-userapp-x", "evince"];
+        let apps = ids.map(|id| AppEntry::new(format!("{id}.desktop").parse().unwrap(), id, ""));
+        let sole = |choices: &[&str], kept| {
+            let choices: Vec<String> = choices.iter().map(|c| c.to_string()).collect();
+            super::sole(&choices, &apps, kept).map(|a| a.id.stem().to_string())
+        };
+        for id in &ids[..2] {
+            assert_eq!(sole(&[id], Ok(Vec::new())).as_deref(), Some(*id));
+        }
+        for choices in [&[][..], &ids[..2], &ids[2..3], &ids[3..]] {
+            assert_eq!(sole(choices, Ok(Vec::new())), None, "{choices:?}");
+        }
+        let pick = ["reprise-docview", "0", "2147483647"].map(str::to_string).to_vec();
+        assert_eq!(sole(&ids[..1], Ok(vec![("org.a.App".into(), pick)])), None, "asks each time");
+        assert_eq!(sole(&ids[..1], Err(zbus::Error::Failure("no answer".into()))), None);
     }
 
     #[test]

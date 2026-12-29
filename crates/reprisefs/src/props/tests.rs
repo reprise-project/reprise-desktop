@@ -1743,7 +1743,7 @@ fn a_default_set_while_another_writer_edits_mimeapps_list_keeps_both() {
 fn edit_opens_a_picture_or_photo_in_paint_whose_entry_lists_it_and_text_in_the_text_editor() {
     let editor = |name: &str, mime: &str| super::editor(Path::new(name), Some(mime));
     let entry = include_str!("../../../../data/apps/reprise-paint.desktop");
-    let types = entry.lines().find_map(|l| l.strip_prefix("MimeType="));
+    let types = entry.lines().find_map(|l| l.strip_prefix("X-Reprise-MimeType="));
     for (name, mime) in [
         ("/d/cat.PNG", "image/png"),
         ("/d/cat.jpeg", "image/jpeg"),

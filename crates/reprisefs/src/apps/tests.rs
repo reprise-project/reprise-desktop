@@ -59,6 +59,16 @@ fn an_entry_wears_its_reprise_icon_ahead_of_its_icon() {
 }
 
 #[test]
+fn an_entry_opens_its_reprise_types_in_place_of_its_types() {
+    let types = |keys: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName=G\nExec=g\n{keys}");
+        parse_desktop(&text, &"g.desktop".parse().unwrap()).unwrap().mime_types
+    };
+    assert_eq!(types("MimeType=text/css;\nX-Reprise-MimeType=text/plain;\n"), ["text/plain"]);
+    assert_eq!(types("MimeType=text/css;\n"), ["text/css"]);
+}
+
+#[test]
 fn path_is_the_folder_an_entry_starts_in() {
     let entry = |path: &str| {
         let text = format!("[Desktop Entry]\nType=Application\nName=G\nExec=g\n{path}");

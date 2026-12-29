@@ -81,7 +81,7 @@ fn add_in(data: &Path, file: &Path) -> io::Result<Added> {
         }
     };
     let from = apps::label_value(&file.to_string_lossy());
-    let keys = [("MimeType", None), (ADDED_FROM, Some(from.as_str()))];
+    let keys = [("MimeType", None), (apps::OWN_TYPES_KEY, None), (ADDED_FROM, Some(from.as_str()))];
     let text = crate::meta::with_entry_keys(&text, &keys);
     crate::ops::write_atomic(&entry_path(data, file), text.as_bytes())?;
     let categories: Vec<&str> = categories.iter().map(String::as_str).collect();
@@ -123,7 +123,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("data");
         let app = "[Desktop Entry]\nType=Application\nName=Report\nExec=report %f\nIcon=pie\n\
-                   Path=/srv\nTerminal=true\nMimeType=application/pdf;\nX-Flatpak=org.a.Report\n\
+                   Path=/srv\nTerminal=true\nMimeType=application/pdf;\nX-Reprise-MimeType=text/css;\n\
+                   X-Flatpak=org.a.Report\n\
                    X-Reprise-Added-From=/usr/bin/report\n";
         let allowed = dir.path().join("report.desktop");
         apps::write_launcher(&allowed, app).unwrap();

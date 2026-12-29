@@ -69,6 +69,7 @@ fn every_entry_is_reprises_alone_and_asks_for_startup_notification_when_it_opens
         let text = std::fs::read_to_string(root().join(format!("data/apps/{e}.desktop"))).unwrap();
         // Its windows have no frame on a desktop that leaves the drawing of frames to programs.
         assert!(text.lines().any(|l| l == "OnlyShowIn=reprise;"), "{e} shows on other desktops");
+        assert!(!text.contains("\nMimeType="), "{e} is offered for files on other desktops");
         let notify = text.lines().any(|l| l == "StartupNotify=true");
         assert_eq!(
             notify,
