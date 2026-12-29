@@ -76,10 +76,10 @@ fn hidden_renames_a_name_that_is_not_utf8_by_its_bytes() {
     let plain = t.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9.txt"));
     let dotted = t.path().join(std::ffi::OsStr::from_bytes(b".caf\xe9.txt"));
     std::fs::write(&plain, "x").unwrap();
-    let w = write_set(vec![plain.clone()], AttrMoves::default(), Some(true), false);
+    let w = write_set(vec![plain.clone()], None, AttrMoves::default(), Some(true), false);
     assert_eq!(w.now, std::slice::from_ref(&dotted));
     assert!(dotted.exists());
-    let w = write_set(vec![dotted.clone()], AttrMoves::default(), Some(false), false);
+    let w = write_set(vec![dotted.clone()], None, AttrMoves::default(), Some(false), false);
     assert_eq!(w.now, std::slice::from_ref(&plain));
     assert!(plain.exists());
 }
@@ -1494,6 +1494,44 @@ fn the_read_only_tree_leaves_symlinked_files_and_folders_alone() {
 }
 
 #[test]
+fn a_cancel_leaves_the_rest_of_a_set_and_what_waits_inside_its_folders() {
+    use crate::testfs::dead;
+    for (names, icon, last, cut, now) in [
+        (["Docs", "b", "c"], None, ".b", 1, [".Docs", ".b", "c"]),
+        (["a", "b", "Docs"], None, ".Docs", 2, [".a", ".b", ".Docs"]),
+        (["Docs", "Pics", "Songs"], Some("star"), ".Pics", 2, [".Docs", ".Pics", "Songs"]),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        for name in names {
+            match name.len() {
+                1 => drop(t.file(name, "x")),
+                _ => drop(t.folder(name)),
+            }
+        }
+        let paths = names.map(|n| t.path().join(n)).to_vec();
+        let last = t.path().join(last);
+        dead::hold("rename", &last);
+        let m = std::sync::Arc::new(Meter::default());
+        let job = m.clone();
+        let write =
+            move || write_set(paths, icon.map(Some), AttrMoves::default(), Some(true), true);
+        let w = std::thread::scope(|s| {
+            let run = s.spawn(move || crate::progress::metered(&job, write));
+            dead::reached_soon("rename", &last);
+            m.cancel();
+            dead::let_go("rename", &last);
+            run.join().unwrap()
+        });
+        assert!(w.failed.is_empty() && w.inside.is_empty(), "{names:?}: {:?}", w.failed);
+        assert_eq!(w.cut, Some(cut), "{names:?}");
+        assert_eq!(w.now, now.map(|n| t.path().join(n)), "{names:?}");
+        assert!(w.now.iter().all(|p| p.exists()), "{names:?}");
+        let icons = w.now.iter().filter(|p| crate::meta::folder_icon(p).is_some()).count();
+        assert_eq!(icons as u64, icon.map_or(0, |_| cut), "{names:?}");
+    }
+}
+
+#[test]
 fn apply_to_subfolders_skips_a_folder_link() {
     let base = tempfile::tempdir().unwrap();
     let real = base.path().join("real");
@@ -1507,7 +1545,7 @@ fn apply_to_subfolders_skips_a_folder_link() {
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let lock = AttrMoves { read_only: Some(true), ..Default::default() };
-    let w = write_set(vec![real, link], lock, Some(true), true);
+    let w = write_set(vec![real, link], None, lock, Some(true), true);
     let [real] = &w.inside[..] else {
         panic!("a link's changes go to it alone");
     };
@@ -1769,15 +1807,15 @@ fn a_hidden_item_of_the_home_folder_among_others_gets_no_new_rights() {
     };
     let hidden: [(PathBuf, Kept); 2] =
         [netrc, ssh].map(|p| (p.file_name().unwrap().into(), Kept::Hidden));
-    let w = write_set(paths.to_vec(), moves(true), None, false);
+    let w = write_set(paths.to_vec(), None, moves(true), None, false);
     assert_eq!(w.kept, hidden);
     assert!(w.failed.is_empty(), "{w:?}");
     assert_eq!(w.whole, std::slice::from_ref(music), "with everything inside, later");
     assert_eq!(modes(), [0o700, 0o700, 0o700, 0o705]);
-    let w = write_set(paths.to_vec(), moves(false), None, false);
+    let w = write_set(paths.to_vec(), None, moves(false), None, false);
     assert_eq!((w.kept, w.whole), (hidden.into(), vec![]));
     assert_eq!(modes(), [0o700, 0o700, 0o705, 0o705]);
-    let w = write_set(vec![netrc.clone()], moves(false), None, false);
+    let w = write_set(vec![netrc.clone()], None, moves(false), None, false);
     assert_eq!(w.kept, []);
     assert_eq!(modes(), [0o705, 0o700, 0o705, 0o705], "chosen by itself");
 }
@@ -1805,7 +1843,7 @@ fn an_item_left_alone_among_others_stays_read_only_with_its_note() {
         allow: Some(picked.at_home(t.path())),
         ..Default::default()
     };
-    let w = write_set(paths.to_vec(), moves, None, false);
+    let w = write_set(paths.to_vec(), None, moves, None, false);
     let kept = [(".netrc", Kept::Hidden), ("keys", Kept::LinkedAtHome)];
     assert_eq!(w.kept, kept.map(|(name, why)| (name.into(), why)));
     assert_eq!(paths.each_ref().map(mode)[..2], [0o440; 2]);
