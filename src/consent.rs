@@ -259,7 +259,7 @@ impl State {
                     || match self.prompt_window(w) {
                         true => unseen() || astray(),
                         false => {
-                            crate::sessionend::is_question(self, w) && (self.just_up(w) || astray())
+                            crate::sessionend::may_ask(self, w) && (self.just_up(w) || astray())
                         }
                     }
             }

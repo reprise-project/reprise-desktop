@@ -399,16 +399,18 @@ impl State {
         let held = self.desktop_holds();
         self.unfocus();
         self.desktop_pressed = false;
+        self.showing_desktop = true;
         self.bulk_minimize(&restore, |s| {
             for &w in &restore {
                 s.restore_unfocused(w);
             }
         });
+        self.showing_desktop = false;
         let here = self.pointer_output();
         let focus = shown.and_then(|s| s.focus);
         let next = (focus.filter(|&w| self.shown_here(w)))
             .or_else(|| self.next_in_line(|w| self.window_output(w) == here.as_ref()));
-        match next {
+        match next.filter(|&w| !crate::sessionend::left_to_user(self, w)) {
             Some(w) => self.focus_window(w),
             None => {
                 self.desktop_pressed = held;
@@ -428,11 +430,13 @@ impl State {
         }
         let focus = self.focused;
         self.unfocus();
+        self.showing_desktop = true;
         self.bulk_minimize(&shown, |s| {
             for &w in &shown {
                 s.set_minimized(w, true);
             }
         });
+        self.showing_desktop = false;
         self.focus_top();
         let minimized =
             (shown.into_iter()).filter(|&w| self.win(w).is_some_and(|x| x.minimized)).collect();

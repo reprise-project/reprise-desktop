@@ -2544,7 +2544,7 @@ fn an_x11_parent_reprise_does_not_manage_owns_nothing() {
 
 /// The windows bottom to top: the normal layer, the on-top one, X11 popups, prompts, then full
 /// screen.
-fn stacking(h: &crate::harness::Harness) -> Vec<super::WindowId> {
+pub(crate) fn stacking(h: &crate::harness::Harness) -> Vec<super::WindowId> {
     let layers = [
         h.state.layers.windows,
         h.state.layers.on_top,

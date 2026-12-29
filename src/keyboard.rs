@@ -879,7 +879,10 @@ impl State {
 
     /// Whether the desktop holds the keyboard: no window and no layer surface has it.
     pub fn desktop_has_keyboard(&self) -> bool {
-        self.focused.is_none() && self.layers_shell.focused.is_none() && !self.keys_nowhere
+        self.focused.is_none()
+            && self.layers_shell.focused.is_none()
+            && !self.keys_nowhere
+            && self.keys_rest_on().is_none()
     }
 
     /// The `[[global_shortcuts]]` chords whose program holds a shortcuts

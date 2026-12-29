@@ -267,6 +267,8 @@ pub struct State {
     pub focus_order: Vec<WindowId>,
     /// What each desktop's last Show Desktop press minimized, for its next press.
     pub shown_desktops: crate::menuview::ShownDesktops,
+    /// Show Desktop takes windows down or back: until it is done none is next for the keyboard.
+    pub showing_desktop: bool,
     /// The last Cascade or Tile, for the taskbar menu's Undo row.
     pub arranged: Option<crate::menuview::Arranged>,
     /// The last window that left with the keyboard, for its program's next window.
@@ -805,6 +807,7 @@ impl State {
             frame_batch: Default::default(),
             focus_order: Vec::new(),
             shown_desktops: Default::default(),
+            showing_desktop: false,
             arranged: None,
             focus_handover: None,
             departures: Vec::new(),

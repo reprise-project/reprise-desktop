@@ -462,7 +462,7 @@ impl State {
             return;
         }
         let window = self
-            .focused
+            .keyed_window()
             .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
             .map(|f| crate::mapfocus::Holder { pid: self.client_pid(f), ..Default::default() });
         let reprise = self.dialogs.active || self.bar_shared.keys.is_some() || self.desktop_holds();
@@ -506,6 +506,7 @@ impl State {
             }
             self.window_minimizing(w);
         }
+        let keyed = self.keyed_window();
         let Some(win) = self.win_mut(w) else {
             return;
         };
@@ -526,7 +527,7 @@ impl State {
         crate::idle::inhibition_changed(self);
         if on {
             self.set_activated(w, false);
-            if (self.focused).is_some_and(|f| f == w || self.is_owner_of(w, f)) {
+            if keyed.is_some_and(|f| f == w || self.is_owner_of(w, f)) {
                 self.unfocus();
                 self.focus_top();
             }

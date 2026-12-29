@@ -843,7 +843,7 @@ impl State {
                 self.focus_window(w);
             }
             OnMap::Behind | OnMap::Attention if on_top => match keyless {
-                true => self.open_without_keyboard(w, self.focused),
+                true => self.open_without_keyboard(w, self.keyed_window()),
                 false => self.map_on_top_unfocused(w),
             },
             OnMap::Behind => {
@@ -1036,7 +1036,7 @@ impl State {
         // Before anything hides it: its still is taken as it shows.
         self.window_closing(w);
         let was_front = self.is_front_prompt(w);
-        let was_focused = self.focused == Some(w);
+        let was_focused = self.keyed_window() == Some(w);
         let was_back = self.bar_returns_to(w);
         let frame = self.leaving_frame(w);
         let departing = frame.and_then(|f| self.departure(w, f));
@@ -1047,8 +1047,7 @@ impl State {
         self.remember_window(w, true);
         let over = self.win(w).and_then(|x| x.over_dialog);
         let parks = was_focused && self.cuts_password(w);
-        let next = (was_focused || was_back) && !parks;
-        let question = next.then(|| self.owner_next(w)).flatten();
+        let next = (!parks).then(|| self.next_after(w, was_focused || was_back)).flatten();
         self.forget_window(w);
         self.reset_state(w);
         self.carry_unmapped(w);
@@ -1078,7 +1077,7 @@ impl State {
         } else if was_back {
             self.bar_back_left(over);
         }
-        self.show_question(question);
+        self.show_next(next);
         let heir = self.focused;
         if let Some(l) = (self.win_mut(w)).and_then(|x| x.last_frame.as_mut()) {
             l.heir = heir;
@@ -1216,8 +1215,8 @@ impl State {
     }
 
     /// Focused `w`, leaving, puts next in `focus_order` a window held under it, unless the user
-    /// turned elsewhere since, else its shown owner. The question to show once it left.
-    fn owner_next(&mut self, w: WindowId) -> Option<WindowId> {
+    /// turned elsewhere since, else its shown owner.
+    fn owner_next(&mut self, w: WindowId) {
         let chain = self.with_owners(w);
         let next = (self.focus_order.iter().rev())
             .filter(|p| !chain.contains(p))
@@ -1227,20 +1226,33 @@ impl State {
         } else if let Some(o) = self.owner(w).filter(|&o| self.shown_here(o)) {
             self.queue_chain(&[w, o]);
         }
-        let (question, closed) = crate::sessionend::next_question(self, w)?;
-        if closed {
-            self.queue_focus(question, Some(w));
-        }
-        let x = self.win_mut(question)?;
-        x.behind = false;
-        x.mapped_at = Some(std::time::Instant::now());
-        Some(question)
     }
 
-    /// Brings `question` ([`State::owner_next`]) over a window that has the keyboard in its place.
-    fn show_question(&mut self, question: Option<WindowId>) {
-        if let Some(q) = question.filter(|&q| self.focused != Some(q)) {
-            self.map_on_top_unfocused(q);
+    /// The window that a session end shows once `w`, `focused` or in front without the keyboard,
+    /// left.
+    fn next_after(&mut self, w: WindowId, focused: bool) -> Option<WindowId> {
+        if focused {
+            self.owner_next(w);
+        }
+        let (next, keys) = crate::sessionend::next_question(self, w)
+            .filter(|_| focused || self.lies_in_front(w))?;
+        if keys {
+            self.queue_focus(next, Some(w));
+        }
+        let question = crate::sessionend::is_question(self, next);
+        let x = self.win_mut(next)?;
+        x.behind &= !question;
+        x.mapped_at = Some(std::time::Instant::now());
+        Some(next)
+    }
+
+    /// Brings `next` ([`State::next_after`]) over a window that has the keyboard in its place.
+    fn show_next(&mut self, next: Option<WindowId>) {
+        if let Some(w) = next.filter(|&w| self.focused != Some(w)) {
+            match crate::sessionend::is_question(self, w) {
+                true => self.map_on_top_unfocused(w),
+                false => self.raise_over_focus(w),
+            }
         }
     }
 
@@ -1285,7 +1297,7 @@ impl State {
         // A window closing without the keyboard leaves it where it is: under the taskbar's keys,
         // Start, a menu or the desktop.
         let front = self.is_front_prompt(w);
-        let focused = self.focused == Some(w);
+        let focused = self.keyed_window() == Some(w);
         let back = self.bar_returns_to(w);
         let departing = (self.win(w).filter(|x| x.mapped && !x.override_redirect))
             .and_then(|_| self.leaving_frame(w))
@@ -1297,7 +1309,7 @@ impl State {
         self.finish_window_anim(w);
         let over = (self.win(w).filter(|_| focused || back)).and_then(|x| x.over_dialog);
         let parks = focused && self.cuts_password(w);
-        let question = ((focused || back) && !parks).then(|| self.owner_next(w)).flatten();
+        let next = (!parks).then(|| self.next_after(w, focused || back)).flatten();
         self.forget_window(w);
         let owned = !self.owned_by(w).is_empty();
         if let Some(i) = self.windows.iter().position(|x| x.id == w) {
@@ -1319,7 +1331,7 @@ impl State {
         } else if back {
             self.bar_back_left(over);
         }
-        self.show_question(question);
+        self.show_next(next);
         if let Some(d) = departing {
             self.departed(d, self.focused);
         }
