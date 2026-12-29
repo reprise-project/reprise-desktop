@@ -1513,6 +1513,24 @@ mod tests {
         portal.destroy(asks);
         h.roundtrip(&mut portal);
         assert_eq!(h.state.focused, Some(chooser.id), "Cancel goes back to the chooser");
+        let asks = h.map_dialog(&mut portal, APP, Some(chooser), &mark, (300, 150));
+        h.state.set_tag(asks.id, reprisebus::tagmark::WITHDRAWN);
+        portal.destroy(asks);
+        h.roundtrip(&mut portal);
+        assert_eq!(h.state.focused, None, "a box that its program withdrew gives it to nobody");
+
+        let mut h = Harness::new();
+        h.output("o", 1024, 768);
+        let (mut other, below) = h.client("other", 400, 300);
+        let claims = h.map_dialog(&mut other, "other", None, &mark, (300, 150));
+        h.state.set_tag(claims.id, reprisebus::tagmark::WITHDRAWN);
+        other.destroy(claims);
+        h.roundtrip(&mut other);
+        assert_eq!(
+            h.state.focused,
+            Some(below.id),
+            "a program that is no prompt's has no such say"
+        );
 
         let left: Then = &|_, _, _| {};
         let maps: Then = &|h, c, _| _ = h.map_toplevel(c, APP, 200, 100);

@@ -226,6 +226,10 @@ impl App for NetAgent {
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let shown = self.shown.as_ref().map(|(id, _)| box_win(*id));
+        // An answer comes as an event of the box: what ends one on a wake is NetworkManager's.
+        let cut = (self.shown.as_ref())
+            .filter(|(_, b)| ev == Event::Wake && repriseapp::keys::password_typed(&b.form))
+            .and(shown);
         let mut reply = match (win, ev) {
             (_, Event::Wake) => {
                 self.wake();
@@ -238,7 +242,7 @@ impl App for NetAgent {
         let before = self.shown.as_ref().map(|(id, _)| *id);
         self.sync_box(ctx);
         if self.shown.as_ref().map(|(id, _)| *id) != before {
-            reply = Reply::redraw_all();
+            reply = Reply { withdrawn: cut, ..Reply::redraw_all() };
         }
         reply.drop_pastes |= std::mem::take(&mut self.ended);
         reply
@@ -415,6 +419,27 @@ mod tests {
         app.access(box_win(1), &mut tree, &ctx);
         let said = tree.get(reprisekit::access::ROOT).unwrap().description().unwrap_or_default();
         assert!(said.contains("u-1"), "{said:?}");
+    }
+
+    #[test]
+    fn only_a_half_typed_box_that_networkmanager_ends_is_called_withdrawn() {
+        for (text, cancels, cut) in [("hun", true, true), ("", true, false), ("hun", false, false)]
+        {
+            let (mut ctx, mut app) = focused_box();
+            arm_passed(&mut app, &mut ctx);
+            typed(&mut app, &mut ctx, text);
+            let (tx, rx) = std::sync::mpsc::channel();
+            app.msgs = Some(rx);
+            let reply = match cancels {
+                true => {
+                    tx.send(Msg::CancelAll).unwrap();
+                    app.event(repriseapp::MAIN, Event::Wake, &mut ctx)
+                }
+                false => app.event(box_win(1), Event::CloseRequest, &mut ctx),
+            };
+            assert!(app.shown.is_none());
+            assert_eq!(reply.withdrawn, cut.then_some(box_win(1)), "{text:?}, theirs: {cancels}");
+        }
     }
 
     #[test]

@@ -71,9 +71,12 @@ impl State {
             return;
         };
         let pid = (to.get_data::<ClientState>()).and_then(|d| d.peer_pid());
+        // The password agent's box hears what is typed on after another program's password.
         let boxes = |pid| {
-            (self.windows.iter())
-                .any(|x| x.mapped && self.is_password_box(x) && self.prompt_pid(x.id) == Some(pid))
+            !crate::mapfocus::names_unlocker(pid)
+                && (self.windows.iter()).any(|x| {
+                    x.mapped && self.is_password_box(x) && self.prompt_pid(x.id) == Some(pid)
+                })
         };
         if pid.is_some_and(boxes) {
             self.password_typed = Some((to.id(), std::time::Instant::now()));
@@ -158,12 +161,12 @@ impl State {
     }
 
     /// `w`, mapping, waits. A `[focus] prompts` box gets the arm it would have taken the keyboard
-    /// with, and so does a password box, which its program arms only where it opens unasked.
+    /// with, and so does a box that only its mark makes a prompt; the others arm themselves.
     pub(crate) fn start_waiting(&mut self, w: WindowId) {
         if let Some(win) = self.win_mut(w) {
             win.waits = true;
         }
-        if !self.queues(w) || self.win(w).is_some_and(|x| x.password) {
+        if !self.queues(w) || self.only_marked(w) {
             self.keyring_grant.arm_window(w);
         }
     }
@@ -1008,20 +1011,26 @@ mod tests {
 
     #[test]
     fn a_password_box_waits_behind_a_prompt_and_comes_up_with_its_wait() {
-        let mut h = desk();
-        let mut c = h.connect_as(TEST_NETWORK_PID);
-        let list = h.map_toplevel(&mut c, "reprise.network", 400, 300);
-        let (mut a, one) = prompt(&mut h, POLKIT);
         let tag = reprisebus::tagmark::PASSWORD.onto("");
-        let key_box = h.map_dialog(&mut c, "reprise.network", Some(list), &tag, (300, 150));
-        assert_eq!(h.state.focused, Some(one.id));
-        assert!(above(&h, one.id, key_box.id));
-        close(&mut h, &mut a, one);
-        assert_eq!(h.state.focused, Some(key_box.id));
-        key(&mut h, KEY_D, true);
-        key(&mut h, KEY_D, false);
-        h.roundtrip(&mut c);
-        assert!(!c.side.keys.contains(&(KEY_D, true)), "its wait runs");
+        for (pid, app_id, hears) in [
+            (TEST_NETWORK_PID, "reprise.network", false),
+            // These say that a key came too early, so they have to hear it.
+            (TEST_PROMPT_PID, POLKIT, true),
+            (TEST_DRIVES_PID, DRIVES, true),
+        ] {
+            let mut h = desk();
+            let mut c = h.connect_as(pid);
+            let (mut a, one) = prompt(&mut h, POLKIT);
+            let key_box = h.map_dialog(&mut c, app_id, None, &tag, (300, 150));
+            assert_eq!(h.state.focused, Some(one.id));
+            assert!(above(&h, one.id, key_box.id));
+            close(&mut h, &mut a, one);
+            assert_eq!(h.state.focused, Some(key_box.id));
+            key(&mut h, KEY_D, true);
+            key(&mut h, KEY_D, false);
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.keys.contains(&(KEY_D, true)), hears, "{app_id}");
+        }
     }
 
     #[test]
@@ -1112,6 +1121,7 @@ mod tests {
         h.click_into(&mut c, key_box);
         h.state.set_tag(key_box.id, crate::window::FIXED_DIALOG_TAG);
         h.dispatch();
+        h.state.set_tag(one.id, &reprisebus::tagmark::PASSWORD.onto(""));
         h.click_into(&mut a, one);
         assert!(typed(&h), "the prompt that comes up hears the person too");
         assert!(!h.state.typed_password_into(TEST_PROMPT_PID as u32));
