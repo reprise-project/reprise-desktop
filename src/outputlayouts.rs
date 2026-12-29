@@ -44,7 +44,8 @@ pub struct SavedLayouts {
     /// A save came while no monitor was on yet: it runs once a queued enable is through
     /// ([`State::reenable`]).
     unsaved: bool,
-    /// The places come from arrangements of other sets of monitors: nobody arranged this one.
+    /// The places come from different arrangements, or one that came on was asked at none: gaps
+    /// and overlaps are closed up as the monitors are shown.
     pub(crate) loose: bool,
     /// The login screen's layout, for a first start.
     pub first: std::path::PathBuf,
@@ -642,8 +643,7 @@ impl State {
                 let position = if h.enabled {
                     (places.iter()).find(|(n, _)| *n == name).map_or((at.x, at.y), |(_, p)| *p)
                 } else if lid_held {
-                    let size = reprisescene::output_rect(o).size;
-                    (self.output_places.back(&name, size, None, &shown)).unwrap_or(right)
+                    self.back_place(o).unwrap_or(right)
                 } else {
                     self.saved_layouts.get(&name).map_or((0, 0), |m| m.position)
                 };
@@ -1444,19 +1444,42 @@ mod tests {
     }
 
     #[test]
-    fn another_monitor_takes_the_place_of_the_one_before_only_where_it_fits() {
+    fn another_monitor_takes_the_place_of_the_one_before_and_moves_the_rest() {
         let mut h = crate::harness::Harness::new();
         let mut left = driven(&mut h, "DP-1", "A");
         let right = driven(&mut h, "DP-2", "B");
         crate::output::set_placement(&left, Some((0, 0).into()));
         crate::output::set_placement(&right, Some((1920, 0).into()));
+        // Alone, the other one has a layout of its own, at the corner that the left one leaves.
+        save_layouts(&h, &[&[("DP-2", "B", 0, 1.0)]]);
         h.state.update_layout();
-        for (serial, width, at) in [("C", 1280, (0, 1280)), ("D", 2560, (3840, 1920))] {
+        for (serial, width, at) in [("C", 1280, (0, 1280)), ("D", 3440, (0, 3440))] {
             unplug_scan(&mut h, &left);
             left = plugged_panel(&mut h, "DP-1", serial, (width, 1080), (0, 0));
             join_scan(&mut h, &left);
             let shown = (left.current_location().x, right.current_location().x);
             assert_eq!(shown, at, "{width} wide");
+        }
+
+        let [a, b, c] = [("DP-1", "A"), ("DP-2", "B"), ("DP-3", "C")];
+        let at = |(name, serial), x| (name, serial, x, 1.0);
+        let row = vec![at(a, 0), at(b, 1920), at(c, 3840)];
+        for (what, before, without, width, want) in [
+            ("between two", row.clone(), vec![at(a, 0), at(c, 1920)], 1920, vec![0, 1920, 3840]),
+            ("a wide one there", row, vec![at(a, 0), at(c, 1920)], 2560, vec![0, 1920, 4480]),
+            ("a copy", vec![at(a, 0), at(b, 0)], vec![at(a, 0)], 1920, vec![0, 1920]),
+        ] {
+            let mut h = crate::harness::Harness::new();
+            save_layouts(&h, &[&before, &without]);
+            let plugs: Vec<Output> =
+                before.iter().map(|&(name, serial, ..)| plug_scan(&mut h, name, serial)).collect();
+            unplug_scan(&mut h, &plugs[1]);
+            let other = plugged_panel(&mut h, "DP-2", "D", (width, 1080), (0, 0));
+            join_scan(&mut h, &other);
+            let mut at = at_of(&h);
+            at.sort();
+            let xs: Vec<i32> = at.into_iter().map(|(_, x)| x).collect();
+            assert_eq!(xs, want, "{what}");
         }
     }
 
@@ -1483,7 +1506,7 @@ mod tests {
 
         // DP-1's own layout has it at `alone`, and the file has both, from other arrangements.
         for (alone, first, second, want) in
-            [(1440, 1440, 1536, vec![1440, 3360]), (0, 1920, 0, vec![0, 1920]), (0, 0, 0, vec![0])]
+            [(1440, 1440, 1536, vec![0, 1920]), (0, 1920, 0, vec![1920, 0]), (0, 0, 0, vec![0])]
         {
             let file = [at("DP-1", first), at("DP-2", second)].concat();
             let mut h = crate::harness::Harness::with_toml(&file);
@@ -1499,7 +1522,7 @@ mod tests {
         plug_scan(&mut h, "DP-2", "B");
         let wide = plugged_panel(&mut h, "DP-1", "A", (2560, 1440), (0, 0));
         join_scan(&mut h, &wide);
-        assert_eq!(xs(&h), [0, 1706], "one rounded pixel shared");
+        assert_eq!(xs(&h), [0, 1707], "one rounded pixel shared");
     }
 
     #[test]

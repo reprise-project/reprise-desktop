@@ -328,6 +328,7 @@ pub fn apply_unsaved(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> boo
         .filter(|h| h.enabled)
         .map(|h| h.output.name())
         .collect();
+    state.saved_layouts.loose = reqs.iter().any(|(_, r)| r.enabled && r.position.is_none());
     for (name, req) in reqs {
         let output = crate::backend::heads(state)
             .into_iter()

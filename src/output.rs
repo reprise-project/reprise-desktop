@@ -248,21 +248,6 @@ impl Places {
             None => self.left.remove(name),
         };
     }
-
-    /// `configured` if set, else where it left unless one of `others` overlaps it there at `size`:
-    /// the monitor on the connector now, which may be larger than the one that left.
-    pub fn back(
-        &self,
-        name: &str,
-        size: Size<i32, Logical>,
-        configured: Option<(i32, i32)>,
-        others: &[Rectangle<i32, Logical>],
-    ) -> Option<(i32, i32)> {
-        configured.or_else(|| {
-            let there = Rectangle::new(*self.left.get(name)?, size);
-            (!others.iter().any(|o| o.overlaps(there))).then_some(there.loc.into())
-        })
-    }
 }
 
 /// An output's fixed position (None for automatic) and logical size.
@@ -292,19 +277,24 @@ pub fn place(outputs: &[Slot]) -> Vec<(i32, i32)> {
         .collect()
 }
 
-/// Moves outputs that touch no other up to the rest: the pointer crosses no gap. Outputs that show
-/// one part of the desktop twice stay.
-fn close_gaps(outputs: &[Slot], places: &mut [(i32, i32)]) {
-    let mut tiles: Vec<arrange::Tile> = (outputs.iter().zip(places.iter()))
-        .map(|(&(_, size), &pos)| arrange::Tile { number: 0, name: String::new(), pos, size })
+/// Where the placements put `outputs`; `close` for ones from different arrangements
+/// ([`arrange::close_up`]).
+fn stand(outputs: &[Output], close: bool) -> Vec<(i32, i32)> {
+    let slots: Vec<Slot> = (outputs.iter())
+        .map(|o| {
+            let size = reprisescene::output_rect(o).size;
+            (spot(o).placement.get().map(|p| (p.x, p.y)), (size.w, size.h))
+        })
         .collect();
-    if arrange::overlapping(&tiles) || arrange::whole(&tiles) {
-        return;
+    let places = place(&slots);
+    if !close {
+        return places;
     }
-    arrange::settle(&mut tiles, 0);
-    for (at, tile) in places.iter_mut().zip(tiles) {
-        *at = tile.pos;
-    }
+    let mut tiles: Vec<arrange::Tile> = (slots.iter().zip(places))
+        .map(|(&(_, size), pos)| arrange::Tile { number: 0, name: String::new(), pos, size })
+        .collect();
+    arrange::close_up(&mut tiles);
+    tiles.into_iter().map(|t| t.pos).collect()
 }
 
 /// The asked positions shifted as a block, its top-left corner at `origin`.
@@ -461,51 +451,28 @@ impl State {
         self.output_added(output);
     }
 
-    /// The saved layout's place, else `Places::back`. A monitor that the layout has off takes the
-    /// saved place last, and only where no other shows by now.
-    fn back_place(&self, output: &Output) -> Option<(i32, i32)> {
+    /// The saved layout's place, else the file's, else where the connector's last monitor stood.
+    pub(crate) fn back_place(&self, output: &Output) -> Option<(i32, i32)> {
         let saved = self.saved_layout_of(output);
         if let Some(m) = saved.filter(|m| m.enabled) {
             return Some(m.position);
         }
-        let name = output.name();
-        // One that was not lit yet has no size.
-        let size = reprisescene::output_rect(output).size;
-        let size: Size<i32, Logical> = (size.w.max(1), size.h.max(1)).into();
-        let shown = || {
+        let set = |o: &Output| entry_of(&self.config.outputs, o).and_then(|o| o.position);
+        let configured = set(output).filter(|_| saved.is_none());
+        // Two that the file puts at one corner show the same on purpose.
+        let taken = |at: (i32, i32)| {
             (self.scene.outputs().iter())
                 .filter(|o| *o != output && !crate::backend::is_virtual(o))
-                .map(|o| (o, spot(o).placement.get()))
+                .filter(|o| configured.is_none() || set(o) != configured)
+                .any(|o| spot(o).placement.get().unwrap_or(placed_rect(o).loc) == at.into())
         };
-        // Not where `close_gaps` shows them: they go back once the gap is filled.
-        let others: Vec<_> = shown()
-            .map(|(o, at)| {
-                at.map_or_else(|| placed_rect(o), |at| Rectangle::new(at, placed_rect(o).size))
-            })
-            .collect();
-        // Settings writes places of several arrangements, so two may lie over each other. Two that
-        // the file puts at one corner show the same on purpose.
-        let set = |o: &Output| entry_of(&self.config.outputs, o).and_then(|o| o.position);
-        let clashes = |at: &(i32, i32)| {
-            let there = Rectangle::new(Point::from(*at), size);
-            shown()
-                .filter(|(o, _)| set(o) != Some(*at))
-                // One pixel is no clash: a size at a fractional scale is rounded, up or down.
-                .filter_map(|(o, p)| {
-                    let inside = placed_rect(o).size - Size::from((2, 2));
-                    Some(Rectangle::new(p? + Point::from((1, 1)), inside))
-                })
-                .any(|o| o.overlaps(there))
-        };
-        let configured = match saved {
-            Some(_) => None,
-            None => set(output).filter(|at| !clashes(at)),
-        };
-        self.output_places.back(&name, size, configured, &others).or_else(|| {
-            let at = saved?.position;
-            let there = Rectangle::new(at.into(), size);
-            (!others.iter().any(|o| o.overlaps(there))).then_some(at)
-        })
+        let left = || self.output_places.left.get(&output.name()).map(|&at| at.into());
+        if let Some((x, y)) = configured.or_else(left) {
+            // Another stands at that corner in an arrangement without this one: this one goes left
+            // of it as the gaps and overlaps close.
+            return Some((if taken((x, y)) { x - 1 } else { x }, y));
+        }
+        saved.map(|m| m.position).filter(|at| !taken(*at))
     }
 
     /// The mode `output` comes on in when none is asked: the saved layout's, else the
@@ -517,7 +484,11 @@ impl State {
 
     pub fn leave_layout(&mut self, output: &Output) {
         if self.scene.outputs().contains(output) {
-            self.output_places.left(&output.name(), spot(output).placement.get());
+            let at = spot(output).placement.get();
+            let copy = |o: &Output| o != output && spot(o).placement.get() == at;
+            // A copy has no place of its own to come back to.
+            let own = at.filter(|_| !self.physical_outputs().iter().any(copy));
+            self.output_places.left(&output.name(), own);
         }
         if crate::backend::disable(self, output) {
             self.output_removed(output);
@@ -599,7 +570,6 @@ impl State {
         // Before `asked_on`, which has the layout say that the monitor is on.
         let at = req.position.or_else(|| self.back_place(output));
         set_placement(output, at.map(Point::from));
-        self.saved_layouts.loose &= req.position.is_none();
         self.saved_layouts.asked_on(&name);
         if driven {
             if let Some(i) = req.mode {
@@ -653,10 +623,7 @@ impl State {
     /// touched before and the turn parts or overlaps them, they close up around the first panel
     /// ([`arrange::resize`]).
     pub fn turn_panels(&mut self, t: Transform) {
-        let shown: Vec<Output> = (self.scene.outputs().iter())
-            .filter(|o| !crate::backend::is_virtual(o))
-            .cloned()
-            .collect();
+        let shown = self.physical_outputs();
         let turning: Vec<usize> = (0..shown.len())
             .filter(|&i| repriseconf::displays::is_built_in(&shown[i].name()))
             .filter(|&i| shown[i].current_transform() != t)
@@ -949,6 +916,10 @@ impl State {
         crate::idle::outputs_changed(self);
     }
 
+    fn physical_outputs(&self) -> Vec<Output> {
+        (self.scene.outputs().iter()).filter(|o| !crate::backend::is_virtual(o)).cloned().collect()
+    }
+
     /// The physical outputs, shown further right or down than their places while one is below 0,
     /// then the remote screens beside them. Returns those that had another box before.
     fn place_outputs(&mut self) -> Vec<Output> {
@@ -958,17 +929,7 @@ impl State {
         let (remote, mut physical): (Vec<Output>, Vec<Output>) =
             outputs.iter().cloned().partition(crate::virtualout::is_remote);
         self.output_places.sort(&mut physical);
-        let asked: Vec<Slot> = physical
-            .iter()
-            .map(|o| {
-                let size = reprisescene::output_rect(o).size;
-                (spot(o).placement.get().map(|p| (p.x, p.y)), (size.w, size.h))
-            })
-            .collect();
-        let mut places = place(&asked);
-        if self.saved_layouts.loose {
-            close_gaps(&asked, &mut places);
-        }
+        let places = stand(&physical, self.saved_layouts.loose);
         // X11 has no coordinate below 0: its programs' windows get no pointer there.
         let by = places.iter().fold((0, 0), |by: (i32, i32), at| {
             (by.0.max(at.0.saturating_neg()), by.1.max(at.1.saturating_neg()))
@@ -1500,47 +1461,6 @@ mod tests {
             vec![(0, 0), (1920, 0), (3200, 0)]
         );
         assert_eq!(place(&[]), Vec::<(i32, i32)>::new());
-    }
-
-    #[test]
-    fn an_output_comes_back_where_it_was_placed_unless_configured() {
-        let size = (1920, 1080).into();
-        let mut places = Places::default();
-        assert_eq!(places.back("HDMI-A-1", size, None, &[]), None, "never placed: automatic");
-        places.left("HDMI-A-1", Some((3840, 0).into()));
-        assert_eq!(places.back("HDMI-A-1", size, None, &[]), Some((3840, 0)));
-        assert_eq!(places.back("HDMI-A-2", size, None, &[]), None, "per connector");
-        assert_eq!(
-            places.back("HDMI-A-1", size, Some((0, 1080)), &[]),
-            Some((0, 1080)),
-            "a configured position wins"
-        );
-        places.left("HDMI-A-1", None);
-        assert_eq!(places.back("HDMI-A-1", size, None, &[]), None, "left automatic");
-    }
-
-    #[test]
-    fn an_output_whose_spot_another_output_took_comes_back_automatic() {
-        let size = (1920, 1080).into();
-        let mut places = Places::default();
-        places.left("HDMI-A-2", Some((1920, 0).into()));
-        let beside = Rectangle::new((0, 0).into(), size);
-        assert_eq!(
-            places.back("HDMI-A-2", size, None, &[beside]),
-            Some((1920, 0)),
-            "an output touching the edge leaves the spot free"
-        );
-        let moved = Rectangle::new((2560, 0).into(), size);
-        assert_eq!(
-            places.back("HDMI-A-2", size, None, &[beside, moved]),
-            None,
-            "an output over part of the spot sends it to automatic placement"
-        );
-        assert_eq!(
-            places.back("HDMI-A-2", size, Some((0, 1080)), &[moved]),
-            Some((0, 1080)),
-            "a configured position is kept even when taken"
-        );
     }
 
     #[test]

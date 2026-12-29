@@ -451,6 +451,44 @@ pub fn settle(tiles: &mut [Tile], fixed: usize) {
     }
 }
 
+/// Closes gaps and pushes tiles that overlap apart, each to the side on which its corner lies.
+/// Copies (tiles at one corner) stay together.
+pub fn close_up(tiles: &mut [Tile]) {
+    let mut own: Vec<Tile> = Vec::new();
+    let mut of = Vec::new();
+    for t in tiles.iter() {
+        let k = own.iter().position(|o| o.pos == t.pos).unwrap_or(own.len());
+        match own.get_mut(k) {
+            Some(o) => o.size = (o.size.0.max(t.size.0), o.size.1.max(t.size.1)),
+            None => own.push(t.clone()),
+        }
+        of.push(k);
+    }
+    if whole(&own) {
+        return;
+    }
+    // As the sizes may have been when the places were set: each ends where the next one starts.
+    let mut before = own.clone();
+    for (a, cut) in own.iter().zip(&mut before) {
+        for b in own.iter().filter(|b| overlaps(a.rect(), b.rect())) {
+            let (dx, dy) = (b.pos.0 - a.pos.0, b.pos.1 - a.pos.1);
+            let (left, upper) = (if dx > 0 { a } else { b }, if dy > 0 { a } else { b });
+            // By the share of the tile, so a larger one of the same shape pushes to the old side.
+            let beside = dx.abs() * upper.size.1 >= dy.abs() * left.size.0;
+            if beside && dx > 0 {
+                cut.size.0 = cut.size.0.min(dx);
+            } else if !beside && dy > 0 {
+                cut.size.1 = cut.size.1.min(dy);
+            }
+        }
+    }
+    settle(&mut before, 0);
+    resize(&before, &mut own, 0);
+    for (t, k) in tiles.iter_mut().zip(of) {
+        t.pos = own[k].pos;
+    }
+}
+
 fn fit(tiles: &[Tile], inner: Rect) -> Fit {
     let Some(b) = bounds(tiles).filter(|b| b.width > 0 && b.height > 0) else {
         return Fit { scale: 1.0, ox: f64::from(inner.x), oy: f64::from(inner.y) };
@@ -1156,6 +1194,42 @@ mod tests {
             Arrange::new(vec![tile(1, (0, 0), (1920, 1080)), tile(2, (1920, 0), (1280, 1024))], 0);
         let lay = layout(Rect::new(20, 44, 358, 108), &a);
         (a, lay)
+    }
+
+    #[test]
+    fn places_of_other_sizes_close_up_on_the_sides_they_had() {
+        let (hd, wide) = ((1920, 1080), (3440, 1440));
+        for (what, tiles, want) in [
+            ("a gap", vec![((0, 0), hd), ((3456, 100), hd)], vec![(0, 0), (1920, 100)]),
+            ("wider", vec![((0, 0), wide), ((1920, 0), hd)], vec![(0, 0), (3440, 0)]),
+            ("lower ones", vec![((0, 0), wide), ((1920, 216), hd)], vec![(0, 0), (3440, 216)]),
+            ("above", vec![((300, 1080), hd), ((0, 0), wide)], vec![(300, 1440), (0, 0)]),
+            (
+                "the middle one of three",
+                vec![((0, 0), hd), ((3840, 0), hd), ((1920, 0), wide)],
+                vec![(0, 0), (5360, 0), (1920, 0)],
+            ),
+            (
+                "beside copies",
+                vec![((0, 0), wide), ((1920, 0), hd), ((1920, 0), (1280, 720))],
+                vec![(0, 0), (3440, 0), (3440, 0)],
+            ),
+        ] {
+            let mut t: Vec<Tile> = tiles.into_iter().map(|(at, size)| tile(0, at, size)).collect();
+            close_up(&mut t);
+            assert_eq!(t.iter().map(|t| t.pos).collect::<Vec<_>>(), want, "{what}");
+        }
+        // Whatever sizes come to the places of whole layouts.
+        for before in (2..=3).flat_map(built) {
+            for k in 0..before.len() {
+                for size in [(800, 600), (1080, 1920), (2560, 1440), (5120, 1440)] {
+                    let mut t = before.clone();
+                    t[k].size = size;
+                    close_up(&mut t);
+                    assert!(whole(&t), "{before:?} with {k} at {size:?}: {t:?}");
+                }
+            }
+        }
     }
 
     #[test]
