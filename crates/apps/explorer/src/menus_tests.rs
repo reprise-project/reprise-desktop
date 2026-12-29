@@ -718,7 +718,12 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
 
 #[test]
 fn a_compressed_folders_entries_open_copy_or_extract_and_nothing_else() {
-    for (extracts, extract) in [(Some("R&D"), "Extract to R&D"), (None, "Extract")] {
+    let long = "a".repeat(100);
+    for (extracts, extract) in [
+        (Some("R&D"), "Extract to R&D"),
+        (Some(&long), "Extract to aaaaaaaaaaaaaaaaaaaaaaa...aaaaaaaaaaaaaa"),
+        (None, "Extract"),
+    ] {
         let s = MenuState {
             archive: true,
             extract_entries: extracts.map(String::from),

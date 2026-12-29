@@ -39,6 +39,20 @@ pub fn cut_middle(s: &str, max: usize, end: usize) -> Cow<'_, str> {
     format!("{start}...{}", &s[cluster_ceil(s, at(n - end))..]).into()
 }
 
+/// The most characters of a file's name in a menu row, and how many of them after the cut.
+const MENU_CHARS: usize = 40;
+const MENU_END: usize = 14;
+
+/// A file's or folder's name for a menu row: a long one without its middle.
+pub fn menu_cut(name: &str) -> Cow<'_, str> {
+    cut_middle(name, MENU_CHARS, MENU_END)
+}
+
+/// [`menu_cut`] for a row's label, where no letter of the name is an access key.
+pub fn menu_name(name: &str) -> String {
+    crate::text::escape_mnemonic(&menu_cut(name))
+}
+
 /// The byte offset where the word `cut` would split starts, when that leaves text before it and
 /// the word fits in `room` chars.
 fn word_cut(s: &str, cut: usize, room: usize) -> Option<usize> {
