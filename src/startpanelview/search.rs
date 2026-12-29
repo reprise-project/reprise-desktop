@@ -88,14 +88,14 @@ pub(super) fn result_groups<'a>(
     }
     for (s, (heading, rows)) in found.enumerate() {
         let rows = &rows[..rows.len().min(SEARCH_ROWS)];
-        let rows: Vec<ResultRow> = (rows.iter())
+        let title = match rows.iter().filter(|f| !matches!(f, Found::Note(_))).count() {
+            0 => heading.to_string(),
+            count => tr!("start-search-found", heading = heading, count = count),
+        };
+        let rows = (rows.iter())
             .map(|f| ResultRow { name: f.name(), icon: None, detail: f.detail(dirs) })
             .collect();
-        group(
-            ResultKind::Found(s),
-            tr!("start-search-found", heading = heading, count = rows.len()),
-            rows,
-        );
+        group(ResultKind::Found(s), title, rows);
     }
     (groups, kinds)
 }

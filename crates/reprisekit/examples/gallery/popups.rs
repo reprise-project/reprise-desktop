@@ -1128,6 +1128,7 @@ fn launcher_sample() -> launcher::Launcher {
         name: name.to_string(),
         detail: detail.to_string(),
         icon: Some(small.clone()),
+        ..Default::default()
     };
     l.set_matches(launcher::Matches {
         calc: Some(row("= 14", "")),
