@@ -178,15 +178,17 @@ pub fn placed_rect(output: &Output) -> Rectangle<i32, Logical> {
 }
 
 fn tiles(outputs: &[Output]) -> Vec<arrange::Tile> {
-    (outputs.iter().zip(1..))
-        .map(|(o, number)| {
-            let r = placed_rect(o);
-            arrange::Tile {
-                number,
-                name: o.name(),
-                pos: (r.loc.x, r.loc.y),
-                size: (r.size.w, r.size.h),
-            }
+    tiles_at(outputs, outputs.iter().map(|o| spot(o).place.get().into()))
+}
+
+fn tiles_at(
+    outputs: &[Output],
+    places: impl IntoIterator<Item = (i32, i32)>,
+) -> Vec<arrange::Tile> {
+    (outputs.iter().zip(places).zip(1..))
+        .map(|((o, pos), number)| {
+            let size = placed_rect(o).size.into();
+            arrange::Tile { number, name: o.name(), pos, size }
         })
         .collect()
 }
@@ -281,18 +283,13 @@ pub fn place(outputs: &[Slot]) -> Vec<(i32, i32)> {
 /// ([`arrange::close_up`]).
 fn stand(outputs: &[Output], close: bool) -> Vec<(i32, i32)> {
     let slots: Vec<Slot> = (outputs.iter())
-        .map(|o| {
-            let size = reprisescene::output_rect(o).size;
-            (spot(o).placement.get().map(|p| (p.x, p.y)), (size.w, size.h))
-        })
+        .map(|o| (spot(o).placement.get().map(Into::into), placed_rect(o).size.into()))
         .collect();
     let places = place(&slots);
     if !close {
         return places;
     }
-    let mut tiles: Vec<arrange::Tile> = (slots.iter().zip(places))
-        .map(|(&(_, size), pos)| arrange::Tile { number: 0, name: String::new(), pos, size })
-        .collect();
+    let mut tiles = tiles_at(outputs, places);
     arrange::close_up(&mut tiles);
     tiles.into_iter().map(|t| t.pos).collect()
 }
@@ -434,6 +431,8 @@ impl State {
             crate::outputmgmt::publish(self);
             return;
         }
+        // Asked now: it counts as back as soon as it is on.
+        let held_out = crate::power::lid_took(self, &name);
         match self.enable_configured(output) {
             Enable::Driven => {}
             Enable::Queued => {
@@ -446,13 +445,16 @@ impl State {
             }
         }
         log::info!("output {name}: in the layout");
-        // Only a monitor that is on has a size.
-        set_placement(output, self.back_place(output).map(Point::from));
+        // What was asked while the lid was closed moved the panel's own place along.
+        if !held_out {
+            // Only a monitor that is on has a size.
+            set_placement(output, self.back_place(output).map(Point::from));
+        }
         self.output_added(output);
     }
 
     /// The saved layout's place, else the file's, else where the connector's last monitor stood.
-    pub(crate) fn back_place(&self, output: &Output) -> Option<(i32, i32)> {
+    fn back_place(&self, output: &Output) -> Option<(i32, i32)> {
         let saved = self.saved_layout_of(output);
         if let Some(m) = saved.filter(|m| m.enabled) {
             return Some(m.position);
@@ -704,6 +706,7 @@ impl State {
         let rearranged = heads
             .iter()
             .any(|h| crate::configwatch::output_change(old, &self.config, &h.output).position);
+        let open = self.begin_asking();
         for head in heads {
             if !head.enabled {
                 continue;
@@ -755,6 +758,7 @@ impl State {
                 geometry_changed = true;
             }
         }
+        self.end_asking(&open);
         let primary = |c: &crate::config::Config| {
             primary_output(&c.outputs, self.connected_monitors()).map(str::to_string)
         };
@@ -916,8 +920,74 @@ impl State {
         crate::idle::outputs_changed(self);
     }
 
+    /// Where each output stands once the lid is open. Empty while the closed lid holds no panel out.
+    pub(crate) fn places_with_lid_open(&mut self) -> Vec<(Output, (i32, i32))> {
+        let mut outputs = crate::power::held_out(self);
+        if outputs.is_empty() {
+            return Vec::new();
+        }
+        outputs.extend(self.physical_outputs());
+        self.output_places.sort(&mut outputs);
+        let places = stand(&outputs, self.saved_layouts.loose);
+        outputs.into_iter().zip(places).collect()
+    }
+
     fn physical_outputs(&self) -> Vec<Output> {
         (self.scene.outputs().iter()).filter(|o| !crate::backend::is_virtual(o)).cloned().collect()
+    }
+
+    /// Places asked while the lid is closed count from the ones shown then, with the panel's gap
+    /// closed: call this before they are set and [`State::end_asking`] with the result after.
+    pub(crate) fn begin_asking(&mut self) -> Vec<(Output, (i32, i32))> {
+        let open = self.places_with_lid_open();
+        if !open.is_empty() {
+            for o in self.physical_outputs() {
+                set_placement(&o, Some(spot(&o).place.get()));
+            }
+        }
+        open
+    }
+
+    /// The panel keeps its place between the others, or goes right of them when they were
+    /// rearranged.
+    pub(crate) fn end_asking(&mut self, open: &[(Output, (i32, i32))]) {
+        if open.is_empty() {
+            return;
+        }
+        let panels = crate::power::held_out(self);
+        let shown = self.physical_outputs();
+        let asked: Vec<_> = shown.iter().map(|o| spot(o).placement.get()).collect();
+        let (mut along, mut first) = (None, None);
+        for (o, at) in open.iter().filter(|(o, _)| shown.contains(o)) {
+            let (at, was) = (Point::from(*at), spot(o).place.get());
+            let by = spot(o).placement.get().unwrap_or(was) - was;
+            if at != was {
+                along.get_or_insert(by);
+            }
+            first.get_or_insert(by);
+            set_placement(o, Some(at + by));
+        }
+        // The ones past the gap were shown nearer: the panel goes with them.
+        let by = along.or(first).unwrap_or_default();
+        for (o, at) in open.iter().filter(|(o, _)| panels.contains(o)) {
+            set_placement(o, Some(Point::from(*at) + by));
+        }
+        let all = [shown.as_slice(), &panels].concat();
+        let together = stand(&all, true);
+        for (o, at) in all.iter().zip(&together) {
+            set_placement(o, Some((*at).into()));
+        }
+        let as_asked = (stand(&shown, true).into_iter().zip(&asked))
+            .all(|(at, asked)| asked.is_none_or(|p| p == at.into()));
+        if as_asked && !arrange::overlapping(&tiles_at(&all, together)) {
+            return;
+        }
+        for (o, at) in shown.iter().zip(asked) {
+            set_placement(o, at);
+        }
+        for o in &panels {
+            set_placement(o, None);
+        }
     }
 
     /// The physical outputs, shown further right or down than their places while one is below 0,
@@ -929,7 +999,8 @@ impl State {
         let (remote, mut physical): (Vec<Output>, Vec<Output>) =
             outputs.iter().cloned().partition(crate::virtualout::is_remote);
         self.output_places.sort(&mut physical);
-        let places = stand(&physical, self.saved_layouts.loose);
+        let covered = !crate::power::held_out(self).is_empty();
+        let places = stand(&physical, self.saved_layouts.loose || covered);
         // X11 has no coordinate below 0: its programs' windows get no pointer there.
         let by = places.iter().fold((0, 0), |by: (i32, i32), at| {
             (by.0.max(at.0.saturating_neg()), by.1.max(at.1.saturating_neg()))

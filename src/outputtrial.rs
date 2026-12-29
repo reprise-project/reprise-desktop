@@ -6,12 +6,13 @@
 //! any path (`State::save_layout`). `keep` saves, and so does a put back that went through, so
 //! displays.toml ends on the kept or the restored outputs; an `[[outputs]]` pin refused on trial
 //! and still refused at its end drops the set's layout instead. A put back leaves out a head that
-//! no longer lists its noted mode (a changed monitor), and a panel the closed lid held out as the
-//! trial began; adaptive sync goes back as the policy it was, unless the head lost it. An unplug
-//! does not end a trial.
+//! no longer lists its noted mode (a changed monitor), and only places a panel the closed lid held
+//! out as the trial began; adaptive sync goes back as the policy it was, unless the head lost it.
+//! An unplug does not end a trial.
 
 use std::time::Duration;
 
+use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::wayland_server::{
     Client, DataInit, DisplayHandle, New, Resource, backend::ClientId,
@@ -48,18 +49,24 @@ pub struct Trials {
 
 struct Held {
     trial: RepriseOutputTrialV1,
-    noted: Vec<Noted>,
+    noted: Noted,
     timer: Option<RegistrationToken>,
 }
 
 pub(crate) struct Noted {
+    heads: Vec<NotedHead>,
+    /// The panels that the closed lid held out, each at its place among the heads.
+    panels: Vec<(Output, (i32, i32))>,
+}
+
+struct NotedHead {
     head: HeadState,
     /// The adaptive sync policy output management set (`State::vrr_policy`); None: the config's.
     vrr: Option<VrrPolicy>,
 }
 
 struct PutBack {
-    noted: Vec<Noted>,
+    noted: Noted,
     /// Told how it ended; None when the trial was destroyed.
     tell: Option<RepriseOutputTrialV1>,
     tries: u8,
@@ -99,13 +106,21 @@ fn cover(state: &mut State, trial: &RepriseOutputTrialV1, conf: ZwlrOutputConfig
     g.trial.covered.push((conf, trial.clone()));
 }
 
-/// The heads as they are now, for a put back. A panel the closed lid holds out is left to the lid,
-/// which may open meanwhile.
-pub(crate) fn noted(state: &State) -> Vec<Noted> {
-    (state.outputs_mgmt.heads().iter())
+/// The heads as they are now, placed as with the lid open, for a put back. A panel the closed lid
+/// holds out is left to the lid, which may open meanwhile.
+pub(crate) fn noted(state: &mut State) -> Noted {
+    let (panels, shown): (Vec<_>, Vec<_>) = (state.places_with_lid_open().into_iter())
+        .partition(|(o, _)| crate::power::lid_took(state, &o.name()));
+    let heads = (state.outputs_mgmt.heads().iter())
         .filter(|h| h.enabled || !crate::power::lid_took(state, &h.name))
-        .map(|h| Noted { vrr: state.vrr_policy.get(&h.name).copied(), head: h.clone() })
-        .collect()
+        .map(|h| {
+            let open = shown.iter().find(|(o, _)| o.name() == h.name);
+            let position = open.map_or(h.position, |(_, at)| *at);
+            let head = HeadState { position, ..h.clone() };
+            NotedHead { vrr: state.vrr_policy.get(&h.name).copied(), head }
+        })
+        .collect();
+    Noted { heads, panels }
 }
 
 fn begin(state: &mut State, trial: RepriseOutputTrialV1, seconds: u32) {
@@ -177,9 +192,9 @@ fn put_back(state: &mut State, mut p: PutBack) {
     }
 }
 
-pub(crate) fn put_back_once(state: &mut State, noted: &[Noted]) -> bool {
+pub(crate) fn put_back_once(state: &mut State, noted: &Noted) -> bool {
     let heads = state.outputs_mgmt.heads();
-    let asks = asks(noted, heads);
+    let asks = asks(&noted.heads, heads);
     if asks.is_empty() {
         return true;
     }
@@ -188,9 +203,10 @@ pub(crate) fn put_back_once(state: &mut State, noted: &[Noted]) -> bool {
     };
     let mut config_vrr = Vec::new();
     for (name, req) in &mut reqs {
-        let (Some(n), Some(h)) =
-            (noted.iter().find(|n| n.head.name == *name), heads.iter().find(|h| h.name == *name))
-        else {
+        let (Some(n), Some(h)) = (
+            noted.heads.iter().find(|n| n.head.name == *name),
+            heads.iter().find(|h| h.name == *name),
+        ) else {
             continue;
         };
         match vrr_back(n.vrr, state.vrr_policy.get(name).copied(), h.vrr_capable) {
@@ -205,9 +221,9 @@ pub(crate) fn put_back_once(state: &mut State, noted: &[Noted]) -> bool {
         }
         state.sync_vrr();
     }
-    let ok = crate::outputmgmt::apply_unsaved(state, reqs);
+    let ok = crate::outputmgmt::apply_unsaved(state, reqs, Some(&noted.panels));
     // A lid closed on trial took a panel that was off before it.
-    for n in noted.iter().filter(|n| !n.head.enabled) {
+    for n in noted.heads.iter().filter(|n| !n.head.enabled) {
         crate::power::lid_forgets(state, &n.head.name);
     }
     ok
@@ -242,7 +258,7 @@ pub fn put_back_waiting(state: &mut State) -> bool {
 
 /// All but adaptive sync (`vrr_back`). A head that no longer lists its noted mode is another
 /// monitor: left out.
-fn asks(noted: &[Noted], heads: &[HeadState]) -> Vec<(String, HeadAsk)> {
+fn asks(noted: &[NotedHead], heads: &[HeadState]) -> Vec<(String, HeadAsk)> {
     (noted.iter().map(|n| &n.head))
         .filter_map(|n| {
             let h = heads.iter().find(|h| h.name == n.name)?;
@@ -923,6 +939,45 @@ mod tests {
         assert_eq!(saved_on(&mut h, "eDP-1"), Some(false));
         lid(&mut h, SwitchState::Off);
         assert_eq!(h.state.scene.outputs(), [dp]);
+    }
+
+    #[test]
+    fn a_trial_around_a_shut_lid_puts_the_panel_back_between_the_monitors() {
+        use SwitchState::{Off as Open, On as Shut};
+        let swapped = vec![("DP-1", 1920, 1.0), ("DP-2", 0, 1.0)];
+        let right = vec![("DP-1", 0, 1.0), ("DP-2", 1920, 2.0)];
+        let left = vec![("DP-1", 0, 2.0), ("eDP-1", 960, 1.0), ("DP-2", 2880, 1.0)];
+        for (what, before, asked, on_trial) in [
+            ("two swapped", Shut, swapped, Shut),
+            ("the right one, the lid opened meanwhile", Shut, right, Open),
+            ("the left one, the lid shut meanwhile", Open, left.clone(), Shut),
+            ("the left one, the lid open", Open, left, Open),
+        ] {
+            let (mut h, panel, dp, mut c) = laptop();
+            let last = h.head("DP-2", 1920, 1080);
+            let row = [(&dp, 0), (&panel, 1920), (&last, 3840)];
+            for (o, x) in row {
+                crate::output::set_placement(o, Some((x, 0).into()));
+            }
+            h.state.update_layout();
+            lid(&mut h, before);
+            let t = c.begin_trial(15);
+            h.roundtrip(&mut c);
+            let asked = (asked.into_iter())
+                .map(|(name, x, scale)| (name.into(), crate::harness::head_at((x, 0), scale)));
+            assert!(crate::outputmgmt::apply(&mut h.state, asked.collect()), "{what}");
+            h.dispatch();
+            lid(&mut h, on_trial);
+            t.object.revert();
+            h.roundtrip(&mut c);
+            assert_eq!(t.heard(), ["started", "reverted"], "{what}");
+            for (o, x) in row {
+                let saved = saved_monitor(&mut h, &o.name()).map(|m| m.position);
+                assert_eq!(saved, Some((x, 0)), "{what}: {} saved", o.name());
+            }
+            lid(&mut h, Open);
+            assert_eq!(row.map(|(o, _)| o.current_location().x), [0, 1920, 3840], "{what}");
+        }
     }
 
     #[test]

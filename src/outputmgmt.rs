@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 use repriseconf::projection::Projection;
 use smithay::{
+    output::Output,
     reexports::{
         wayland_protocols_wlr::output_management::v1::server::{
             zwlr_output_configuration_head_v1::{self, ZwlrOutputConfigurationHeadV1},
@@ -312,7 +313,7 @@ pub fn custom_mode(modes: &[ModeInfo], w: i32, h: i32, mhz: i32) -> Option<usize
 pub(crate) fn apply(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> bool {
     state.save_side_by_side();
     let before = crate::outputtrial::noted(state);
-    let ok = apply_unsaved(state, reqs);
+    let ok = apply_unsaved(state, reqs, None);
     if ok {
         state.handle.insert_idle(|state| state.save_layout());
     } else if !crate::outputtrial::put_back_once(state, &before) {
@@ -321,13 +322,19 @@ pub(crate) fn apply(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> bool
     ok
 }
 
-/// Stops at the first failure (earlier heads stay applied), then lays out once.
-pub fn apply_unsaved(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> bool {
+/// Stops at the first failure (earlier heads stay applied), then lays out once. `panels` is given
+/// for a put back, whose places count with the lid open: where the ones go that the lid held out.
+pub fn apply_unsaved(
+    state: &mut State,
+    reqs: Vec<(String, HeadRequest)>,
+    panels: Option<&[(Output, (i32, i32))]>,
+) -> bool {
     let mut ok = true;
     let on: Vec<String> = (crate::backend::heads(state).iter())
         .filter(|h| h.enabled)
         .map(|h| h.output.name())
         .collect();
+    let open = if panels.is_none() { state.begin_asking() } else { Vec::new() };
     state.saved_layouts.loose = reqs.iter().any(|(_, r)| r.enabled && r.position.is_none());
     for (name, req) in reqs {
         let output = crate::backend::heads(state)
@@ -348,6 +355,10 @@ pub fn apply_unsaved(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> boo
         if !req.enabled && on.contains(&name) {
             crate::power::lid_forgets(state, &name);
         }
+    }
+    state.end_asking(&open);
+    for (o, at) in panels.unwrap_or_default() {
+        crate::output::set_placement(o, Some((*at).into()));
     }
     state.update_layout();
     ok

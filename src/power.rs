@@ -998,6 +998,17 @@ pub fn lid_took(state: &State, name: &str) -> bool {
     state.power.lid_took.iter().any(|n| n == name)
 }
 
+/// The panels that the closed lid holds out of the layout now.
+pub(crate) fn held_out(state: &State) -> Vec<smithay::output::Output> {
+    if state.power.lid_took.is_empty() {
+        return Vec::new();
+    }
+    (crate::backend::heads(state).into_iter())
+        .filter(|h| !h.enabled && lid_took(state, &h.output.name()))
+        .map(|h| h.output)
+        .collect()
+}
+
 /// Panel `name` was turned off on purpose while the lid held it out: opening the lid leaves it off.
 pub fn lid_forgets(state: &mut State, name: &str) {
     state.power.lid_took.retain(|n| n != name);
