@@ -583,6 +583,7 @@ recording-stopped-early-body =
     { $reason }
     Saved as { $name }.
 recording-screen-changed = The screen changed its scale or was turned.
+recording-window-lost = The picture of the window ended.
 recording-not-written = Cannot finish the recording: { $error }
 recording-not-started = { $program } did not start: { $error }.
 recording-wait-failed = Waiting for { $program } failed: { $error }.

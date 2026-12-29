@@ -62,8 +62,9 @@ struct Side {
     stopped: Vec<ExtImageCopyCaptureSessionV1>,
     /// App ids of `reprise_input_v1.app_stopped`.
     app_stops: Vec<String>,
-    /// Pids of `reprise_input_v1.recorder_granted`.
-    recorder_grants: Vec<u32>,
+    /// Pids of `reprise_input_v1.recorder_granted`, and of `recorder_granted_window` with the
+    /// window's identifier.
+    recorder_grants: Vec<(u32, Option<String>)>,
 }
 
 pub struct CaptureClient {
@@ -189,7 +190,7 @@ impl CaptureClient {
             .find(|g| g.1 == "reprise_input_v1")
             .expect("offered to the portal");
         let qh = self.queue.handle();
-        let _: RepriseInputV1 = self.registry.bind(name, v.min(17), &qh, ());
+        let _: RepriseInputV1 = self.registry.bind(name, v.min(20), &qh, ());
         self.roundtrip(h);
     }
 
@@ -199,7 +200,7 @@ impl CaptureClient {
     }
 
     /// The recorders granted, oldest first.
-    pub fn recorder_grants(&self) -> &[u32] {
+    pub fn recorder_grants(&self) -> &[(u32, Option<String>)] {
         &self.side.recorder_grants
     }
 
@@ -319,6 +320,15 @@ impl CaptureClient {
 
     /// On the window listed last with its frame, no frame asked yet.
     pub fn framed_session(&mut self, h: &mut Harness) -> ExtSession {
+        self.framed_session_as(h, Options::empty())
+    }
+
+    /// [`CaptureClient::framed_session`] with the pointer drawn in, as the portal opens a recorder's.
+    pub fn recorded_session(&mut self, h: &mut Harness) -> ExtSession {
+        self.framed_session_as(h, Options::PaintCursors)
+    }
+
+    fn framed_session_as(&mut self, h: &mut Harness, options: Options) -> ExtSession {
         self.roundtrip(h);
         let qh = self.queue.handle();
         let toplevel = self.side.toplevels.last().expect("a listed window");
@@ -326,7 +336,7 @@ impl CaptureClient {
         let input: RepriseInputV1 = self.registry.bind(name, 19, &qh, ());
         let source = input.create_framed_source(toplevel, &qh, ());
         input.destroy();
-        self.session_of(h, source, Options::empty())
+        self.session_of(h, source, options)
     }
 
     /// On the pointer's image over the output, no frame asked yet.
@@ -440,7 +450,10 @@ heard!(Side, wl_registry::WlRegistry, |st, _, ev| {
 
 heard!(Side, RepriseInputV1, |st, _, ev| match ev {
     reprise_input_v1::Event::AppStopped { app_id } => st.app_stops.push(app_id),
-    reprise_input_v1::Event::RecorderGranted { pid } => st.recorder_grants.push(pid),
+    reprise_input_v1::Event::RecorderGranted { pid } => st.recorder_grants.push((pid, None)),
+    reprise_input_v1::Event::RecorderGrantedWindow { pid, identifier } => {
+        st.recorder_grants.push((pid, Some(identifier)))
+    }
 });
 
 wc::delegate_noop!(Side: ignore wl_shm::WlShm);
