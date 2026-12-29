@@ -1189,10 +1189,12 @@ import-input-method = Input method
 import-shortcut = Shortcut
 import-title-bar-buttons = Title bar buttons
 
-thunderbolthost-forgotten = forgotten
-thunderbolthost-authorized = authorized
-thunderbolthost-failed =
-    { $device } could not be { $what }.
+thunderbolthost-forget-failed =
+    { $device } could not be forgotten.
+
+    { $why }
+thunderbolthost-authorize-failed =
+    { $device } could not be authorized.
 
     { $why }
 

@@ -123,12 +123,18 @@ props-settings-unreadable = A beállításokat nem sikerült beolvasni. { $why }
 
 ## Add Printer wizard
 wizard-searching = Nyomtatók keresése...
-wizard-none-found = Nem található nyomtató
 wizard-not-running = A CUPS nem fut. Telepítse a cups csomagot, és engedélyezze a cups.socket egységet.
 wizard-search-asks = A nyomtatók kereséséhez kattintson az Új keresés gombra.
-wizard-found = { $count } nyomtató található
-wizard-found-network = { $found } a hálózaton.
-wizard-found-local = { $found }.
+wizard-found-network =
+    { $count ->
+        [0] Nem található nyomtató a hálózaton.
+       *[other] { $count } nyomtató található a hálózaton.
+    }
+wizard-found-local =
+    { $count ->
+        [0] Nem található nyomtató.
+       *[other] { $count } nyomtató található.
+    }
 wizard-found-radio = A számítógép által &megtalált nyomtató:
 wizard-search-again = Új &keresés
 wizard-typed-radio = A nyomtató nincs a listában. A &címe:

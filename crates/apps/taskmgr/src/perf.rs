@@ -1293,7 +1293,7 @@ pub fn shown(t: &TaskMgr) -> Shown {
                     n.map_or_else(String::new, |n| {
                         tr!(
                             "adapter-heading",
-                            kind = n.adapter.kind.label(),
+                            kind = n.adapter.kind.name(),
                             name = n.adapter.name.as_str()
                         )
                     }),

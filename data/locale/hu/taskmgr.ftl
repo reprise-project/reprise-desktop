@@ -269,11 +269,14 @@ device-sensors = Érzékelők
 gpu-asleep = Alszik
 gpu-no-data = Nincs használati adat
 sensors-none = Nincs
-kind-ethernet = Ethernet
-kind-wifi = Wi-Fi
-kind-bridge = Híd
-kind-tunnel = Alagút
-kind-other = Hálózat
+net-kind =
+    { $kind ->
+        [ethernet] Ethernet
+        [wifi] Wi-Fi
+        [bridge] Híd
+        [tunnel] Alagút
+       *[other] Hálózat
+    }
 net-unavailable = Nem érhető el
 tile-send = Küldés: { $rate }
 tile-receive = Fogadás: { $rate }
@@ -285,7 +288,14 @@ gpu-named = { $driver } GPU
 installed = { $size } beépítve
 # The memory installed and its type: "16.0 GB DDR5".
 installed-kind = { $size } { $kind }
-adapter-heading = { $kind }: { $name }
+adapter-heading =
+    { $kind ->
+        [ethernet] Ethernet-kártya
+        [wifi] Wi-Fi-kártya
+        [bridge] Híd
+        [tunnel] Alagút
+       *[other] Hálózati kártya
+    }: { $name }
 scaled-title = { $title } (skála: { $scale })
 gpu-note-asleep = A GPU alszik. A Feladatkezelő nem olvassa le, hogy ne ébressze fel.
 gpu-note-no-data = Nincs használati adat.

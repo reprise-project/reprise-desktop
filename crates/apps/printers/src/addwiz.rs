@@ -318,15 +318,12 @@ impl AddWizard {
             Some(Err(e)) if !network_only => return e.text(),
             Some(_) => self.network == Network::Browsing,
         };
-        let found = match n {
-            _ if searching => return tr!("wizard-searching"),
-            0 => tr!("wizard-none-found"),
-            n => tr!("wizard-found", count = n),
-        };
-        if network_only && self.network != Network::Off {
-            tr!("wizard-found-network", found = found)
+        if searching {
+            tr!("wizard-searching")
+        } else if network_only && self.network != Network::Off {
+            tr!("wizard-found-network", count = n)
         } else {
-            tr!("wizard-found-local", found = found)
+            tr!("wizard-found-local", count = n)
         }
     }
 

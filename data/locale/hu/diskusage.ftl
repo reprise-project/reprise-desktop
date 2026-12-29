@@ -34,9 +34,9 @@ cannot-be-read = Nem olvasható
 size-at-least = Legalább { $size }
 # $size is a file size such as "4.0 KB".
 status-sized = { $count } fájl, { $size }
-status-counting = Számolás... Eddig { $sized }
-# $sized is the text of status-sized, for the folders that could be read.
-status-at-least = Legalább { $sized }. { $missed } mappa nem olvasható.
+status-counting = Számolás... Eddig { $count } fájl, { $size }
+# $size and $count are for the folders that could be read.
+status-at-least = Legalább { $count } fájl, { $size }. { $missed } mappa nem olvasható.
 # The line under the status: the disk the folder is on. $free and $total are sizes such as "4.0 KB".
 disk-space = Szabad hely ezen a lemezen: { $free } / { $total }
 unreadable = A mappa nem olvasható.
