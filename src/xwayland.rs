@@ -387,6 +387,7 @@ fn spawn(state: &mut State) {
                     state.toplevels.dirty = true;
                     let look = crate::tray::settings::Appearance::live(state);
                     state.sync_x11_look(&look);
+                    state.sync_x11_cursor();
                     state.xwayland.told = None;
                     state.sync_x11_dpi();
                     state.selections_to_new_x11();

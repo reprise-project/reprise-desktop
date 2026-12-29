@@ -51,6 +51,7 @@ fn run(link: GreeterLink, greeting: Greeting, socket: bool) -> Result<bool, Box<
         w.start();
     }
     state.keyboard_setup();
+    crate::cursor::load(&mut state);
     crate::backend::init(&mut state)?;
     crate::idle::notify_activity(&mut state);
     hold_power_keys();

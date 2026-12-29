@@ -512,7 +512,7 @@ fn run(
     configwrite::setup(&state);
     desktopview::setup(&mut state);
     desktopview::relist_on_loop(&mut state);
-    cursor::wake_on_loop(&mut state);
+    cursor::load(&mut state);
     configwatch::wake_on_landing(&mut state);
     dialogview::setup(&mut state);
     state.refresh_recent();
