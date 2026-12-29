@@ -1017,7 +1017,7 @@ fn a_corner_drag_off_the_screen_edge_unsnaps_with_its_inner_edge_unheld() {
 }
 
 #[test]
-fn a_shadow_margin_on_a_tiled_side_leaves_the_neighbours_border_to_the_pointer() {
+fn a_shadow_margin_on_a_tiled_side_leaves_the_divider_to_the_pointer() {
     use crate::input::Hit;
     let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let framed = h.map_toplevel(&mut c, "test.framed", 300, 200).id;
@@ -1031,14 +1031,9 @@ fn a_shadow_margin_on_a_tiled_side_leaves_the_neighbours_border_to_the_pointer()
     let left = h.state.win(framed).expect("window").frame_rect();
     let right = h.state.win(shadowed.id).expect("window").frame_rect();
     assert_eq!(left.right(), right.x);
-    let border = (f64::from(left.right() - 2), f64::from(right.y + right.height / 2));
-    assert!(
-        matches!(
-            h.state.scene_hit(border.into()),
-            Hit::Frame { window, hit: reprisekit::classic::frame::FrameHit::Resize(e) } if window == framed && e.contains(Edges::RIGHT)
-        ),
-        "the left window's right border takes the press"
-    );
+    let border = (left.right() - 2, right.y + right.height / 2);
+    assert_eq!(grip_at(&h, border), Some((shadowed.id, Edges::LEFT)), "our grip, not the margin");
+    let border = (f64::from(border.0), f64::from(border.1));
     let inside = (f64::from(right.x + 2), border.1);
     assert!(
         matches!(
@@ -1056,6 +1051,75 @@ fn a_shadow_margin_on_a_tiled_side_leaves_the_neighbours_border_to_the_pointer()
         ),
         "with no neighbour the margin is the client's again"
     );
+}
+
+fn grip_at(h: &Harness, (x, y): (i32, i32)) -> Option<(WindowId, Edges)> {
+    use reprisekit::classic::frame::FrameHit;
+    match h.state.scene_hit((f64::from(x), f64::from(y)).into()) {
+        crate::input::Hit::Frame { window, hit: FrameHit::Resize(e) } => Some((window, e)),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_snapped_window_without_our_frame_takes_our_grip_past_its_inner_sides() {
+    let mut h = Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
+    let out = h.output("TEST-1", 1024, 768);
+    let (mut c, bare) = h.client("test.bare", 300, 200);
+    let bare = bare.id;
+    h.state.set_csd(bare, true);
+    let frame = |h: &Harness, w: WindowId| h.state.win(w).expect("window").frame_rect();
+    // How far past the window's left and right side the grip reaches, beside its middle.
+    let reach = |h: &mut Harness, w: WindowId| {
+        h.state.settle_moves();
+        let r = frame(h, w);
+        let y = r.y + r.height / 2;
+        let left = (1..30).take_while(|d| grip_at(h, (r.x - d, y)) == Some((w, Edges::LEFT)));
+        let right =
+            (0..30).take_while(|d| grip_at(h, (r.right() + d, y)) == Some((w, Edges::RIGHT)));
+        (left.count(), right.count())
+    };
+    assert_eq!(reach(&mut h, bare), (0, 0), "not snapped");
+    super_arrow(&mut h, &mut c, KEY_RIGHT);
+    assert_eq!(reach(&mut h, bare), (8, 0), "the right half alone, as wide as our frame's");
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    assert_eq!(reach(&mut h, bare), (0, 8), "the left half alone");
+    let r = frame(&h, bare);
+    let mid = r.y + r.height / 2;
+    drag_frame(&mut h, &mut c, (r.right() + 2, mid), (r.right() - 98, mid));
+    assert_eq!(frame(&h, bare), Rect { width: r.width - 100, ..r }, "a drag sizes it");
+    assert!(h.state.wm.snap.group_of(bare).is_some(), "in its zone");
+
+    h.state.set_maximized(bare, true);
+    h.roundtrip(&mut c);
+    assert!(!h.state.scene.enabled(h.state.win(bare).expect("window").grip), "maximized");
+    h.state.set_maximized(bare, false);
+
+    h.state.apply_layout(&out, crate::snap::quarters(), true, bare, 0);
+    h.roundtrip(&mut c);
+    assert_eq!(reach(&mut h, bare), (0, 8), "a quarter");
+    let r = frame(&h, bare);
+    let corner = Some((bare, Edges::RIGHT | Edges::BOTTOM));
+    assert_eq!(grip_at(&h, (r.right(), r.bottom())), corner, "a quarter's inner corner");
+
+    for framed in [true, false] {
+        let under = h.map_toplevel(&mut c, "test.under", 300, 200).id;
+        h.state.set_csd(under, !framed);
+        h.state.apply_layout(&out, halves(), true, under, 0);
+        let cover = h.map_toplevel(&mut c, "test.cover", 300, 200).id;
+        h.state.set_maximized(cover, true);
+        h.state.apply_layout(&out, halves(), true, bare, 1);
+        h.state.close_overview();
+        h.roundtrip(&mut c);
+        let what = format!("beside a covered half, its frame ours: {framed}");
+        assert!(h.state.wm.snap.shares_group(bare, under), "{what}");
+        assert_eq!(reach(&mut h, bare), (4, 0), "{what}");
+        let (r, u) = (frame(&h, bare), frame(&h, under));
+        let mid = r.y + r.height / 2;
+        drag_frame(&mut h, &mut c, (r.x - 2, mid), (r.x + 98, mid));
+        assert_eq!(frame(&h, bare).x, r.x + 100, "{what}");
+        assert_eq!(frame(&h, under).right(), u.right() + 100, "it follows, {what}");
+    }
 }
 
 #[test]

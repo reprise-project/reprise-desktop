@@ -24,6 +24,9 @@ use crate::window::{Carried, Window, WindowId};
 use groups::followed;
 use groups::partner_sides;
 
+/// So a scroll bar at the neighbour's edge stays usable.
+const GRIP_OVER_NEIGHBOUR: i32 = 4;
+
 /// Windows snapped into one layout on one output; a drag sizing one along a shared edge sizes the
 /// others too.
 #[derive(Clone, Debug, PartialEq)]
@@ -330,21 +333,42 @@ impl State {
             .is_some_and(|x| x.mapped && !x.hidden() && !x.shaded && !x.maximized && !x.fullscreen)
     }
 
-    /// Runs with `settle_moves`. Also sets the pointer input each surface takes on its tiled sides.
+    /// Runs with `settle_moves`.
     pub(crate) fn sync_tiled(&mut self) {
-        let want: Vec<(WindowId, Edges)> = (self.windows.iter())
-            .filter(|x| x.xdg().is_some())
-            .map(|x| (x.id, self.tiled_sides(x.id)))
-            .collect();
+        let want: Vec<(WindowId, Edges)> =
+            (self.windows.iter()).map(|x| (x.id, self.tiled_sides(x.id))).collect();
         for (w, sides) in want {
             if self.set_tiled(w, sides) {
                 self.send_configure(w);
             }
-            if let Some(win) = self.win(w) {
-                let (surface, input) = (win.surface, win.surface_input(sides));
-                self.scene.set_input(surface, input);
-            }
+            self.place_grip(w, sides);
         }
+    }
+
+    /// Sets what the pointer finds round `w`'s surface, by its `tiled` sides. A snapped window
+    /// without our frame gets our grip past its inner sides: Chromium drops its own once tiled.
+    pub(crate) fn place_grip(&mut self, w: WindowId, tiled: Edges) {
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let (surface, input) = (win.surface, win.surface_input(tiled));
+        let (grip, client) = (win.grip, win.geom.client);
+        let on = tiled != Edges::NONE && !win.has_frame();
+        self.scene.set_input(surface, input);
+        self.scene.set_enabled(grip, on);
+        let Some(outer) = self.wm.snap.tiled_sides(w, &|_| false).filter(|_| on) else {
+            return;
+        };
+        let wide = crate::window::grip_width(&self.config.theme.metrics);
+        let past = |side: Edges| match () {
+            () if outer.contains(side) => 0,
+            () if tiled.contains(side) => GRIP_OVER_NEIGHBOUR,
+            () => wide,
+        };
+        let (l, t) = (past(Edges::LEFT), past(Edges::TOP));
+        let size = (client.width + l + past(Edges::RIGHT), client.height + t + past(Edges::BOTTOM));
+        self.scene.set_position(grip, client.x - l, client.y - t);
+        self.scene.rect_set_size(grip, size);
     }
 
     /// Windows of `w`'s group with a side on a dragged side's line come along.
