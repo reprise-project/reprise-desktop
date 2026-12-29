@@ -361,6 +361,12 @@ pub(crate) fn proc_path(fd: BorrowedFd) -> PathBuf {
     format!("/proc/self/fd/{}", fd.as_raw_fd()).into()
 }
 
+/// `dir`, or where the open folder is that it leads to as a [`proc_path`].
+pub(crate) fn led_to(dir: &Path) -> PathBuf {
+    let real = dir.starts_with("/proc/self/fd").then(|| std::fs::read_link(dir).ok());
+    real.flatten().unwrap_or_else(|| dir.to_path_buf())
+}
+
 /// The path that leads to `name` in the folder open as `dir`.
 pub(crate) fn path_in(dir: BorrowedFd, name: &CStr) -> PathBuf {
     proc_path(dir).join(OsStr::from_bytes(name.to_bytes()))

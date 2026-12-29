@@ -515,16 +515,22 @@ impl ArchiveJob {
         #[cfg(test)]
         let fs = crate::ops::FS_TYPE.get();
         #[cfg(test)]
+        let flush_fault = crate::progress::FLUSH_FAULT.get();
+        #[cfg(test)]
         let pulled = crate::places::PULLED.with_borrow(Clone::clone);
         let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
             #[cfg(test)]
             crate::ops::FS_TYPE.set(fs);
+            #[cfg(test)]
+            crate::progress::FLUSH_FAULT.set(flush_fault);
             #[cfg(test)]
             crate::places::PULLED.set(pulled);
             crate::ops::collect_left();
             body(&m, &|ev| {
                 if matches!(ev, ArchiveEvent::Finished) {
                     let paths = crate::ops::settle_left(&m.cancel);
+                    // The program can end with the event.
+                    crate::ops::end_builds();
                     if !paths.is_empty() {
                         let _ = tx.send(ArchiveEvent::Unfinished { paths });
                     }
@@ -1081,6 +1087,7 @@ fn extract(
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let here = a.here && !kept_apart(listed, at, home.as_deref());
     let name = folder_name(a.src.file_name().unwrap_or_default());
+    crate::ops::builds_in(at);
     let (into, made) = make_folder(at, &if here { staging(&name) } else { name.clone() })?;
     *half = crate::ops::born_at(&into).map(|born| (shown(&into), born));
     let mount = crate::ops::mounted(dir);
@@ -2868,15 +2875,19 @@ pub(crate) mod tests {
         t.file("a.txt", "a");
         t.file("cut.gz", b"\x1f\x8b\x08");
         bsdtar(t.path(), &["-cf", "a.tar", "a.txt"]);
-        for (fs, first, last, limits) in [
-            (fat, "a.tar", None, Limits::of as fn(&Path) -> Limits),
-            (fat, "a.tar", Some("a.tar"), Limits::of),
-            (None, "a.tar", None, Limits::of),
-            (fat, "cut.gz", None, replugs),
-            (None, "cut.gz", None, replugs),
+        for (fs, first, last, limits, here) in [
+            (fat, "a.tar", None, Limits::of as fn(&Path) -> Limits, false),
+            (fat, "a.tar", Some("a.tar"), Limits::of, false),
+            (None, "a.tar", None, Limits::of, false),
+            (fat, "cut.gz", None, replugs, false),
+            (None, "cut.gz", None, replugs, false),
+            (None, "a.tar", None, Limits::of, true),
+            (fat, "cut.gz", None, replugs, true),
+            (fat, "a.tar", None, Limits::of, true),
         ] {
             LOOKS.set(0);
             crate::testfs::sh("rm -rf /run/stick/*");
+            crate::testfs::forget_jobs();
             crate::ops::FS_TYPE.set(fs);
             let (unsure, half) = (std::cell::RefCell::default(), std::cell::RefCell::default());
             let m = Meter::default();
@@ -2896,16 +2907,23 @@ pub(crate) mod tests {
                 true
             };
             let archive =
-                |name| Archive { src: t.path().join(name), here: false, to: Some(stick.clone()) };
+                |name| Archive { src: t.path().join(name), here, to: Some(stick.clone()) };
             let archives = [Some(first), Some("missing.tar"), last];
             let archives: Vec<_> = archives.into_iter().flatten().map(archive).collect();
             run(&archives, (&Listings::default(), &Given::default()), limits, &m, &send);
+            crate::ops::end_builds();
             crate::ops::FS_TYPE.set(None);
-            let named = |name: &str| {
-                Vec::from_iter((fs.is_some() && first.starts_with(name)).then(|| stick.join(name)))
-            };
-            assert_eq!((unsure.take(), half.take()), (named("a"), named("cut")), "{first} {fs:?}");
-            assert_eq!(names_in(&stick).is_empty(), first == "cut.gz" && fs.is_none(), "{first}");
+            let row = format!("{first} {fs:?} {here}");
+            let named =
+                |of, name| Vec::from_iter((fs.is_some() && first == of).then(|| stick.join(name)));
+            let landed = named("a.tar", if here { "a.txt" } else { "a" });
+            assert_eq!(
+                (unsure.take(), half.take()),
+                (landed, named("cut.gz", if here { ".cut.extracting" } else { "cut" })),
+                "{row}"
+            );
+            assert_eq!(names_in(&stick).is_empty(), first == "cut.gz" && fs.is_none(), "{row}");
+            assert_eq!(crate::testfs::keeps_a_later_original(&stick, fs), fs.is_some(), "{row}");
         }
     }
 

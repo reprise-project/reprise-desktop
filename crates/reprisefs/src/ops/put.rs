@@ -1166,7 +1166,7 @@ fn sync_one(path: &Path) -> io::Result<()> {
         if let Some(crate::progress::FlushFault::Denied) = crate::progress::FLUSH_FAULT.get() {
             return Err(io::Error::from_raw_os_error(libc::EPERM));
         }
-        file.sync_all()
+        crate::progress::sync_file(&file)
     })
 }
 
@@ -1248,9 +1248,6 @@ pub fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
     let drive = crate::progress::drive_of(new);
     let above = std::fs::canonicalize(new)?;
     let left = from.parent().map(std::fs::canonicalize).transpose()?;
-    if let (Some(left), Some(old), Some(name)) = (&left, from.file_name(), to.file_name()) {
-        super::parts::moved(&left.join(old), &above.join(name));
-    }
     // One that nothing changed in costs no write.
     let above = above.ancestors().take_while(|at| crate::progress::drive_of(at) == drive);
     order.extend(above.map(Path::to_path_buf));
@@ -1365,8 +1362,11 @@ pub(crate) fn make_stage(target: &Target) -> io::Result<(std::os::fd::OwnedFd, P
     use super::at::{c_path, cwd, open_dir};
     use std::os::unix::fs::DirBuilderExt;
     let held = target.open()?;
+    super::parts::builds_in(&held.path());
     let part = make_part(&held.path(), |part| std::fs::DirBuilder::new().mode(0o700).create(part))
-        .inspect(super::parts::staging)?;
+        .inspect(super::parts::staging);
+    super::parts::end_builds();
+    let part = part?;
     match c_path(&part).and_then(|path| open_dir(cwd(), &path, false)) {
         Ok(fd) => Ok((fd, part)),
         Err(e) => {
@@ -1421,7 +1421,9 @@ pub(crate) fn land_part(
     if crate::trash::name_taken(to).unwrap_or(false) {
         return Err(crate::trash::taken_error(to));
     }
-    let part = make_part(to.parent().unwrap_or(Path::new(".")), make)?;
+    let dir = to.parent().unwrap_or(Path::new("."));
+    super::parts::builds_in(dir);
+    let part = make_part(dir, make)?;
     let landed = ready(&part).and_then(|()| go_on(stop)).and_then(|()| {
         if let Some(id) = part.id() {
             let (dir, name) = super::erase::parent_and_name(&part)?;
@@ -2288,6 +2290,7 @@ pub(super) fn replace_file(
         return Err(super::cut_off_stays().into());
     }
     let dir = dest.parent().unwrap_or(Path::new("."));
+    super::parts::builds_in(dir);
     // Also between two mounts of one drive, which share a device number.
     let crosses = |e: &io::Error| e.raw_os_error() == Some(libc::EXDEV);
     let mut linked = None;
@@ -2362,7 +2365,7 @@ pub(super) fn replace_file(
     }
     // The new name is on the disk before the original goes.
     let flushed = synced.and_then(|()| match held {
-        Some(held) => crate::progress::flushing(|| held.sync_all()),
+        Some(held) => crate::progress::flushing(|| crate::progress::sync_file(&held)),
         None => Ok(()),
     });
     let left = match flushed {
@@ -2440,7 +2443,9 @@ pub fn put_in(
     existing: &[String],
     shortcut: &dyn Fn(&str) -> Option<String>,
 ) -> Result<OsString, PutError> {
-    put_in_with(src, display_name, is_app, dir, op, existing, shortcut, None)
+    let put = put_in_with(src, display_name, is_app, dir, op, existing, shortcut, None);
+    super::parts::end_builds();
+    put
 }
 
 /// [`put_in`], and with `replace` a copy or move onto a taken name goes over it: a file takes the

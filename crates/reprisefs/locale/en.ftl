@@ -449,7 +449,7 @@ left-out-special = { $path } (it is not a file or a folder)
 left-out-changed = { $path } (it changed while it was moved; the copy may be incomplete)
 left-out-stuck = { $path } (it was copied but cannot be removed: { $why })
 # $drive is the name of the drive that the item came from or went to.
-left-out-unplugged = { $path } (the original was kept, as { $drive } was unplugged)
+left-out-unplugged = { $path } (the original was kept, as { $drive } was unplugged during a copy, or a copy to it failed)
 left-out-stopped = { $path } (the operation stopped before it)
 # A file of an archive, which Extract Here does not put over one there, or of a folder merged into
 # one that got a file of that name after the replace prompt.
@@ -466,7 +466,7 @@ left-out-skipped-many = { $count } items were skipped
 left-out-special-many = { $count } items (they are not files or folders)
 left-out-changed-many = { $count } items (they changed while they were moved; the copies may be incomplete)
 left-out-stuck-many = { $count } items (they were copied but cannot be removed: { $why })
-left-out-unplugged-many = The originals of { $count } items were kept, as { $drive } was unplugged. Look at the copies before you delete the originals
+left-out-unplugged-many = The originals of { $count } items were kept, as { $drive } was unplugged during a copy, or a copy to it failed. Look at the copies before you delete the originals. If you see this again, copy the files you need from { $drive } to another drive, and then format { $drive }
 left-out-stopped-many = { $count } items (the operation stopped before them)
 left-out-taken-many = { $count } items (items of those names are there already)
 left-out-kept-many = { $count } items (the ones there have changed since you were asked, so they were not replaced)
@@ -481,13 +481,13 @@ unfinished-copy =
     { $hidden ->
         [yes] { $path } is an unfinished copy that could not be removed. It is hidden.
        *[no] { $path } is an unfinished folder that could not be removed.
-    } If the drive was unplugged, do not delete it, and do not check the drive for errors. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card. Until then, copy new files to the drive and do not move them. If a server stopped answering, delete it once the server answers again.
+    } If the drive was unplugged or the power went, do not delete it, and do not check the drive for errors. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card. Until then, copy new files to the drive and do not move them. If neither happened, delete it, on a server once that answers again.
 # The same for $count items. Their paths follow, a line each, where the box has room for them.
 unfinished-copy-many =
     { $hidden ->
         [yes] { $count } unfinished copies could not be removed. They are hidden.
        *[no] { $count } unfinished folders could not be removed.
-    } If the drive was unplugged, do not delete them, and do not check the drive for errors. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card. Until then, copy new files to the drive and do not move them. If a server stopped answering, delete them once the server answers again.
+    } If the drive was unplugged or the power went, do not delete them, and do not check the drive for errors. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card. Until then, copy new files to the drive and do not move them. If neither happened, delete them, on a server once that answers again.
 # What was written to a drive a while before it was unplugged. $path is the item there.
 unsure-title = Some Items May Be Damaged
 unsure = { $path } was written before the drive was unplugged, so it may be missing or damaged. Look at it before you delete the original. If it is damaged, do not delete or replace it, and do not check the drive for errors: that can damage other files there. First copy the files you need from the drive to this computer. Then format the drive, if it is a USB stick or memory card.
@@ -500,7 +500,7 @@ undated = Some items have today's date, because the drive or server did not let 
 # A move of one item whose source stayed whole.
 left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy may be incomplete. Move { $name } again to replace it.
 left-out-kept-stuck = { $name } was copied but stays where it was, as it cannot be removed: { $why }
-left-out-kept-unplugged = { $name } was copied, but the original was kept, as { $drive } was unplugged. Look at the copy before you delete the original.
+left-out-kept-unplugged = { $name } was copied, but the original was kept, as { $drive } was unplugged during a copy, or a copy to it failed. Look at the copy before you delete the original. If you see this again, copy the files you need from { $drive } to another drive, and then format { $drive }.
 left-out-kept-stopped = The move was stopped after { $name } was copied, so it is in both places.
 left-out-kept-linked = { $name } was moved, but it also stays where it was. Both are the same file, so a change to one shows in the other.
 
@@ -586,10 +586,10 @@ delete-hidden-in-bin = { $hidden ->
 # Before the question of a Delete, of Empty Recycle Bin and of Clean Up, whose Yes can damage other
 # files. No is the button that Enter presses.
 # $drives is the name of the drive, or the names of several.
-delete-cut-off = An unfinished copy on { $drives }, left when the drive was unplugged, is among what you delete. Deleting it can damage or remove other files on { $drives }, also ones that you save there later. Answer No, copy all files you need from { $drives } to another drive, and then format { $drives } with a disk program.
+delete-cut-off = An unfinished copy on { $drives } is among what you delete. If the drive was unplugged or the power went, deleting it can damage or remove other files on { $drives }, also ones that you save there later: answer No, copy all files you need from { $drives } to another drive, and then format { $drives } with a disk program. If neither happened, answer Yes.
 # Why an item stays where it was, or was not put into the Recycle Bin, after "Cannot delete NAME: "
 # and the like.
-cut-off-stays = it is, or holds, an unfinished copy from when the drive was unplugged; copy the files you need from the drive to another one, then format it
+cut-off-stays = it is, or holds, an unfinished copy; if the drive was unplugged or the power went, copy the files you need from the drive to another one, then format it
 # The lead sentence and the question, one after the other.
 delete-prompt-lead = { $lead } { $question }
 # Why a Delete of $count items inside a compressed folder cannot be undone.

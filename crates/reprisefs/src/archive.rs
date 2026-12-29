@@ -2102,6 +2102,8 @@ pub fn copy_job(
         let into = stage.as_deref().unwrap_or(scratch.path());
         // A put moves what comes out in the target itself.
         let to = (into, dest.as_deref().filter(|_| stage.is_none()));
+        // It can be on a drive ([`Scratch::beside`]).
+        crate::ops::builds_in(into);
         let copied = archives.entries_beside(&archive).and_then(|entries| {
             let key = archives.key(&archive);
             let from = (archive.as_path(), key.as_ref());

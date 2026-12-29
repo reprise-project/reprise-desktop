@@ -686,7 +686,13 @@ fn save_to(
 ) -> io::Result<Option<std::fs::Metadata>> {
     let saved = Spot::of(path, make_folders).and_then(|spot| {
         let there = there.map(|there| there.map(Seen::of_meta));
-        save(Spot { there, listed, ..spot }, fill)
+        let noted = super::parts::Noted::on(&super::at::proc_path(spot.dir.as_fd()));
+        let saved = save(Spot { there, listed, ..spot }, fill);
+        if let Some(noted) = noted {
+            // A save flushes its own file, and need not wait for a copy to the same drive.
+            noted.end(saved.is_ok());
+        }
+        saved
     });
     saved.map_err(|e| save_error(path, e))
 }
@@ -848,7 +854,7 @@ fn save(
     super::sync_renamed(&saved, &saved)?;
     // The directory sync makes the rename durable; a file system that refuses it does not fail the save.
     if let Ok(d) = open_dir(spot.dir.as_fd(), c".", false) {
-        let _ = File::from(d).sync_all();
+        let _ = crate::progress::sync_file(&d.into());
     }
     Ok(stat)
 }

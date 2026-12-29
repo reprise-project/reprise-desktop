@@ -84,7 +84,7 @@ pub(crate) fn full_in(e: io::Error, dir: &Path) -> io::Error {
 
 /// An fsync by the handle that wrote `file`: Cryptomator tells no other what it could not write.
 pub(crate) fn sync_written(file: &File) -> io::Result<()> {
-    let synced = crate::progress::flushing(|| file.sync_all());
+    let synced = crate::progress::flushing(|| crate::progress::sync_file(file));
     #[cfg(test)]
     let synced = match FLUSH_FAULT.get() {
         Some(FlushFault::ByHandle { hidden: Hidden::Error, .. }) => {

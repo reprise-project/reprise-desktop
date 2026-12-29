@@ -1307,7 +1307,8 @@ pub(crate) fn erase_counted(
     let Some(bin) = open_bin(root)? else {
         return Ok(());
     };
-    match erase_arrival(&bin, files, counted, meter)? {
+    let erase = || erase_arrival(&bin, files, counted, meter);
+    match crate::ops::erase_warned(files, erase)? {
         Went::Gone => return Ok(()),
         Went::Other => return Err(io::Error::other(tr!("restore-changed-since-listed"))),
         Went::Erased => {}
@@ -1720,7 +1721,7 @@ pub(crate) fn empty(counted: &CountedBin, meter: Option<&Meter>) -> Emptied {
                 m.set_current(&listed_name(&bin, root, name));
                 m.hold()?;
             }
-            erase_arrival(&bin, &path, Some(arrival), meter)
+            crate::ops::erase_warned(&path, || erase_arrival(&bin, &path, Some(arrival), meter))
                 .map_err(|e| crate::ops::in_tree(Path::new(&listed_name(&bin, root, name)), e))
         })();
         match erased {
@@ -1886,7 +1887,7 @@ fn copy_then_remove(
     }
     // The new name is on the disk before the original goes.
     let flushed = crate::ops::sync_renamed(to, to)
-        .and_then(|()| crate::progress::flushing(|| dir.sync_all()));
+        .and_then(|()| crate::progress::flushing(|| crate::progress::sync_file(&dir)));
     if let Err(e) = flushed {
         return Ok(LeftOut::whole(stuck(e)));
     }
@@ -1917,7 +1918,9 @@ fn copy_then_remove(
 /// Never onto a taken name, which is `AlreadyExists`. A move to another drive copies, and fails
 /// naming what it left at `from` ([`LeftOut::text`]).
 pub fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
-    let left = move_to_free_until(from, to, &AtomicBool::new(false))?;
+    let left = move_to_free_until(from, to, &AtomicBool::new(false));
+    crate::ops::end_builds();
+    let left = left?;
     match left.is_empty() {
         true => Ok(()),
         false => {

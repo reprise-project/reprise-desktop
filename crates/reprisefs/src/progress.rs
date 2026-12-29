@@ -147,7 +147,7 @@ pub struct Meter {
     current: Mutex<String>,
     /// Bytes of small files written since their drive's last flush started ([`Meter::wrote_file`]).
     unflushed: AtomicU64,
-    flushing: Mutex<Option<std::thread::JoinHandle<std::io::Result<()>>>>,
+    flushing: Mutex<Option<BackgroundFlush>>,
     /// The first error a flush of the job's writes met ([`Meter::flushed`]).
     flush_error: Mutex<Option<std::io::Error>>,
     /// Bumped by every step the job takes; a job whose count stands still is stuck in a call.
@@ -487,13 +487,14 @@ impl Meter {
             *flushing = Some(std::thread::spawn(move || {
                 #[cfg(test)]
                 FLUSH_FAULT.set(fault);
-                sync_fs(&f)
+                (sync_fs(&f), FAILED.take())
             }));
         }
     }
 
-    fn join(&self, h: std::thread::JoinHandle<std::io::Result<()>>) {
-        if let Ok(r) = self.flush_wait(|| h.join()) {
+    fn join(&self, h: BackgroundFlush) {
+        if let Ok((r, failed)) = self.flush_wait(|| h.join()) {
+            FAILED.with_borrow_mut(|all| all.extend(failed));
             self.flushed(r);
         }
     }
@@ -726,6 +727,13 @@ pub(crate) fn current() -> Option<Arc<Meter>> {
     METER.with(|m| m.borrow().clone())
 }
 
+/// [`Meter::join_flush`] of this thread's job, for [`failed_since`].
+pub(crate) fn join_flush() {
+    if let Some(m) = current() {
+        m.join_flush();
+    }
+}
+
 /// Asks the host about an entry of a folder copy that failed: the entry's source path and the
 /// error. Returns the host's [`Decision`] and, for a Skip or a Cancel, how the put names the entry.
 pub(crate) type EntryAsk = Box<dyn Fn(&Path, std::io::Error) -> (Decision, Why)>;
@@ -942,9 +950,59 @@ fn sync_range(
 ) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
     // SAFETY: `file` is open; sync_file_range reads no memory.
-    os_result(unsafe {
+    let sent = os_result(unsafe {
         libc::sync_file_range(file.as_raw_fd(), from as i64, (to - from) as i64, flags)
-    })
+    });
+    told(file, sent)
+}
+
+/// Its result, and what it adds to [`FAILED`].
+type BackgroundFlush = std::thread::JoinHandle<(std::io::Result<()>, Vec<Option<u64>>)>;
+
+thread_local! {
+    /// The device number of the drive of each flush of this thread that failed, None where the
+    /// drive did not say it.
+    static FAILED: RefCell<Vec<Option<u64>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn device_of(file: &std::fs::File) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    file.metadata().ok().map(|m| m.dev())
+}
+
+/// Has [`failed_since`] know that the flush `done` of `file` failed. The kernel tells a lost write
+/// of a drive's own tables once, and the next flush says that all is on the disk.
+fn told(file: &std::fs::File, done: std::io::Result<()>) -> std::io::Result<()> {
+    #[cfg(test)]
+    let done = match FLUSH_FAULT.get() {
+        Some(FlushFault::After(0)) => {
+            FLUSH_FAULT.set(None);
+            Err(std::io::Error::from_raw_os_error(libc::EIO))
+        }
+        Some(FlushFault::After(n)) => {
+            FLUSH_FAULT.set(Some(FlushFault::After(n - 1)));
+            done
+        }
+        _ => done,
+    };
+    done.inspect_err(|_| FAILED.with_borrow_mut(|failed| failed.push(device_of(file))))
+}
+
+/// How many flushes of this thread failed, for a later [`failed_since`].
+pub(crate) fn failed_flushes() -> usize {
+    FAILED.with_borrow(Vec::len)
+}
+
+/// Whether a flush of this thread on the drive of `file` failed after the first `before`.
+pub(crate) fn failed_since(before: usize, file: &std::fs::File) -> bool {
+    let drive = device_of(file);
+    FAILED
+        .with_borrow(|all| all[before..].iter().any(|failed| failed.is_none() || *failed == drive))
+}
+
+/// Flushes the file or folder `file`.
+pub(crate) fn sync_file(file: &std::fs::File) -> std::io::Result<()> {
+    told(file, file.sync_all())
 }
 
 /// Tests: how a flush misbehaves on a thread ([`FLUSH_FAULT`]).
@@ -953,6 +1011,8 @@ fn sync_range(
 pub(crate) enum FlushFault {
     /// Fails with EIO, as on a drive that cannot write.
     Eio,
+    /// Only the flush after this many others fails with EIO.
+    After(u32),
     /// The flush of one file fails with EPERM, as sshfs answers whatever its server could not do.
     Denied,
     /// A write that failed shows only as the file is closed, as on sshfs.
@@ -990,14 +1050,16 @@ pub(crate) fn sync_fs(file: &std::fs::File) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
     #[cfg(test)]
     match FLUSH_FAULT.get() {
-        Some(FlushFault::Eio) => return Err(std::io::Error::from_raw_os_error(libc::EIO)),
+        Some(FlushFault::Eio) => {
+            return told(file, Err(std::io::Error::from_raw_os_error(libc::EIO)));
+        }
         Some(FlushFault::Hang(b)) => {
             b.wait();
         }
         Some(_) | None => {}
     }
     // SAFETY: the fd is open for the call.
-    os_result(unsafe { libc::syncfs(file.as_raw_fd()) })
+    told(file, os_result(unsafe { libc::syncfs(file.as_raw_fd()) }))
 }
 
 fn os_result(r: libc::c_int) -> std::io::Result<()> {
@@ -1086,9 +1148,13 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let file = std::fs::File::create(t.path().join("f")).unwrap();
         let m = Meter::default();
+        let before = failed_flushes();
         m.wrote_file_on(&file, KICK_EVERY, false, |_| true);
         let got = m.flush_error().and_then(|e| e.raw_os_error());
         assert_eq!(got, Some(libc::EIO));
+        assert!(failed_since(before, &file) && !failed_since(failed_flushes(), &file));
+        let other = std::fs::File::open("/dev/shm").unwrap();
+        assert!(!failed_since(before, &other), "another drive");
     }
 
     #[test]

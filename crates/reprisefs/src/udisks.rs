@@ -833,6 +833,8 @@ impl Udisks {
 
     /// [`Udisks::unmount`], and on a volume in use the programs that use it.
     fn take_down(&self, v: &Volume) -> Result<(), Error> {
+        // Once it is off, no flush tells that all of a killed program's job is on the drive.
+        v.mounts.iter().for_each(|at| _ = crate::ops::cut_off_on(at));
         self.unmount(&v.path).map_err(|e| match e.kind {
             ErrorKind::Busy => Error { programs: programs_on(&self.slice, &v.mounts), ..e },
             _ => e,
@@ -2881,6 +2883,18 @@ pub(crate) mod tests {
                 f.remove(drive).expect("removed");
                 assert_eq!(f.calls(), calls, "{drive}");
             }
+        }
+
+        #[test]
+        fn a_killed_copy_that_landed_leaves_a_removed_stick_trusted() {
+            let (f, t) = (fake(State::default()), tempfile::tempdir().unwrap());
+            crate::ops::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+            let note = crate::ops::killed_job(t.path());
+            let mut snap = f.udisks.snapshot().unwrap();
+            mounted_at(&mut snap, "sdb1", t.path());
+            f.udisks.safely_remove(&snap, &format!("{DR}/Stick")).expect("removed");
+            crate::ops::FS_TYPE.set(None);
+            assert!(note.symlink_metadata().is_err());
         }
 
         #[test]
