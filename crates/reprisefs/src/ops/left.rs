@@ -415,6 +415,13 @@ impl ByReason {
     }
 }
 
+/// The text naming what a job left unfinished at `path`.
+pub(crate) fn unfinished_text(path: &Path) -> String {
+    let hidden = if crate::hidden::is_hidden(path) { "yes" } else { "no" };
+    let path = crate::netshare::shown_path(path);
+    on_a_line(&tr!("unfinished-copy", path = path.as_str(), hidden = hidden))
+}
+
 /// The box at a job's end: the items it failed at and what the ones that landed left out, by
 /// reason ([`ByReason`]).
 #[derive(Debug, Default)]
@@ -458,10 +465,8 @@ impl Told {
     pub fn unfinished(&mut self, paths: &[PathBuf]) {
         for path in paths {
             let hidden = crate::hidden::is_hidden(path);
+            let failure = (tr!("unfinished-copy-title"), unfinished_text(path));
             let path = crate::netshare::shown_path(path);
-            let yes = if hidden { "yes" } else { "no" };
-            let line = tr!("unfinished-copy", path = path.as_str(), hidden = yes);
-            let failure = (tr!("unfinished-copy-title"), line);
             self.failed(failure, &path, Reason::Unfinished { hidden });
         }
     }

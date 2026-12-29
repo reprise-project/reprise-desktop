@@ -1235,10 +1235,14 @@ pub fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
     }
     let drive = crate::progress::drive_of(new);
     let above = std::fs::canonicalize(new)?;
+    let left = from.parent().map(std::fs::canonicalize).transpose()?;
+    if let (Some(left), Some(old), Some(name)) = (&left, from.file_name(), to.file_name()) {
+        super::parts::moved(&left.join(old), &above.join(name));
+    }
     // One that nothing changed in costs no write.
     let above = above.ancestors().take_while(|at| crate::progress::drive_of(at) == drive);
     order.extend(above.map(Path::to_path_buf));
-    if let Some(left) = from.parent().map(std::fs::canonicalize).transpose()?
+    if let Some(left) = left
         && !order.contains(&left)
     {
         order.push(left);

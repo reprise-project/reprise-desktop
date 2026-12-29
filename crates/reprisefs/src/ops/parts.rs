@@ -13,7 +13,7 @@ use super::mounts::{mounted, out_since};
 use crate::undo::FileId;
 use reprisebus::mutex::lock;
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -143,6 +143,66 @@ thread_local! {
 /// new connection numbers files anew, so no record finds them once this process lets go of them.
 static KEPT: Mutex<Vec<Part>> = Mutex::new(Vec::new());
 
+/// Parts of drives without a journal that this program could not remove or met in a [`sweep`], for
+/// [`cut_off_on`].
+static STAYED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// Whether the part at `path` is there under the mount `here` ([`mounted`]) and was made under
+/// another. Without a record it was, as the sweep drops an old one and another computer has none.
+fn cut_off(path: &Path, here: &str) -> bool {
+    let Some((pid, start)) = path.file_name().and_then(owner) else {
+        return false;
+    };
+    // Read before the look at the part, which takes its record along when it lands.
+    let made_here = match record_of(pid, start, path).and_then(|r| read_record(&r)) {
+        Some(Recorded::Made(_, mount)) => mount.as_deref() == Some(here),
+        Some(Recorded::Making) => true,
+        None => false,
+    };
+    !made_here
+        && path.parent().and_then(mounted).as_deref() == Some(here)
+        && std::fs::symlink_metadata(path).is_ok()
+}
+
+/// The name of the drive of `dir` while a part on it is [`cut_off`], which this thread's put then
+/// names: what was written since can share its space, and goes with it.
+pub(super) fn cut_off_on(dir: &Path) -> Option<String> {
+    let stayed = lock(&STAYED).clone();
+    let here = (!stayed.is_empty()).then(|| mounted(dir))??;
+    let half = stayed.into_iter().find(|path| cut_off(path, &here))?;
+    name_left(half);
+    let at = super::mounts::file_system_of(dir).map_or(dir.to_path_buf(), |(_, at)| at);
+    Some(crate::trash::drive_name(&at))
+}
+
+/// Whether `path` can be a part that is [`cut_off`]. A bin would hold on to the space it names, and
+/// free it later under what was written since.
+pub(crate) fn may_be_cut_off(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| owner(n).is_some()) && super::put::unjournalled(path)
+}
+
+/// `from` on a drive without a journal is at `to` now, with the parts in it.
+pub(super) fn moved(from: &Path, to: &Path) {
+    let mut stayed = lock(&STAYED);
+    // `join` of the empty rest of a part that moved itself would end in a slash.
+    let went = |path: PathBuf| match path.strip_prefix(from) {
+        Ok(rest) => to.iter().chain(rest).collect(),
+        Err(_) => path,
+    };
+    *stayed = std::mem::take(&mut *stayed).into_iter().map(went).collect();
+}
+
+/// Has [`settle_left`] name the part `path`, from before its drive was unplugged.
+fn name_left(path: PathBuf) {
+    LEFT.with_borrow_mut(|left| {
+        if let Some(left) = left
+            && left.iter().all(|part| part.shown != path)
+        {
+            left.push(Part::unplugged(path));
+        }
+    });
+}
+
 /// This thread, a put's, keeps the parts it gives up and cannot remove until [`settle_left`].
 pub(crate) fn collect_left() {
     LEFT.set(Some(Vec::new()));
@@ -153,14 +213,7 @@ pub(crate) fn collect_left() {
 pub(crate) fn note_left(dir: &Path) {
     let own = own_start().map(|start| (std::process::id(), start));
     let names = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name());
-    LEFT.with_borrow_mut(|left| {
-        let Some(left) = left else { return };
-        for path in names.filter(|n| own.is_some() && owner(n) == own).map(|n| dir.join(n)) {
-            if left.iter().all(|part| part.shown != path) {
-                left.push(Part::unplugged(path));
-            }
-        }
-    });
+    names.filter(|n| own.is_some() && owner(n) == own).for_each(|n| name_left(dir.join(n)));
 }
 
 /// Removes the file `path` that this thread's job made under the mount `was` ([`mounted`]). Once
@@ -401,6 +454,9 @@ impl Part {
     /// Leaves the entry to a later put: its record stays past this process, and on a gvfs share the
     /// part too, in [`KEPT`].
     fn keep(mut self) {
+        if self.mount.is_some() {
+            lock(&STAYED).insert(self.shown.clone());
+        }
         let share = |dir: &std::fs::File| super::fileio::on_gvfs(dir);
         if self.at.as_ref().is_some_and(|(dir, _)| share(dir)) {
             let mut kept = lock(&KEPT);
@@ -716,12 +772,10 @@ pub(super) fn clear_old(dir: BorrowedFd, name: &CStr, now: SystemTime) -> bool {
         && super::unlink_at(dir, name, 0).is_ok()
 }
 
-/// Remove the parts in `dir` that a killed program left, once per folder per process. Only this
-/// user's recorded parts go, through [`super::remove_built`]; records are not synced, so a power
-/// loss can leave a part that stays.
+/// Removes this user's recorded parts in `dir` that a killed program left, once per folder, mount
+/// and process. Records are not synced: after a power loss a part can stay.
 pub(super) fn sweep(dir: &Path) {
-    static SWEPT: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
-    let swept = || lock(&SWEPT);
+    static SWEPT: Mutex<BTreeSet<(PathBuf, Option<u64>)>> = Mutex::new(BTreeSet::new());
     LEFT.with_borrow_mut(|left| {
         if let Some(left) = left {
             left.retain(Part::stays);
@@ -736,13 +790,16 @@ pub(super) fn sweep(dir: &Path) {
         true => std::fs::canonicalize(dir).ok(),
         false => Some(dir.to_path_buf()),
     };
+    let seen = folder.clone().map(|folder| (folder, super::fileio::unique_mount_id(dir)));
     if let Some(folder) = &folder {
         // At every put: this program can have swept the folder before another was killed.
         finish_replaced(Some(folder));
         clear_kept(folder);
-        if !(swept().get_or_insert_default()).insert(folder.clone()) {
-            return;
-        }
+    }
+    if let Some(seen) = &seen
+        && !lock(&SWEPT).insert(seen.clone())
+    {
+        return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -751,8 +808,8 @@ pub(super) fn sweep(dir: &Path) {
     let here = mounted(dir);
     for entry in entries.flatten() {
         if !crate::progress::go_on() {
-            if let (Some(folder), Some(all)) = (&folder, &mut *swept()) {
-                all.remove(folder);
+            if let Some(seen) = &seen {
+                lock(&SWEPT).remove(seen);
             }
             return;
         }
@@ -762,6 +819,12 @@ pub(super) fn sweep(dir: &Path) {
             continue;
         };
         let path = entry.path();
+        if let (Some(folder), Some(here)) = (&folder, &here) {
+            let part = folder.join(entry.file_name());
+            if cut_off(&part, here) {
+                lock(&STAYED).insert(part);
+            }
+        }
         if alive(pid, start) {
             continue;
         }

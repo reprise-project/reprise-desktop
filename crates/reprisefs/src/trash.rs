@@ -355,6 +355,9 @@ impl Bins {
         if within_bin(path) {
             return Fate::InBin;
         }
+        if crate::ops::may_be_cut_off(path) {
+            return Fate::RemoveImmediately;
+        }
         if !self.recyclable(path) {
             return Fate::NoBin;
         }
@@ -456,6 +459,9 @@ impl Bins {
         // Trashed again, an item would lose its record and the place it came from.
         if within_bin(path) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("trash-in-bin")));
+        }
+        if crate::ops::may_be_cut_off(path) {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, tr!("trash-unfinished")));
         }
         // Taken before the walk, so the item that moves is the one measured, and before the bin is
         // looked for, so that one that is gone is told as gone.
