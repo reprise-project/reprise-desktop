@@ -938,20 +938,20 @@ struct ScreenCast {
 /// compositor sends as it starts the recorder but which may arrive after the Start.
 const GRANT_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Whether a ScreenCast Start from process `pid` skips the dialog: it runs the installed screen
-/// recorder and the compositor granted it, for a recording the user asked for (`trusted::Grants`).
-async fn recorder_granted(pid: u32, link: &inputlink::Link) -> bool {
+/// None unless `pid` runs the installed screen recorder and the compositor granted it a start
+/// (`trusted::Grants`): the dialog asks then.
+async fn recorder_granted(pid: u32, link: &inputlink::Link) -> Option<trusted::Granted> {
     if !trusted::runs_recorder(pid) {
-        return false;
+        return None;
     }
     let until = std::time::Instant::now() + GRANT_WAIT;
     loop {
-        if link.take_recorder_grant(pid) {
-            return true;
+        if let Some(granted) = link.take_recorder_grant(pid) {
+            return Some(granted);
         }
         if std::time::Instant::now() >= until {
             log::info!("Start: recorder {pid} has no grant from the compositor; asking");
-            return false;
+            return None;
         }
         async_io::Timer::after(std::time::Duration::from_millis(50)).await;
     }
@@ -1054,12 +1054,16 @@ impl ScreenCast {
         let request = Served::new(server, &handle, &asker, &app_id).await?;
         let key = session_handle.to_string();
         let caller = trusted::session_caller(conn, &key).await;
-        let pick = match caller {
-            Some(pid) if recorder_granted(pid, &self.link).await => {
-                log::info!("Start: the screen recorder (pid {pid}) casts every screen");
-                Pick::Recorder
+        let granted = match caller {
+            Some(pid) => recorder_granted(pid, &self.link).await,
+            None => None,
+        };
+        let pick = match granted {
+            Some(granted) => {
+                log::info!("Start: the screen recorder starts without the dialog");
+                Pick::Recorder(granted)
             }
-            _ => Pick::Ask,
+            None => Pick::Ask,
         };
         let mut owner = None;
         let parent = async {
@@ -1128,9 +1132,9 @@ pub(crate) enum Pick {
     /// [`Pick::All`] in lock mode: the outputs made for the client, in this order, cast as
     /// virtual screens.
     Remote(Vec<String>),
-    /// Reprise's screen recorder: every screen, with no dialog and not remembered, its capture
-    /// marked for the compositor (`Wayland::connect_capture`).
-    Recorder,
+    /// Reprise's screen recorder: every screen, or the window the compositor named, with no dialog
+    /// and not remembered, its capture marked for the compositor (`Wayland::connect_capture`).
+    Recorder(trusted::Granted),
 }
 
 /// What the share dialog offers besides the targets.
@@ -1288,7 +1292,7 @@ pub(crate) async fn pick_and_cast(
     let capturer = match pick {
         Pick::Ask => cast::Capturer::App(app_id.to_string()),
         Pick::All | Pick::Remote(_) => cast::Capturer::RemoteDesktop,
-        Pick::Recorder => cast::Capturer::Recorder,
+        Pick::Recorder(_) => cast::Capturer::Recorder,
     };
     let session = Some((sessions, key));
     let desk = link.lock_mode_screens();
@@ -1783,9 +1787,8 @@ fn choose(
     })
 }
 
-/// [`every_screen`] for [`Pick::All`], the named outputs for [`Pick::Remote`], every output for
-/// [`Pick::Recorder`]; for [`Pick::Ask`] a remembered target still there, else what `dialog` picks
-/// from the share dialog's rows. None when the dialog is cancelled.
+/// Only [`Pick::Ask`] comes to `dialog`, with the share dialog's rows, and only when its remembered
+/// target is gone. None when the dialog is cancelled.
 fn choose_from(
     pick: Pick,
     types: u32,
@@ -1798,7 +1801,19 @@ fn choose_from(
         Pick::Ask => None,
         Pick::All => Some(every_screen(outputs)),
         Pick::Remote(names) => Some(named_screens(names, outputs)?),
-        Pick::Recorder => Some(outputs.to_vec()),
+        Pick::Recorder(trusted::Granted::Screens) => Some(outputs.to_vec()),
+        Pick::Recorder(trusted::Granted::Window(id)) => {
+            let window = Target::Toplevel(id.clone());
+            if !still_there(&window, outputs, toplevels) {
+                return Err("the window to record is gone".into());
+            }
+            return Ok(Some(Chosen {
+                targets: vec![(window, None)],
+                remembered: None,
+                asked: false,
+                virtual_screens: false,
+            }));
+        }
     };
     if let Some(screens) = screens {
         if screens.is_empty() {
@@ -2525,6 +2540,22 @@ mod tests {
     }
 
     #[test]
+    fn a_recorder_granted_a_window_gets_that_window_alone_whatever_it_asks_for() {
+        let outputs = [at("DP-1", 0, 0)];
+        let windows = ["w1", "w2"]
+            .map(|id| wayland::ToplevelInfo { identifier: id.into(), ..Default::default() });
+        for types in [SOURCE_MONITOR, SOURCE_WINDOW, SOURCE_MONITOR | SOURCE_WINDOW] {
+            let pick = Pick::Recorder(trusted::Granted::Window("w2".into()));
+            let chosen = choose_from(pick.clone(), types, &outputs, &windows, None, no_dialog)
+                .unwrap()
+                .unwrap();
+            let targets: Vec<Target> = chosen.targets.into_iter().map(|(t, _)| t).collect();
+            assert_eq!(targets, [Target::Toplevel("w2".into())]);
+            assert!(choose_from(pick, types, &outputs, &windows[..1], None, no_dialog).is_err());
+        }
+    }
+
+    #[test]
     fn remote_screens_are_cast_as_virtual_and_the_standby_as_a_monitor() {
         let outputs = [at("eDP-1", 0, 0), at("REMOTE-1", 0, 0), at("REMOTE-2", 1920, 0)];
         let source_types = |pick: Pick, outputs: &[wayland::OutputInfo]| -> Vec<u32> {
@@ -2561,7 +2592,8 @@ mod tests {
             (Pick::Ask, gone.clone()),
             (Pick::Ask, there.clone()),
             (Pick::All, None),
-            (Pick::Recorder, gone),
+            (Pick::Recorder(trusted::Granted::Screens), gone),
+            (Pick::Recorder(trusted::Granted::Window("w1".into())), None),
             (Pick::Remote(vec!["DP-1".into()]), there),
         ];
         for (pick, restore) in cases {

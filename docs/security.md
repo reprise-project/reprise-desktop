@@ -67,7 +67,7 @@ A sandboxed app that owns the bus name of a Reprise program gets nothing meant f
 **Reprise's own portal.** Only `reprise-portal` in `/usr/bin` or `/usr/local/bin` sees `reprise_input_v1`. It skips the consent prompt for two programs from those folders:
 
 - `reprise-rdp`, run by the enabled `app-org.reprise.RemoteDesktop.service` or by `reprise-rdp-handover.service`.
-- `reprise-record`, for one start within 10 s of your key or click, or of the portal's own start if it was not running yet.
+- `reprise-record`, for one start within 10 s of your key or click, or of the portal's own start if it was not running yet. If you picked a window, Reprise names that window to the portal, and the recorder gets its picture and no other, whatever it asks for. An X11 menu or splash counts as an area: the recorder gets the screens and cuts the area out.
 
 ## X11 programs
 

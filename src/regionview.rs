@@ -13,7 +13,7 @@ use reprisescene::{BufferId, RectId, TreeId};
 use smithay::backend::input::InputTime;
 use smithay::output::Output;
 use smithay::reexports::wayland_server::Resource;
-use smithay::utils::{Logical, Rectangle};
+use smithay::utils::{Logical, Point, Rectangle};
 use std::time::Instant;
 
 use crate::compositor::State;
@@ -298,37 +298,30 @@ impl State {
                 r => a.picked(r.x, r.y, r.width, r.height),
             },
             (_, Some(a)) => a.cancelled(),
-            (Some(take), None) if v.model.records() => match self.recorded_area(take) {
-                Some(r) => self.record_area(r),
-                None => self.not_recorded(&tr!("recording-window-closed")),
-            },
+            (Some(Take::Picked(w)), None) if v.model.records() => self.record_window(w),
+            (Some(Take::Area(r)), None) if v.model.records() => self.record_area(r),
             (Some(take), None) => self.shoot(take),
             (None, None) => {}
         }
         self.repoint_here();
     }
 
-    /// The recorder takes a screen or an area of one, so a window's is the place it has now.
-    fn recorded_area(&self, take: Take) -> Option<Rect> {
-        match take {
-            Take::Area(r) => Some(r),
-            Take::Picked(w) => (self.win(w).filter(|w| w.mapped)).map(|w| w.frame_rect()),
-            _ => None,
-        }
-    }
-
     /// What a click at (`x`, `y`) takes: the window there, frame and all,
     /// or else the whole output. The overlay is closed by now.
     fn clicked(&self, x: i32, y: i32) -> Take {
         let (lx, ly) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
-        let window = match self.scene_hit((lx, ly).into()) {
+        match self.window_at((lx, ly).into()).filter(|&w| self.win(w).is_some()) {
+            Some(w) => Take::Picked(w),
+            None => Take::Area(self.layout_box(self.output_at(lx, ly).as_ref())),
+        }
+    }
+
+    /// The topmost thing at `p` when that is a window, its frame or a popup of it.
+    pub(crate) fn window_at(&self, p: Point<f64, Logical>) -> Option<WindowId> {
+        match self.scene_hit(p) {
             Hit::Surface { window, .. } => window,
             Hit::Frame { window, .. } => Some(window),
             _ => None,
-        };
-        match window.filter(|&w| self.win(w).is_some()) {
-            Some(w) => Take::Picked(w),
-            None => Take::Area(self.layout_box(self.output_at(lx, ly).as_ref())),
         }
     }
 
@@ -430,6 +423,7 @@ mod tests {
     use super::*;
     use crate::harness::screenshot::Heard;
     use crate::harness::{Harness, LEFT};
+    use crate::screenrecord::Part;
     use crate::screenshot::Take;
 
     fn heard(log: &crate::harness::screenshot::Log) -> Vec<Heard> {
@@ -643,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_or_enter_on_a_window_takes_that_window_and_a_recording_its_place() {
+    fn a_click_or_enter_on_a_window_takes_that_window() {
         let (mut h, mut c, low) = Harness::new().screen_and_window("low.app", 300, 200);
         let top = h.map_toplevel(&mut c, "top.app", 300, 200);
         h.state.move_to(low.id, 100, 100);
@@ -661,8 +655,8 @@ mod tests {
             h.tap_key(key);
         }
         assert_eq!(h.state.shots.taken, [Take::Picked(low.id); 2]);
-        let f = h.state.win(low.id).expect("mapped").frame_rect();
-        assert_eq!(h.state.recorded_area(Take::Picked(low.id)), Some(f));
+        let recorded = h.state.window_target(low.id).expect("mapped");
+        assert_eq!(recorded.part, Part::Window(low.id));
     }
 
     #[test]
@@ -710,22 +704,11 @@ mod tests {
 
     #[test]
     fn in_lock_mode_a_recording_is_of_the_remote_screen_wherever_most_of_its_area_lies() {
-        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+        let (h, _portal, _lock) = crate::console::tests::in_lock_mode();
         let remote = crate::virtualout::remote_outputs(&h.state)[0].clone();
-        let (mut c, t) = h.client("test.app", 400, 300);
-        h.state.move_to(t.id, 1920 - 300, 100);
-        h.roundtrip(&mut c);
-        let f = h.state.win(t.id).expect("mapped").frame_rect();
-        let window = h.state.recorded_area(Take::Picked(t.id)).expect("mapped");
-        let drawn = Rect::new(1000, 200, 1000, 300);
-        for (area, local) in [
-            (window, Rect::new(0, f.y, f.x + f.width - 1920, f.height)),
-            (drawn, Rect::new(0, 200, 80, 300)),
-        ] {
-            let target = h.state.area_target(area).expect("on the remote screen");
-            assert_eq!(target.output, remote);
-            assert_eq!(target.area, Some(local));
-        }
+        let target = h.state.area_target(Rect::new(1000, 200, 1000, 300)).expect("on it");
+        assert_eq!(target.output, remote);
+        assert_eq!(target.part, Part::Area(Rect::new(0, 200, 80, 300)));
         assert_eq!(h.state.area_target(Rect::new(0, 0, 1920, 1080)), None);
     }
 

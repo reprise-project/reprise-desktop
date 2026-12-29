@@ -4,7 +4,7 @@
     reprise private protocol: input injection and capture for reprise-portal.
   </copyright>
 
-  <interface name="reprise_input_v1" version="19">
+  <interface name="reprise_input_v1" version="20">
     <description summary="EIS sockets and pointer barriers for the portal">
       One global, offered only to reprise-portal. Each request says which
       portal call it is for.
@@ -159,7 +159,7 @@
         tray. The portal starts that process's next ScreenCast session
         without a dialog, once, and only within a few seconds of this
         event. Sent on every reprise_input_v1 of version 11 or later. When
-        there is none, the next one of version 17 or later to bind while
+        there is none, the next one of version 20 or later to bind while
         that process records gets it, once.
       </description>
       <arg name="pid" type="uint"/>
@@ -220,6 +220,17 @@
       <arg name="app_id" type="string"/>
     </event>
 
+    <event name="recorder_granted_window" since="20">
+      <description summary="a recording of one window has started">
+        As recorder_granted, for a recording of the one window the user
+        picked: the portal's session for process pid shows that toplevel
+        and nothing else, whatever the process asks for. identifier is the
+        toplevel's in ext_foreign_toplevel_list_v1.
+      </description>
+      <arg name="pid" type="uint"/>
+      <arg name="identifier" type="string"/>
+    </event>
+
     <enum name="prompt_kind" since="18">
       <entry name="permission" value="1"
              summary="a session let to answer prompts may answer it"/>
@@ -257,6 +268,12 @@
 
         A source is for single frames, such as a screenshot: each frame
         request is rendered at once, whether or not the window changed.
+
+        On a connection that sent recorder_capture it is for a recording. A
+        frame then waits for a change, and while the window is minimized.
+        The buffer keeps its first size: once the window has another, the
+        picture is scaled into the buffer with its shape kept, on black. A
+        session that paints cursors shows the pointer over the window.
       </description>
       <arg name="source" type="new_id" interface="ext_image_capture_source_v1"/>
       <arg name="toplevel_handle" type="object" interface="ext_foreign_toplevel_handle_v1"/>

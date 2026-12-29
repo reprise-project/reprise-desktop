@@ -121,7 +121,7 @@ Screenshots go to the clipboard and to `Pictures/Screenshots`. Click the balloon
 
 To pick by keyboard, `Tab` or the arrows go through the windows, `Shift`+arrows mark an area, `S` marks a screen and `Enter` takes it.
 
-`Ctrl+Shift+Alt+R` starts and stops a recording of the screen under the pointer, and `V` in the `Shift+PrtSc` picker records an area. Recordings are MP4 files in `Videos/Screencasts`. Settings > Screen Capture sets formats, the delay (0 to 10 s; the key again cancels it), codecs and sound.
+`Ctrl+Shift+Alt+R` starts and stops a recording of the screen under the pointer, and `V` in the `Shift+PrtSc` picker records an area or a window. A window is recorded alone wherever it goes, at the size it had first, until you close it; while it is minimized its last picture stays. Recordings are MP4 files in `Videos/Screencasts`. Settings > Screen Capture sets formats, the delay (0 to 10 s; the key again cancels it), codecs and sound.
 
 ## Notifications
 

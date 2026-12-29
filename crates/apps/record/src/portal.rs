@@ -1,5 +1,6 @@
 //! The ScreenCast portal session the recording reads the screen from. Reprise's portal starts
-//! the recorder's session without a dialog and casts every screen (docs/security.md).
+//! the recorder's session without a dialog and casts every screen, or alone the window the person
+//! picked (docs/security.md).
 
 use reprisebus::portal::{self, CreateResults, Ignored, Options, PORTAL, PORTAL_PATH};
 use reprisekit::tr;
@@ -25,7 +26,7 @@ pub struct Cast {
     pub screens: Vec<Screen>,
 }
 
-/// A cast screen: its PipeWire node, the output it shows and its logical size.
+/// What is cast: its PipeWire node, the output it shows (None for a window) and its logical size.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Screen {
     pub node: u32,
@@ -34,7 +35,7 @@ pub struct Screen {
 }
 
 impl Cast {
-    /// A session casting every screen with the pointer drawn in.
+    /// A session with the pointer drawn in.
     pub fn start() -> Result<Cast, String> {
         let conn = zbus::block_on(Connection::session());
         let conn = conn.map_err(|e| unshared("session bus", e))?;

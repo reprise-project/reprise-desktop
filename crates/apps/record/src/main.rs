@@ -1,4 +1,4 @@
-//! reprise-record: records a screen, or an area of it, and with `--sound` what plays (with
+//! reprise-record: records a screen, an area of it or a window, and with `--sound` what plays (with
 //! `--microphone` the default source mixed in), into an MP4 file the compositor made and handed it
 //! open, until SIGINT or SIGTERM or until the screen goes. Its settings are `[recording]`. Of a
 //! recording that failed, ended early or has a note, stderr has a line for the person ([`REASON`]).
@@ -131,6 +131,8 @@ enum Event {
 enum End {
     Stopped,
     StreamEnded,
+    /// The stream of a recorded window, which closing the window ends.
+    WindowEnded,
 }
 
 /// The exit status of a recording that stopped by itself after its file was started; the file
@@ -167,16 +169,20 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
     let stopping = Arc::new(AtomicBool::new(false));
     signals(stop, tx.clone(), stopping.clone());
     let picked = std::thread::spawn({
-        let area = args.area;
+        let part = args.window.or(args.area.map(|a| (a.width, a.height)));
         move || {
             let conn = wayland_client::Connection::connect_to_env().ok();
-            encoders(conn.as_ref(), area, codec, settings.encoder)
+            encoders(conn.as_ref(), part, codec, settings.encoder)
         }
     });
     let unshared = |e| tr!("share-failed", error = e);
     let cast = portal::Cast::start().map_err(unshared)?;
-    let screen = (cast.screen(&args.output).cloned())
-        .ok_or_else(|| tr!("screen-not-shared", name = args.output.as_str()))?;
+    let screen = match args.window {
+        Some(_) => cast.screens.first(),
+        None => cast.screen(&args.output),
+    };
+    let screen =
+        screen.cloned().ok_or_else(|| tr!("screen-not-shared", name = args.output.as_str()))?;
     let (device, order) = picked.join().map_err(|_| tr!("encoder-search-failed"))?;
     let (_, modifiers) = first_encoder(&order, codec)?;
     let making = making(&settings, args.refresh, sound);
@@ -211,7 +217,10 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
         let tx = tx.clone();
         file.listen = Some(Box::new(move || capture_sound(tx, Source::Microphone)));
     }
-    let ended = file.run(&events);
+    let ended = match file.run(&events) {
+        Ok(End::StreamEnded) if args.window.is_some() => Ok(End::WindowEnded),
+        ended => ended,
+    };
     // From here on the recorder only finishes the file: the compositor waits while it works.
     drop((stream, cast));
     let closed = file.finish();
@@ -242,7 +251,7 @@ fn outcome(
         (true, false, Err(e), _) => Err(e),
         (true, true, _, Err(e)) | (true, true, Err(e), Ok(())) => Ok(Outcome::EndedEarly(e)),
         (true, true, Ok(End::StreamEnded), Ok(())) => Ok(Outcome::EndedEarly(tr!("screen-gone"))),
-        (true, true, Ok(End::Stopped), Ok(())) => Ok(match lost {
+        (true, true, Ok(End::Stopped | End::WindowEnded), Ok(())) => Ok(match lost {
             (Some(why), _) => Outcome::SavedWithNote(tr!("sound-stopped", reason = why)),
             (None, Some(why)) => Outcome::SavedWithNote(why),
             (None, None) => Outcome::Saved,
@@ -322,15 +331,15 @@ fn making(settings: &Recording, refresh_hz: Option<u32>, sound: Option<Sound>) -
     Making { coding, pacer, stream_rate, sound }
 }
 
-/// The render node, and the backends to try in turn with the stream modifiers each maps. An area
-/// too small for a hardware encoder is coded on the CPU.
+/// The render node, and the backends to try in turn with the stream modifiers each maps. An area or
+/// a window (`part`, its size) too small for a hardware encoder is coded on the CPU.
 fn encoders(
     conn: Option<&wayland_client::Connection>,
-    area: Option<Area>,
+    part: Option<(i32, i32)>,
     codec: Codec,
     choice: EncoderChoice,
 ) -> (PathBuf, Vec<(Backend, Vec<u64>)>) {
-    if !hardware_takes(area) {
+    if !hardware_takes(part) {
         let node = PathBuf::from(probe::RENDER_NODE);
         let modifiers = probe::cpu_modifiers(&node);
         return (node, vec![(Backend::Software, modifiers)]);
@@ -346,9 +355,9 @@ fn encoders(
 }
 
 /// The probe proved each at [`probe::TEST_SIDE`] a side, and some refuse smaller pictures.
-fn hardware_takes(area: Option<Area>) -> bool {
+fn hardware_takes(part: Option<(i32, i32)>) -> bool {
     let side = probe::TEST_SIDE as i32;
-    area.is_none_or(|a| a.width >= side && a.height >= side)
+    part.is_none_or(|(width, height)| width >= side && height >= side)
 }
 
 const CAPTURE_CLOSE: Duration = Duration::from_secs(1);
@@ -1285,6 +1294,12 @@ mod tests {
             outcome(true, true, stop(), (None, Some(mic.into())), Ok(())),
             Ok(Outcome::SavedWithNote(mic.into()))
         );
+        let window = || Ok(End::WindowEnded);
+        assert_eq!(
+            outcome(true, true, window(), (None, Some(mic.into())), Ok(())),
+            Ok(Outcome::SavedWithNote(mic.into()))
+        );
+        assert_eq!(outcome(true, false, window(), (None, None), Ok(())), fails(none));
         assert_eq!(
             outcome(true, true, stop(), (Some(gone.into()), Some(mic.into())), Ok(())),
             Ok(Outcome::SavedWithNote(without_sound.into())),
@@ -2083,12 +2098,11 @@ mod tests {
 
     #[test]
     fn an_area_goes_to_the_hardware_encoders_from_the_probes_test_side_up() {
-        let area = |width, height| Some(Area { x: 3, y: 5, width, height });
         assert!(hardware_takes(None), "the whole screen");
-        assert!(hardware_takes(area(256, 256)));
-        assert!(hardware_takes(area(1001, 701)), "odd sides");
-        assert!(!hardware_takes(area(255, 900)), "too narrow: x264");
-        assert!(!hardware_takes(area(900, 255)), "too short: x264");
+        assert!(hardware_takes(Some((256, 256))));
+        assert!(hardware_takes(Some((1001, 701))), "odd sides");
+        assert!(!hardware_takes(Some((255, 900))), "too narrow: x264");
+        assert!(!hardware_takes(Some((900, 255))), "too short: x264");
     }
 
     #[test]
