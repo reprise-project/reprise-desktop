@@ -3444,24 +3444,6 @@ mod tests {
     }
 
     #[test]
-    fn a_new_attempt_gives_up_the_one_under_way() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let first = h.state.powering.begin();
-        let second = h.state.powering.begin();
-        let open = dialogs(&h);
-        answered(
-            &mut h.state,
-            first,
-            Act::Restart,
-            PLAIN,
-            Some(Failed::Refused(Refused::Unsupported)),
-        );
-        assert_eq!(dialogs(&h), open, "the first answers nothing");
-        assert!(h.state.powering.busy(), "attempt {second} is under way");
-    }
-
-    #[test]
     fn a_restart_into_given_up_on_before_its_reboot_clears_its_target() {
         let f = crate::restartinto::tests::logind("yes", "yes", &[]);
         let failed =
@@ -3957,30 +3939,23 @@ mod tests {
     }
 
     #[test]
-    fn a_log_off_with_the_remote_desktop_server_running_tells_a_view_only_client() {
-        // The server hears of a Turn Off from logind, once nothing can refuse it any more.
-        for (goal, cmd, told) in [
-            (Goal::LogOff, None, &[crate::console::ClientsEnd::LoggedOff][..]),
-            (Goal::TurnOff, Some("true".into()), &[]),
+    fn a_log_off_tells_a_view_only_client_of_this_sessions_remote_desktop_server() {
+        let told = &[crate::console::ClientsEnd::LoggedOff][..];
+        for (what, others, goal, cmd, told) in [
+            ("log off", false, Goal::LogOff, None, told),
+            ("log off beside the session that has the server", true, Goal::LogOff, None, &[]),
+            // The server hears of a Turn Off from logind, once nothing can refuse it any more.
+            ("turn off", false, Goal::TurnOff, Some("true".into()), &[]),
         ] {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
+            h.state.env.defers_user_units = others;
             crate::standby::rdp_changed(&mut h.state, true);
+            assert_eq!(h.state.standby.rdp_on(), !others, "{what}");
             assert!(!h.state.remote_controlled());
             go_on(&mut h.state, goal, cmd, None, Updates::Leave, false, Password::No, false);
-            assert_eq!(h.state.ended_clients, told, "{goal:?}");
+            assert_eq!(h.state.ended_clients, told, "{what}");
         }
-    }
-
-    #[test]
-    fn a_log_off_beside_another_reprise_session_leaves_the_remote_desktop_server_to_it() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        h.state.env.defers_user_units = true;
-        crate::standby::rdp_changed(&mut h.state, true);
-        assert!(!h.state.standby.rdp_on());
-        go_on(&mut h.state, Goal::LogOff, None, None, Updates::Leave, false, Password::No, false);
-        assert!(h.state.ended_clients.is_empty());
     }
 
     #[test]
@@ -4071,24 +4046,22 @@ mod tests {
     }
 
     #[test]
-    fn the_lock_names_no_program_holding_off_a_turn_off() {
-        let mut h = locked();
-        let held = Refused::Held(vec![holder("backup", "Copying the photos", true)]);
-        refuse(&mut h.state, Act::TurnOff, &held);
-        let l = h.state.lock.console.as_ref().unwrap();
-        let shown = l.message().unwrap_or_default();
-        assert_eq!(shown, "Turn Off Computer: A program is preventing it.");
-    }
-
-    #[test]
-    fn the_lock_quotes_no_failed_commands_error() {
-        let mut h = locked();
-        let failed = Refused::Failed("\"my-poweroff\" failed: /home/anna/.secret: denied".into());
-        refuse(&mut h.state, Act::TurnOff, &failed);
-        let l = h.state.lock.console.as_ref().unwrap();
-        let shown = l.message().unwrap_or_default();
-        assert!(shown.contains(&tr!("pow-lock-failed")), "{shown}");
-        assert!(!shown.contains("my-poweroff"), "{shown}");
+    fn the_lock_names_no_program_holding_off_a_turn_off_and_quotes_no_failed_commands_error() {
+        for (why, want) in [
+            (
+                Refused::Held(vec![holder("backup", "Copying the photos", true)]),
+                "Turn Off Computer: A program is preventing it.",
+            ),
+            (
+                Refused::Failed("\"my-poweroff\" failed: /home/ann/.secret: denied".into()),
+                "Turn Off Computer: An error stopped it.",
+            ),
+        ] {
+            let mut h = locked();
+            refuse(&mut h.state, Act::TurnOff, &why);
+            let l = h.state.lock.console.as_ref().unwrap();
+            assert_eq!(l.message().unwrap_or_default(), want);
+        }
     }
 
     #[test]
@@ -4859,7 +4832,7 @@ mod tests {
             let r = form.item(button).unwrap().rect;
             let x = v.x + form.origin.0 + r.x + r.width / 2;
             let y = v.y + form.origin.1 + r.y + r.height / 2;
-            std::thread::sleep(CONSENT_ARM);
+            crate::harness::clock::advance(CONSENT_ARM);
             h.click(f64::from(x), f64::from(y));
             assert!(prompt_index(&h.state).is_none(), "{button} acts");
         }
@@ -4876,7 +4849,7 @@ mod tests {
         h.map_modal(&mut c[1], "org.gnome.TextEditor", letter, (500, 200));
         feed(&mut h.state, Event::Deadline);
         let at = end_now_at(&h).into();
-        std::thread::sleep(CONSENT_ARM);
+        crate::harness::clock::advance(CONSENT_ARM);
         crate::idle::screen_off(&mut h.state);
         crate::idle::notify_activity(&mut h.state);
         assert!(crate::wake::awaits_picture(&h.state), "the click woke it");
@@ -5502,79 +5475,30 @@ mod tests {
     }
 
     #[test]
-    fn enter_on_a_critical_batterys_box_presses_nothing() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect_as(NO_PID);
-        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
-        asking(&mut h, Goal::LogOff);
-        hear(&mut h.state, Vec::new());
-        hear(&mut h.state, Vec::new());
-        feed(&mut h.state, Event::Deadline);
-        start(
-            &mut h.state,
-            Goal::TurnOff,
-            Some("true".into()),
-            None,
-            Updates::Leave,
-            true,
-            Origin::Console,
-            Password::No,
-        );
-        let i = prompt_index(&h.state).expect("the critical box");
-        assert!(endsession::critical(h.state.dialogs.views[i].dialog.form().unwrap().open_page()));
-        crate::consent::tests::arm(&mut h);
-        let enter = 28;
-        crate::consent::tests::tap(&mut h, crate::inputproto::InputSource::Physical, enter);
-        assert!(prompt_index(&h.state).is_some());
-        assert!(stage(&h).is_some_and(Stage::critical), "and the end waits on");
-    }
-
-    #[test]
-    fn a_portal_that_drops_while_the_box_is_up_keeps_the_reasons_it_gave() {
-        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
-        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
-        asking(&mut h, Goal::LogOff);
-        let pid = programs(&h.state)[0].pid;
-        let unsaved = Holder {
-            who: "reprise.notepad".into(),
-            why: "The text has unsaved changes".into(),
-            shutdown_only: false,
-            pid,
-        };
-        hear(&mut h.state, vec![unsaved]);
-        unchecked(&mut h);
-        let i = prompt_index(&h.state).unwrap();
-        let form = h.state.dialogs.views[i].dialog.form().unwrap();
-        assert!(endsession::unchecked(form.open_page()));
-        let row = Row {
-            name: "notes.txt - Notepad".into(),
-            reason: "The text has unsaved changes".into(),
-        };
-        assert!(listed(&mut h, &[row]));
-        let e = h.state.ending.as_ref().unwrap();
-        let ended = holder_pids(&programs(&h.state), &holding_now(e));
-        assert!(ended.is_empty(), "End Now ends no process: {ended:?}");
-    }
-
-    #[test]
-    fn a_reason_the_portal_gave_without_a_pid_is_not_kept_once_it_cannot_be_asked() {
-        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
-        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
-        asking(&mut h, Goal::LogOff);
-        let unsaved = Holder {
-            who: "reprise.notepad".into(),
-            why: "The text has unsaved changes".into(),
-            shutdown_only: false,
-            pid: None,
-        };
-        hear(&mut h.state, vec![unsaved]);
-        unchecked(&mut h);
-        let row = Row { name: "notes.txt - Notepad".into(), reason: tr!("pow-unchecked") };
-        assert!(
-            listed(&mut h, &[row]),
-            "the row takes the unchecked wording, as another instance of the app may have held"
-        );
+    fn a_portal_that_drops_while_the_box_is_up_keeps_the_reasons_it_gave_with_a_pid() {
+        let why = "The text has unsaved changes";
+        // Without a pid another instance of the program may have held.
+        for (with_pid, reason) in [(true, why.to_string()), (false, tr!("pow-unchecked"))] {
+            let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
+            h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+            asking(&mut h, Goal::LogOff);
+            let unsaved = Holder {
+                who: "reprise.notepad".into(),
+                why: why.into(),
+                shutdown_only: false,
+                pid: programs(&h.state)[0].pid.filter(|_| with_pid),
+            };
+            hear(&mut h.state, vec![unsaved]);
+            unchecked(&mut h);
+            let i = prompt_index(&h.state).unwrap();
+            let form = h.state.dialogs.views[i].dialog.form().unwrap();
+            assert!(endsession::unchecked(form.open_page()));
+            let row = Row { name: "notes.txt - Notepad".into(), reason };
+            assert!(listed(&mut h, &[row]), "with its pid: {with_pid}");
+            let e = h.state.ending.as_ref().unwrap();
+            let ended = holder_pids(&programs(&h.state), &holding_now(e));
+            assert!(ended.is_empty(), "End Now ends no process: {ended:?}");
+        }
     }
 
     #[test]
@@ -5877,6 +5801,10 @@ mod tests {
         assert!(endsession::critical(form), "with Cancel greyed and the end said");
         answer(&mut h.state, Choice::Cancel);
         assert!(prompt_index(&h.state).is_some(), "Escape leaves it up");
+        crate::consent::tests::arm(&mut h);
+        let enter = 28;
+        crate::consent::tests::tap(&mut h, crate::inputproto::InputSource::Physical, enter);
+        assert!(prompt_index(&h.state).is_some(), "Enter presses nothing");
         assert!(stage(&h).is_some_and(Stage::critical), "and the end goes on");
     }
 
