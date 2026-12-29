@@ -73,11 +73,16 @@ impl Rights {
             });
         }
         if !keeps_modes(path) {
-            return Some(Rights { owner: None, lines: None, choices: None, unkept: true });
+            return Some(Rights::unkept());
         }
         let acl = own_list(path).ok()?;
         let rights = Rights::new((meta.uid(), meta.gid()), meta.mode(), acl.as_deref())?;
         Some(Rights { choices: Some(Choices::read(path, &meta, acl.as_deref())), ..rights })
+    }
+
+    /// Those of an item, no link, on a drive that makes them up.
+    pub(crate) fn unkept() -> Rights {
+        Rights { owner: None, lines: None, choices: None, unkept: true }
     }
 
     /// Whether the drive keeps permissions to show.

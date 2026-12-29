@@ -1700,9 +1700,9 @@ impl SheetReader {
 
     /// Each of `chosen` (path and label) that answers, for the combined sheet.
     fn set(&self, chosen: &[(PathBuf, String)]) -> Vec<FileInfo> {
-        let SheetReader { apps, globs, defaults, .. } = self;
+        let mut folders = reprisefs::props::Folders::default();
         let glance = |(path, label): &(PathBuf, String)| {
-            reprisefs::props::glance_among(path, label, apps, globs, defaults.as_deref())
+            reprisefs::props::glance_among(path, label, &self.globs, &mut folders)
                 .inspect_err(|e| log::warn!("properties: {}: {e}", path.display()))
                 .ok()
         };
