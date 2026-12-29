@@ -342,8 +342,9 @@ impl Viewer {
             return self.field_sweep(x, ctx);
         }
         if self.selecting.is_some() {
+            let was = self.pick_shown(ctx);
             let tick = self.drag_text(x, y, ctx);
-            return Reply { tick, ..Reply::redraw() };
+            return Reply { tick, ..self.pick_shown(ctx).changed(&was, ctx) };
         }
         let title = menus && self.bar.hover(x, y, &blay);
         if self.side_motion(x, y, ctx) {

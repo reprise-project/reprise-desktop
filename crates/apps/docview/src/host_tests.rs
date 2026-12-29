@@ -6,7 +6,7 @@ use crate::fixture;
 use crate::render::tests::replies;
 use crate::select::{Spot, Unit};
 use menu::{row, title};
-use repriseapp::{KeyInput, Mods, PointerInput, Poster};
+use repriseapp::{Frame, FrameCheck, KeyInput, Mods, PointerInput, Poster};
 use reprisekit::access::accesskit::{NodeId, Role, TextDirection};
 use reprisekit::art::cmdglyph::CmdGlyph;
 use reprisekit::controls::toolbar::Item;
@@ -541,6 +541,61 @@ fn a_drag_over_a_page_picks_its_text_and_ctrl_c_copies_it() {
     pointer(&mut v, press, &mut ctx);
     assert!(v.selection.is_none());
     assert!(!v.row_live(title::EDIT, row::COPY));
+}
+
+#[test]
+fn a_drag_over_text_draws_what_it_picks() {
+    reprisekit::pins::fonts();
+    for (look, d, turn) in [
+        (Interface::Classic, 1.0_f64, None),
+        (Interface::Glass, 2.0, Some(row::ROTATE_LEFT)),
+        (Interface::Blue, 1.5, None),
+        (Interface::Classic, 1.25, Some(row::ROTATE_RIGHT)),
+    ] {
+        let mut v = opened(fixture::pages(&[(200, 100); 12]));
+        let mut ctx = test_ctx().with_size((560, 700));
+        ctx.theme = reprisekit::interfaces::theme_for(look);
+        turn.into_iter().for_each(|row| drop(v.command(title::VIEW, row, &ctx)));
+        key(&mut v, u32::from(b'0'), true, &mut ctx);
+        v.follow_fraction(MAIN, (d.fract() != 0.0).then_some(d));
+        settle(&mut v, &mut ctx, d.ceil() as i32);
+        let mut at = |i: usize, x: f64| {
+            let (x, y) = on_page(&mut v, &ctx, i, (x, 50.0));
+            ((f64::from(x) / d) as i32, (f64::from(y) / d) as i32)
+        };
+        let (from, end, next) = (at(0, 60.0), at(0, 190.0), at(1, 5.0));
+        let path = [at(0, 80.0), at(1, 90.0), at(1, 70.0), at(0, 30.0)];
+        let press = |(x, y), time| {
+            let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
+            Event::Pointer(PointerInput::Press { x, y, button, time, mods })
+        };
+        let to = |(x, y)| Event::Pointer(PointerInput::Motion { x, y });
+        let mut w = FrameCheck::at_scale(&mut v, MAIN, d, &mut ctx);
+        w.event(&mut v, press(from, 0), &mut ctx);
+        let unread = w.event(&mut v, to(path[1]), &mut ctx);
+        assert_eq!(unread, Frame::Whole, "the draw asks for the text");
+        // With a reader the text of all pages in view is read.
+        ctx.reader = true;
+        settle(&mut v, &mut ctx, d.ceil() as i32);
+        ctx.reader = false;
+        w.event(&mut v, press(end, 10_000), &mut ctx);
+        let gap = w.event(&mut v, to(next), &mut ctx);
+        assert_eq!(gap, Frame::Whole, "a page between could lack its text");
+        w.event(&mut v, press(from, 20_000), &mut ctx);
+        for at in path {
+            let drawn = w.event(&mut v, to(at), &mut ctx);
+            assert!(matches!(drawn, Frame::Parts(..)), "{look:?} {at:?}: {drawn:?}");
+            assert_eq!(w.event(&mut v, to(at), &mut ctx), Frame::None, "nothing more is picked");
+        }
+        // Select All and Copy wait for the pages out of view, until the drag goes on.
+        for sym in [0x61, 0x63] {
+            let ev = Event::Key(KeyInput::pressed(sym, None, Mods::CTRL));
+            assert_eq!(w.event(&mut v, ev, &mut ctx), Frame::Whole);
+        }
+        assert!(v.text_job().is_some());
+        let drawn = w.event(&mut v, to(path[0]), &mut ctx);
+        assert!(v.text_job().is_none() && matches!(drawn, Frame::Parts(..)), "{drawn:?}");
+    }
 }
 
 #[test]
