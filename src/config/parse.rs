@@ -348,31 +348,30 @@ pub(crate) fn dropped_notice(dropped: &[repriseconf::config::DroppedKey]) -> Str
     let keys_where = |kept: bool| -> Vec<&str> {
         (dropped.iter().filter(|d| d.kept == kept)).map(|d| d.key.as_str()).collect()
     };
-    let (old, reset) = (keys_where(true), keys_where(false));
-    let what = if reset.is_empty() {
-        tr!("misc-config-dropped-kept")
-    } else if old.is_empty() {
-        tr!("misc-config-dropped-reset")
+    let (keys, kept, reset) = (keys.join(", "), keys_where(true), keys_where(false));
+    if reset.is_empty() {
+        tr!("misc-config-dropped-kept", keys = keys)
+    } else if kept.is_empty() {
+        tr!("misc-config-dropped-reset", keys = keys)
     } else {
-        tr!("misc-config-dropped-mixed", kept = old.join(", "), reset = reset.join(", "))
-    };
-    tr!("misc-config-dropped", keys = keys.join(", "), what = what)
+        let (kept, reset) = (kept.join(", "), reset.join(", "));
+        tr!("misc-config-dropped-mixed", keys = keys, kept = kept, reset = reset)
+    }
 }
 
 /// `then` says what Reprise runs with.
 pub(crate) fn broken_notice(path: &Path, e: &ParseError, then: &str) -> Notice {
     let name = file_name(path);
-    let at = match e.at {
-        Some((line, column)) => {
-            tr!("misc-config-error-at", line = line.to_string(), column = column.to_string())
-        }
-        None => String::new(),
+    let (line, column) = match e.at {
+        Some((line, column)) => (line.to_string(), column.to_string()),
+        None => ("none".into(), String::new()),
     };
     Notice {
         body: tr!(
             "misc-config-broken",
             name = name.as_ref(),
-            at = at,
+            line = line,
+            column = column,
             message = e.message.trim_end_matches('.'),
             then = then
         ),
