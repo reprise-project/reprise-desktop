@@ -3332,6 +3332,40 @@ fn typed_text_wraps_at_the_box_and_lands_with_the_same_breaks() {
     reprisekit::check_pins!("textbox", &[("wrapped".into(), fnv(&c))]);
 }
 
+#[test]
+fn typing_in_a_text_box_draws_the_box_as_a_whole_frame_does() {
+    use repriseapp::{Frame, FrameCheck};
+    reprisekit::pins::fonts();
+    for (look, scale) in [
+        (Interface::Classic, 1),
+        (Interface::Classic, 2),
+        (Interface::Blue, 1),
+        (Interface::Glass, 1),
+        (Interface::Glass, 2),
+    ] {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(look);
+        // A click opens a box that grows to the right, then down.
+        let mut p = text_box(&mut ctx, (300, 200), 13, (150, 20), (150, 20));
+        let target = reprisekit::raster::Target::plain(scale);
+        let mut w = FrameCheck::new(&mut p, MAIN, target, &mut ctx);
+        let shift_left = KeyInput::pressed(keysym::LEFT, None, Mods::SHIFT);
+        let keys = ("words that wrap in the box".chars()).map(letter);
+        let keys = keys.chain([Event::Key(shift_left), key(keysym::UP, false)]);
+        let mut parts = 0;
+        for ev in keys {
+            match w.event(&mut p, ev.clone(), &mut ctx) {
+                Frame::Parts(..) => parts += 1,
+                // The first pick lights the ribbon's Cut and Copy.
+                other => assert_eq!(other, Frame::Whole, "{look:?}: {ev:?}"),
+            }
+            let Event::Key(k) = ev else { continue };
+            assert_eq!(w.event(&mut p, Event::KeyUp(k), &mut ctx), Frame::None);
+        }
+        assert!(parts > 24, "{look:?} at {scale}: {parts} of 28 frames drew parts");
+    }
+}
+
 /// In a box clicked at (10, 10) on a white 300x60 picture, with the text toolbar's access keys
 /// `keys` pressed.
 fn typed_with(keys: &str, px: u32, text: &str) -> Canvas {

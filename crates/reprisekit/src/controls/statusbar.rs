@@ -128,9 +128,18 @@ pub fn layout(sb: &StatusBar, r: Rect, u: TextUnits) -> Vec<Rect> {
     out
 }
 
-/// The panels of `now` in `r` that draw otherwise than in `was`, up to the next one's edge; `None`
-/// when more than their texts differs.
-pub fn changed(was: &StatusBar, now: &StatusBar, r: Rect, u: TextUnits) -> Option<Vec<Rect>> {
+/// The panels of `now` that draw otherwise than in `was`, up to the next one's edge, each bar with
+/// its rect; `None` when more than their texts differs.
+pub fn changed(
+    was: Option<&(StatusBar, Rect)>,
+    now: Option<&(StatusBar, Rect)>,
+    u: TextUnits,
+) -> Option<Vec<Rect>> {
+    let (was, now, r) = match (was, now) {
+        (None, None) => return Some(Vec::new()),
+        (Some((a, ar)), Some((b, br))) if ar == br => (a, b, *br),
+        _ => return None,
+    };
     let rects = layout(now, r, u);
     let rest = |sb: &StatusBar| (sb.grip, sb.slider.clone(), sb.panels.len());
     if rest(was) != rest(now) || layout(was, r, u) != rects {

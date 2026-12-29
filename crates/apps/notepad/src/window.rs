@@ -268,15 +268,9 @@ impl Notepad {
         if was.menu || now.menu || outside(was) != outside(&now) {
             return;
         }
-        let status = match (&was.status, &now.status) {
-            (None, None) => Vec::new(),
-            (Some((a, ar)), Some((b, br))) if ar == br => {
-                match statusbar::changed(a, b, *br, ctx.theme.text) {
-                    Some(rects) => rects,
-                    None => return,
-                }
-            }
-            _ => return,
+        let status = statusbar::changed(was.status.as_ref(), now.status.as_ref(), ctx.theme.text);
+        let Some(status) = status else {
+            return;
         };
         let mut rects = now.edit.changed(&was.edit, self.mono.get());
         rects.extend(status);
