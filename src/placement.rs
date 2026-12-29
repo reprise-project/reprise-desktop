@@ -209,9 +209,10 @@ impl State {
         let shown = self.restore_shown(w, reopen, mark);
         let restored = (self.session.restoring).place(app, &shown, first, now);
         if let Some(p) = restored {
-            if !fixed
-                && (framed || p.tabbed)
+            // A fixed window is never saved maximized: it is a splash ahead of the saved one.
+            if (framed || p.tabbed)
                 && let Some(f) = p.frame
+                && !(fixed && f.maximized)
             {
                 base = self.regroup_want(f);
                 // A window matched by order alone keeps its client's own maximize.

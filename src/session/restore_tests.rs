@@ -618,6 +618,51 @@ fn a_maximized_window_on_the_second_output_and_desktop_comes_back_there() {
 }
 
 #[test]
+fn a_fixed_size_window_comes_back_in_its_place_at_the_size_it_has_now() {
+    let fixed = |h: &mut Harness, c: &mut TestClient, (width, height): (i32, i32)| {
+        let t = h.open_toplevel(c, "foot", |t| {
+            t.set_min_size(width, height);
+            t.set_max_size(width, height);
+        });
+        h.resize_self(c, t, width, height);
+        h.roundtrip(c);
+        t.id
+    };
+    let (mut h, mut c) = desk();
+    h.output("DP-2", 1440, 900);
+    let w = fixed(&mut h, &mut c, (300, 200));
+    h.state.move_to(w, 3000, 50);
+    let at = frame(&h, w);
+    let s = saved(&mut h);
+    let grown = Rect { x: 3360 - 456, width: at.width + 150, height: at.height + 100, ..at };
+    for (screens, text_size, size, want, what) in [
+        (2, 100, (300, 200), at, "as it was"),
+        (2, 150, (450, 300), grown, "larger with the text, inside the screen"),
+        (1, 100, (300, 200), Rect { x: at.x - 1920, ..at }, "without its screen"),
+    ] {
+        let (mut h, mut c) = restoring(s.clone());
+        h.state.config.accessibility.text_size = text_size;
+        if screens == 2 {
+            h.output("DP-2", 1440, 900);
+        }
+        let w = fixed(&mut h, &mut c, size);
+        assert_eq!(frame(&h, w), want, "{what}");
+    }
+
+    let (mut h, mut c) = desk();
+    let first = fixed(&mut h, &mut c, (300, 200));
+    let centred = frame(&h, first);
+    h.state.destroy_window(first);
+    let main = h.map_toplevel(&mut c, "foot", 500, 400);
+    h.state.move_to(main.id, 40, 50);
+    h.state.set_maximized(main.id, true);
+    let s = saved(&mut h);
+    let (mut h, mut c) = restoring(s);
+    let splash = fixed(&mut h, &mut c, (300, 200));
+    assert_eq!(frame(&h, splash), centred, "a splash ahead of a maximized window");
+}
+
+#[test]
 fn restore_starts_a_program_at_most_32_times() {
     let windows = (0..200)
         .map(|i| super::SavedWindow { reopen: Some(format!("/d/{i}")), ..Default::default() });
