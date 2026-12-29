@@ -57,9 +57,11 @@ impl FileDlg {
         // Before the first listing names the folder.
         let unlisted = tr!("filedlg-items");
         let name = folder.map_or(unlisted.as_str(), |c| c.label.as_str());
-        let shell = shellview::access(&self.shell, &lay.shell, text, px, tree, root, "shell", name);
+        // A list of its own for each folder: a reader says its name.
+        let key = ("shell", self.folder());
+        let shell = shellview::access(&self.shell, &lay.shell, text, px, tree, root, key, name);
         if !self.multi()
-            && let Some(list) = tree.get_mut(Tree::id_of(root, "shell"))
+            && let Some(list) = tree.get_mut(Tree::id_of(root, key))
         {
             list.clear_multiselectable();
         }

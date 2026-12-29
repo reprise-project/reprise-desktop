@@ -236,14 +236,19 @@ fn the_item_list_and_the_tool_bars_carry_names() {
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(i);
         ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-        let (dir, ex) = in_folder(&mut ctx);
+        let (dir, mut ex) = in_folder(&mut ctx);
         let folder = dir.path().file_name().unwrap().to_str().unwrap();
         let mut tree = reprisekit::access::Tree::window("", ctx.size);
         window::access(&ex, &mut tree, &ctx);
-        assert!(tree.find(Role::ListBox, folder).is_some(), "{i:?}: {folder}");
+        let list = tree.find(Role::ListBox, folder).unwrap_or_else(|| panic!("{i:?}: {folder}"));
         for bar in bars {
             assert!(tree.find(Role::Toolbar, bar).is_some(), "{i:?}: {bar}");
         }
+        // A reader says the name of a list that is new to it.
+        ex.place = Place::Home;
+        let mut tree = reprisekit::access::Tree::window("", ctx.size);
+        window::access(&ex, &mut tree, &ctx);
+        assert!(tree.get(list).is_none(), "{i:?}: another folder");
     }
 }
 
