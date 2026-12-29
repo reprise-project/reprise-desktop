@@ -195,7 +195,7 @@ fn the_system_icons_list_with_the_desktop_files_off() {
 #[test]
 fn a_stamped_picture_is_watched_for_its_file_alone() {
     let pictured = |name: &str, stamp: bool| DesktopEntry {
-        picture: Some(desktop::FolderPicture {
+        picture: Some(desktop::IconPicture {
             path: PathBuf::from("/d").join(name).join("cover.png"),
             stamp: stamp.then_some((std::time::UNIX_EPOCH, (0, 0), 3)),
             whole: false,

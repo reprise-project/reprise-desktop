@@ -1,8 +1,8 @@
-//! A folder whose `.directory` names a picture ([`reprisefs::meta::folder_look`]) wears it,
-//! standing in a drawn folder ([`folderpic`]); an AppImage wears the icon inside it. The compositor
-//! never opens the picture: the thumbnail helper ([`reprisefs::thumbpipe`]) does, on a job thread
-//! that waits [`ANSWER_WITHIN`] for each answer. A folder shows its icon, or the old picture of one
-//! saved over in place, until the new one lands.
+//! A picture or a video wears its thumbnail, an AppImage the icon inside it, and a folder whose
+//! `.directory` names a picture ([`reprisefs::meta::folder_look`]) wears that, standing in a drawn
+//! folder. The compositor never opens such a file: the thumbnail helper ([`reprisefs::thumbpipe`])
+//! does, on a job thread that waits [`ANSWER_WITHIN`] for each answer. An entry shows its icon, or
+//! the old picture of one saved over in place, until the new one lands.
 
 use std::collections::HashMap;
 use std::io::{self, BufReader, Read};
@@ -13,21 +13,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use reprisefs::{thumbnailers, thumbpipe};
-use reprisekit::art::folderpic;
-use reprisekit::icon::centred;
-use reprisekit::raster::{Canvas, fit_size};
+use reprisekit::controls::shellview;
+use reprisekit::raster::Canvas;
 
 use crate::{
     compositor::State,
-    desktop::{FolderPicture, ICON_PX},
+    desktop::{ICON_PX, IconPicture},
 };
 
 /// How long the helper may take over one picture before it is killed: its open and read (3 s
 /// each), a slot wait, jail probe and jailed run ([`thumbnailers::DEADLINE`] each), a decode.
 const ANSWER_WITHIN: Duration = Duration::from_secs(10 + 3 * thumbnailers::DEADLINE.as_secs());
 
-/// How soon a picture that gave none (a dead mount, a file that is no picture) is asked for again
-/// by a later read of the desktop.
+/// How soon a picture without a stamp that gave none (a dead mount) is asked for again by a later
+/// read of the desktop. One with a stamp waits for a new one.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 
 /// What a picture looked like at an icon size, `None` once the helper gave none.
@@ -39,54 +38,56 @@ struct Worn {
     serial: u64,
 }
 
-/// The desktop's folder pictures, by picture path and icon size (one per output scale), and the
-/// round fetching more.
+/// What the desktop's icons wear, by picture path, [`IconPicture::whole`] and icon size (one per
+/// output scale), and the round fetching more.
 #[derive(Default)]
 pub(crate) struct Pictures {
-    worn: HashMap<PathBuf, HashMap<i32, Worn>>,
+    worn: HashMap<PathBuf, HashMap<(bool, i32), Worn>>,
     /// The round running: its icon size and its stop flag.
     round: Option<(i32, Arc<AtomicBool>)>,
     serial: u64,
+    /// A layout runs at the end of this turn of the loop, for all that land in it.
+    layout_due: bool,
 }
 
 impl Pictures {
-    /// The picture `path` at `px` device pixels and its landing's serial, once it has landed.
-    pub(crate) fn shown(&self, path: &Path, px: i32) -> Option<(u64, Arc<Canvas>)> {
-        let w = self.worn_at(path, px)?;
+    /// `picture` at `px` device pixels and its landing's serial, once it has landed.
+    pub(crate) fn shown(&self, picture: &IconPicture, px: i32) -> Option<(u64, Arc<Canvas>)> {
+        let w = self.worn_at(picture, px)?;
         Some((w.serial, w.canvas.clone()?))
     }
 
-    /// The pictures `named` to ask for at `px`: those new at that size or with a new stamp, then
-    /// those that gave none over [`RETRY_AFTER`] ago, oldest first. Forgets the ones no folder
-    /// names; another size keeps what it wears.
+    /// Those to ask for at `px`: new at that size or with a new stamp, then those that
+    /// [`RETRY_AFTER`] gives another try, oldest first. Forgets what `named` lacks.
     fn wanted<'a>(
         &mut self,
-        named: impl IntoIterator<Item = &'a FolderPicture>,
+        named: impl IntoIterator<Item = &'a IconPicture>,
         px: i32,
         now: Instant,
-    ) -> Vec<FolderPicture> {
-        let named: HashMap<&PathBuf, &FolderPicture> =
-            named.into_iter().map(|p| (&p.path, p)).collect();
-        self.worn.retain(|p, _| named.contains_key(p));
-        let mut want: Vec<FolderPicture> = (named.into_values())
+    ) -> Vec<IconPicture> {
+        let named: HashMap<(&PathBuf, bool), &IconPicture> =
+            named.into_iter().map(|p| ((&p.path, p.whole), p)).collect();
+        self.worn.retain(|p, looks| {
+            looks.retain(|&(whole, _), _| named.contains_key(&(p, whole)));
+            !looks.is_empty()
+        });
+        let mut want: Vec<IconPicture> = (named.into_values())
             .filter(|p| {
-                self.worn_at(&p.path, px).is_none_or(|w| {
-                    w.stamp != p.stamp
-                        || (w.canvas.is_none() && now.duration_since(w.at) >= RETRY_AFTER)
+                self.worn_at(p, px).is_none_or(|w| {
+                    let again = p.stamp.is_none() && now.duration_since(w.at) >= RETRY_AFTER;
+                    w.stamp != p.stamp || (w.canvas.is_none() && again)
                 })
             })
             .cloned()
             .collect();
-        let gave_none = |p: &FolderPicture| {
-            (self.worn_at(&p.path, px))
-                .filter(|w| w.stamp == p.stamp && w.canvas.is_none())
-                .map(|w| w.at)
+        let gave_none = |p: &IconPicture| {
+            (self.worn_at(p, px)).filter(|w| w.stamp == p.stamp && w.canvas.is_none()).map(|w| w.at)
         };
         want.sort_by_cached_key(|p| (gave_none(p), p.path.clone()));
         want
     }
 
-    fn land(&mut self, picture: FolderPicture, px: i32, canvas: Option<Canvas>, now: Instant) {
+    fn land(&mut self, picture: IconPicture, px: i32, canvas: Option<Canvas>, now: Instant) {
         self.serial += 1;
         let worn = Worn {
             stamp: picture.stamp,
@@ -94,39 +95,29 @@ impl Pictures {
             at: now,
             serial: self.serial,
         };
-        self.worn.entry(picture.path).or_default().insert(px, worn);
+        self.worn.entry(picture.path).or_default().insert((picture.whole, px), worn);
     }
 
     /// Forgets the pictures worn at a size no output draws at now (`pxs`).
     fn keep_sizes(&mut self, pxs: &[i32]) {
-        for sizes in self.worn.values_mut() {
-            sizes.retain(|px, _| pxs.contains(px));
-        }
-        self.worn.retain(|_, sizes| !sizes.is_empty());
+        self.worn.retain(|_, looks| {
+            looks.retain(|(_, px), _| pxs.contains(px));
+            !looks.is_empty()
+        });
     }
 
-    fn worn_at(&self, path: &Path, px: i32) -> Option<&Worn> {
-        self.worn.get(path)?.get(&px)
+    fn worn_at(&self, picture: &IconPicture, px: i32) -> Option<&Worn> {
+        self.worn.get(&picture.path)?.get(&(picture.whole, px))
     }
 }
 
-/// `thumb`, a thumbnail of a picture, standing in the drawn folder ([`folderpic`]) that fills the
-/// `ICON_PX` square at `scale`, in device pixels.
-pub(crate) fn icon_of(thumb: &thumbpipe::Thumb, scale: i32) -> Canvas {
-    let dims = thumb.dims.unwrap_or((thumb.width, thumb.height));
-    let (sw, sh) = (thumb.width, thumb.height);
-    let px = |x, y| thumb.pixels[(y * sw + x) as usize];
-    folderpic::draw(ICON_PX as u32, scale, dims, (sw, sh), px)
-}
-
-/// `thumb`, a thumbnail holding an AppImage's icon, fitted in the `ICON_PX` square at `scale`, in
+/// `thumb` as an icon wears it ([`IconPicture::whole`]), in the `ICON_PX` square at `scale`, in
 /// device pixels.
-pub(crate) fn whole_icon(thumb: &thumbpipe::Thumb, scale: i32) -> Canvas {
-    let side = (ICON_PX * scale) as u32;
-    let (sw, sh) = (thumb.width, thumb.height);
-    let (w, h) = fit_size(sw, sh, (side, side));
-    let px = |x, y| thumb.pixels[(y * sw + x) as usize];
-    centred(Canvas::resample_box_from(sw, sh, w, h, px), side)
+pub(crate) fn icon_of(thumb: thumbpipe::Thumb, whole: bool, scale: i32) -> Canvas {
+    let dims = thumb.dims.unwrap_or((thumb.width, thumb.height));
+    let thumb = Canvas::from_pixels(thumb.width, thumb.height, thumb.pixels);
+    let draw = if whole { shellview::tile_thumb } else { shellview::folder_thumb };
+    draw(&thumb, dims, ICON_PX as u32, scale).at_scale(1)
 }
 
 impl State {
@@ -169,10 +160,7 @@ impl State {
                 let Some(picture) = want.find(|p| p.path == path) else {
                     return;
                 };
-                let canvas = thumb.map(|t| match picture.whole {
-                    true => whole_icon(&t, scale),
-                    false => icon_of(&t, scale),
-                });
+                let canvas = thumb.map(|t| icon_of(t, picture.whole, scale));
                 let _ = to_loop.send(Box::new(move |state: &mut State| {
                     state.desktop_picture_landed(picture, px, canvas)
                 }));
@@ -186,14 +174,19 @@ impl State {
         });
     }
 
-    fn desktop_picture_landed(&mut self, picture: FolderPicture, px: i32, canvas: Option<Canvas>) {
+    fn desktop_picture_landed(&mut self, picture: IconPicture, px: i32, canvas: Option<Canvas>) {
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
         let shows = canvas.is_some();
         view.pictures.land(picture, px, canvas, Instant::now());
-        if shows {
-            self.relayout_desktop();
+        if shows && !std::mem::replace(&mut view.pictures.layout_due, true) {
+            self.handle.insert_idle(|state| {
+                if let Some(view) = state.desktop.as_mut() {
+                    view.pictures.layout_due = false;
+                }
+                state.relayout_desktop();
+            });
         }
     }
 }

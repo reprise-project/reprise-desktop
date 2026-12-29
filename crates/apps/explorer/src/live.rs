@@ -434,7 +434,10 @@ impl Explorer {
             if let Some(e) = self.sv.entries.get_mut(i) {
                 // Kept in every view, so a switch to Tiles shows it without a decode.
                 if !self.items[i].is_dir {
-                    e.tile = Some(shellview::tile_thumb(&done.thumb, done.dims, done.scale).into());
+                    let side = shellview::TILE_ICON as u32;
+                    e.tile = Some(
+                        shellview::tile_thumb(&done.thumb, done.dims, side, done.scale).into(),
+                    );
                 }
                 if shown {
                     e.thumb =
