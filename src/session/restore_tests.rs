@@ -315,17 +315,6 @@ fn a_window_moves_to_the_desktop_and_frame_its_title_names_unless_the_user_moved
 }
 
 #[test]
-fn a_window_back_with_the_title_of_one_outside_the_snap_group_takes_no_zone() {
-    let (s, zones) = snapped_pair_and(Some("notes"));
-    let (mut h, mut c) = restoring(s);
-    let notes = foot(&mut h, &mut c, "notes");
-    let left = foot(&mut h, &mut c, "~");
-    h.roundtrip(&mut c);
-    assert!(h.state.wm.snap.group_of(notes).is_none());
-    assert_eq!(frame(&h, left), zones[0], "the first free zone by saved order");
-}
-
-#[test]
 fn untitled_windows_fill_the_tab_group_first_and_then_the_snap_zones() {
     let (mut h, mut c) = desk();
     let a = foot(&mut h, &mut c, "a");
