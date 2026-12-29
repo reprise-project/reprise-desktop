@@ -644,7 +644,9 @@ Every archive comes out into a fresh folder first. The job stops and deletes tha
 - More than 1,000,000 entries or the free inodes, or more than 90% of the free space.
 - More than its listing says. Extract stops when `bsdtar` has written 1 MiB more than the listed total, and refuses and removes a result that holds more.
 
-Extract Here never overwrites a file. An archive with a hidden top-level entry, a link that leads nowhere or, in your home folder, a top-level `bin` stays in a folder of its own.
+Extract Here replaces a file only after your Yes, and only while it is still the file that the question showed. Close the box, and nothing of the archive lands. A file never replaces a folder, nor a folder a file, and no folder merges through a link.
+
+An archive with a hidden top-level entry, a link that leads nowhere or, in your home folder, a top-level `bin` stays in a folder of its own.
 
 **The reader.** `bsdtar` reads every archive with at most 2 GiB of memory, no core file, no terminal, and 60 s of CPU time plus 1 s for each 2 MB of archive and output. A box says when the time is over. An archive packed with a larger dictionary than that memory lists but does not extract. `gzip`, `xz`, `zstd` and `bzip2` unpack a lone compressed file under the same limits. Only you can read the result until it is whole, and it never gets the execute permission.
 

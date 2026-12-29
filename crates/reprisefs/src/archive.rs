@@ -4380,6 +4380,7 @@ pub(crate) mod tests {
                 | ArchiveEvent::Unsure { .. }
                 | ArchiveEvent::Unfinished { .. }
                 | ArchiveEvent::Locked { .. }
+                | ArchiveEvent::Taken(_)
                 | ArchiveEvent::Unkept { .. }
                 | ArchiveEvent::Changed { .. }
                 | ArchiveEvent::Finished => None,

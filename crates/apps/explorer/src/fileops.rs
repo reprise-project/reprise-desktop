@@ -20,7 +20,7 @@ use reprisefs::deadline::Gate;
 use reprisefs::jobs::{PutEvent, PutItem, PutJob};
 use reprisefs::names;
 use reprisefs::ops::{DropOp, Reason};
-use reprisefs::progress::{self, Look};
+use reprisefs::progress::{self, Asked, Look};
 use reprisefs::props::Editor;
 use reprisefs::replace::{self, Asker, Clash, KeepBoth, Step, Verdict};
 use reprisefs::sendto::{self, SendTo};
@@ -172,6 +172,8 @@ pub struct PendingPut {
     label: Option<Label>,
     /// Where the files it replaces go, as read with its clashes.
     bins: Option<Box<Bins>>,
+    /// Extract Here's hold on the job that puts the items itself ([`Explorer::extract_over`]).
+    extract: Option<Asked>,
 }
 
 /// `batch` as the history takes it, under `label` where its steps do not tell what was done.
@@ -201,6 +203,18 @@ impl PendingPut {
             zip,
             taken: Default::default(),
             bins: None,
+            extract: None,
+        }
+    }
+
+    /// What an archive holds, out in its hidden folder.
+    pub(crate) fn extracting(items: Vec<PathBuf>, dir: PathBuf, asked: Asked) -> PendingPut {
+        let folders = vec![false; items.len()];
+        let item = |src: PathBuf| PutItem::new(src, "", DropOp::Move);
+        let items = items.into_iter().map(item).collect();
+        PendingPut {
+            extract: Some(asked),
+            ..PendingPut::new(DropOp::Move, items, folders, dir, None)
         }
     }
 
@@ -334,8 +348,10 @@ impl Pending {
         let Pending::Put(p) = self else {
             return None;
         };
-        (p.zip.is_none() && !asker.skips_same() && asker.repeats())
-            .then(|| replacebox::SkipSame { ticked: false, moves: p.op == DropOp::Move })
+        (p.zip.is_none() && !asker.skips_same() && asker.repeats()).then(|| replacebox::SkipSame {
+            ticked: false,
+            moves: p.op == DropOp::Move && p.extract.is_none(),
+        })
     }
 
     /// What Cancel at a question of the prompt stops, `inside` a merge or about an item of its own:
@@ -348,6 +364,7 @@ impl Pending {
             Pending::Put(p) => {
                 let work = match p.op {
                     _ if p.zip.is_some() => Work::Zip,
+                    _ if p.extract.is_some() => Work::Extract,
                     DropOp::Move => Work::Move,
                     DropOp::Copy | DropOp::Shortcut => Work::Copy,
                 };
@@ -355,6 +372,11 @@ impl Pending {
             }
         };
         (many || inside).then_some(work)
+    }
+
+    /// Whether the job counting on `meter` waits for its answers.
+    pub(crate) fn holds(&self, meter: &std::sync::Arc<progress::Meter>) -> bool {
+        matches!(self, Pending::Put(p) if p.extract.as_ref().is_some_and(|a| a.is_for(meter)))
     }
 
     fn zip(&self) -> Option<&crate::intozip::IntoZip> {
@@ -367,6 +389,7 @@ impl Pending {
     /// The title of the box saying the prompt's files did not answer.
     fn failure_title(&self) -> String {
         match self {
+            Pending::Put(p) if p.extract.is_some() => reprisefs::extract::failure_title(),
             Pending::Put(p) => (p.items.first())
                 .map_or_else(|| tr!("paste-title"), |it| it.op.failure_title().to_string()),
             Pending::Restore(_) => tr!("removing-poll-removal-error-restoring-file-or-folder"),
@@ -1436,6 +1459,9 @@ impl Explorer {
                         return Reply::none();
                     }
                 };
+                if let Some(asked) = pending.extract.take() {
+                    return self.extract_over(verdicts, asked);
+                }
                 pending.apply(&verdicts);
                 if pending.zip.is_some() {
                     return self.start_zip_add(pending, ctx);

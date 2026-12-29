@@ -117,6 +117,7 @@ pub enum Work {
     Move,
     Zip,
     Restore,
+    Extract,
 }
 
 /// The "Skip the other files that are the same" check box.
@@ -346,6 +347,7 @@ fn cancels_text(work: Work) -> String {
         Work::Move => "move",
         Work::Zip => "zip",
         Work::Restore => "restore",
+        Work::Extract => "extract",
     };
     tr!("replacebox-cancels", work = work)
 }
@@ -1045,6 +1047,7 @@ mod tests {
             (Work::Move, "If you cancel, none of the items is moved."),
             (Work::Zip, "If you cancel, nothing is added to the compressed folder."),
             (Work::Restore, "If you cancel, none of the items is restored."),
+            (Work::Extract, "If you cancel, nothing is extracted from this archive."),
         ] {
             let (f, _) = of(Some(work), None);
             assert_eq!(f.label("cancels").unwrap(), says);

@@ -1925,13 +1925,19 @@ impl Explorer {
         self.ask_replace(pending, asker, ctx)
     }
 
-    /// A job that ended takes down its failure boxes, up or waiting.
+    /// A job that ended takes down its failure boxes and replace prompts, up or waiting.
     pub(crate) fn job_ended(
         &mut self,
         meter: &std::sync::Arc<reprisefs::progress::Meter>,
         ctx: &mut Ctx,
     ) {
-        let ours = |d: &Dialog| matches!(d, Dialog::Confirm(Confirm { asks: Asks::Failed(j), .. }) if j.is_for(meter));
+        let ours = |d: &Dialog| match d {
+            Dialog::Confirm(Confirm { asks: Asks::Failed(j), .. }) => j.is_for(meter),
+            Dialog::Replace(r) => r.pending.holds(meter),
+            Dialog::Paste(p) => p.0.holds(meter),
+            Dialog::Reading(r) => r.0.pending.holds(meter),
+            _ => false,
+        };
         for d in self.dialogs.withdraw(ours) {
             self.dismiss(d, ctx);
         }
