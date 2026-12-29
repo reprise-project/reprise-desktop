@@ -353,16 +353,24 @@ fn details(c: &mut Canvas, r: Rect, d: i32, ink: fn(Color) -> Color, flourish: f
     let line = opaque(ink(DETAILS_LINE));
     let face = DETAILS_FACE.map(|v| opaque(ink(v)));
     let width = f64::from(dev.width) / k;
+    let across = (0..dev.width).map(|x| {
+        let t = (centre(x, d) / width.max(1.0)).clamp(0.0, 1.0);
+        let base = match t < DETAILS_TURN {
+            true => mix(face[0], face[1], t / DETAILS_TURN),
+            false => mix(face[1], face[2], (t - DETAILS_TURN) / (1.0 - DETAILS_TURN)),
+        };
+        (base, pack(base))
+    });
+    let across: Vec<(Px, u32)> = across.collect();
     c.compose_device(dev, |x, y| {
         let (u, v) = (centre(x - dev.x, d), centre(y - dev.y, d));
         if v < 0.5 {
             return pack(line);
         }
-        let t = (u / width.max(1.0)).clamp(0.0, 1.0);
-        let base = match t < DETAILS_TURN {
-            true => mix(face[0], face[1], t / DETAILS_TURN),
-            false => mix(face[1], face[2], (t - DETAILS_TURN) / (1.0 - DETAILS_TURN)),
-        };
+        let (base, plain) = across[(x - dev.x) as usize];
+        if v > DETAILS_SHADE_ROWS + 1.0 && width - u > FLOURISH_W {
+            return plain;
+        }
         let fade_in = 1.0 - ((v - 1.0) / DETAILS_SHADE_ROWS).clamp(0.0, 1.0);
         let base = mix(base, line, DETAILS_SHADE * fade_in * fade_in);
         let from_end = width - u;
