@@ -365,7 +365,7 @@ fn a_folder_put_into_a_zip_replaces_its_files_as_its_box_says() {
             if dropped {
                 ex.drop_into(&paths, (&zip.join("docs"), None), DropOp::Copy, &mut ctx);
             } else {
-                ex.begin_paste(false);
+                ex.begin_paste(false, &ctx);
                 ex.pasted(FileClip { cut: false, paths }, &mut ctx);
             }
             let asked = |ex: &Explorer| matches!(ex.dialog(), Some(Dialog::Replace(_)));
@@ -462,7 +462,7 @@ fn a_paste_or_drop_in_a_compressed_folder_goes_into_that_folder_of_the_zip() {
     assert!(ex.zip_view().is_some(), "the zip takes files");
     let state = ex.menu_state();
     assert!(state.into_zip, "Paste and New are live");
-    let paste = ex.begin_paste(false);
+    let paste = ex.begin_paste(false, &ctx);
     assert!(paste.paste_files);
     ex.pasted(FileClip { cut: false, paths: vec![zip.with_file_name("new.txt")] }, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
@@ -581,7 +581,7 @@ fn a_compressed_folder_of_a_read_only_zip_or_a_tar_takes_nothing() {
         let mut ex = zip_view(archive, "", &mut ctx);
         assert!(ex.zip_view().is_none(), "{archive:?} takes no files");
         assert!(!ex.menu_state().into_zip);
-        assert!(!ex.begin_paste(false).paste_files);
+        assert!(!ex.begin_paste(false, &ctx).paste_files);
         assert!(ex.drop_dir().is_none(), "a drop is refused");
     }
 }
@@ -595,7 +595,7 @@ fn with_earlier(ex: &mut Explorer, ctx: &mut repriseapp::Ctx, made: &Path) {
 }
 
 fn paste_into(ex: &mut Explorer, paths: Vec<PathBuf>, ctx: &mut repriseapp::Ctx) {
-    ex.begin_paste(false);
+    ex.begin_paste(false, ctx);
     ex.pasted(FileClip { cut: false, paths }, ctx);
     wake_until(ex, ctx, |ex| ex.extracting.is_some());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, ctx);

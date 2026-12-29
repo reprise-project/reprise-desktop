@@ -633,9 +633,9 @@ impl Explorer {
             Command::Cut => self.clipboard(true, ctx),
             Command::Copy => self.clipboard(false, ctx),
             Command::CopyAsPath => self.copy_as_path(),
-            Command::Paste => self.begin_paste(false),
-            Command::PasteShortcut => self.begin_paste(true),
-            Command::PasteOnItem => self.begin_paste_on_item(),
+            Command::Paste => self.begin_paste(false, ctx),
+            Command::PasteShortcut => self.begin_paste(true, ctx),
+            Command::PasteOnItem => self.begin_paste_on_item(ctx),
             Command::Delete { erase } => self.confirm_delete(erase, ctx),
             cmd @ (Command::NewFolder
             | Command::NewTextDocument

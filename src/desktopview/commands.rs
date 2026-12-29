@@ -664,8 +664,9 @@ impl State {
             if !gate.change(&dir) {
                 return Box::new(|_| {});
             }
+            let to = ops::Target::of(&dir);
             let made = file
-                .and_then(|(file, ext)| reprisefs::stillfile::write_pasted(&dir, &file, ext, secs));
+                .and_then(|(file, ext)| reprisefs::stillfile::write_pasted(&to, &file, ext, secs));
             if let Ok(path) = &made {
                 record_new(&history, path);
             }

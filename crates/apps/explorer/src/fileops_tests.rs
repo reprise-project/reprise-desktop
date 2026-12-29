@@ -158,6 +158,16 @@ impl std::ops::Deref for OwnBin {
     }
 }
 
+/// Puts a link in the place of `dir`, as whoever may write in the folder above it can. Returns the
+/// empty folder that it leads to.
+fn swap_for_a_link(dir: &Path) -> PathBuf {
+    let [aside, away] = ["aside", "away"].map(|n| dir.with_file_name(n));
+    std::fs::create_dir(&away).expect("mkdir");
+    std::fs::rename(dir, aside).expect("rename");
+    std::os::unix::fs::symlink(&away, dir).expect("link");
+    away
+}
+
 /// Puts `dir` back to `0o700` on drop, so a failed assertion in the chmod-0500 test cannot leave an undeletable tempdir.
 struct Mode0700(PathBuf);
 

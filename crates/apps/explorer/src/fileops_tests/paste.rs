@@ -228,11 +228,60 @@ fn a_cut_pasted_as_a_shortcut_stays_where_it_is() {
     let (from, to) = (tempfile::tempdir().expect("temp"), tempfile::tempdir().expect("temp"));
     let file = from.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(to.path());
-    ex.paste = Some(PasteTo::Place { dir: to.path().to_path_buf(), shortcut: true });
+    ex.begin_paste(true, &ctx);
     ex.pasted(FileClip { cut: true, paths: vec![file.clone()] }, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(file.exists());
     assert_eq!(std::fs::read_dir(to.path()).expect("list").count(), 1, "one shortcut");
+}
+
+#[test]
+fn a_link_put_in_the_place_of_the_folder_before_the_clipboards_data_comes_gets_nothing() {
+    use reprisefs::stillfile::{Pixels, PngLevel, Still, encode};
+    let ways = ["here", "on its icon", "on a slow drive", "out of the bin", "a picture"];
+    let mut wrong = Vec::new();
+    for (way, swapped) in ways.into_iter().flat_map(|way| [(way, false), (way, true)]) {
+        let home = OwnBin::new();
+        let (dest, mut file) = (home.folder(), home.file("a.txt", "a"));
+        let (mut ctx, mut ex) = folder_window(&dest);
+        let picture = way == "a picture";
+        repriseapp::fake_clipboard(|c| (c.files, c.image) = (!picture, picture));
+        match way {
+            "on its icon" => {
+                ex.menu_paste = Some(PasteTo::Folder(dest.clone(), None));
+                ex.run(Command::PasteOnItem, &mut ctx);
+            }
+            "on a slow drive" => {
+                let (answer, job) = Job::pair();
+                answer.send(ops::Target::of(&dest)).expect("the paste waits");
+                ex.paste = Some(PasteTo::Folder(dest.clone(), Some(Err(job))));
+            }
+            _ => drop(ex.run(Command::Paste, &mut ctx)),
+        }
+        let binned = way == "out of the bin";
+        if binned {
+            reprisefs::trash::trash(&file).expect("trash");
+            file = home.path().join("Trash/files/a.txt");
+        }
+        if swapped {
+            swap_for_a_link(&dest);
+        }
+        if picture {
+            let png = encode(Pixels::Rgb(&[255, 0, 0]), 1, 1, &Still::Png(PngLevel::Fast));
+            ex.pasted_image(png.expect("a PNG"), &mut ctx);
+        } else {
+            ex.pasted(FileClip { cut: binned, paths: vec![file] }, &mut ctx);
+        }
+        ex.finish_puts(&mut ctx);
+        while ex.holds_a_job() {
+            ex.answer_failed(reprisefs::progress::Decision::Skip, &mut ctx);
+        }
+        let landed = std::fs::read_dir(&dest).expect("list").count();
+        if landed != usize::from(!swapped) {
+            wrong.push((way, swapped, landed));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }
 
 #[test]

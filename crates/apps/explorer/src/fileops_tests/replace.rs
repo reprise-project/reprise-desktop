@@ -745,17 +745,14 @@ fn cancel_puts_nothing() {
 #[test]
 fn a_link_put_in_the_place_of_the_folder_while_the_prompt_is_up_gets_nothing() {
     for (key, cut) in [('y', false), ('k', true)] {
-        let (t, src, dest) =
+        let (_t, src, dest) =
             two_folders(&[("a.txt", "new"), ("free.txt", "new")], &[("a.txt", "old")]);
         let (mut ctx, mut ex) = folder_window(&dest);
         ex.run(Command::Paste, &mut ctx);
         let paths = ["a.txt", "free.txt"].map(|n| src.join(n)).to_vec();
         ex.pasted(FileClip { cut, paths: paths.clone() }, &mut ctx);
         assert!(asked(&ex).is_some());
-        let (away, aside) = (t.path().join("away"), t.path().join("aside"));
-        std::fs::create_dir(&away).expect("mkdir");
-        std::fs::rename(&dest, &aside).expect("rename");
-        std::os::unix::fs::symlink(&away, &dest).expect("link");
+        let away = swap_for_a_link(&dest);
         ex.dialog_event(alt(key), &mut ctx);
         ex.finish_puts(&mut ctx);
         while ex.holds_a_job() {
