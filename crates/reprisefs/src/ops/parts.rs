@@ -1368,6 +1368,9 @@ mod tests {
 
     #[test]
     fn a_drive_stays_suspect_until_all_that_a_job_built_there_is_known_to_be_on_it() {
+        use crate::jobs::{PutEvent, PutItem, PutJob};
+        use crate::ops::Why;
+        use crate::replace::{Replacing, Seen};
         use crate::testfs::{job_notes as jobs, replug, sh};
         if !reprisebus::testsession::alone_with_mounts() {
             return;
@@ -1660,13 +1663,20 @@ mod tests {
             assert_eq!(suspect(job), stays, "{row}");
             assert_eq!(!jobs().is_empty(), stays || row == "formatted", "{row}");
         }
-        let put = |op: DropOp| {
+        let put = |op: DropOp, name: &str| {
             // Large enough to be flushed as it is written.
-            let new = t.file("new", vec![1; crate::progress::WINDOW as usize + 1]);
-            let items = vec![crate::jobs::PutItem::new(new, "new", op)];
-            let mut job = crate::jobs::PutJob::start(items, stick.clone(), || {});
+            let large = vec![1; crate::progress::WINDOW as usize + 1];
+            t.file(if name == "folder" { "folder/new" } else { name }, large);
+            let old = (name == "over").then(|| Seen::of(&stick.file("over", "old")).unwrap());
+            let replace = old.map(|seen| Replacing { seen, ..Default::default() }.for_good());
+            let item = PutItem { replace, ..PutItem::new(t.path().join(name), name, op) };
+            let mut job = PutJob::start(vec![item], stick.clone(), || {});
             until("the job settles", || job.settled());
-            job.poll();
+            for ev in job.poll() {
+                let PutEvent::Landed { left, .. } = ev else { continue };
+                let kept = Why::Unplugged("STICK".into());
+                assert!(left.named.iter().all(|l| l.why == kept), "{name}: {left:?}");
+            }
         };
         let archive = |mut job: ArchiveJob| {
             until("the archive", || matches!(job.poll().last(), Some(ArchiveEvent::Finished)));
@@ -1707,9 +1717,11 @@ mod tests {
             let picked = vec!["Letters".into()];
             archive(crate::archive::copy_job(from, picked, (to, None), None, || {}));
         };
-        let kinds: [(&str, &(dyn Fn() + Sync), u32); 10] = [
-            ("a copy", &|| put(DropOp::Copy), 4),
-            ("a move", &|| put(DropOp::Move), 11),
+        let kinds: [(&str, &(dyn Fn() + Sync), u32); 12] = [
+            ("a copy", &|| put(DropOp::Copy, "new"), 4),
+            ("a move", &|| put(DropOp::Move, "new"), 11),
+            ("a move of a folder", &|| put(DropOp::Move, "folder"), 11),
+            ("a move over a file", &|| put(DropOp::Move, "over"), 16),
             ("a save", &save, 7),
             ("a task", &|| task(&|| {}), 2),
             ("a zip", &zip, 2),

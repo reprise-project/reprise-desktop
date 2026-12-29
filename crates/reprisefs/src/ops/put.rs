@@ -1786,7 +1786,7 @@ fn merge_held(
             // The drive may have lost what landed, and still have the file the Yes was about.
             let asked = files.get(&under).is_some_and(|seen| seen.still(&to));
             if !asked && run.landed.contains(&under) && std::fs::symlink_metadata(&to).is_ok() {
-                let original = kept_original(&shown_from, dest.shown);
+                let original = kept_original(&shown_from, dest.shown, Ok(()));
                 if !moving || original.is_some() {
                     return Ok((original.filter(|_| moving).unwrap_or_default(), true));
                 }
@@ -2369,11 +2369,8 @@ pub(super) fn replace_file(
         Some(held) => crate::progress::flushing(|| crate::progress::sync_file(&held)),
         None => Ok(()),
     });
-    let left = match flushed {
-        Ok(()) => kept_original(src, dir)
-            .unwrap_or_else(|| remove_moved(src, read.get(), part.id().filter(|_| !copies))),
-        Err(e) => kept_whole(src, e),
-    };
+    let left = kept_original(src, dir, flushed)
+        .unwrap_or_else(|| remove_moved(src, read.get(), part.id().filter(|_| !copies)));
     Ok((swap, left))
 }
 
@@ -2422,7 +2419,7 @@ pub(crate) fn remove_moved(src: &Path, read: Option<Ident>, linked: Option<FileI
 }
 
 /// A move to another drive whose copy landed but whose original `src` stays for `e`.
-fn kept_whole(src: &Path, e: io::Error) -> LeftOut {
+pub(crate) fn kept_whole(src: &Path, e: io::Error) -> LeftOut {
     log::warn!("reprisefs: moved {}, but the original stays: {e}", src.display());
     LeftOut::whole(Why::Stuck(reprisekit::ioerr::why(&e)))
 }
