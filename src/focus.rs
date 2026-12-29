@@ -24,9 +24,8 @@ pub(crate) enum Keys {
 }
 
 impl State {
-    /// Focus the top-most mapped, non-minimized window on the current desktop, passing over a
-    /// sticky note that never had the keyboard ([`State::falls_to`]). A Reprise dialog or an
-    /// exclusive layer surface with the keyboard keeps it, as does the desktop after a press on it.
+    /// Passes over a sticky note that never had the keyboard ([`State::falls_to`]). A next window
+    /// that gets it from the user alone leaves it with nobody ([`State::keys_rest_on`]).
     pub fn focus_top(&mut self) {
         if self.dialogs.active {
             return;
@@ -37,7 +36,8 @@ impl State {
             }
             return;
         }
-        match self.next_window().filter(|_| !self.desktop_holds()) {
+        let rests = |w| self.focused != Some(w) && crate::sessionend::left_to_user(self, w);
+        match self.next_window().filter(|&w| !self.desktop_holds() && !rests(w)) {
             Some(w) => {
                 let to = self.waiting_over(w);
                 self.focus_window(to);
@@ -51,6 +51,23 @@ impl State {
 
     fn next_window(&self) -> Option<WindowId> {
         self.next_in_line(|_| true)
+    }
+
+    /// The window next for the keyboard, which nothing has, as that window gets it from the user
+    /// alone ([`crate::sessionend::left_to_user`]).
+    pub(crate) fn keys_rest_on(&self) -> Option<WindowId> {
+        let held = self.focused.is_some()
+            || self.layers_shell.focused.is_some()
+            || self.reprise_types()
+            || self.desktop_holds()
+            || self.showing_desktop;
+        let next = if held || self.ending.is_none() { None } else { self.next_window() };
+        next.filter(|&w| crate::sessionend::left_to_user(self, w))
+    }
+
+    /// The focused window, else the one the keyboard rests on.
+    pub(crate) fn keyed_window(&self) -> Option<WindowId> {
+        self.focused.or_else(|| self.keys_rest_on())
     }
 
     /// The window among those `fits` takes that the keyboard falls back to: the last in
@@ -73,6 +90,15 @@ impl State {
         self.win(w).is_some_and(|x| x.mapped)
             && !self.minimized_along_chain(w)
             && self.on_current_desktop(w)
+    }
+
+    /// Whether `w` lies over the other windows shown in its layer.
+    pub(crate) fn lies_in_front(&self, w: WindowId) -> bool {
+        let layer = self.win(w).and_then(|x| self.scene.parent(x.tree));
+        let shown = |n| self.windows.iter().find(|x| x.tree.node() == n && self.shown_here(x.id));
+        layer
+            .and_then(|l| self.scene.children(l).iter().rev().find_map(|&n| shown(n)))
+            .is_some_and(|x| x.id == w)
     }
 
     /// Notes focused `w` leaving ([`mapfocus::Handover`]), once `focus_order` has dropped it: the
@@ -705,10 +731,11 @@ impl State {
     pub(crate) fn handed(&self, w: WindowId, now: std::time::Instant) -> (bool, bool) {
         let key = self.program_key(w);
         let reprise = self.reprise_types() || self.desktop_holds();
+        let front = self.keyed_window();
         let hands = |h: &mapfocus::Handover| {
             let same_start = h.wine.is_some() && h.wine == self.wine_scope(w);
             let key = if same_start { Some(h.client) } else { key };
-            !reprise && h.hands_to(key, self.focused, &self.turns, now)
+            !reprise && h.hands_to(key, front, &self.turns, now)
         };
         // The session end's box leaves the keyboard to a question it waits for.
         let boxed = crate::sessionend::box_has_keys(self);
@@ -810,13 +837,12 @@ impl State {
 
     /// Who holds the keyboard over `w` with `front` in front.
     fn holder_in(&self, front: Option<WindowId>, w: WindowId) -> Option<mapfocus::Holder> {
-        let window =
-            front.filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden())).map(|f| {
-                mapfocus::Holder {
-                    client: self.connection_key(f),
-                    pid: self.client_pid(f),
-                    owns: self.is_owner_of(f, w),
-                }
+        let window = (front.or_else(|| self.keys_rest_on()))
+            .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
+            .map(|f| mapfocus::Holder {
+                client: self.connection_key(f),
+                pid: self.client_pid(f),
+                owns: self.is_owner_of(f, w),
             });
         mapfocus::holder(self.reprise_types() || self.desktop_holds(), window)
     }
@@ -1066,8 +1092,15 @@ impl State {
     }
 
     /// Puts `w`, mapped on top without the keyboard, over the focused window and next after it in
-    /// `focus_order`. One that a fullscreen window still covers asks for attention.
+    /// `focus_order`.
     pub(crate) fn map_on_top_unfocused(&mut self, w: WindowId) {
+        self.queue_focus(w, self.focused);
+        self.raise_over_focus(w);
+    }
+
+    /// Puts `w` over the focused window. One that a fullscreen window still covers asks for
+    /// attention.
+    pub(crate) fn raise_over_focus(&mut self, w: WindowId) {
         let Some(tree) = self.win(w).map(|x| x.tree) else {
             return;
         };
@@ -1077,7 +1110,6 @@ impl State {
         if lifted.is_some() && self.scene.parent(tree) == Some(self.layers.on_top) {
             self.stack_behind_focus(w);
         }
-        self.queue_focus(w, self.focused);
         if self.held_under_prompt(w) {
             self.raise_front_prompt();
         }
@@ -1208,7 +1240,7 @@ impl State {
     /// ([`State::queue_focus`]). With none focused, `w` goes last in `focus_order`; while the
     /// desktop holds, first and lowest.
     pub fn place_behind_focus(&mut self, w: WindowId) {
-        let Some(f) = self.focused else {
+        let Some(f) = self.keyed_window() else {
             if self.desktop_holds() {
                 self.focus_order.retain(|p| *p != w);
                 self.focus_order.insert(0, w);
@@ -1242,7 +1274,7 @@ impl State {
     /// Puts `w` with what it owns under the windows of the focused one's family that lie in its
     /// layer, as a modal dialog lifted over the on-top windows does ([`State::restack`]).
     pub(crate) fn stack_behind_focus(&mut self, w: WindowId) {
-        let home = self.focused.map(|f| self.home(f)).filter(|&h| h != self.home(w));
+        let home = self.keyed_window().map(|f| self.home(f)).filter(|&h| h != self.home(w));
         let Some((home, tree)) = home.zip(self.win(w).map(|x| x.tree)) else {
             return;
         };

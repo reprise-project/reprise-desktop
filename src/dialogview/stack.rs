@@ -312,30 +312,31 @@ impl State {
         }
     }
 
-    /// Whether dialog `index` covers some of window `w`'s frame.
-    pub(crate) fn dialog_covers(&self, index: usize, w: crate::window::WindowId) -> bool {
-        let (Some(v), Some(w)) = (self.dialogs.views.get(index), self.win(w)) else {
-            return false;
-        };
-        let (width, height) = v.layout.size;
-        Rect::new(v.x, v.y, width, height).intersects(w.frame_rect())
+    pub(crate) fn dialog_covers(&self, index: usize, r: Rect) -> bool {
+        self.dialogs.views.get(index).is_some_and(|v| {
+            let (width, height) = v.layout.size;
+            Rect::new(v.x, v.y, width, height).intersects(r)
+        })
     }
 
-    /// Move dialog `index` off `w`, a window's box that came up under it, and `w` itself where only
-    /// that shows both; whether it had to.
-    pub(crate) fn clear_dialog_of(&mut self, index: usize, w: crate::window::WindowId) -> bool {
-        if !self.dialog_covers(index, w) {
+    /// Move dialog `index` off `other`, the frame of `w` or a part of it that came up under it, and
+    /// `w` itself where only that shows both whole; whether it had to.
+    pub(crate) fn clear_dialog_of(
+        &mut self,
+        index: usize,
+        w: crate::window::WindowId,
+        other: Rect,
+    ) -> bool {
+        if !self.dialog_covers(index, other) {
             return false;
         }
-        let Some(other) = self.win(w).map(|w| w.frame_rect()) else {
-            return false;
-        };
+        let whole = self.win(w).is_some_and(|w| w.frame_rect() == other);
         let v = &self.dialogs.views[index];
         let area = self.usable_area(Some(&v.output));
         let size = v.layout.size;
         let (x, y) = dialog::clear_of(other, area, size);
         let clear = !Rect::new(x, y, size.0, size.1).intersects(other);
-        match dialog::share(other, area, size).filter(|_| !clear) {
+        match dialog::share(other, area, size).filter(|_| whole && !clear) {
             Some((at, to)) => {
                 self.move_dialog(index, at.0, at.1);
                 self.move_to(w, to.0, to.1);
