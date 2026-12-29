@@ -730,11 +730,12 @@ impl Inside {
         let before = self.moves.before(&self.path);
         let mut down = Down { of: self, m, left: Unchanged::default(), reached: 0 };
         let went = self.open().and_then(|top| {
-            if let Some(picked) = self.moves.alone(&self.path) {
+            let mut item = self.moves.check(&self.path)?;
+            if let Some(item) = item.as_mut().filter(|_| self.moves.alone(&self.path).is_some()) {
                 if self.moves.read_only == Some(false) {
                     down.left.note(own, crate::readonly::set(&top.fd, false));
                 }
-                down.left.note(own, crate::rights::allow(&self.path, picked));
+                down.left.note(own, item.allow());
             }
             if self.hidden == Some(false) {
                 down.left.note(own, crate::hidden::unlist(&self.path));
@@ -948,8 +949,9 @@ impl AttrMoves {
     }
 
     /// An error where `path` is not an item the choices were picked for: none of these go to it.
-    pub fn check(&self, path: &Path) -> std::io::Result<()> {
-        self.allow.as_ref().map_or(Ok(()), |p| p.check(path))
+    /// What it answers is kept until all that one step writes to the item is written.
+    pub fn check(&self, path: &Path) -> std::io::Result<Option<crate::rights::Checked<'_>>> {
+        self.allow.as_ref().map(|p| p.check(path)).transpose()
     }
 
     /// The changes as one line, such as "set read-only, hide".
@@ -1056,6 +1058,7 @@ pub fn write_set(
 
 /// To the item at `path` alone, Hidden but for its rename. Every write is tried, Read-only last.
 pub fn write_item(path: &Path, moves: &AttrMoves, hidden: Option<bool>) -> std::io::Result<()> {
+    let mut item = moves.check(path)?;
     let mut left = Unchanged::default();
     let mut note = |done| left.note(Path::new(""), done);
     if moves.read_only == Some(false) {
@@ -1064,8 +1067,8 @@ pub fn write_item(path: &Path, moves: &AttrMoves, hidden: Option<bool>) -> std::
     if let Some(on) = moves.executable {
         note(set_executable(path, on));
     }
-    if let Some(picked) = moves.alone(path) {
-        note(crate::rights::allow(path, picked));
+    if let Some(item) = item.as_mut().filter(|_| moves.alone(path).is_some()) {
+        note(item.allow());
     }
     for (name, on) in moves.robots() {
         note(crate::meta::set_robots(path, name, on));
