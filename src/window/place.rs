@@ -93,11 +93,8 @@ pub fn area_client(m: &Metrics, area: Rect, chrome: Chrome) -> (i32, i32) {
     FrameGeometry::client_size_for_total(m, area.width, area.height, false, chrome)
 }
 
-/// Where a carry to another output took a window from: frame `was` on output `from`, whose usable
-/// area was `area`; `to` is where its origin went. Carried back while still at `to`, with `area`
-/// unchanged, it returns to `was` exactly, where a carry in proportion could land a pixel off, or
-/// wider. A move, resize, roll-up, snap, maximize or fullscreen clears it; a client resizing itself
-/// does not.
+/// Where a carry took [`Window::own_frame`] from: `was`, relative to the usable area `area` of
+/// output `from`. It counts while the frame's origin is at `to`, whatever size the client took.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Carried {
     pub from: String,

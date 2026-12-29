@@ -646,7 +646,6 @@ impl Window {
     pub(super) fn enter(&mut self, change: Change) -> Option<Rect> {
         let back = match change {
             Change::Maximize(on) => {
-                self.carried = None;
                 self.resize_anchor = None;
                 self.maximized = on;
                 let back = self.saved.take();
@@ -659,7 +658,6 @@ impl Window {
                 back.filter(|_| !on)
             }
             Change::Fullscreen(on) => {
-                self.carried = None;
                 self.resize_anchor = None;
                 self.fullscreen = on;
                 match (on, self.maximized) {

@@ -278,7 +278,6 @@ impl State {
         });
         let frame = win.frame_rect();
         if let Some(win) = self.win_mut(w) {
-            win.carried = None;
             win.zone = zone;
             win.bare_restore = false;
             if win.snapped.is_none() {
@@ -981,15 +980,10 @@ impl State {
                 };
                 let nwork = self.usable_area(Some(&next));
                 let (nzones, _) = self.active_zones(&next);
-                if let Some(i) = crate::snap::edge_zone(nwork, &nzones, dir == Dir::Right, cy) {
-                    // The rect Super+Down restores goes along to the other screen.
-                    if self.key_into_zone(&next, w, i, maximized)
-                        && let Some(win) = self.win_mut(w)
-                        && let Some(r) = win.snapped
-                        && b.contains(r.x + r.width / 2, r.y + r.height / 2)
-                    {
-                        win.snapped = Some(crate::snap::carried_frame(r, work, nwork));
-                    }
+                if let Some(i) = crate::snap::edge_zone(nwork, &nzones, dir == Dir::Right, cy)
+                    && self.key_into_zone(&next, w, i, maximized)
+                {
+                    self.carry_own(w, &out, &next);
                 }
             }
             KeyStep::Maximize => self.set_maximized(w, true),
@@ -1064,94 +1058,103 @@ impl State {
             return;
         }
         self.cancel_interaction_for(w);
+        let zone = self.carried_zone(w, &from, &to);
+        let Some(own) = self.carry_own(w, &from, &to) else {
+            return;
+        };
         let Some(win) = self.win(w) else {
             return;
         };
-        let carry = |r: Rect| crate::snap::carried_frame(r, sw, tw);
-        let snapped = win.snapped.map(carry);
-        let zone = self.carried_zone(w, &from, &to);
-        // The frame under a maximized or fullscreen one: a snapped window's is its zone.
-        let restore = |r: Rect| zone.map_or_else(|| carry(r), |z| self.active_zones(&to).0[z]);
-        if win.fullscreen {
-            let saved = win.saved.map(restore);
-            let normal = match win.maximized {
-                true => win.saved_fullscreen.map(carry),
-                false => win.saved_fullscreen.map(restore),
+        if win.maximized || win.fullscreen {
+            // The frame under it: a snapped window's is its zone.
+            let under = match zone {
+                Some(z) => self.active_zones(&to).0[z],
+                None if win.snapped.is_some() => self.carried_rect(win, win.normal_frame(), sw, tw),
+                None => own,
             };
-            let b = self.layout_box(Some(&to));
+            let at = if win.fullscreen { self.layout_box(Some(&to)) } else { tw };
             // The group stays behind.
             self.wm.snap.leave_group(w);
             if let Some(win) = self.win_mut(w) {
-                (win.saved, win.saved_fullscreen, win.fullscreen_from) = (saved, normal, None);
-                (win.x, win.y) = (b.x, b.y);
+                match win.maximized {
+                    true => win.saved = Some(under),
+                    false => win.saved_fullscreen = Some(under),
+                }
+                win.fullscreen_from = None;
+                (win.x, win.y) = (at.x, at.y);
             }
             self.fit_maximized(w);
             return;
         }
-        if win.maximized {
-            let saved = win.saved.map(restore);
-            // The snap goes along as a restore rect; the group stays behind.
-            self.wm.snap.leave_group(w);
-            if let Some(win) = self.win_mut(w) {
-                win.saved = saved;
-                win.snapped = snapped;
-                (win.x, win.y) = (tw.x, tw.y);
-            }
-            self.fit_maximized(w);
-            return;
-        }
-        let r = win.frame_rect();
+        let (r, chrome) = (win.frame_rect(), win.chrome());
+        let rolled_up = win.shaded.then_some(win.client_h);
+        let n = match win.snapped {
+            Some(_) => self.carried_rect(win, r, sw, tw),
+            None => own,
+        };
         if let Some(zone) = zone {
             let live = self.snap_live();
             let landing =
                 (self.wm.snap).key_zone(w, &to.name(), tw, zone, false, |m| live.contains(&m));
             if let Some(l) = landing {
                 self.snap_to_zone(w, l.zones[zone]);
-                if let Some(win) = self.win_mut(w) {
-                    win.snapped = snapped;
-                }
                 return;
             }
         }
         self.wm.snap.leave_group(w);
-        let Some(win) = self.win_mut(w) else {
-            return;
+        if (n.width, n.height) == (r.width, r.height) {
+            return self.move_to(w, n.x, n.y);
+        }
+        self.move_for_ask(w, (n.x, n.y), (n.width, n.height));
+        if let Some(win) = self.win_mut(w) {
+            win.resize_anchor = None;
+        }
+        let m = &self.config.theme.metrics;
+        let (cw, ch) = FrameGeometry::client_size_for_total(m, n.width, n.height, false, chrome);
+        let client = (cw, rolled_up.unwrap_or(ch));
+        let most = crate::window::area_client(m, tw, chrome);
+        let sent = self.request_size_within(w, client, Some(most));
+        self.way_at(w, n, sent);
+    }
+
+    /// Frame `r` of `win` from work area `from` to `to`, at a size its client takes there.
+    fn carried_rect(&self, win: &Window, r: Rect, from: Rect, to: Rect) -> Rect {
+        let n = crate::snap::carried_frame(r, from, to);
+        if win.shaded {
+            return crate::snap::dropped(Rect::new(n.x, n.y, r.width, r.height), to);
+        }
+        let (m, chrome) = (&self.config.theme.metrics, win.normal_chrome());
+        let ask = FrameGeometry::client_size_for_total(m, n.width, n.height, false, chrome);
+        let limits = win.limits_within(crate::window::area_client(m, to, chrome));
+        let (cw, ch) = crate::snap::commit_size(ask, limits);
+        Rect::new(n.x, n.y, n.width + cw - ask.0, n.height + ch - ask.1).kept_in(to)
+    }
+
+    /// Takes [`Window::own_frame`] to `to`, or back to where its last carry took it from; one
+    /// already there stays. Returns it.
+    fn carry_own(&mut self, w: WindowId, from: &Output, to: &Output) -> Option<Rect> {
+        let (sw, tw) = (self.usable_area(Some(from)), self.usable_area(Some(to)));
+        let win = self.win(w)?;
+        let r = match win.shaded && win.snapped.is_none() {
+            true => win.frame_rect(),
+            false => win.own_frame(),
         };
-        win.snapped = snapped;
-        let keep = !win.is_resizable() || win.shaded;
-        let chrome = win.chrome();
+        if self.layout_box(Some(to)).contains(r.x + r.width / 2, r.y + r.height / 2) {
+            return Some(r);
+        }
         let back = (win.carried.as_ref())
             .filter(|k| k.from == to.name() && k.area == tw && k.to == (r.x, r.y))
             .map(|k| Rect::new(tw.x + k.was.x, tw.y + k.was.y, k.was.width, k.was.height));
-        let mut n = carry(r);
-        if keep {
-            n = crate::snap::carried(Rect::new(n.x, n.y, r.width, r.height), tw, tw);
-        }
-        let n = back.unwrap_or(n);
+        let n = back.unwrap_or_else(|| self.carried_rect(win, r, sw, tw));
+        let win = self.win_mut(w)?;
         win.carried = Some(Carried {
             from: from.name(),
             area: sw,
             was: Rect::new(r.x - sw.x, r.y - sw.y, r.width, r.height),
             to: (n.x, n.y),
         });
-        let resized = (n.width, n.height) != (r.width, r.height);
-        match resized {
-            true => self.move_for_ask(w, (n.x, n.y), (n.width, n.height)),
-            false => self.move_to(w, n.x, n.y),
-        }
-        if resized {
-            let m = &self.config.theme.metrics;
-            let (cw, ch) =
-                FrameGeometry::client_size_for_total(m, n.width, n.height, false, chrome);
-            let most = crate::window::area_client(m, tw, chrome);
-            if let Some(win) = self.win_mut(w) {
-                win.resize_anchor = None;
-            }
-            let sent = self.request_size_within(w, (cw, ch), Some(most));
-            let (dw, dh) = (sent.0 - cw, sent.1 - ch);
-            let frame = Rect::new(n.x, n.y, n.width + dw, n.height + dh);
-            self.way_at(w, frame, sent);
-        }
+        win.snapped = win.snapped.map(|_| n);
+        Some(n)
     }
 
     /// The zone of `to`'s active layout holding most of `w`'s zone, carried over.
