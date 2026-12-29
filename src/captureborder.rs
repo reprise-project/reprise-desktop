@@ -196,17 +196,17 @@ fn strips(
 /// What is being recorded or shared now; a screenshot is neither. The border and the sharing
 /// indicator go by this, the automatic Do Not Disturb by [`holds_balloons`].
 pub fn ongoing(state: &State) -> Vec<Captured<Output, WindowId>> {
-    shared(state, true, None)
+    shared(state, true, true)
 }
 
-/// [`ongoing`], the remote desktop server's captures only `with_remote`, the screen recorder's of
-/// output `recorded` none.
+/// [`ongoing`], the remote desktop server's captures only `with_remote`, the screen recorder's
+/// `with_recorder`.
 fn shared(
     state: &State,
     with_remote: bool,
-    recorded: Option<&Output>,
+    with_recorder: bool,
 ) -> Vec<Captured<Output, WindowId>> {
-    let mut targets = state.captures.targets(with_remote, recorded);
+    let mut targets = state.captures.targets(with_remote, with_recorder);
     targets.extend(recorded_wlr(state).into_iter().map(|(o, r, _)| match r {
         Some(r) => Captured::Region(o, r),
         None => Captured::Output(o),
@@ -218,14 +218,9 @@ fn current_edges(state: &State) -> Vec<Edge> {
     if !state.config.capture_border {
         return Vec::new();
     }
-    // An area recording outlines its area, not the output the recorder captures.
-    let area = crate::screenrecord::border_target(state);
-    let recorded = match &area {
-        Some(Captured::Region(o, _)) => Some(o),
-        _ => None,
-    };
-    let mut targets = shared(state, state.config.remote_desktop.capture_border, recorded);
-    targets.extend(area);
+    // The recorder captures before its first picture is in the file, and a whole output for an area.
+    let mut targets = shared(state, state.config.remote_desktop.capture_border, false);
+    targets.extend(crate::screenrecord::border_target(state));
     if targets.is_empty() {
         return Vec::new();
     }
@@ -252,7 +247,7 @@ pub fn set_shared(state: &mut State, on: bool) {
 }
 
 fn follow_share(state: &mut State) {
-    let live = !shared(state, false, None).is_empty();
+    let live = !shared(state, false, true).is_empty();
     match (&state.capture_border.share, live) {
         (Share::Live, true) | (Share::None | Share::Held(_), false) => return,
         (Share::None, true) => state.capture_border.share = Share::Live,
@@ -567,6 +562,7 @@ mod tests {
 
     #[test]
     fn an_area_recording_outlines_its_area_and_not_the_recorded_output() {
+        use crate::screenrecord::{Part, Recording, Target};
         let size = (64, 48);
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", size.0, size.1);
@@ -575,13 +571,12 @@ mod tests {
         let mut s = rec.ext_session(&mut h);
         rec.ext_frame(&mut h, &mut s);
         rec.ext_frame(&mut h, &mut s);
+        assert_eq!(current_edges(&h.state), [], "no picture is in the file");
         let screen = Edge { rect: rect(0, 0, size.0, size.1), outside: false };
+        let records = |part| Some(Recording::running(Target { output: output.clone(), part }));
+        h.state.recording = records(Part::Screen);
         assert_eq!(current_edges(&h.state), [screen], "a whole-screen recording");
-        h.state.recording =
-            Some(crate::screenrecord::Recording::running(crate::screenrecord::Target {
-                output,
-                part: crate::screenrecord::Part::Area(crate::raster::Rect::new(8, 4, 20, 10)),
-            }));
+        h.state.recording = records(Part::Area(crate::raster::Rect::new(8, 4, 20, 10)));
         let area = Edge { rect: rect(8, 4, 20, 10), outside: true };
         assert_eq!(current_edges(&h.state), [area]);
         let mut other = h.connect_capture(size);

@@ -327,7 +327,10 @@ pub fn render_taskbar_top() -> Canvas {
             ],
             tray_icons: vec![
                 Some(crate::interfaces::tray_cell(theme, TrayArt::Sharing, 16).into()),
-                Some(crate::interfaces::tray_cell(theme, TrayArt::Recording, 16).into()),
+                Some(
+                    crate::interfaces::tray_cell(theme, TrayArt::Recording { starting: false }, 16)
+                        .into(),
+                ),
             ],
             meter: Some(["\u{2193} 2.4 MB/s".into(), "\u{2191} 120 KB/s".into()]),
             clock: clock.into(),

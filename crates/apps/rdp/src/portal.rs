@@ -1,6 +1,8 @@
 //! A connection's RemoteDesktop portal session: keyboard, pointer, the shared outputs cast onto it.
 
-use reprisebus::portal::{self, CreateResults, Ignored, Options, PORTAL, PORTAL_PATH};
+use reprisebus::portal::{
+    self, ANSWER, CreateResults, Ignored, Options, PORTAL, PORTAL_PATH, connect,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
@@ -21,9 +23,6 @@ const POINTER: u32 = 2;
 const MONITOR: u32 = 1;
 const VIRTUAL: u32 = 4;
 const CURSOR_METADATA: u32 = 4;
-/// How long a call and then its request may go unanswered: no dialog is expected, so a silent
-/// portal is stuck. One that has yet to start takes longer than [`reprisebus::METHOD_TIMEOUT`].
-const ANSWER: Duration = Duration::from_secs(30);
 
 /// A started session: the shared screens and the EIS socket.
 /// Dropping it closes the session.
@@ -57,10 +56,6 @@ impl Grant {
 
 /// The one connection of every session: the portal closes them when it goes.
 static BUS: OnceCell<Connection> = OnceCell::const_new();
-
-async fn connect(bus: Builder<'_>, answer: Duration) -> zbus::Result<Connection> {
-    bus.method_timeout(answer).build().await
-}
 
 /// Start a session; ends with it closed again when any step fails.
 pub async fn open() -> Result<Grant, String> {

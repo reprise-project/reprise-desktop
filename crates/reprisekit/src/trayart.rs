@@ -45,8 +45,10 @@ pub enum TrayArt {
         unseen: usize,
         dnd: bool,
     },
-    /// A screen recording's stop button.
-    Recording,
+    /// A screen recording's stop button; `starting` until its first picture came.
+    Recording {
+        starting: bool,
+    },
     /// The screen is being captured or shared.
     Sharing,
     Microphone,
@@ -324,7 +326,8 @@ pub(crate) fn every() -> Vec<TrayArt> {
         TrayArt::Displays { warm: true },
         TrayArt::Bell { unseen: 0, dnd: false },
         TrayArt::Bell { unseen: 12, dnd: true },
-        TrayArt::Recording,
+        TrayArt::Recording { starting: false },
+        TrayArt::Recording { starting: true },
         TrayArt::Sharing,
         TrayArt::Microphone,
         TrayArt::Camera,

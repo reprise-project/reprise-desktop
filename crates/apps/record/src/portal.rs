@@ -2,13 +2,14 @@
 //! the recorder's session without a dialog and casts every screen, or alone the window the person
 //! picked (docs/security.md).
 
-use reprisebus::portal::{self, CreateResults, Ignored, Options, PORTAL, PORTAL_PATH};
+use reprisebus::portal::{self, ANSWER, CreateResults, Ignored, Options, PORTAL, PORTAL_PATH};
 use reprisekit::tr;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::time::Duration;
+use zbus::connection::Builder;
 use zbus::zvariant::{DeserializeDict, DynamicType, Type, Variant};
 use zbus::{Connection, OwnedObjectPath};
 
@@ -16,8 +17,6 @@ const SCREENCAST: &str = "org.freedesktop.portal.ScreenCast";
 
 const MONITOR: u32 = 1;
 const CURSOR_EMBEDDED: u32 = 2;
-/// How long a request may go unanswered: no dialog is expected, so a silent portal is stuck.
-const ANSWER: Duration = Duration::from_secs(30);
 
 /// Dropping it closes the session.
 pub struct Cast {
@@ -35,9 +34,9 @@ pub struct Screen {
 }
 
 impl Cast {
-    /// A session with the pointer drawn in.
-    pub fn start() -> Result<Cast, String> {
-        let conn = zbus::block_on(Connection::session());
+    /// A session with the pointer drawn in. A call of its portal may take `answer`.
+    pub fn start(bus: Builder<'_>, answer: Duration) -> Result<Cast, String> {
+        let conn = zbus::block_on(portal::connect(bus, answer));
         let conn = conn.map_err(|e| unshared("session bus", e))?;
         let token = portal::token();
         let created: CreateResults = request(&conn, "CreateSession", |mut options| {
@@ -139,25 +138,39 @@ mod tests {
     #[zbus::interface(name = "org.freedesktop.portal.Settings")]
     impl NoScreens {}
 
+    /// It answers no call.
+    struct Hung;
+
+    #[zbus::interface(name = "org.freedesktop.portal.ScreenCast")]
+    impl Hung {
+        async fn create_session(&self, _options: Ignored) -> OwnedObjectPath {
+            std::future::pending().await
+        }
+    }
+
     #[test]
     fn a_portal_that_shares_nothing_is_told_in_words_and_missing_only_when_it_is() {
         let dir = tempfile::tempdir().unwrap();
         let service = format!("[D-BUS Service]\nName={PORTAL}\nExec=/bin/false\n");
         std::fs::write(dir.path().join(format!("{PORTAL}.service")), service).unwrap();
-        for (bus, runs, said) in [
-            (testbus::bus_with_no_services(), false, tr!("no-portal")),
-            (testbus::bus_with_services_in(dir.path()), false, tr!("portal-not-started")),
-            (testbus::bus_with_no_services(), true, tr!("portal-refused")),
+        for (bus, portal, said) in [
+            (testbus::bus_with_no_services(), None, tr!("no-portal")),
+            (testbus::bus_with_services_in(dir.path()), None, tr!("portal-not-started")),
+            (testbus::bus_with_no_services(), Some(false), tr!("portal-refused")),
+            (testbus::bus_with_no_services(), Some(true), tr!("portal-refused")),
         ] {
             let conn = zbus::block_on(testbus::connect(&bus.1));
-            let portal = zbus::block_on(testbus::connect(&bus.1));
-            if runs {
+            if let Some(hung) = portal {
                 zbus::block_on(async {
-                    testbus::serve(&portal, "/", NoScreens).await;
-                    portal.request_name(PORTAL).await.unwrap();
+                    match hung {
+                        true => testbus::serve(&conn, PORTAL_PATH, Hung).await,
+                        false => testbus::serve(&conn, PORTAL_PATH, NoScreens).await,
+                    }
+                    conn.request_name(PORTAL).await.unwrap();
                 });
             }
-            let asked = request::<_, Ignored>(&conn, "Start", |options| (options,));
+            let answer = if portal == Some(true) { Duration::from_millis(200) } else { ANSWER };
+            let asked = Cast::start(Builder::address(bus.1.as_str()), answer);
             assert_eq!(asked.map(drop), Err(said));
         }
     }

@@ -12,7 +12,7 @@ no-video-encoder = No { $codec } encoder works here.
 no-audio-encoder = No { $codec } encoder works here.
 
 ## While recording
-no-picture = No picture of the screen came.
+no-picture = No picture of the screen came. Try again. If that does not help, log off and on.
 sound-stopped = The sound stopped: { $reason }
 capture-ended = PipeWire ended the capture.
 no-sound-output = No sound output was found.

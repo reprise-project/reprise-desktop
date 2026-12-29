@@ -91,7 +91,14 @@ pub fn render_glass_frames() -> Canvas {
                 ],
                 tray_icons: vec![
                     Some(crate::interfaces::tray_cell(&glass_theme, TrayArt::Sharing, 16).into()),
-                    Some(crate::interfaces::tray_cell(&glass_theme, TrayArt::Recording, 16).into()),
+                    Some(
+                        crate::interfaces::tray_cell(
+                            &glass_theme,
+                            TrayArt::Recording { starting: false },
+                            16,
+                        )
+                        .into(),
+                    ),
                     Some(
                         crate::interfaces::tray_cell(&glass_theme, TrayArt::Microphone, 16).into(),
                     ),

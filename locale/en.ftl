@@ -611,6 +611,9 @@ recording-tip-finishing = Finishing the recording...
 recording-tip-overdue =
     Finishing the recording...
     Click to stop it now. The recording may then be incomplete.
+recording-tip-starting =
+    Starting the recording...
+    Click to cancel.
 # { $time } is minutes:seconds or hours:minutes:seconds.
 recording-tip-running =
     Recording the screen, { $time }

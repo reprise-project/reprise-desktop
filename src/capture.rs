@@ -319,19 +319,19 @@ impl Captures {
         (self.sessions.iter()).any(|s| for_remote_desktop(s) && shown(&s.source()) == on)
     }
 
-    /// What the ongoing ext sessions show. The remote desktop server's count only `with_remote`;
-    /// the screen recorder's output `recorded` never, as it records an area of it.
+    /// What the ongoing ext sessions show. The remote desktop server's count only `with_remote`,
+    /// the screen recorder's `with_recorder`.
     pub fn targets(
         &self,
         with_remote: bool,
-        recorded: Option<&Output>,
+        with_recorder: bool,
     ) -> Vec<Captured<Output, WindowId>> {
         self.sessions
             .iter()
             .filter(|s| ongoing(s))
             .filter(|s| with_remote || !for_remote_desktop(s))
+            .filter(|s| with_recorder || !for_recorder(s))
             .filter_map(|s| match shown(&s.source())? {
-                Shown::Output(o) if for_recorder(s) && recorded == Some(&o) => None,
                 Shown::Output(o) => Some(Captured::Output(o)),
                 Shown::Window(w) => Some(Captured::Window(w)),
             })
@@ -1267,9 +1267,9 @@ fn fill_window(state: &mut State, w: WindowId, session: &SessionRef, frame: Fram
     }
 }
 
-/// A minimized window's frame waits, so the video keeps its last picture.
+/// A minimized window's frame waits, so the video keeps its last picture. The first one never does.
 fn fill_recorded(state: &mut State, w: WindowId, session: &SessionRef, frame: Frame) {
-    if state.minimized_along_chain(w) {
+    if state.minimized_along_chain(w) && kept(session).picture.borrow().is_some() {
         return state.captures.waiting.push(Waiting::Ext { session: session.clone(), frame });
     }
     let buffer = frame.buffer();
@@ -3658,8 +3658,8 @@ mod tests {
         client.ext_end(&mut h, s);
     }
 
-    /// A recorded 200x100 window in 0x204060 at 100,100, its first frame drawn, and its output.
-    fn recorded() -> (WindowStream, smithay::output::Output) {
+    /// A recorder of a 200x100 window in 0x204060 at 100,100, before its first frame, and its output.
+    fn recording() -> (WindowStream, smithay::output::Output) {
         let mut h = drawing();
         let output = h.output("TEST-1", 1024, 768);
         let (mut app, window) = h.client("test.app", 200, 100);
@@ -3670,7 +3670,14 @@ mod tests {
         let mut client = h.connect_recorder_capture((size.w, size.h));
         let session = client.recorded_session(&mut h);
         let (buffer, memory) = client.filled_buffer(MARK);
-        let mut s = WindowStream { h, app, window, client, session, buffer, memory, width: size.w };
+        let s = WindowStream { h, app, window, client, session, buffer, memory, width: size.w };
+        (s, output)
+    }
+
+    /// [`recording`], its first frame drawn.
+    fn recorded() -> (WindowStream, smithay::output::Output) {
+        let (mut s, output) = recording();
+        let size = super::window_size(&s.h.state, s.window.id, true).expect("mapped");
         assert_eq!(s.frame(), Some(vec![(0, 0, size.w, size.h)]));
         assert!(s.pixels().contains(&0x0020_4060) && !s.pixels().contains(&MARK));
         assert_eq!(s.frame(), None, "still");
@@ -3732,6 +3739,11 @@ mod tests {
         s.h.state.set_minimized(s.window.id, false);
         assert!(draws(&mut s, &output, super::Drew::Scene));
         assert!(s.pixels().contains(&0x0080_1010));
+
+        let (mut s, _) = recording();
+        s.h.state.set_minimized(s.window.id, true);
+        assert!(s.frame().is_some(), "minimized before the first picture");
+        assert!(s.pixels().contains(&0x0020_4060));
     }
 
     #[test]

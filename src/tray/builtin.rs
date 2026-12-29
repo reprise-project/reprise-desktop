@@ -4,6 +4,7 @@ use crate::compositor::State;
 use crate::input::{BTN_LEFT, BTN_RIGHT};
 use crate::notifylog::Suppress;
 use crate::raster::{Canvas, Rect};
+use crate::screenrecord::Recording;
 use reprisekit::classic::indicator;
 use reprisekit::icon::ICON_SIZE;
 use reprisekit::interfaces;
@@ -67,7 +68,7 @@ pub fn shown(state: &State) -> Vec<Builtin> {
             (state.notify.log.bell_shown() || state.notify.quiet.automatic())
                 && !off(SystemIcon::Notifications),
         ),
-        (Builtin::Recording, state.recording.is_some()),
+        (Builtin::Recording, state.recording.as_ref().is_some_and(Recording::shown)),
         (Builtin::Countdown, state.shot_countdown().is_some()),
         (Builtin::Sharing, state.privacy.dot_shown()),
         (Builtin::Microphone, state.privacy.mic_shown()),
@@ -124,7 +125,9 @@ fn art(state: &State, b: Builtin) -> Option<TrayArt> {
             let log = &state.notify.log;
             TrayArt::Bell { unseen: log.unseen, dnd: log.dnd || state.notify.quiet.automatic() }
         }
-        Builtin::Recording => TrayArt::Recording,
+        Builtin::Recording => TrayArt::Recording {
+            starting: state.recording.as_ref().is_some_and(Recording::starting),
+        },
         Builtin::Sharing => TrayArt::Sharing,
         Builtin::Microphone => TrayArt::Microphone,
         Builtin::Camera => TrayArt::Camera,

@@ -12,7 +12,7 @@ no-video-encoder = Ezen a számítógépen nem működik ilyen videokódoló: { 
 no-audio-encoder = Ezen a számítógépen nem működik ilyen hangkódoló: { $codec }
 
 ## While recording
-no-picture = Nem érkezett kép a képernyőről.
+no-picture = Nem érkezett kép a képernyőről. Próbálja újra. Ha ez nem segít, jelentkezzen ki, majd be.
 sound-stopped = A hang leállt: { $reason }
 capture-ended = A PipeWire befejezte a felvételt.
 no-sound-output = Nem található hangkimenet.
