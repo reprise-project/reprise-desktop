@@ -617,17 +617,17 @@ impl State {
             .filter(|o| !crate::virtualout::is_remote(o))
             .cloned()
             .collect();
-        let shown: Vec<_> = on_screen.iter().map(crate::output::placed_rect).collect();
-        let places = crate::output::chosen_places(&on_screen);
-        let right = (shown.iter())
-            .max_by_key(|r| r.loc.x + r.size.w)
-            .map_or((0, 0), |r| (r.loc.x + r.size.w, r.loc.y));
+        let mut places = crate::output::chosen_places(&on_screen);
+        // The gap that the closed lid leaves is not what anybody arranged.
+        let lid_open = self.places_with_lid_open();
+        if !lid_open.is_empty() {
+            places = lid_open.into_iter().map(|(o, at)| (o.name(), at)).collect();
+        }
         let monitors: Vec<(String, MonitorLayout)> = (heads.iter().zip(&ids))
             .map(|(h, id)| {
                 let o = &h.output;
                 let name = o.name();
-                // A panel the closed lid holds out comes back when it opens: saved on, where it
-                // returns to.
+                // A panel the closed lid holds out comes back when it opens: saved on.
                 let lid_held = !h.enabled && crate::power::lid_took(self, &name);
                 let on = h.enabled || lid_held;
                 // An output off keeps the mode and the place saved for it: it comes back in them.
@@ -640,10 +640,8 @@ impl State {
                     })
                     .or_else(|| self.saved_layouts.get(&name).and_then(|m| m.mode));
                 let at = o.current_location();
-                let position = if h.enabled {
+                let position = if on {
                     (places.iter()).find(|(n, _)| *n == name).map_or((at.x, at.y), |(_, p)| *p)
-                } else if lid_held {
-                    self.back_place(o).unwrap_or(right)
                 } else {
                     self.saved_layouts.get(&name).map_or((0, 0), |m| m.position)
                 };
@@ -1229,6 +1227,104 @@ mod tests {
     }
 
     #[test]
+    fn a_shut_lid_between_two_monitors_leaves_no_gap_and_the_panel_comes_back_between() {
+        let lid = |h: &mut crate::harness::Harness, to: SwitchState| {
+            crate::power::switch_toggled(&mut h.state, Some(Switch::Lid), to);
+            h.dispatch();
+        };
+        let named = |at: &[(&str, i32)]| at.iter().map(|&(n, x)| (n.to_string(), x)).collect();
+        let sorted = |h: &crate::harness::Harness| {
+            let mut at = at_of(h);
+            at.sort();
+            at
+        };
+        let shown = [(0, 1.0), (1920, 1.0)];
+        // Narrower by more than the panel is wide.
+        let large = [(0, 4.0), (480, 1.0)];
+        // What is asked for DP-1 and DP-2 while the lid is shut, then where the three are.
+        for (what, asks, open) in [
+            ("nothing", vec![], [0, 3200, 1920]),
+            ("what is shown", vec![shown], [0, 3200, 1920]),
+            ("the left one at 400%", vec![large], [0, 1760, 480]),
+            ("400%, then put back", vec![large, shown], [0, 3200, 1920]),
+            ("the two swapped", vec![[(1920, 1.0), (0, 1.0)]], [1920, 0, 3840]),
+            ("one over the other", vec![[(0, 1.0), (0, 1.0)]], [0, 0, 1920]),
+        ] {
+            for arranged in [false, true] {
+                let what = format!("{what}, arranged {arranged}");
+                let mut h = crate::harness::Harness::new();
+                driven(&mut h, "DP-1", "A");
+                let panel = h.monitor("eDP-1", "P", 1280, 800);
+                h.state.test_heads.push(panel);
+                driven(&mut h, "DP-2", "B");
+                let three = [("DP-1", "A", 0, 1.0), ("eDP-1", "P", 1920, 1.0)];
+                let three = [three.as_slice(), &[("DP-2", "B", 3200, 1.0)]].concat();
+                let all: &[&[_]] = &[&three];
+                save_layouts(&h, if arranged { all } else { &[] });
+                h.state.saved_layouts.set.clear();
+                assert_eq!(h.state.monitors_changed(), arranged);
+                h.state.update_layout();
+
+                lid(&mut h, SwitchState::On);
+                let two: Vec<(String, i32)> = named(&[("DP-1", 0), ("DP-2", 1920)]);
+                assert_eq!(sorted(&h), two, "{what}: shut");
+                for ask in &asks {
+                    let both = ["DP-1", "DP-2"].into_iter().zip(ask).map(|(name, &(x, scale))| {
+                        (name.to_string(), crate::harness::head_at((x, 0), scale))
+                    });
+                    assert!(crate::outputmgmt::apply(&mut h.state, both.collect()));
+                    h.dispatch();
+                    let at: Vec<_> = (h.state.scene.outputs().iter())
+                        .map(|o| (o.name(), o.current_location().x))
+                        .collect();
+                    let want: Vec<_> = named(&[("DP-1", ask[0].0), ("DP-2", ask[1].0)]);
+                    assert_eq!(at, want, "{what}: as asked");
+                    // Settings writes what it applied.
+                    let entry = |(name, (x, scale)): (&str, &(i32, f64))| {
+                        format!(
+                            "[[outputs]]\nname = \"{name}\"\nposition = [{x}, 0]\nscale = {scale}\n"
+                        )
+                    };
+                    let file: String = ["DP-1", "DP-2"].into_iter().zip(ask).map(entry).collect();
+                    reload_outputs(&mut h, &file);
+                }
+                h.state.save_layout();
+                crate::state::flush();
+                let [left, right, panel] = open;
+                let mut want: Vec<_> = named(&[("DP-1", left), ("DP-2", right), ("eDP-1", panel)]);
+                let file: Vec<_> =
+                    on_file(&h).into_iter().map(|(c, m)| (c, m.position.0)).collect();
+                assert_eq!(file, want, "{what}: saved");
+                lid(&mut h, SwitchState::Off);
+                if left == right {
+                    // A copy is not among the screens that `shown` lists.
+                    want.remove(1);
+                }
+                assert_eq!(sorted(&h), want, "{what}: open");
+            }
+        }
+    }
+
+    #[test]
+    fn a_monitor_over_the_laptop_that_is_made_smaller_with_the_lid_shut_stays_over_it() {
+        let mut h = crate::harness::Harness::new();
+        driven(&mut h, "DP-1", "A");
+        driven(&mut h, "eDP-1", "P");
+        let over = |scale| ("DP-1".to_string(), crate::harness::head_at((0, 0), scale));
+        let panel = ("eDP-1".to_string(), crate::harness::head_at((100, 1080), 1.0));
+        assert!(crate::outputmgmt::apply(&mut h.state, vec![over(1.0), panel]));
+        h.dispatch();
+        crate::power::switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+        h.dispatch();
+        assert!(crate::outputmgmt::apply(&mut h.state, vec![over(2.0)]));
+        h.dispatch();
+        crate::power::switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::Off);
+        h.dispatch();
+        let want = [("DP-1", (0, 0)), ("eDP-1", (100, 540))].map(|(n, at)| (n.to_string(), at));
+        assert_eq!(shown(&h), want);
+    }
+
+    #[test]
     fn an_edited_place_puts_a_screen_that_a_tool_moved_at_its_own_again() {
         let first = "[[outputs]]\nname = \"DP-1\"\nposition = [0, 0]\n";
         let (mut h, _) = left_by_the_file(&format!("{first}{LEFT}"));
@@ -1761,6 +1857,7 @@ mod tests {
             ("the right one", "DP-2", "DP-1", (0, 0), (1920, 0), (1920, 0)),
             ("one below", "DP-2", "DP-1", (0, 0), (0, 1080), (0, 1080)),
             ("beside one below 0", "DP-1", "DP-2", (-1920, 0), (0, 100), (1920, 100)),
+            ("partly covered by now", "DP-2", "DP-1", (0, 0), (1500, 0), (1920, 0)),
         ] {
             let (mut h, a, b) = saved_pair();
             let place = |h: &mut crate::harness::Harness, req: HeadRequest| {
