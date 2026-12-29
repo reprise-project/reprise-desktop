@@ -2929,6 +2929,7 @@ mod tests {
             record: Some(binned),
             over: None,
             into: Some(ops::Target::of(&stick)),
+            agreed: None,
         };
         let mut restore = RemoveJob::start(vec![back], None, || {});
         until("the item is back", || !restore.poll().is_empty());

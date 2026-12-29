@@ -25,7 +25,7 @@ use reprisefs::props::Editor;
 use reprisefs::replace::{self, Asker, Clash, KeepBoth, Step, Verdict};
 use reprisefs::sendto::{self, SendTo};
 use reprisefs::stillfile;
-use reprisefs::trash::{Arrival, Bins};
+use reprisefs::trash::{Arrival, Bins, Detour};
 use reprisefs::undo::{About, Hold, Label, Undoable};
 use reprisefs::zipwrite::{NoUndo, delete_undo};
 use reprisekit::controls::copyprogress::Kind;
@@ -57,6 +57,8 @@ pub(crate) fn menu_icon_px(theme: &Theme) -> i32 {
 pub struct BinItem {
     pub path: PathBuf,
     pub record: Option<reprisefs::trash::Trashed>,
+    /// Where Yes lets it go through a link ([`LinkedRestore`]).
+    pub agreed: Option<PathBuf>,
 }
 
 /// An item that Delete in the Recycle Bin asks about, as the question found it: Yes erases that one
@@ -313,6 +315,68 @@ impl PendingRestore {
         }
         items.extend(beside);
         crate::removing::PendingRemoval::restore(items, self.into, self.read, self.after_close)
+    }
+}
+
+/// A Restore that asks whether `linked` go where the link `to` on their way leads. No leaves those
+/// in the bin.
+pub(crate) struct LinkedRestore {
+    to: Detour,
+    linked: Vec<BinItem>,
+    rest: Vec<BinItem>,
+    pub(crate) after_close: bool,
+}
+
+impl LinkedRestore {
+    /// The question about the first of `items` that has one, and the others that its link leads to
+    /// the same folder: it may lead elsewhere by the next look. Else `items`.
+    pub(crate) fn of(
+        items: impl Iterator<Item = (BinItem, Option<Detour>)>,
+        after_close: bool,
+    ) -> Result<LinkedRestore, Vec<BinItem>> {
+        let mut to: Option<Detour> = None;
+        let (mut linked, mut rest) = (Vec::new(), Vec::new());
+        for (mut item, detour) in items {
+            match detour {
+                Some(d)
+                    if to.as_ref().is_none_or(|t| (&t.link, &t.leads) == (&d.link, &d.leads)) =>
+                {
+                    item.agreed = Some(d.folder.clone());
+                    to.get_or_insert(d);
+                    linked.push(item);
+                }
+                _ => rest.push(item),
+            }
+        }
+        match to {
+            Some(to) => Ok(LinkedRestore { to, linked, rest, after_close }),
+            None => Err(rest),
+        }
+    }
+
+    fn text(&self) -> String {
+        use reprisefs::names::{said_name, shown_line};
+        let shown = |dir: &Path| shown_line(&crate::place::shown(dir), usize::MAX);
+        let only = self.linked.first().and_then(|it| it.record.as_ref());
+        let only = only.filter(|_| self.linked.len() == 1);
+        let (from, to) = match only.and_then(|t| t.original.parent()) {
+            Some(folder) => (folder, &self.to.folder),
+            None => (&*self.to.link, &self.to.leads),
+        };
+        tr!(
+            "restore-through-link",
+            count = self.linked.len(),
+            name = only.map(|t| said_name(&t.name)).unwrap_or_default(),
+            from = shown(from),
+            to = shown(to)
+        )
+    }
+
+    /// The items to restore once the box is answered.
+    pub(crate) fn answered(self, yes: bool) -> Vec<BinItem> {
+        let mut items = if yes { self.linked } else { Vec::new() };
+        items.extend(self.rest);
+        items
     }
 }
 
@@ -1196,7 +1260,10 @@ impl Explorer {
             self.cut_here.clear();
         }
         let items = (paths.into_iter())
-            .map(|path| BinItem { record: self.cut_here.get(&path).cloned().flatten(), path })
+            .map(|path| {
+                let record = self.cut_here.get(&path).cloned().flatten();
+                BinItem { path, record, agreed: None }
+            })
             .collect();
         self.restore_into(items, Some(to), read, ctx)
     }
@@ -2166,10 +2233,8 @@ impl Explorer {
         Reply { quit, ..asked }
     }
 
-    /// Keeps the boxes the closed window owes, up with no folder window till answered: an error,
-    /// a kept sheet's question, the replace prompt of a Restore started from one, or the question
-    /// before a change of permissions that Undo has no room for. Any other
-    /// question raised since the close is dismissed unasked, and a paste it held up asks next.
+    /// Dismisses each question raised since the window closed that no kept sheet or job of one
+    /// waits for, and has a paste that it held up ask next.
     fn owe_boxes(&mut self, ctx: &mut Ctx) -> Reply {
         let kept = self.kept_sheets();
         let question = |d: &Dialog| {
@@ -2177,6 +2242,8 @@ impl Explorer {
                 && !matches!(d, Dialog::Message { .. })
                 && !matches!(d, Dialog::Replace(r) if r.pending.after_close())
                 && !matches!(d, Dialog::Confirm(Confirm { asks: Asks::NoUndo(_), .. }))
+                && !matches!(d, Dialog::Confirm(Confirm { asks: Asks::LinkedRestore(r), .. })
+                    if r.after_close)
                 && !d.sheet().is_some_and(|s| kept.contains(&s))
         };
         let mut reply = Reply::none();
@@ -2600,8 +2667,8 @@ impl Explorer {
         self.restore_items(items, ctx)
     }
 
-    /// Restore of `items`. An item whose original name is taken asks first, as a paste does
-    /// ([`replace::restore_clashes`]); the names are read off the loop.
+    /// Asks first about items that go back through a link ([`LinkedRestore`]), then about those
+    /// whose original name is taken ([`replace::restore_clashes`]).
     pub(crate) fn restore_items(&mut self, items: Vec<BinItem>, ctx: &mut Ctx) -> Reply {
         self.restore_into(items, None, None, ctx)
     }
@@ -2622,6 +2689,17 @@ impl Explorer {
         let after_close = self.closing;
         let work = move |_: &Gate| {
             let target = into.map(|(dir, target)| target_of(target, &dir));
+            if target.is_none() {
+                let looked = items.into_iter().map(|item| {
+                    let record = item.record.as_ref().filter(|_| item.agreed.is_none());
+                    let detour = record.and_then(reprisefs::trash::detour);
+                    (item, detour)
+                });
+                items = match LinkedRestore::of(looked, after_close) {
+                    Ok(linked) => return Ok(Err(linked)),
+                    Err(items) => items,
+                };
+            }
             if let Some(into) = &target {
                 if let Some(refused) = bin_paste_refused(&items, &into.shown) {
                     return Err(refused);
@@ -2647,14 +2725,21 @@ impl Explorer {
                 || (items.iter().zip(&to)).map(|(it, to)| (it.path.as_path(), to.as_deref()));
             let clashes = replace::restore_clashes(paths());
             let gone = replace::restore_losses(&clashes, paths());
-            Ok((items, target, to, clashes, gone))
+            Ok(Ok((items, target, to, clashes, gone)))
         };
         let title = tr!("removing-poll-removal-error-restoring-file-or-folder");
         let shows = Some((Kind::Restore, Place::RecycleBin.title(), String::new()));
         let action = Action { shows, ..Action::looks(title.clone()) };
         self.act(ctx, action, work, move |ex, done, ctx| {
             let (items, into, to, clashes, gone) = match done {
-                Ok(done) => done,
+                Ok(Ok(done)) => done,
+                Ok(Err(linked)) => {
+                    let text = linked.text();
+                    let icon = IconSlot::chrome(&mut ctx.icons, repriseapp::WARNING_ICON, 32);
+                    let asks = Asks::LinkedRestore(Box::new(linked));
+                    let title = tr!("restore-through-link-title");
+                    return ex.raise(Dialog::Confirm(Confirm::asking(title, text, icon, asks)));
+                }
                 Err(text) => return ex.message_box(&title, text, ctx),
             };
             if clashes.iter().all(Option::is_none) {
@@ -3525,9 +3610,11 @@ impl Explorer {
     }
 
     pub(crate) fn bin_item(&self, i: usize) -> Option<BinItem> {
-        self.items
-            .get(i)
-            .map(|it| BinItem { path: it.path.clone(), record: it.trashed.as_deref().cloned() })
+        self.items.get(i).map(|it| BinItem {
+            path: it.path.clone(),
+            record: it.trashed.as_deref().cloned(),
+            agreed: None,
+        })
     }
 
     pub(crate) fn selected_bin_items(&self) -> Vec<BinItem> {

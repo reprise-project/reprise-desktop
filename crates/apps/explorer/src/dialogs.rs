@@ -91,6 +91,8 @@ pub(crate) enum Asks {
     Launcher { path: PathBuf, ask: Box<reprisefs::program::LauncherAsk> },
     /// Yes runs a job too large for Undo ([`Explorer::ask_without_undo`]).
     NoUndo(Box<crate::removing::PendingRemoval>),
+    /// Yes restores items of the Recycle Bin to where a link leads.
+    LinkedRestore(Box<crate::fileops::LinkedRestore>),
 }
 
 pub struct Confirm {
@@ -152,7 +154,8 @@ impl Asks {
             | Asks::SmallBackground { .. }
             | Asks::Failed(_)
             | Asks::Launcher { .. }
-            | Asks::NoUndo(_) => false,
+            | Asks::NoUndo(_)
+            | Asks::LinkedRestore(_) => false,
         }
     }
 }
@@ -177,7 +180,7 @@ impl Confirm {
     /// Whether the box shows all of what it starts, however tall that is: it scrolls, buttons too,
     /// where the screen is lower.
     fn read_whole(&self) -> bool {
-        self.consent || matches!(self.asks, Asks::Run { .. })
+        self.consent || matches!(self.asks, Asks::Run { .. } | Asks::LinkedRestore(_))
     }
 
     #[cfg(test)]
@@ -210,7 +213,8 @@ impl Confirm {
             | Asks::EraseFromBin(_)
             | Asks::InZip { .. }
             | Asks::Undo { .. }
-            | Asks::NoUndo(_) => vec![dlgtemplate::yes(), dlgtemplate::no()],
+            | Asks::NoUndo(_)
+            | Asks::LinkedRestore(_) => vec![dlgtemplate::yes(), dlgtemplate::no()],
         }
     }
 
@@ -220,9 +224,11 @@ impl Confirm {
         let buttons = self.buttons();
         match &self.asks {
             Asks::Failed(_) | Asks::SmallBackground { .. } => 0,
-            Asks::Run { .. } | Asks::Mount(_) | Asks::Launcher { .. } | Asks::NoUndo(_) => {
-                buttons.len() - 1
-            }
+            Asks::Run { .. }
+            | Asks::Mount(_)
+            | Asks::Launcher { .. }
+            | Asks::NoUndo(_)
+            | Asks::LinkedRestore(_) => buttons.len() - 1,
             asks @ (Asks::Delete { .. }
             | Asks::EmptyBin(_)
             | Asks::EraseFromBin(_)
@@ -1135,6 +1141,7 @@ impl Explorer {
                 self.remove(*job, ctx);
                 Reply::none()
             }
+            (Asks::LinkedRestore(r), _) => self.restore_items(r.answered(pick == 0), ctx),
             (
                 Asks::Delete { .. }
                 | Asks::EmptyBin(_)
@@ -1334,12 +1341,17 @@ impl Explorer {
         done
     }
 
-    /// [`repriseapp::Extended::unasked`]: what a job puts up, and a replace prompt, which can wait
-    /// on a slow drive.
+    /// [`repriseapp::Extended::unasked`]: what a job puts up, and what a paste or a Restore asks
+    /// first, which can wait on a slow drive.
     pub(crate) fn by_itself(&self, win: WinId) -> bool {
+        let asks_first = |d: &Dialog| match d {
+            Dialog::Replace(_) => true,
+            Dialog::Confirm(c) => matches!(c.asks, Asks::LinkedRestore(_)),
+            _ => false,
+        };
         crate::copydlg::WINDOWS.contains(&win)
             || self.job_box == Some(win)
-            || win == self.dialog_win() && matches!(self.dialog(), Some(Dialog::Replace(_)))
+            || win == self.dialog_win() && self.dialog().is_some_and(asks_first)
     }
 
     /// For a consent box and one that came up by itself. A dropped key starts the [`form::Arm`]'s
@@ -1855,7 +1867,8 @@ impl Explorer {
                 | Asks::Mount(_)
                 | Asks::SmallBackground { .. }
                 | Asks::Launcher { .. }
-                | Asks::NoUndo(_) => Reply::none(),
+                | Asks::NoUndo(_)
+                | Asks::LinkedRestore(_) => Reply::none(),
             },
             Dialog::Replace(r) => {
                 self.end_look();

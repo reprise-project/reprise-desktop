@@ -237,7 +237,7 @@ mod tests {
     }
 
     fn aged(root: &Path, name: &str, days_ago: i64) -> PathBuf {
-        let body = trash::trashinfo(Path::new("/home/u/x"), NOW - days_ago * 86_400);
+        let body = trash::trashinfo(Path::new("/home/u/x"), NOW - days_ago * 86_400, None);
         item(root, name, &body)
     }
 
@@ -327,7 +327,7 @@ mod tests {
         let dir = root.join("files/dir");
         fs::create_dir_all(dir.join("deep")).unwrap();
         fs::write(dir.join("deep/f"), "f").unwrap();
-        let body = trash::trashinfo(Path::new("/home/u/dir"), NOW - 90 * 86_400);
+        let body = trash::trashinfo(Path::new("/home/u/dir"), NOW - 90 * 86_400, None);
         fs::create_dir_all(root.join("info")).unwrap();
         fs::write(root.join("info/dir.trashinfo"), &body).unwrap();
         fs::write(root.join("info/orphan.trashinfo"), &body).unwrap();

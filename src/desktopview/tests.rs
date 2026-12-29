@@ -3933,6 +3933,7 @@ fn an_undone_move_delete_or_rename_selects_the_icon_explorer_puts_back_and_f2_re
                 info: away.with_extension("trashinfo"),
                 files: away,
                 deleted: None,
+                folder: None,
             })
         }),
         ("desktop-undo-rename-select", true, |back, away| Undoable::Rename {

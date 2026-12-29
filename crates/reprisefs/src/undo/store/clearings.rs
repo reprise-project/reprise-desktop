@@ -206,6 +206,7 @@ fn an_item_on_its_way_out_of_the_bin_is_whole_or_gone_for_everyone_else() {
             record,
             over: None,
             into: into.map(|dir| crate::ops::Target::of(dir)),
+            agreed: None,
         };
         let listed = Some(old.clone());
         assert!(seen.refuses(restore(listed.clone(), None)), "{step:?}");

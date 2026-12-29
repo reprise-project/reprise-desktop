@@ -597,8 +597,11 @@ fn the_bin_acts_only_on_the_item_it_listed() {
     );
 
     assert!(ex.props.is_none(), "the sheet went with its item");
-    let stale =
-        crate::fileops::BinItem { path: listed.files.clone(), record: Some(listed.clone()) };
+    let stale = crate::fileops::BinItem {
+        path: listed.files.clone(),
+        record: Some(listed.clone()),
+        agreed: None,
+    };
     ex.restore_items(vec![stale], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(listed.files.exists() && !two.join("a.txt").exists());
@@ -1212,6 +1215,19 @@ fn restore_from_a_sheet_its_closed_window_left_still_asks_about_a_taken_name() {
 }
 
 #[test]
+fn a_restore_through_a_link_from_a_sheet_its_closed_window_left_still_asks() {
+    let home = OwnBin::new();
+    let mut ctx = test_ctx();
+    let (away, ex) = bin_under_a_link(home.path(), &[("a.txt", "old a")], &mut ctx);
+    let mut app = restored_from_kept_sheet(ex, &mut ctx);
+    let ex = app.inner.as_ref().expect("the process");
+    assert!(linked_question(ex).is_some());
+    let win = ex.dialog_win();
+    quit_after(&mut app, win, alt('y'), &mut ctx);
+    assert_eq!(read(&away.join("a.txt")), "old a");
+}
+
+#[test]
 fn a_restore_from_a_sheet_its_closed_window_left_tells_its_failure() {
     // The folder the item goes back to is read-only, so its move fails.
     let home = OwnBin::new();
@@ -1230,6 +1246,95 @@ fn a_restore_from_a_sheet_its_closed_window_left_tells_its_failure() {
 
     let win = ex.dialog_win();
     quit_after(&mut app, win, key_event_escape(), &mut ctx);
+}
+
+/// Leaves the records in the bin what another program writes, and lists them anew.
+fn listed_by_another_program(home: &Path, ex: &mut Explorer, ctx: &mut repriseapp::Ctx) {
+    for record in std::fs::read_dir(home.join("Trash/info")).expect("the records").flatten() {
+        let body = read(&record.path());
+        let foreign: Vec<&str> = body.lines().take(3).collect();
+        std::fs::write(record.path(), foreign.join("\n")).expect("write");
+    }
+    ex.run(Command::Refresh, ctx);
+    ex.finish_puts(ctx);
+}
+
+/// `bin_under_new_files`, listed by another program, with a link to the folder `away` in place of
+/// theirs.
+fn bin_under_a_link(
+    home: &Path,
+    files: &[(&str, &str)],
+    ctx: &mut repriseapp::Ctx,
+) -> (PathBuf, Explorer) {
+    let (dir, mut ex) = bin_under_new_files(home, files, ctx);
+    std::fs::rename(&dir, home.join("moved")).expect("rename");
+    std::os::unix::fs::symlink(home.folder("away"), &dir).expect("link");
+    listed_by_another_program(home, &mut ex, ctx);
+    (home.join("away"), ex)
+}
+
+fn linked_question(ex: &Explorer) -> Option<String> {
+    match ex.dialog() {
+        Some(Dialog::Confirm(c)) if matches!(c.asks, crate::dialogs::Asks::LinkedRestore(_)) => {
+            Some(c.text.clone())
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn a_restore_through_a_link_asks_once_for_each_link_and_enter_leaves_its_items_in_the_bin() {
+    let enter = || key_event(reprisekit::textedit::keysym::RETURN);
+    // Each answer, and which of the items in `folder`, `folder` and `beside` are back then.
+    for (first, second, back) in [
+        (enter(), Some(enter()), [false, false, false]),
+        (alt('y'), Some(alt('n')), [true, true, false]),
+        (alt('n'), Some(alt('y')), [false, false, true]),
+        (key_event_escape(), None, [false, false, false]),
+    ] {
+        let home = OwnBin::new();
+        let mut ctx = test_ctx();
+        let files = [("a.txt", "old a"), ("b.txt", "old b")];
+        let (away, mut ex) = bin_under_a_link(home.path(), &files, &mut ctx);
+        let beside = home.path().file("beside/c.txt", "old c");
+        let plain = home.path().file("plain/d.txt", "old d");
+        for path in [&beside, &plain] {
+            reprisefs::trash::trash(path).expect("trash");
+        }
+        listed_by_another_program(home.path(), &mut ex, &mut ctx);
+        let folder = beside.parent().expect("a folder");
+        std::fs::remove_dir(folder).expect("rmdir");
+        std::os::unix::fs::symlink(home.path().folder("away/other"), folder).expect("link");
+
+        ex.run(Command::Restore, &mut ctx);
+        let mut texts = Vec::new();
+        let stops = second.is_none();
+        for key in std::iter::once(first).chain(second) {
+            texts.push(linked_question(&ex).expect("a question"));
+            assert!(ex.by_itself(ex.dialog_win()), "a double click on Yes answers one question");
+            ex.dialog_event(key, &mut ctx);
+        }
+        assert!(ex.dialog().is_none(), "one question for each link");
+        ex.finish_puts(&mut ctx);
+
+        let to = crate::place::shown(&away);
+        assert!(texts.iter().any(|text| text.starts_with("2 items") && text.contains(&to)));
+        let one = |text: &String| text.starts_with("'c.txt'") && text.contains("away/other");
+        assert_eq!(texts.iter().any(one), !stops, "{texts:?}");
+        let landed = ["a.txt", "b.txt", "other/c.txt"].map(|name| away.join(name).exists());
+        assert_eq!(landed, back);
+        assert_eq!(plain.exists(), !stops, "an item with no link on its way asks nothing");
+    }
+
+    let led = |to: &str| {
+        let item = crate::fileops::BinItem { path: "/bin/a".into(), record: None, agreed: None };
+        let [link, leads, folder] = ["/link", to, to].map(PathBuf::from);
+        (item, Some(reprisefs::trash::Detour { link, leads, folder }))
+    };
+    let turned = ["/one", "/two", "/one"].map(led).into_iter();
+    let asked = crate::fileops::LinkedRestore::of(turned, false).expect("a question");
+    let agreed: Vec<_> = asked.answered(true).into_iter().map(|it| it.agreed).collect();
+    assert_eq!(agreed, [Some("/one".into()), Some("/one".into()), None], "the link was turned");
 }
 
 #[test]

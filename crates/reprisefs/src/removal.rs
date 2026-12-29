@@ -6,7 +6,7 @@
 use crate::batchrename;
 use crate::bincap::Measured;
 use crate::deadline::ACTION_DEADLINE;
-use crate::ops::Target;
+use crate::ops::{Held, Target};
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Totals};
 use crate::props::{Inside, InsideWrite};
 use crate::replace::Replacing;
@@ -33,14 +33,16 @@ pub enum Removal {
     /// A Recycle Bin entry for good while it is still the item its question asked about, `counted`
     /// ([`Arrival::of`]); `record` names it.
     EraseTrashed { files: PathBuf, record: Option<Trashed>, counted: Option<Arrival> },
-    /// A Recycle Bin entry back where it came from, or into folder `into` (a paste of a cut bin
-    /// item), once it is still the item `record` lists: over what holds its name as `over` says
-    /// ([`trash::restore_over`]), else beside it.
+    /// A Recycle Bin entry back where it came from while it is the item `record` lists, beside
+    /// what holds its name but for `over`.
     Restore {
         files: PathBuf,
         record: Option<Trashed>,
         over: Option<Box<Replacing>>,
+        /// The folder of a paste.
         into: Option<Target>,
+        /// The [`trash::Detour::folder`] that its question named.
+        agreed: Option<PathBuf>,
     },
     /// What a question counted in one trash ([`trash::Counted`]).
     Empty(Arc<CountedBin>),
@@ -268,7 +270,7 @@ impl Removal {
             Removal::EraseTrashed { files, counted, .. } => {
                 trash::erase_counted(files, counted.as_ref(), Some(m)).map(|()| Removed::Erased)
             }
-            Removal::Restore { files, record, over, into } => {
+            Removal::Restore { files, record, over, into, agreed } => {
                 trash::check_listed(files, record.as_ref())?;
                 let listed = trash::trashed(files);
                 let was = listed.as_ref().ok().cloned();
@@ -277,14 +279,16 @@ impl Removal {
                     Err(_) if into.is_some() => trash::unrecorded(files)?,
                     t => t?,
                 };
-                let held = into.as_ref().map(Target::open).transpose()?;
+                let held = match into {
+                    Some(into) => Some(into.open()?),
+                    None => trash::way_back(&t, agreed.as_deref())?,
+                };
                 if let Some(held) = &held {
                     t.original = held.shown.join(t.original.file_name().unwrap_or_default());
                 }
                 let folder = t.original.parent().unwrap_or(&t.original).to_path_buf();
                 // What the restore makes above the item is no link.
-                let place = into
-                    .clone()
+                let place = (held.as_ref().map(Held::target))
                     .or_else(|| folder.ancestors().find(|dir| dir.is_dir()).map(Target::of));
                 // Read before the restore, which may leave part of a folder there. A merge that
                 // falls back to a restore beside the folder keeps the system's text.
@@ -1339,6 +1343,7 @@ mod tests {
                     record: Some(kept.clone()),
                     over: None,
                     into: None,
+                    agreed: None,
                 },
                 Removal::Empty(Bins::new(root.clone(), Vec::new()).counted().bins()[0].clone()),
             ],
@@ -1380,6 +1385,7 @@ mod tests {
                     ..Default::default()
                 })),
                 into: None,
+                agreed: None,
             };
             let m = Arc::new(Meter::default());
             let steps = [("rename", true), ("take back", how == "taken")];
@@ -1447,6 +1453,7 @@ mod tests {
                 record: Some(put.clone()),
                 over: Some(Box::new(over)),
                 into: None,
+                agreed: None,
             }],
             Some(bins.clone()),
             wake,
@@ -1486,6 +1493,7 @@ mod tests {
                 record: Some(put.clone()),
                 over: over.map(Box::new),
                 into,
+                agreed: None,
             }],
             Some(Bins::new(put.files.parent().unwrap().parent().unwrap().into(), Vec::new())),
             wake,
@@ -1564,6 +1572,7 @@ mod tests {
                 record: Some(put),
                 over: None,
                 into: Some(Target::of(&shut)),
+                agreed: None,
             });
         }
         std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o555)).unwrap();
@@ -1600,8 +1609,13 @@ mod tests {
             }
             let restore = |into| {
                 let (wake, woke) = waker();
-                let item =
-                    Removal::Restore { files: put.files.clone(), record: None, over: None, into };
+                let item = Removal::Restore {
+                    files: put.files.clone(),
+                    record: None,
+                    over: None,
+                    into,
+                    agreed: None,
+                };
                 let job = RemoveJob::start(vec![item], Some(bins.clone()), wake);
                 run(job, woke)
             };
@@ -1659,7 +1673,13 @@ mod tests {
             });
             let (wake, woke) = waker();
             let into = Some(Target::of(&p("to")));
-            let item = Removal::Restore { files: put.files.clone(), record: Some(put), over, into };
+            let item = Removal::Restore {
+                files: put.files.clone(),
+                record: Some(put),
+                over,
+                into,
+                agreed: None,
+            };
             let got = run(RemoveJob::start(vec![item], Some(bins), wake), woke);
             if let Some(on) = swapping {
                 on.join().unwrap();
@@ -1672,6 +1692,156 @@ mod tests {
             }
             assert_eq!(read(&format!("away/{lands}")), "old", "{case}");
             assert_eq!(std::fs::read_dir(p("away")).unwrap().count(), 1, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_restore_follows_a_link_only_to_where_it_led_at_the_delete_or_where_its_question_said() {
+        // The rule reads `$HOME`.
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        fn own(body: &str) -> String {
+            body.to_owned()
+        }
+        fn foreign(body: &str) -> String {
+            body.lines().take(3).map(|line| format!("{line}\n")).collect()
+        }
+        fn strange(body: &str) -> String {
+            format!("{}X-Reprise-Folder=/autostart\n", foreign(body))
+        }
+        fn relative(body: &str) -> String {
+            format!("{}X-Reprise-Folder=../x\n", foreign(body))
+        }
+        type Record = fn(&str) -> String;
+        // What `home` was at the delete, whose record it is, what changed since, whether a question
+        // comes, whether it is answered Yes, and where the item lands.
+        let rows: [(&str, Record, &str, bool, bool, &str); 28] = [
+            ("folder", own, "", false, false, "home/x"),
+            ("folder", own, "no x", false, false, "home/x"),
+            ("folder", own, "x is a link", false, false, ""),
+            ("folder", own, "home is a link", false, false, ""),
+            ("folder", own, "x is a dangling link", false, false, ""),
+            ("link", own, "", false, false, "real/x"),
+            ("link", own, "no x", false, false, "real/x"),
+            ("link", own, "x is a link", false, false, ""),
+            ("link", own, "home is a link", false, false, ""),
+            ("link", own, "home is a folder", false, false, "home/x"),
+            ("folder", foreign, "", false, false, "home/x"),
+            ("folder", foreign, "x is a link", true, false, ""),
+            ("folder", foreign, "x is a link", true, true, "away"),
+            ("folder", foreign, "home is a link", true, true, "away/x"),
+            ("folder", foreign, "x is a dangling link", false, false, ""),
+            ("folder", foreign, "x is a link, then another", true, true, ""),
+            ("link", foreign, "", true, false, ""),
+            ("link", foreign, "no x", true, true, "real/x"),
+            ("link at $HOME", foreign, "", false, false, "real/x"),
+            ("link above $HOME", foreign, "no x", false, false, "real/x"),
+            ("link at $HOME", foreign, "x is a link", true, false, ""),
+            ("link at $HOME", own, "home is a link", false, false, ""),
+            ("folder", strange, "", false, false, "home/x"),
+            ("folder", strange, "x is a link", false, false, ""),
+            ("link", strange, "", false, false, ""),
+            ("folder", relative, "x is a link", true, true, "away"),
+            ("folder", own, "x is a link while it is opened", false, false, ""),
+            ("link", own, "no x, then a link while it is opened", false, false, ""),
+        ];
+        for (was, record, since, asks, yes, lands) in rows {
+            for over in [false, true] {
+                let case = format!("{was}, {since:?}, yes {yes}, over {over}: {lands:?}");
+                let t = tempfile::tempdir().unwrap();
+                let t = t.path().canonicalize().unwrap();
+                let p = |n: &str| t.join(n);
+                let link = |to: &str, at: &str| std::os::unix::fs::symlink(p(to), p(at)).unwrap();
+                match was {
+                    "folder" => drop(t.folder("home")),
+                    _ => {
+                        t.folder("real");
+                        link("real", "home");
+                    }
+                }
+                let home = match was {
+                    "link at $HOME" => "home",
+                    "link above $HOME" => "home/me",
+                    _ => "me",
+                };
+                // SAFETY: the process runs this one test, whose jobs before this row are done.
+                unsafe { std::env::set_var("HOME", p(home)) };
+                let bins = Bins::new(p("Trash"), Vec::new());
+                let put = bins.trash_only(&t.file("home/x/a.txt", "new"), None).unwrap();
+                let body = std::fs::read_to_string(&put.info).unwrap();
+                std::fs::write(&put.info, record(&body)).unwrap();
+                let put = trash::trashed(&put.files).unwrap();
+
+                t.folder("away");
+                match since {
+                    "" | "x is a link while it is opened" => {}
+                    "no x" | "no x, then a link while it is opened" => {
+                        std::fs::remove_dir(p("home/x")).unwrap()
+                    }
+                    "home is a link" | "home is a folder" => {
+                        std::fs::rename(p("home"), p("moved")).unwrap();
+                        match since {
+                            "home is a link" => link("away", "home"),
+                            _ => drop(t.folder("home/x")),
+                        }
+                    }
+                    _ => {
+                        std::fs::rename(p("home/x"), p("home/moved")).unwrap();
+                        link(if since.contains("dangling") { "gone" } else { "away" }, "home/x");
+                    }
+                }
+                let asked = trash::detour(&put).map(|d| d.folder);
+                assert_eq!(asked.is_some(), asks, "{case}");
+                let old = |dir: &Path| dir.is_dir().then(|| dir.file("a.txt", "old"));
+                let taken =
+                    over && [p("home/x"), p("away")].iter().filter_map(|d| old(d)).count() > 0;
+                let seen = crate::replace::Seen::of(&p("home/x/a.txt")).filter(|_| taken);
+                if since.ends_with("another") {
+                    std::fs::rename(p("home/x"), p("home/first")).unwrap();
+                    link("home/moved", "home/x");
+                }
+                let swapping = since.ends_with("while it is opened").then(|| {
+                    let (x, moved, away) = (p("home/x"), p("home/moved"), p("away"));
+                    dead::during("looked", &p("home/x"), move || {
+                        let _ = std::fs::rename(&x, moved);
+                        std::os::unix::fs::symlink(away, &x).unwrap();
+                    })
+                });
+                let (wake, woke) = waker();
+                let item = Removal::Restore {
+                    files: put.files.clone(),
+                    record: Some(put.clone()),
+                    over: seen.map(|seen| Box::new(Replacing { seen, ..Default::default() })),
+                    into: None,
+                    agreed: asked.filter(|_| yes),
+                };
+                let got = run(RemoveJob::start(vec![item], Some(bins.clone()), wake), woke);
+                if let Some(on) = swapping {
+                    on.join().unwrap();
+                }
+
+                let read = |at: PathBuf| std::fs::read_to_string(at).unwrap_or_default();
+                let landed = p(lands).join("a.txt");
+                match &got[0] {
+                    RemoveEvent::Failed { error, .. } if lands.is_empty() => {
+                        let text = reprisekit::tr!("restore-folder-not-a-folder");
+                        assert_eq!(error.to_string(), text, "{case}");
+                        assert!(put.files.exists() && put.info.exists(), "{case}");
+                    }
+                    RemoveEvent::Done { .. } if !lands.is_empty() => {
+                        assert_eq!(read(landed.clone()), "new", "{case}");
+                    }
+                    other => panic!("{case}: {other:?}"),
+                }
+                let away = p("away/a.txt");
+                if away != landed {
+                    let was = if over { "old" } else { "" };
+                    assert_eq!(read(away), was, "{case}");
+                    let left = std::fs::read_dir(p("away")).unwrap().count();
+                    assert_eq!(left, usize::from(over) + usize::from(lands == "away/x"), "{case}");
+                }
+            }
         }
     }
 
@@ -1699,8 +1869,9 @@ mod tests {
             let files = bins.trash(&t.file(from, "x"), None).unwrap().files;
             let info = trash::info_path(&files).unwrap();
             let text = std::fs::read_to_string(&info).unwrap();
-            let (path, _) = text.split_once("DeletionDate=").unwrap();
-            std::fs::write(&info, format!("{path}DeletionDate=2023-11-14T22:13:20\n")).unwrap();
+            let date = text.lines().find(|line| line.starts_with("DeletionDate=")).unwrap();
+            let old = text.replace(date, "DeletionDate=2023-11-14T22:13:20");
+            std::fs::write(&info, old).unwrap();
             let put = trash::trashed(&files).unwrap();
             let (wake, woke) = waker();
             let job = RemoveJob::start(
@@ -1709,6 +1880,7 @@ mod tests {
                     record: Some(put.clone()),
                     over: None,
                     into: (!back_there).then(|| Target::of(&p(into))),
+                    agreed: None,
                 }],
                 Some(bins.clone()),
                 wake,
@@ -1770,6 +1942,7 @@ mod tests {
                 record: Some(put.clone()),
                 over: None,
                 into: None,
+                agreed: None,
             }],
             Some(bins.clone()),
             wake,
@@ -1836,6 +2009,7 @@ mod tests {
                 record: Some(put.clone()),
                 over: Some(Box::new(over)),
                 into: None,
+                agreed: None,
             }],
             Some(bins.clone()),
             wake,
@@ -1896,6 +2070,7 @@ mod tests {
                 record: Some(put),
                 over: Some(Box::new(over)),
                 into: None,
+                agreed: None,
             });
         }
 
