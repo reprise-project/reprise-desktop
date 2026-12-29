@@ -336,13 +336,17 @@ impl Wayland {
         self.session_on(source, paint_cursor)
     }
 
-    pub fn open_framed_session(&mut self, id: &str) -> Result<CaptureSession, String> {
+    pub fn open_framed_session(
+        &mut self,
+        id: &str,
+        paint_cursor: bool,
+    ) -> Result<CaptureSession, String> {
         let toplevel = self.state.toplevel(id)?;
         let (registry, name, version) = self.input.as_ref().ok_or("no framed capture sources")?;
         let input: RepriseInputV1 = registry.bind(*name, *version, &self.qh, ());
         let source = input.create_framed_source(toplevel, &self.qh, ());
         input.destroy();
-        self.session_on(source, false)
+        self.session_on(source, paint_cursor)
     }
 
     fn session_on(

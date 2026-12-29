@@ -48,7 +48,8 @@ pub fn fit(source: Size<i32, Physical>, target: Size<i32, Physical>) -> Rectangl
 #[derive(Default)]
 pub struct CopyFrames(HashMap<String, CopyFrame>);
 
-struct CopyFrame {
+/// A picture drawn into a texture at its own size, to be shown fitted into another.
+pub struct CopyFrame {
     target: Target,
     id: Id,
     size: Size<i32, Physical>,
@@ -58,6 +59,62 @@ struct CopyFrame {
 }
 
 const DAMAGE_KEPT: usize = 8;
+
+impl CopyFrame {
+    /// Only what changed since `kept`, unless `size`, `scale` or `clear` did.
+    pub fn draw(
+        kept: Option<CopyFrame>,
+        renderer: &mut GlesRenderer,
+        picture: &[OutputElement],
+        (size, scale): (Size<i32, Physical>, f64),
+        clear: Color32F,
+    ) -> Result<CopyFrame, String> {
+        let mut frame = match kept {
+            Some(f) if f.size == size && f.scale == scale && f.clear == clear => f,
+            _ => CopyFrame {
+                target: Target::new(renderer, size, scale)?.clear_to(clear),
+                id: Id::new(),
+                size,
+                scale,
+                clear,
+                damage: DamageBag::new(DAMAGE_KEPT),
+            },
+        };
+        match frame.target.render(renderer, picture) {
+            Ok(damage) => frame.damage.add(damage),
+            Err(e) => log::warn!("a picture to fit: {e}"),
+        }
+        Ok(frame)
+    }
+
+    /// Fitted into `own`, for a view at `scale` from `origin`.
+    pub fn element(
+        &self,
+        renderer: &GlesRenderer,
+        own: Size<i32, Physical>,
+        scale: f64,
+        origin: Point<i32, Physical>,
+    ) -> OutputElement {
+        let Size { w, h, .. } = self.size;
+        let at = fit(self.size, own);
+        let shown: Size<f64, Logical> =
+            (f64::from(at.size.w) / scale, f64::from(at.size.h) / scale).into();
+        OutputElement::Zoom(TextureRenderElement::from_texture_with_damage(
+            self.id.clone(),
+            renderer.context_id(),
+            (at.loc - origin).to_f64(),
+            self.target.texture().clone(),
+            1,
+            Transform::Normal,
+            None,
+            Some(Rectangle::from_size((f64::from(w), f64::from(h)).into())),
+            Some(shown.to_i32_round()),
+            Some(vec![Rectangle::from_size((w, h).into())]),
+            self.damage.snapshot(),
+            Kind::Unspecified,
+        ))
+    }
+}
 
 impl State {
     /// After the outputs are placed. Remote screens never copy.
@@ -135,52 +192,19 @@ pub fn elements(
     let (size, own) = (reprisescene::shown_size(source), reprisescene::shown_size(target));
     let scale = source.current_scale().fractional_scale();
     let name = target.name();
-    let frame = match frames.0.remove(&name) {
-        Some(f) if f.size == size && f.scale == scale && f.clear == clear => f,
-        _ => match Target::new(renderer, size, scale) {
-            Ok(t) => CopyFrame {
-                target: t.clear_to(clear),
-                id: Id::new(),
-                size,
-                scale,
-                clear,
-                damage: DamageBag::new(DAMAGE_KEPT),
-            },
-            Err(e) => {
-                log::warn!("{name}: no copy of {}: {e}", source.name());
-                return Vec::new();
-            }
-        },
-    };
-    let frame = frames.0.entry(name).or_insert(frame);
-    match frame.target.render(renderer, &picture) {
-        Ok(damage) => frame.damage.add(damage),
-        Err(e) => log::warn!("{}: copy of {}: {e}", target.name(), source.name()),
-    }
+    let drawn = CopyFrame::draw(frames.0.remove(&name), renderer, &picture, (size, scale), clear);
     drop(picture);
-    let at = fit(size, own);
-    let target_scale = target.current_scale().fractional_scale();
-    let shown: Size<f64, Logical> =
-        (f64::from(at.size.w) / target_scale, f64::from(at.size.h) / target_scale).into();
-    let whole = Rectangle::from_size((size.w, size.h).into());
-    let texture = frame.target.texture();
+    let frame = match drawn {
+        Ok(f) => f,
+        Err(e) => {
+            log::warn!("{name}: no copy of {}: {e}", source.name());
+            return Vec::new();
+        }
+    };
+    let shown = frame.element(renderer, own, target.current_scale().fractional_scale(), origin);
+    frames.0.insert(name, frame);
     let tint = crate::nightlight::tint::element(target, origin).map(OutputElement::Tint);
-    tint.into_iter()
-        .chain([OutputElement::Zoom(TextureRenderElement::from_texture_with_damage(
-            frame.id.clone(),
-            renderer.context_id(),
-            (at.loc - origin).to_f64(),
-            texture.clone(),
-            1,
-            Transform::Normal,
-            None,
-            Some(Rectangle::from_size((f64::from(size.w), f64::from(size.h)).into())),
-            Some(shown.to_i32_round()),
-            Some(vec![whole]),
-            frame.damage.snapshot(),
-            Kind::Unspecified,
-        ))])
-        .collect()
+    tint.into_iter().chain([shown]).collect()
 }
 
 #[cfg(test)]

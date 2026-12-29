@@ -3808,10 +3808,10 @@ mod tests {
 
     #[test]
     fn a_finishing_screen_recording_holds_the_end_and_is_listed() {
-        use crate::screenrecord::{Recording, Target};
+        use crate::screenrecord::{Part, Recording, Target};
         let mut h = crate::harness::Harness::new();
         let output = h.output("TEST-1", 1024, 768);
-        h.state.recording = Some(Recording::stopped(Target { output, area: None }));
+        h.state.recording = Some(Recording::stopped(Target { output, part: Part::Screen }));
         h.state.ending = Some(Ending {
             holders: Some(Vec::new()),
             ..ending(Goal::LogOff, closing(machine::Mode::Prompted))

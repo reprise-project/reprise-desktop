@@ -580,7 +580,7 @@ mod tests {
         h.state.recording =
             Some(crate::screenrecord::Recording::running(crate::screenrecord::Target {
                 output,
-                area: Some(crate::raster::Rect::new(8, 4, 20, 10)),
+                part: crate::screenrecord::Part::Area(crate::raster::Rect::new(8, 4, 20, 10)),
             }));
         let area = Edge { rect: rect(8, 4, 20, 10), outside: true };
         assert_eq!(current_edges(&h.state), [area]);

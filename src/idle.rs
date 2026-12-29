@@ -1498,7 +1498,7 @@ mod tests {
             h.state.recording =
                 Some(crate::screenrecord::Recording::running(crate::screenrecord::Target {
                     output,
-                    area: None,
+                    part: crate::screenrecord::Part::Screen,
                 }));
             crate::idle::inhibition_changed(&mut h.state);
         }

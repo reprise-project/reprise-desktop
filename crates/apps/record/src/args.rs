@@ -13,6 +13,8 @@ pub struct Args {
     pub refresh: Option<u32>,
     /// The part of the output recorded, in its logical pixels; None for all of it.
     pub area: Option<Area>,
+    /// Record the one window the session shows, of this size in pixels, in place of the output.
+    pub window: Option<(i32, i32)>,
     /// Record what plays too.
     pub sound: bool,
     /// Mix the default source into what plays; only with `sound`.
@@ -35,7 +37,8 @@ pub enum Command {
 }
 
 pub const USAGE: &str = "usage: reprise-record --fd N --output NAME [--refresh HZ] \
-                         [--area X,Y,WIDTH,HEIGHT] [--sound [--microphone]]\n       \
+                         [--area X,Y,WIDTH,HEIGHT | --window WIDTH,HEIGHT] \
+                         [--sound [--microphone]]\n       \
                          reprise-record --probe";
 
 /// Takes the switches only in the order [`USAGE`] names them.
@@ -50,9 +53,16 @@ pub fn parse(args: &[OsString]) -> Option<Command> {
         ["--refresh", hz, rest @ ..] => (Some(hz.parse().ok()?), rest),
         _ => (None, rest),
     };
-    let (area, rest) = match rest {
-        ["--area", area, rest @ ..] => (Some(parse_area(area)?), rest),
-        _ => (None, rest),
+    let (area, window, rest) = match rest {
+        ["--area", area, rest @ ..] => {
+            let [x, y, width, height] = numbers(area)?;
+            (Some(Area { x, y, width, height }), None, rest)
+        }
+        ["--window", size, rest @ ..] => {
+            let [width, height] = numbers(size)?;
+            (None, Some((width, height)), rest)
+        }
+        _ => (None, None, rest),
     };
     let (sound, microphone) = match rest {
         [] => (false, false),
@@ -60,15 +70,12 @@ pub fn parse(args: &[OsString]) -> Option<Command> {
         ["--sound", "--microphone"] => (true, true),
         _ => return None,
     };
-    Some(Command::Record(Args { fd, output, refresh, area, sound, microphone }))
+    Some(Command::Record(Args { fd, output, refresh, area, window, sound, microphone }))
 }
 
-fn parse_area(text: &str) -> Option<Area> {
+fn numbers<const N: usize>(text: &str) -> Option<[i32; N]> {
     let n: Vec<i32> = text.split(',').map(|p| p.parse().ok()).collect::<Option<_>>()?;
-    match n[..] {
-        [x, y, width, height] => Some(Area { x, y, width, height }),
-        _ => None,
-    }
+    n.try_into().ok()
 }
 
 #[cfg(test)]
@@ -83,6 +90,7 @@ mod tests {
             output: "DP-1".into(),
             refresh: None,
             area: None,
+            window: None,
             sound: false,
             microphone: false,
         };
@@ -98,6 +106,10 @@ mod tests {
                     sound: true,
                     ..whole.clone()
                 })),
+            ),
+            (
+                "--fd 7 --output DP-1 --window 640,480",
+                Some(Command::Record(Args { window: Some((640, 480)), ..whole.clone() })),
             ),
             (
                 "--fd 7 --output DP-1 --sound --microphone",

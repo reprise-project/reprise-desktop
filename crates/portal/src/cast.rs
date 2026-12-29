@@ -338,7 +338,11 @@ fn run(
     stop_rx: pipewire::channel::Receiver<()>,
 ) -> Result<(), String> {
     let mut wl = Wayland::connect_capture(&capturer)?;
-    let mut session = wl.open_session(&target, cursor == CursorMode::Embedded)?;
+    let paint_cursor = cursor == CursorMode::Embedded;
+    let mut session = match (&capturer, &target) {
+        (Capturer::Recorder, Target::Toplevel(id)) => wl.open_framed_session(id, paint_cursor)?,
+        _ => wl.open_session(&target, paint_cursor)?,
+    };
     let output = wl.output_global(&target);
     let constraints = wl.constraints();
     let plane = if cursor == CursorMode::Metadata {

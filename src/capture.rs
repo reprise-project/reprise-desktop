@@ -83,6 +83,7 @@ use smithay::{
 use crate::{
     captureborder::{Captured, WlrKey},
     compositor::{ClientState, State},
+    mirror::CopyFrame,
     readback::{Key, Readbacks, Slot},
     render::{OutputElement, Parts, clear_color, cursor_image, output_elements, untinted_elements},
     screencopy::{FrameInfo, Screencopy, ScreencopyBuffer, ScreencopyHandler},
@@ -192,6 +193,12 @@ struct Framed;
 
 fn framed(source: &ImageCaptureSource) -> bool {
     source.user_data().get::<Framed>().is_some()
+}
+
+/// Whether `session` records the window picked on the overlay. Its buffers keep the size the
+/// window had first.
+fn records_window(session: &SessionRef) -> bool {
+    framed(&session.source()) && for_recorder(session)
 }
 
 pub fn framed_source(
@@ -400,6 +407,7 @@ pub fn frame_ended(state: &mut State, output: &Output, owed: bool, ended: Ended)
 }
 
 pub fn output_drawn(state: &mut State, output: &Output, drew: Drew) {
+    recorded_windows_drawn(state, output, drew);
     let on = Some(Shown::Output(output.clone()));
     state.captures.changed(&on, drew);
     for w in take_waiting(state, |w| w.shows() == on && w.sees(drew)) {
@@ -416,6 +424,26 @@ pub fn output_drawn(state: &mut State, output: &Output, drew: Drew) {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Fills the recorder's waiting frames of the windows on `output`: a title bar, a popup or the
+/// pointer over a window changes without a commit of its surface.
+fn recorded_windows_drawn(state: &mut State, output: &Output, drew: Drew) {
+    let screen = state.layout_box(Some(output));
+    let of_a_window = |w: &Waiting| match w {
+        Waiting::Ext { session, .. } => records_window(session) && w.sees(drew),
+        Waiting::Wlr(_) => false,
+    };
+    for waiting in take_waiting(state, of_a_window) {
+        match (waiting.shows(), waiting) {
+            (Some(Shown::Window(w)), Waiting::Ext { session, frame })
+                if state.win(w).is_some_and(|w| w.frame_rect().intersects(screen)) =>
+            {
+                fill_window(state, w, &session, frame)
+            }
+            (_, waiting) => state.captures.waiting.push(waiting),
         }
     }
 }
@@ -990,7 +1018,7 @@ fn expire(state: &mut State, now: Instant) -> Option<Instant> {
 }
 
 /// The output under `w`'s frame's centre, which its captures take their scale and glass from.
-fn window_output(state: &State, w: WindowId) -> Option<smithay::output::Output> {
+pub fn window_output(state: &State, w: WindowId) -> Option<smithay::output::Output> {
     let r = state.win(w).map(crate::window::Window::frame_rect)?;
     state.output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64)
 }
@@ -1006,7 +1034,7 @@ fn frame_shown(win: &crate::window::Window) -> crate::raster::Rect {
 }
 
 /// The client area's size, or with `framed` that of its [`frame_shown`].
-fn window_size(state: &State, w: WindowId, framed: bool) -> Option<Size<i32, Physical>> {
+pub fn window_size(state: &State, w: WindowId, framed: bool) -> Option<Size<i32, Physical>> {
     let win = state.win(w).filter(|w| w.mapped)?;
     let (cw, ch) = match framed {
         true => {
@@ -1065,21 +1093,19 @@ fn render_window(
     draw_stream(renderer, readbacks, at, drawing, target, stream)
 }
 
-/// Renders `w`'s scene tree over its [`frame_shown`] as the screen draws it alone, with opaque
-/// glass, no shadow and clear corners. Blank under its side's lock.
-fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<Drawn, String> {
-    let size = window_size(state, w, true).ok_or("the window is not mapped")?;
+/// `w`'s scene tree over its [`frame_shown`] as the screen draws it alone, with opaque glass and no
+/// shadow. None under its side's lock.
+fn framed_elements(state: &mut State, w: WindowId) -> Result<Vec<OutputElement>, String> {
     let scale = window_scale(state, w);
     let locked = state.window_locked(w);
     let output = window_output(state, w).or_else(|| state.scene.outputs().first().cloned());
     let win = state.win(w).ok_or("the window is gone")?;
     let (tree, frame) = (win.tree, frame_shown(win));
     let shadow = win.shadow.map(reprisescene::NodeId::from);
-    let under = state.glass_under(w);
     let State { backend, captures, scene, glass, config, .. } = state;
-    let (renderer, readbacks) = capture_renderer(backend, captures)?;
+    let (renderer, _) = capture_renderer(backend, captures)?;
     crate::gpufence::ready(renderer)?;
-    let elements: Vec<OutputElement> = if let Some(o) = output.filter(|_| !locked) {
+    Ok(if let Some(o) = output.filter(|_| !locked) {
         // No blur of what lies behind, which would show what the window covers.
         let settings = reprisekit::glass::Settings { transparency: false, ..config.glass };
         glass.begin(&o, settings, reprisefx::Quality::default(), crate::glass::Hold::No);
@@ -1099,7 +1125,16 @@ fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
             .collect()
     } else {
         Vec::new()
-    };
+    })
+}
+
+/// [`framed_elements`] with clear corners.
+fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<Drawn, String> {
+    let size = window_size(state, w, true).ok_or("the window is not mapped")?;
+    let scale = window_scale(state, w);
+    let elements = framed_elements(state, w)?;
+    let under = state.glass_under(w);
+    let (renderer, readbacks) = capture_renderer(&mut state.backend, &mut state.captures)?;
     let clear = Color32F::TRANSPARENT;
     if let Some(under) = under.filter(|_| !elements.is_empty()) {
         let picture = [over_colour(renderer, &elements, (size, scale), under)?];
@@ -1108,6 +1143,47 @@ fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
     }
     let at = (size, scale, Transform::Normal);
     draw(renderer, readbacks, at, &elements, clear, target)
+}
+
+/// [`framed_elements`] on black, fitted into a buffer of `size`, with the pointer over the window.
+fn render_recorded(
+    state: &mut State,
+    w: WindowId,
+    session: &SessionRef,
+    size: Size<i32, Physical>,
+    target: Target<'_>,
+    stream: Stream<'_>,
+) -> Result<Option<Drawn>, String> {
+    let own = window_size(state, w, true).ok_or("the window is not mapped")?;
+    let scale = window_scale(state, w);
+    let frame = state.win(w).map(frame_shown).ok_or("the window is gone")?;
+    let locked = state.window_locked(w);
+    let under = state.glass_under(w).filter(|_| !locked);
+    let pointer = state.pointer_location();
+    let pointed = session.draw_cursor() && !locked && state.window_at(pointer) == Some(w);
+    let on = window_output(state, w).filter(|_| pointed);
+    let window = framed_elements(state, w)?;
+    let State { backend, captures, scene, cursor, cursors, .. } = state;
+    let (renderer, readbacks) = capture_renderer(backend, captures)?;
+    let mut picture = match on {
+        Some(o) => {
+            let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
+            let corner = Point::from((f64::from(frame.x), f64::from(frame.y)));
+            crate::render::pointer_elements(renderer, parts, &o, pointer - corner)
+        }
+        None => Vec::new(),
+    };
+    picture.extend(window);
+    let back = under.map_or(Color32F::BLACK, |c| {
+        let [r, g, b] = c.map(|v| f32::from(v) / 255.0);
+        Color32F::new(r, g, b, 1.0)
+    });
+    let kept = &kept(session).picture;
+    let drawn = CopyFrame::draw(kept.take(), renderer, &picture, (own, scale), back)?;
+    let shown = [drawn.element(renderer, size, 1.0, Point::default())];
+    kept.replace(Some(drawn));
+    let at = (size, 1.0, Transform::Normal);
+    draw_stream(renderer, readbacks, at, (&shown, Color32F::BLACK), target, stream)
 }
 
 /// One element for a view at scale 1: `elements` drawn at `scale` over the colour `under`, what
@@ -1148,6 +1224,9 @@ struct Told(Cell<Option<Size<i32, smithay::utils::Buffer>>>);
 
 /// Sends `size` unless it is the one last sent.
 fn advertise(state: &State, session: &SessionRef, size: Size<i32, Physical>) {
+    if records_window(session) {
+        return;
+    }
     let told = session
         .user_data()
         .get_or_insert(|| Told(Cell::new(session.current_constraints().map(|c| c.size))));
@@ -1158,6 +1237,9 @@ fn advertise(state: &State, session: &SessionRef, size: Size<i32, Physical>) {
 }
 
 fn fill_window(state: &mut State, w: WindowId, session: &SessionRef, frame: Frame) {
+    if records_window(session) {
+        return fill_recorded(state, w, session, frame);
+    }
     let buffer = frame.buffer();
     let framed = framed(&session.source());
     if let Some(size) = window_size(state, w, framed).filter(|s| !fits(&buffer, *s)) {
@@ -1181,6 +1263,28 @@ fn fill_window(state: &mut State, w: WindowId, session: &SessionRef, frame: Fram
     };
     let what = format!("capture of window {w:?}");
     if !deliver(state, session, frame, holder, drawn, what) {
+        state.wake_window_soon(w);
+    }
+}
+
+/// A minimized window's frame waits, so the video keeps its last picture.
+fn fill_recorded(state: &mut State, w: WindowId, session: &SessionRef, frame: Frame) {
+    if state.minimized_along_chain(w) {
+        return state.captures.waiting.push(Waiting::Ext { session: session.clone(), frame });
+    }
+    let buffer = frame.buffer();
+    let Some(size) = smithay::backend::renderer::buffer_dimensions(&buffer) else {
+        return frame.fail(CaptureFailureReason::BufferConstraints);
+    };
+    let damage = &kept(session).damage;
+    let stream = Stream {
+        damage,
+        buffer: &buffer,
+        ask: Ask::Ext { asked: frame.damage(), effects: Rc::default() },
+    };
+    let size = (size.w, size.h).into();
+    let drawn = render_recorded(state, w, session, size, Target::of(&buffer), stream);
+    if !deliver(state, session, frame, Some(damage), drawn, format!("recording of window {w:?}")) {
         state.wake_window_soon(w);
     }
 }
@@ -1461,6 +1565,8 @@ struct SessionState {
     /// The portal captures on it for an app (`ClientState::serves`).
     app_cast: Cell<bool>,
     damage: RefCell<SessionDamage>,
+    /// The recorded window as last drawn, at its own size.
+    picture: RefCell<Option<CopyFrame>>,
 }
 
 fn kept(session: &SessionRef) -> &SessionState {
@@ -1961,8 +2067,8 @@ impl ImageCopyCaptureHandler for State {
         match shows {
             None => frame.fail(CaptureFailureReason::Stopped),
             Some(Shown::Output(o)) if changed => fill_ext(self, &o, session, frame),
-            // A framed source is for single frames: each frame request renders at once, with no
-            // wait for a commit.
+            // A framed source is for single frames, which render at once with no wait for a commit,
+            // or for a recording, where [`fill_recorded`] tells whether anything changed.
             Some(Shown::Window(w)) if changed || framed(&session.source()) => {
                 fill_window(self, w, session, frame)
             }
@@ -3550,6 +3656,110 @@ mod tests {
         assert!(!picture.contains(&UNWRITTEN), "every pixel drawn");
         assert_eq!(client.ext_ready(&s), Some(&[(0, 0, size.w, size.h)][..]), "reported whole");
         client.ext_end(&mut h, s);
+    }
+
+    /// A recorded 200x100 window in 0x204060 at 100,100, its first frame drawn, and its output.
+    fn recorded() -> (WindowStream, smithay::output::Output) {
+        let mut h = drawing();
+        let output = h.output("TEST-1", 1024, 768);
+        let (mut app, window) = h.client("test.app", 200, 100);
+        h.state.move_to(window.id, 100, 100);
+        h.pointer_to(900.0, 700.0);
+        h.draw_self(&mut app, window, 0xff20_4060);
+        let size = super::window_size(&h.state, window.id, true).expect("mapped");
+        let mut client = h.connect_recorder_capture((size.w, size.h));
+        let session = client.recorded_session(&mut h);
+        let (buffer, memory) = client.filled_buffer(MARK);
+        let mut s = WindowStream { h, app, window, client, session, buffer, memory, width: size.w };
+        assert_eq!(s.frame(), Some(vec![(0, 0, size.w, size.h)]));
+        assert!(s.pixels().contains(&0x0020_4060) && !s.pixels().contains(&MARK));
+        assert_eq!(s.frame(), None, "still");
+        (s, output)
+    }
+
+    /// Whether a drawn frame of `output` gave the recorder a new picture; asks for the next.
+    fn draws(s: &mut WindowStream, output: &smithay::output::Output, drew: super::Drew) -> bool {
+        super::output_drawn(&mut s.h.state, output, drew);
+        let new = s.landed().is_some();
+        if new {
+            assert_eq!(s.frame(), None, "one picture a change");
+        }
+        new
+    }
+
+    #[test]
+    fn a_recorded_window_keeps_its_picture_as_it_moves_under_another_window() {
+        let (mut s, output) = recorded();
+        let before = s.pixels();
+        let mut other = s.h.connect();
+        let top = s.h.map_toplevel(&mut other, "top.app", 300, 200);
+        s.h.state.move_to(top.id, 300, 300);
+        s.h.state.move_to(s.window.id, 320, 320);
+        draws(&mut s, &output, super::Drew::Scene);
+        let client = |p: &[u32]| p.iter().filter(|&&p| p == 0x0020_4060).count();
+        assert_eq!(client(&s.pixels()), client(&before), "the client area whole, uncovered");
+        s.h.draw_self(&mut s.app, s.window, 0xff80_1010);
+        assert!(s.landed().is_some(), "a covered window goes on");
+        assert_eq!(s.pixels().iter().filter(|&&p| p == 0x0080_1010).count(), client(&before));
+    }
+
+    #[test]
+    fn a_recorded_window_that_grows_is_scaled_into_the_first_size_with_its_shape_kept() {
+        let (mut s, _) = recorded();
+        let first = s.client.buffer_sizes().to_vec();
+        s.h.resize_self(&mut s.app, s.window, 200, 600);
+        assert!(s.landed().is_some());
+        assert_eq!(s.frame(), None);
+        s.h.draw_self(&mut s.app, s.window, 0xff20_4060);
+        assert!(s.landed().is_some());
+        assert_eq!(s.client.buffer_sizes(), first, "no new size");
+        let own = super::window_size(&s.h.state, s.window.id, true).expect("mapped");
+        let whole: Size<i32, Physical> = (first[0].0 as i32, first[0].1 as i32).into();
+        let at = crate::mirror::fit(own, whole);
+        assert!(at.size.w < whole.w && at.size.h == whole.h, "{at:?}");
+        let middle = whole.h / 2;
+        assert_eq!(s.at((0, middle)), 0, "black beside it");
+        assert_eq!(s.at((whole.w - 1, middle)), 0);
+        assert_eq!(s.at((whole.w / 2, middle)), 0x0020_4060);
+    }
+
+    #[test]
+    fn a_minimized_window_leaves_its_last_picture_in_the_recording() {
+        let (mut s, output) = recorded();
+        s.h.state.set_minimized(s.window.id, true);
+        s.h.draw_self(&mut s.app, s.window, 0xff80_1010);
+        assert!(!draws(&mut s, &output, super::Drew::Scene));
+        s.h.state.set_minimized(s.window.id, false);
+        assert!(draws(&mut s, &output, super::Drew::Scene));
+        assert!(s.pixels().contains(&0x0080_1010));
+    }
+
+    #[test]
+    fn a_recorded_window_goes_black_under_the_lock() {
+        let (mut s, _) = recorded();
+        crate::lockview::lock(&mut s.h.state);
+        assert!(s.landed().is_some());
+        assert!(s.pixels().iter().all(|&p| p == 0));
+        crate::lockview::unlock(&mut s.h.state);
+        assert!(s.frame().is_some());
+        assert!(s.pixels().contains(&0x0020_4060));
+    }
+
+    #[test]
+    fn a_recording_shows_the_pointer_while_it_is_over_the_window_itself() {
+        let (mut s, output) = recorded();
+        let bare = s.pixels();
+        let win = s.h.state.win(s.window.id).expect("mapped");
+        let (x, y) = win.client_origin();
+        s.h.pointer_to(f64::from(x + 50), f64::from(y + 40));
+        assert!(draws(&mut s, &output, super::Drew::Pointer));
+        assert_ne!(s.pixels(), bare, "over the window");
+        let mut other = s.h.connect();
+        let top = s.h.map_toplevel(&mut other, "top.app", 300, 200);
+        s.h.state.move_to(top.id, x, y);
+        assert!(draws(&mut s, &output, super::Drew::Scene));
+        let client = |p: &[u32]| p.iter().filter(|&&p| p == 0x0020_4060).count();
+        assert_eq!(client(&s.pixels()), client(&bare), "over what covers it");
     }
 
     #[test]

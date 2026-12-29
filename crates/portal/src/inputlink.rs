@@ -17,6 +17,7 @@ use crate::inputproto::{
     reprise_x11_export_v1::{self, RepriseX11ExportV1},
 };
 use crate::stops::{self, Stops};
+use crate::trusted::Granted;
 use reprisebus::inputlimits::{CAPTURES, SHORTCUTS};
 use reprisekit::raster::Rect;
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -126,7 +127,7 @@ struct Shared {
     zone_set: u32,
     /// The compositor's last `reprise_sandboxed_v1` list; None before the first.
     sandboxed: Option<BTreeSet<String>>,
-    /// The recorders the compositor started for the user (`recorder_granted`).
+    /// The recorders the compositor started for the user (`recorder_granted*`).
     grants: crate::trusted::Grants,
     /// Each lock-screen object's screens at its last `done`, until it ends or goes.
     lock_screens: HashMap<ObjectId, Vec<String>>,
@@ -479,7 +480,7 @@ impl Link {
             registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
         let qh = queue.handle();
         let input: RepriseInputV1 =
-            globals.bind(&qh, 15..=18, ()).map_err(|e| format!("reprise_input_v1 v15: {e}"))?;
+            globals.bind(&qh, 15..=20, ()).map_err(|e| format!("reprise_input_v1 v15: {e}"))?;
         let xdg: ZxdgOutputManagerV1 =
             globals.bind(&qh, 3..=3, ()).map_err(|e| format!("xdg_output: {e}"))?;
         let data_control = (globals.bind::<ExtDataControlManagerV1, _, _>(&qh, 1..=1, ()).ok())
@@ -560,7 +561,7 @@ impl Link {
     }
 
     /// Use up the compositor's grant for recorder `pid`, if a fresh one is there.
-    pub fn take_recorder_grant(&self, pid: u32) -> bool {
+    pub fn take_recorder_grant(&self, pid: u32) -> Option<Granted> {
         let now = std::time::Instant::now();
         self.shared.lock().unwrap().grants.take(pid, now)
     }
@@ -999,7 +1000,13 @@ impl Dispatch<RepriseInputV1, ()> for State {
             reprise_input_v1::Event::RecorderGranted { pid } => {
                 log::info!("the compositor started recorder {pid} for the user");
                 let now = std::time::Instant::now();
-                state.shared.lock().unwrap().grants.grant(pid, now);
+                state.shared.lock().unwrap().grants.grant(pid, Granted::Screens, now);
+            }
+            reprise_input_v1::Event::RecorderGrantedWindow { pid, identifier } => {
+                log::info!("the compositor started recorder {pid} for one window");
+                let now = std::time::Instant::now();
+                let granted = Granted::Window(identifier);
+                state.shared.lock().unwrap().grants.grant(pid, granted, now);
             }
             reprise_input_v1::Event::AppStopped { app_id } => {
                 // Here and not at the channel's end, so [`Link::stops_heard`] finds it.

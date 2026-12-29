@@ -64,27 +64,30 @@ fn serves(caller: Option<u32>, unit: &UnitFacts) -> bool {
 /// How long the compositor's grant for a recorder waits for that recorder's ScreenCast Start.
 const GRANT_LIFE: Duration = Duration::from_secs(10);
 
+/// What the compositor lets a recorder's session show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Granted {
+    Screens,
+    /// The one toplevel with this identifier.
+    Window(String),
+}
+
 /// The recorders the compositor started for a recording the user asked for, by pid, each good for
 /// one ScreenCast Start within [`GRANT_LIFE`].
 #[derive(Debug, Default)]
-pub struct Grants(Vec<(u32, Instant)>);
+pub struct Grants(Vec<(u32, Granted, Instant)>);
 
 impl Grants {
-    pub fn grant(&mut self, pid: u32, now: Instant) {
-        self.0.retain(|&(_, at)| now.duration_since(at) < GRANT_LIFE);
-        self.0.push((pid, now));
+    pub fn grant(&mut self, pid: u32, granted: Granted, now: Instant) {
+        self.0.retain(|&(_, _, at)| now.duration_since(at) < GRANT_LIFE);
+        self.0.push((pid, granted, now));
     }
 
-    /// Use up a fresh grant for `pid`; false when there is none.
-    pub fn take(&mut self, pid: u32, now: Instant) -> bool {
-        self.0.retain(|&(_, at)| now.duration_since(at) < GRANT_LIFE);
-        match self.0.iter().position(|&(p, _)| p == pid) {
-            Some(i) => {
-                self.0.remove(i);
-                true
-            }
-            None => false,
-        }
+    /// Use up a fresh grant for `pid`.
+    pub fn take(&mut self, pid: u32, now: Instant) -> Option<Granted> {
+        self.0.retain(|&(_, _, at)| now.duration_since(at) < GRANT_LIFE);
+        let i = self.0.iter().position(|&(p, ..)| p == pid)?;
+        Some(self.0.remove(i).1)
     }
 }
 
@@ -189,13 +192,14 @@ mod tests {
     fn a_recorder_grant_is_used_once_and_only_while_fresh() {
         let t0 = Instant::now();
         let mut g = Grants::default();
-        assert!(!g.take(7, t0), "no grant: the dialog asks");
-        g.grant(7, t0);
-        assert!(!g.take(8, t0), "another process");
-        assert!(g.take(7, t0 + Duration::from_secs(1)));
-        assert!(!g.take(7, t0 + Duration::from_secs(2)), "used up");
-        g.grant(7, t0);
-        assert!(!g.take(7, t0 + GRANT_LIFE), "expired");
+        let window = Granted::Window("w1".into());
+        assert_eq!(g.take(7, t0), None, "no grant: the dialog asks");
+        g.grant(7, window.clone(), t0);
+        assert_eq!(g.take(8, t0), None, "another process");
+        assert_eq!(g.take(7, t0 + Duration::from_secs(1)), Some(window));
+        assert_eq!(g.take(7, t0 + Duration::from_secs(2)), None, "used up");
+        g.grant(7, Granted::Screens, t0);
+        assert_eq!(g.take(7, t0 + GRANT_LIFE), None, "expired");
     }
 
     const SERVER: u32 = 4242;

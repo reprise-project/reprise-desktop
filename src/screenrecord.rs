@@ -1,7 +1,8 @@
 //! Screen recordings: `reprise-record` writes an output, or an area of it, to a new MP4 under
 //! Videos/Screencasts while the tray's Recording cell shows. The bind and reprise-screenrecorder
 //! record the output under the pointer and stop a running recording; the picker's Record mode
-//! records an area, clipped to the output holding most of it. None starts while locked. A stop
+//! records an area, clipped to the output holding most of it, or a window alone, wherever it goes
+//! until it closes. None starts while locked. A stop
 //! lets the recorder finish its file; one idle for `STOP_GRACE`, past `finish_cap` or stopped
 //! again after `STOP_GRACE` is killed. A file with a picture in it is kept however the recorder
 //! ended: it plays up to its last whole fragment. One that ended by a stop before its first picture
@@ -25,8 +26,10 @@ use smithay::output::Output;
 use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::compositor::State;
+use crate::inputproto::RecorderGrant;
 use crate::notifyview::{Own, OwnAction};
 use crate::raster::Rect;
+use crate::window::WindowId;
 
 const PROGRAM: &str = "reprise-record";
 /// How much of a recording a drive pulled out meanwhile may lose.
@@ -44,11 +47,19 @@ const STOPPED_UNSTARTED: i32 = 5;
 /// The dynamic loader's exit status when a library does not load.
 const LIBRARY_MISSING: i32 = 127;
 
-/// What a recording records: an output, or an area of it in output-local logical pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Target {
+    /// A window's is the one it was picked on.
     pub output: Output,
-    pub area: Option<Rect>,
+    pub part: Part,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Screen,
+    /// In output-local logical pixels.
+    Area(Rect),
+    Window(WindowId),
 }
 
 pub struct Recording {
@@ -224,11 +235,21 @@ impl State {
             .pointer_output()
             .filter(|o| crate::console::on_desk(self, o))
             .or_else(|| crate::console::desk_outputs(self).next().cloned())?;
-        Some(Target { output, area: None })
+        Some(Target { output, part: Part::Screen })
     }
 
     /// The region picker's Record mode picked `area` (layout coordinates): record it.
     pub fn record_area(&mut self, area: Rect) {
+        self.record_picked(self.area_target(area), &tr!("recording-off-screen"));
+    }
+
+    /// The region picker's Record mode picked window `w`: record it.
+    pub fn record_window(&mut self, w: WindowId) {
+        self.record_picked(self.window_target(w), &tr!("recording-window-closed"));
+    }
+
+    /// `gone` tells why there is no `target`.
+    fn record_picked(&mut self, target: Option<Target>, gone: &str) {
         if let Some(r) = &self.recording {
             let why = match r.runs() {
                 true => tr!("recording-already-runs"),
@@ -237,14 +258,14 @@ impl State {
             let title = tr!("recording-refused");
             return crate::notifyview::notice(self, Own::Refused, &title, &why);
         }
-        match self.area_target(area) {
+        match target {
             Some(target) => self.start_recording(target),
-            None => self.not_recorded(&tr!("recording-off-screen")),
+            None => self.not_recorded(gone),
         }
     }
 
     /// Tell why the recording picked on the overlay did not start; nothing under the lock.
-    pub(crate) fn not_recorded(&mut self, why: &str) {
+    fn not_recorded(&mut self, why: &str) {
         log::info!("screen recording not started: {why}");
         if !self.desktop_locked() {
             crate::notifyview::notice(self, Own::Refused, &tr!("recording-failed"), why);
@@ -258,7 +279,20 @@ impl State {
         let boxes: Vec<Rect> = outputs.iter().map(|o| self.layout_box(Some(o))).collect();
         let (i, local) = pick_output(area, &boxes)?;
         let whole = local == Rect::new(0, 0, boxes[i].width, boxes[i].height);
-        Some(Target { output: outputs[i].clone(), area: (!whole).then_some(local) })
+        let part = if whole { Part::Screen } else { Part::Area(local) };
+        Some(Target { output: outputs[i].clone(), part })
+    }
+
+    /// None once `w` closed. An X11 menu or splash, which is no listed window, is recorded as the
+    /// area it covers.
+    pub(crate) fn window_target(&self, w: WindowId) -> Option<Target> {
+        let win = self.win(w).filter(|w| w.mapped)?;
+        if self.toplevels.identifier(w).is_none() {
+            return self.area_target(win.frame_rect());
+        }
+        let output = crate::capture::window_output(self, w)
+            .or_else(|| crate::console::desk_outputs(self).next().cloned())?;
+        Some(Target { output, part: Part::Window(w) })
     }
 
     fn start_recording(&mut self, target: Target) {
@@ -376,11 +410,24 @@ impl State {
             self.recording_changed();
             return remove_later(self, made);
         }
+        let (source, window) = match r.target.part {
+            Part::Screen => (Source::Screen(None), None),
+            Part::Area(a) => (Source::Screen(Some(a)), None),
+            Part::Window(w) => {
+                let size = crate::capture::window_size(self, w, true);
+                let Some((id, size)) = self.toplevels.identifier(w).zip(size) else {
+                    remove_later(self, made);
+                    let why = tr!("recording-window-closed");
+                    return self.recording_ended(None, Ended::NotStarted(why));
+                };
+                (Source::Window((size.w, size.h)), Some(id))
+            }
+        };
         let argv = recorder_argv(
             file.as_raw_fd(),
             &r.target.output.name(),
             reprisescene::mode(&r.target.output).refresh,
-            r.target.area,
+            source,
             Heard::of(&self.config.screenshot),
         );
         let spawned = crate::spawn::spawn_waited(&argv, &self.env, file.as_fd());
@@ -399,7 +446,7 @@ impl State {
             }
         };
         log::info!("screen recording into {} (pid {})", made.path.display(), child.id());
-        self.grant_recorder(child.id());
+        self.grant_recorder(RecorderGrant { pid: child.id(), window });
         let pidfd = reprisebus::pidfd::open(child.id())
             .inspect_err(|e| log::warn!("no pidfd for {PROGRAM}: {e}"))
             .ok();
@@ -422,14 +469,19 @@ impl State {
     /// The recorder `pid` (None: none ran) ended; a recording started since `stop_overdue`
     /// forgot it runs on.
     fn recording_ended(&mut self, pid: Option<u32>, ended: Ended) {
-        let mut screen_changed = false;
+        let (mut screen_changed, mut window_stays) = (false, false);
         if let Some(r) = self.recording.take_if(|r| r.pid == pid) {
             screen_changed = r.screen_changed;
+            window_stays = r.runs()
+                && matches!(r.target.part, Part::Window(w) if self.win(w).is_some_and(|w| w.mapped));
             self.recording_changed();
         }
         match ended {
             Ended::Exited { made, ok: true, .. } if screen_changed => {
                 stopped_early_notice(self, &made.path, &tr!("recording-screen-changed"))
+            }
+            Ended::Exited { made, status: Some(0 | SAVED_WITH_NOTE), .. } if window_stays => {
+                stopped_early_notice(self, &made.path, &tr!("recording-window-lost"))
             }
             Ended::Exited { made, ok: true, silent, .. } => {
                 saved_notice(self, &saved_title(silent), &made.path, None)
@@ -489,8 +541,9 @@ impl State {
 /// An area recording stops once its output's scale or transform changes: the recorder cuts the
 /// area out of each frame at the pixels it took at the start.
 pub fn outputs_changed(state: &mut State) {
-    let moved = (state.recording.as_ref())
-        .is_some_and(|r| r.runs() && r.target.area.is_some() && shape(&r.target.output) != r.shape);
+    let moved = (state.recording.as_ref()).is_some_and(|r| {
+        r.runs() && matches!(r.target.part, Part::Area(_)) && shape(&r.target.output) != r.shape
+    });
     if moved {
         log::info!("the recorded area's screen changed scale or turned; stopping the recording");
         if let Some(r) = state.recording.as_mut() {
@@ -500,12 +553,15 @@ pub fn outputs_changed(state: &mut State) {
     }
 }
 
-/// The recorded area as the capture border outlines it, while an area recording runs.
+/// The recorded area as the capture border outlines it, while an area recording runs. A window's
+/// border is its capture's own.
 pub fn border_target(
     state: &State,
 ) -> Option<crate::captureborder::Captured<Output, crate::window::WindowId>> {
     let r = (state.recording.as_ref()).filter(|r| r.pid.is_some() && r.runs())?;
-    let a = r.target.area?;
+    let Part::Area(a) = r.target.part else {
+        return None;
+    };
     let area = smithay::utils::Rectangle::new((a.x, a.y).into(), (a.width, a.height).into());
     Some(crate::captureborder::Captured::Region(r.target.output.clone(), area))
 }
@@ -544,6 +600,15 @@ pub fn pick_output(area: Rect, outputs: &[Rect]) -> Option<(usize, Rect)> {
     Some((i, Rect::new(clip.x - b.x, clip.y - b.y, clip.width, clip.height)))
 }
 
+/// What the recorder is told to read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The output, or an area of it.
+    Screen(Option<Rect>),
+    /// The one window its session shows, of this size in pixels as it starts.
+    Window((i32, i32)),
+}
+
 /// What a recording hears besides the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Heard {
@@ -570,7 +635,7 @@ pub fn recorder_argv(
     fd: RawFd,
     output: &str,
     refresh: i32,
-    area: Option<Rect>,
+    source: Source,
     heard: Heard,
 ) -> Vec<OsString> {
     let mut argv: Vec<OsString> = vec![
@@ -584,9 +649,13 @@ pub fn recorder_argv(
     if hz > 0 {
         argv.extend(["--refresh".into(), hz.to_string().into()]);
     }
-    if let Some(a) = area {
-        argv.push("--area".into());
-        argv.push(format!("{},{},{},{}", a.x, a.y, a.width, a.height).into());
+    match source {
+        Source::Screen(None) => {}
+        Source::Screen(Some(a)) => {
+            argv.push("--area".into());
+            argv.push(format!("{},{},{},{}", a.x, a.y, a.width, a.height).into());
+        }
+        Source::Window((w, h)) => argv.extend(["--window".into(), format!("{w},{h}").into()]),
     }
     match heard {
         Heard::Nothing => {}
@@ -827,13 +896,14 @@ fn file_name(tm: &libc::tm) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::os::unix::process::ExitStatusExt;
 
     #[test]
     fn the_record_key_takes_the_screen_under_the_pointer_and_in_lock_mode_a_remote_one() {
         let named = |h: &crate::harness::Harness| {
             let t = h.state.pointed_target().expect("a screen");
-            assert_eq!(t.area, None, "the whole screen");
+            assert_eq!(t.part, Part::Screen);
             t.output.name()
         };
         let mut h = crate::harness::Harness::new();
@@ -854,11 +924,17 @@ mod tests {
     #[test]
     fn a_recorder_started_with_no_portal_is_granted_to_the_next_one_once_while_it_records() {
         let pid = i32::MAX as u32;
-        for (records, granted) in [(true, vec![pid]), (false, vec![])] {
+        let window = Some("w1".to_string());
+        for (records, window, granted) in [
+            (true, None, vec![(pid, None)]),
+            (true, window.clone(), vec![(pid, window)]),
+            (false, None, vec![]),
+        ] {
             let mut h = crate::harness::Harness::new();
             let output = h.output("TEST-1", 1024, 768);
-            h.state.recording = records.then(|| Recording::running(Target { output, area: None }));
-            h.state.grant_recorder(pid);
+            h.state.recording =
+                records.then(|| Recording::running(Target { output, part: Part::Screen }));
+            h.state.grant_recorder(RecorderGrant { pid, window });
             let mut portal = h.connect_portal_capture((1024, 768));
             portal.bind_link(&mut h);
             assert_eq!(portal.recorder_grants(), granted);
@@ -887,7 +963,7 @@ mod tests {
                 "What you picked is not on any screen.".into()
             ))
         );
-        let target = Target { output, area: None };
+        let target = Target { output, part: Part::Screen };
         crate::captureborder::set_shared(&mut h.state, true);
         for (other, why) in [
             (Recording::running(target.clone()), "already running. Stop it first."),
@@ -902,6 +978,44 @@ mod tests {
             assert!(text.ends_with(why), "{text}");
             assert_eq!(crate::notifyview::balloon_origins(&h.state).len(), 1, "{why}");
         }
+    }
+
+    #[test]
+    fn a_window_recording_that_nobody_stopped_ended_early_unless_its_window_closed() {
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
+        let path =
+            crate::harness::scratch_dir("record-window-closed").file("Screencast.mp4", "pictures");
+        let ends = |h: &mut crate::harness::Harness, stopped: bool, status| {
+            let target = h.state.window_target(t.id);
+            let part = target.map(|t| t.part);
+            assert!(part.is_none_or(|p| p == Part::Window(t.id)), "{part:?}");
+            let output = h.state.scene.outputs()[0].clone();
+            let target = Target { output, part: Part::Window(t.id) };
+            h.state.recording = Some(match stopped {
+                true => Recording::stopped(target),
+                false => Recording::running(target),
+            });
+            let file = std::fs::File::open(&path).unwrap();
+            let ended = Ended::Exited {
+                made: Made::of(&file, path.clone()).unwrap(),
+                ok: status == 0,
+                status: Some(status),
+                reason: (status == SAVED_WITH_NOTE).then(|| "No microphone was found.".into()),
+                silent: false,
+                killed: false,
+                held: Held::Pictures,
+            };
+            h.state.recording_ended(Some(i32::MAX as u32), ended);
+            crate::notifyview::last_own_text(&h.state).expect("a notice").0
+        };
+        let (early, saved) = ("Screen recording stopped early", "Screen recording saved");
+        assert_eq!(ends(&mut h, false, 0), early);
+        assert_eq!(ends(&mut h, false, SAVED_WITH_NOTE), early);
+        assert_eq!(ends(&mut h, true, 0), saved);
+        c.destroy(t);
+        h.roundtrip(&mut c);
+        assert_eq!(ends(&mut h, false, 0), saved);
     }
 
     #[test]
@@ -955,7 +1069,7 @@ mod tests {
         let mut deaf =
             std::process::Command::new("sh").args(["-c", "trap '' INT; sleep 30"]).spawn().unwrap();
         let pid = deaf.id();
-        let mut r = Recording::running(Target { output, area: None });
+        let mut r = Recording::running(Target { output, part: Part::Screen });
         r.pid = Some(pid);
         r.pidfd = Some(reprisebus::pidfd::open(pid).unwrap());
         let killed = r.killed.clone();
@@ -979,7 +1093,7 @@ mod tests {
             .unwrap();
         let pid = busy.id();
         ignoring_int(pid);
-        let mut r = Recording::running(Target { output, area: None });
+        let mut r = Recording::running(Target { output, part: Part::Screen });
         r.pid = Some(pid);
         r.pidfd = Some(reprisebus::pidfd::open(pid).unwrap());
         h.state.recording = Some(r);
@@ -1154,8 +1268,10 @@ mod tests {
     fn the_border_leaves_an_area_whose_recording_is_finishing() {
         let mut h = crate::harness::Harness::new();
         let output = h.output("TEST-1", 1024, 768);
-        h.state.recording =
-            Some(Recording::running(Target { output, area: Some(Rect::new(10, 10, 200, 100)) }));
+        h.state.recording = Some(Recording::running(Target {
+            output,
+            part: Part::Area(Rect::new(10, 10, 200, 100)),
+        }));
         assert!(border_target(&h.state).is_some());
         h.state.recording.as_mut().unwrap().stopped = Some(Instant::now());
         assert!(border_target(&h.state).is_none());
@@ -1255,12 +1371,14 @@ mod tests {
     fn an_area_recording_stops_when_its_screen_changes_scale() {
         let mut h = crate::harness::Harness::new();
         let output = h.output("TEST-1", 1024, 768);
-        let whole = Target { output: output.clone(), area: None };
+        let whole = Target { output: output.clone(), part: Part::Screen };
         h.state.recording = Some(Recording::running(whole.clone()));
         h.rescale(&output, 2.0);
         assert!(h.state.recording.as_ref().unwrap().runs());
-        h.state.recording =
-            Some(Recording::running(Target { area: Some(Rect::new(10, 10, 200, 100)), ..whole }));
+        h.state.recording = Some(Recording::running(Target {
+            part: Part::Area(Rect::new(10, 10, 200, 100)),
+            ..whole
+        }));
         h.rescale(&output, 1.5);
         assert!(!h.state.recording.as_ref().unwrap().runs());
         h.rescale(&output, 1.0);
@@ -1303,7 +1421,7 @@ mod tests {
             a.iter().map(|s| s.to_string_lossy().into_owned()).collect()
         };
         assert_eq!(
-            words(recorder_argv(7, "DP-1", 0, None, Heard::Nothing)),
+            words(recorder_argv(7, "DP-1", 0, Source::Screen(None), Heard::Nothing)),
             [PROGRAM, "--fd", "7", "--output", "DP-1"]
         );
         assert_eq!(
@@ -1311,14 +1429,20 @@ mod tests {
                 7,
                 "DP-1",
                 143_856,
-                Some(Rect::new(10, 20, 300, 200)),
+                Source::Screen(Some(Rect::new(10, 20, 300, 200))),
                 Heard::Played
             ))[5..],
             ["--refresh", "144", "--area", "10,20,300,200", "--sound"]
         );
         assert_eq!(
-            words(recorder_argv(7, "DP-1", 0, None, Heard::PlayedAndMicrophone))[5..],
-            ["--sound", "--microphone"]
+            words(recorder_argv(
+                7,
+                "DP-1",
+                0,
+                Source::Window((640, 480)),
+                Heard::PlayedAndMicrophone
+            ))[5..],
+            ["--window", "640,480", "--sound", "--microphone"]
         );
     }
 
@@ -1395,7 +1519,7 @@ mod tests {
         assert!(long.starts_with("Recording the screen, 1:02:05\n"));
         let mut h = crate::harness::Harness::new();
         let output = h.output("TEST-1", 1024, 768);
-        let mut r = Recording::running(Target { output, area: None });
+        let mut r = Recording::running(Target { output, part: Part::Screen });
         r.stopped = Some(Instant::now());
         assert_eq!(tip(&r), "Finishing the recording...");
         r.stopped = Instant::now().checked_sub(STOP_GRACE);

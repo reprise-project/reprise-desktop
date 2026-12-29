@@ -37,8 +37,9 @@ crate::protocol::server_protocol!(
     wayland_protocols::ext::image_capture_source::v1::server
 );
 
-const VERSION: u32 = 19;
+const VERSION: u32 = 20;
 const APP_STOPPED_SINCE: u32 = 17;
+const RECORDER_WINDOW_SINCE: u32 = 20;
 
 pub const DEVICE_KEYBOARD: u32 = 1;
 pub const DEVICE_POINTER: u32 = 2;
@@ -59,7 +60,28 @@ pub struct InputProto {
     /// Apps stopped while no portal heard it, told to the next one as it binds.
     unheard_stops: BTreeSet<String>,
     /// A recorder started while no portal ran, granted to the next one that binds if it runs then.
-    unheard_recorder: Option<u32>,
+    unheard_recorder: Option<RecorderGrant>,
+}
+
+/// A recording the user asked for, which the portal starts without a dialog.
+#[derive(Clone, Debug)]
+pub struct RecorderGrant {
+    pub pid: u32,
+    /// The toplevel identifier of the one window it records; None for the screens.
+    pub window: Option<String>,
+}
+
+impl RecorderGrant {
+    /// The portal's connections of an older version, bound for one request, hear of no window.
+    fn tell(&self, input: &RepriseInputV1) {
+        match &self.window {
+            None => input.recorder_granted(self.pid),
+            Some(id) if input.version() >= RECORDER_WINDOW_SINCE => {
+                input.recorder_granted_window(self.pid, id.clone())
+            }
+            Some(_) => {}
+        }
+    }
 }
 
 /// In lock mode the computer's own input goes to the console's lock (`console::physical`); the rest
@@ -163,15 +185,13 @@ impl State {
         self.desktop_locked() || crate::sessionlock::holds_input(self)
     }
 
-    /// Recorder `pid` serves a recording the user asked for: the portal starts its ScreenCast
-    /// session without a dialog.
-    pub fn grant_recorder(&mut self, pid: u32) {
+    pub fn grant_recorder(&mut self, grant: RecorderGrant) {
         let inputs = &mut self.inputproto.inputs;
         inputs.retain(|i| i.is_alive());
         for i in inputs.iter() {
-            i.recorder_granted(pid);
+            grant.tell(i);
         }
-        self.inputproto.unheard_recorder = inputs.is_empty().then_some(pid);
+        self.inputproto.unheard_recorder = inputs.is_empty().then_some(grant);
     }
 
     /// The user stopped sharing with app `app_id`; the portal lets it go on with none of its
@@ -232,9 +252,11 @@ impl GlobalDispatch2<RepriseInputV1, State> for InputGlobal {
             for app_id in std::mem::take(&mut proto.unheard_stops) {
                 r.app_stopped(app_id);
             }
+        }
+        if r.version() >= RECORDER_WINDOW_SINCE {
             let recorder = state.recording.as_ref().and_then(|r| r.pid);
-            if let Some(pid) = proto.unheard_recorder.take().filter(|&p| recorder == Some(p)) {
-                r.recorder_granted(pid);
+            if let Some(g) = proto.unheard_recorder.take().filter(|g| recorder == Some(g.pid)) {
+                g.tell(&r);
             }
         }
         if r.version() >= 11 {

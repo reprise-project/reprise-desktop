@@ -40,7 +40,7 @@ pub(crate) fn grab(wl: &mut Wayland, target: &Target, cursor: bool) -> Result<Ca
 /// [`grab`] of the window `id` with its frame, keeping the alpha that leaves round frame corners
 /// clear.
 pub(crate) fn grab_framed(wl: &mut Wayland, id: &str) -> Result<Canvas, String> {
-    let session = wl.open_framed_session(id)?;
+    let session = wl.open_framed_session(id, false)?;
     read_frame(wl, &session, true)
 }
 
