@@ -7,7 +7,7 @@
 use crate::Explorer;
 use crate::copydlg::{Progress, look_win};
 use repriseapp::listjob::Job;
-use repriseapp::{Ctx, Reply};
+use repriseapp::{Ctx, Reply, WinId};
 use reprisefs::deadline::{Gate, Landing};
 use reprisefs::progress::Look;
 use reprisefs::undo::Undoable;
@@ -85,9 +85,10 @@ impl Explorer {
             let g = gate.clone();
             move || work(&g)
         };
-        let work: Box<dyn FnOnce() -> Option<T> + Send> = match action.steps {
-            true => Box::new(look.over(work)),
-            false => Box::new(move || Some(work())),
+        let work: Box<dyn FnOnce() -> Option<T> + Send> = match (action.steps, action.changes) {
+            (true, false) => Box::new(look.over(work)),
+            (true, true) => Box::new(look.over_change(work)),
+            (false, _) => Box::new(move || Some(work())),
         };
         let read = move || {
             if g.given_up() {
@@ -129,9 +130,28 @@ impl Explorer {
         })
     }
 
+    /// The sheet that asked for what the progress window `win` shows, while it is up.
+    pub(crate) fn sheet_behind(&self, win: WinId) -> Option<WinId> {
+        let shown = |a: &&Acting| a.progress.as_ref().is_some_and(|p| look_win(p.kind) == win);
+        let sheet = self.acting.iter().filter(shown).find_map(|a| a.action.sheet)?;
+        self.sheet_up(sheet).then_some(sheet.win)
+    }
+
     /// Something the sheet `id` asked for is still out.
     pub(crate) fn sheet_acts(&self, id: crate::dialogs::SheetId) -> bool {
         self.acting.iter().any(|a| a.action.sheet == Some(id))
+    }
+
+    /// Cancel in the progress window `win`: a look there ends unheard, and a change goes on to its
+    /// next step, as its answer holds what Undo takes back.
+    pub(crate) fn cancel_acting(&mut self, win: WinId) {
+        self.acting.retain(|a| {
+            let here = a.progress.as_ref().is_some_and(|p| look_win(p.kind) == win);
+            if here {
+                a.look.meter().cancel();
+            }
+            !here || a.action.changes
+        });
     }
 
     /// Runs what follows each action that answered since the last wake, and gives up those past
@@ -166,7 +186,7 @@ impl Explorer {
                 if !changing {
                     continue;
                 }
-                a.told = true;
+                (a.told, a.progress) = (true, None);
             }
             keep.push(a);
         }
@@ -298,6 +318,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_change_that_answers_past_its_deadline_is_told_and_undo_takes_it_back() {
+        [false, true].into_iter().for_each(late_and_undone);
+    }
+
+    fn late_and_undone(steps: bool) {
         let dir = tempfile::tempdir().expect("a temp dir");
         let (from, to) = (dir.path().join("one.txt"), dir.path().join("two.txt"));
         std::fs::write(&from, "1").expect("write");
@@ -313,7 +337,8 @@ pub(crate) mod tests {
         let then = move |ex: &mut Explorer, ctx: &mut Ctx| {
             ex.item_made("two.txt", Ok(made), (true, Some(ex.touches)), ctx)
         };
-        answered_late(&mut ex, &mut ctx, (Action::changes("Rename"), dir.path()), change, then);
+        let action = Action { steps, ..Action::changes("Rename") };
+        answered_late(&mut ex, &mut ctx, (action, dir.path()), change, then);
         wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&to).is_some());
         assert!(!ex.renaming(), "no rename box takes the keys");
         assert!(ex.selected_paths().is_empty(), "the selection stays");

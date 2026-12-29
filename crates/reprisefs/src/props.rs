@@ -2,7 +2,7 @@
 
 use crate::apps::{self, AppEntry, MimeDb};
 use crate::mimetree::MimeTree;
-use crate::progress::Meter;
+use crate::progress::{Meter, Phase, Totals};
 use crate::rights::{Picked, Rights};
 use crate::stillfile::StillKind;
 use crate::undo::ItemId;
@@ -972,11 +972,13 @@ impl AttrMoves {
 
 /// Where each item is now, the renames Hidden made (old path, new path, the item's
 /// [`crate::undo::item_id`]), and what failed.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct SetWrite {
     pub now: Vec<PathBuf>,
     pub renames: Vec<(PathBuf, PathBuf, Option<crate::undo::ItemId>)>,
     pub failed: Vec<(PathBuf, String)>,
+    /// The folders whose icon could not be written.
+    pub icons_failed: Vec<(PathBuf, std::io::Error)>,
     /// The Undo of the rights it gave or took.
     pub allowed: Vec<crate::undo::Undoable>,
     /// The folders that wait for the rest with everything inside.
@@ -985,12 +987,15 @@ pub struct SetWrite {
     pub whole: Vec<PathBuf>,
     /// The items that keep what they had, by name, as [`crate::rights::Allowed`] has them.
     pub kept: Vec<(PathBuf, crate::rights::Kept)>,
+    /// How many items it was done with at a cancel; None when it reached all.
+    pub cut: Option<u64>,
 }
 
-/// A set's OK or Apply, which goes on past a failed write. With `tree` a folder waits in
-/// [`SetWrite::inside`]. Blocks on the file system.
+/// A set's OK or Apply, past a failed write until a cancel of this thread's job. `icon` goes to
+/// folders alone. With `tree` a folder waits in [`SetWrite::inside`]. Blocks on the file system.
 pub fn write_set(
     paths: Vec<PathBuf>,
+    icon: Option<Option<&str>>,
     moves: AttrMoves,
     hidden: Option<bool>,
     tree: bool,
@@ -999,13 +1004,32 @@ pub fn write_set(
     let several = moves.allow.as_ref().filter(|_| paths.len() > 1);
     let mut out = SetWrite::default();
     let mut undos = Vec::new();
+    let m = crate::progress::current().unwrap_or_default();
+    m.add_totals(Totals { bytes: 0, items: paths.len() as u64 });
+    m.set_phase(Phase::Copying);
     for path in paths {
-        if let Err(e) = moves.check(&path) {
+        if m.hold().is_err() {
+            out.cut.get_or_insert(out.now.len() as u64);
+            out.now.push(path);
+            undos.push(None);
+            continue;
+        }
+        m.removed();
+        m.set_current(path.file_name().unwrap_or(path.as_os_str()));
+        let checked = moves.check(&path);
+        if let Err(e) = checked {
             out.failed.push((path.clone(), reprisekit::ioerr::why(&e)));
             out.now.push(path);
             undos.push(None);
             continue;
         }
+        if let Some(icon) = icon.filter(|_| is_real_dir(&path))
+            && let Err(e) = crate::meta::set_folder_icon(&path, icon)
+        {
+            log::warn!("properties: could not set the icon of {}: {e}", path.display());
+            out.icons_failed.push((path.clone(), e));
+        }
+        drop(checked);
         let mut moves = moves.clone();
         if let Some(why) = several.and_then(|picked| picked.leaves(&path)) {
             // Picking "Can open and change" moved Read-only for the whole set.
@@ -1053,6 +1077,13 @@ pub fn write_set(
     }
     let undos = undos.iter().zip(&out.now);
     out.allowed = undos.filter_map(|(b, now)| b.as_ref()?.undo(now)).collect();
+    // Both name the same folders, which get no more after a cancel than the icon they have.
+    let waiting = out.inside.len().max(out.whole.len()) as u64;
+    if waiting > 0 && m.hold().is_err() {
+        let untouched = if icon.is_some() { 0 } else { waiting };
+        out.cut = Some(out.cut.unwrap_or(out.now.len() as u64) - untouched);
+        (out.inside, out.whole) = Default::default();
+    }
     out
 }
 

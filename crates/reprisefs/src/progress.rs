@@ -836,6 +836,16 @@ impl Look {
         }
     }
 
+    /// [`Look::over`] for a `change`, whose answer is heard however it ended: it says what was
+    /// done.
+    pub fn over_change<T, F: FnOnce() -> T>(
+        &self,
+        change: F,
+    ) -> impl FnOnce() -> Option<T> + use<T, F> {
+        let meter = self.meter.clone();
+        move || Some(metered(&meter, change))
+    }
+
     pub fn meter(&self) -> &Arc<Meter> {
         &self.meter
     }

@@ -706,7 +706,7 @@ impl Explorer {
             w if is_dialog(w) => (self.box_sheet())
                 .or_else(|| self.progress_of(self.dialog()?.job()?))
                 .unwrap_or(repriseapp::MAIN),
-            _ => repriseapp::MAIN,
+            w => self.sheet_behind(w).unwrap_or(repriseapp::MAIN),
         }
     }
 
