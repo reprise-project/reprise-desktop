@@ -691,7 +691,8 @@ fn extract_here_asks_before_it_replaces_a_file_and_undo_brings_that_file_back() 
         if undo == Some(Label::Extract) {
             ex.run(Command::Undo, &mut ctx);
             ex.finish_puts(&mut ctx);
-            assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))));
+            let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
+            assert!(c.text.contains("the file that was replaced"), "one of the two: {}", c.text);
             ex.dialog_outcome(reprisekit::controls::form::Event::Default, &mut ctx);
             ex.finish_puts(&mut ctx);
             assert_eq!(std::fs::read_to_string(d.join("a.txt")).expect("read"), "old");

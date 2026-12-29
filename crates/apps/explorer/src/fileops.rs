@@ -2549,13 +2549,13 @@ impl Explorer {
         self.ask_delete_paths(paths, erase, None, ctx)
     }
 
-    /// [`Explorer::confirm_delete_paths`]; with `undo`, the question before that Undo entry takes
-    /// back the copies `paths`, whose Yes, or no question, runs the Undo instead of a Delete.
+    /// [`Explorer::confirm_delete_paths`]; with `undo`, the question before that entry's Undo, run
+    /// by its Yes or no question, which takes back `paths` and puts back that many replaced files.
     fn ask_delete_paths(
         &mut self,
         paths: Vec<PathBuf>,
         erase: bool,
-        undo: Option<reprisefs::undo::EntryId>,
+        undo: Option<(reprisefs::undo::EntryId, usize)>,
         ctx: &mut Ctx,
     ) -> Reply {
         let read = paths.clone();
@@ -2579,7 +2579,7 @@ impl Explorer {
                 Err(why) => return ex.message_box(&delete_title(), why, ctx),
             };
             match (mode.ask, undo) {
-                (false, Some(entry)) => {
+                (false, Some((entry, _))) => {
                     return ex.reverse_entry(entry, mode.erases(), false, ctx);
                 }
                 (false, None) => return ex.delete_now(&paths, &mode.plans, ctx),
@@ -2608,12 +2608,15 @@ impl Explorer {
             let copied_to = (undo.is_some() && ex.undo == Some(Label::Copy))
                 .then(|| paths[0].parent().map(file_label).unwrap_or_default());
             let asks = match undo {
-                Some(entry) => Asks::Undo { entry, erase },
+                Some((entry, _)) => Asks::Undo { entry, erase },
                 None => Asks::Delete { paths, plans: mode.plans.clone() },
             };
             let mut c = ex.delete_question(kind, &name, count, mode.no_bin, icon, asks);
             if let Some(text) = shortcuts {
                 c.text = text;
+            }
+            if let Some((_, back @ 1..)) = undo {
+                c.text = tr!("fileops-undo-replaced", count = back, question = c.text.as_str());
             }
             if let Some(folder) = copied_to {
                 let question = c.text.as_str();
@@ -3504,17 +3507,20 @@ impl Explorer {
             return self.reverse_entry(entry, false, true, ctx);
         }
         self.edit_undos(ctx, move |undos| {
-            let copies: Vec<PathBuf> = undos
+            let (copies, back): (Vec<PathBuf>, usize) = undos
                 .top(|id, u| match id == entry {
-                    true => u.landed_copies().into_iter().map(Path::to_path_buf).collect(),
-                    false => Vec::new(),
+                    true => {
+                        let copies = u.landed_copies().into_iter().map(Path::to_path_buf);
+                        (copies.collect(), u.restores().len())
+                    }
+                    false => Default::default(),
                 })
                 .unwrap_or_default();
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 ex.sync_undo();
                 match copies.is_empty() {
                     true => ex.reverse_entry(entry, false, false, ctx),
-                    false => ex.ask_delete_paths(copies, false, Some(entry), ctx),
+                    false => ex.ask_delete_paths(copies, false, Some((entry, back)), ctx),
                 }
             })
         });
