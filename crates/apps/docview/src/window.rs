@@ -42,13 +42,16 @@ impl Viewer {
         self.scale = c.scale();
         self.cache.draws();
         let paint = ctx.theme.paint();
-        c.fill_rect(self.client(ctx), ctx.theme.colors.button_face);
         if let Some(page) = self.resume.take() {
             self.go_to(page, ctx);
         }
         self.come_back(ctx);
         if let Some(page) = self.to_reveal.take() {
             self.reveal(page, ctx);
+        }
+        let pages = self.frame(ctx).map(|f| f.lay.view).unwrap_or_default();
+        for r in self.client(ctx).around(&pages) {
+            c.fill_rect(r, ctx.theme.colors.button_face);
         }
         let mut wants = Vec::new();
         self.draw_pages(c, ctx, &mut wants);
