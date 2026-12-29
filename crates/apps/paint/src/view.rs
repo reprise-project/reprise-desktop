@@ -557,7 +557,9 @@ impl Paint {
         let paint = ctx.theme.paint();
         let s = c.scale();
         let dev = Look { s, ..ctx.theme.paint() };
-        c.fill_rect(c.bounds(), cs.button_face);
+        for r in c.bounds().around(&l.view) {
+            c.fill_rect(r, cs.button_face);
+        }
         match self.fraction {
             Some(_) => c.clear_rect(l.view),
             None => {

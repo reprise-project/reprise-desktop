@@ -97,10 +97,14 @@ pub fn draw(
         return;
     }
     // A list: the style's list line (as Details' list view draws), not its edit line.
-    let frame = lay.frame.scaled(s);
-    c.fill_rect(frame, cs.window);
+    let (frame, body_s) = (lay.frame.scaled(s), lay.body.scaled(s));
+    let grid = !matches!(sv.mode, Mode::List);
+    // The grid lays its own ground under its cells.
+    for r in frame.around(&if grid { body_s } else { Rect::default() }) {
+        c.fill_rect(r, cs.window);
+    }
     draw_field_frame(c, p, frame, cs.window);
-    if !matches!(sv.mode, Mode::List) {
+    if grid {
         shellgrid::draw_grid(c, text, p, sv, lay, px);
         if let Some(vb) = lay.vscroll {
             draw_scrollbar(
@@ -116,7 +120,6 @@ pub fn draw(
         super::note::draw(c, text, p, sv, lay, px);
         return;
     }
-    let body_s = lay.body.scaled(s);
     c.with_clip(body_s, |c| {
         for (h, g) in lay.headers.iter().zip(&sv.groups) {
             let u = lay.controls.text;
