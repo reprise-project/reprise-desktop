@@ -4,7 +4,7 @@ use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan
 use super::render::{Due, capture_drew, due_now, frame_flags, takes_buffer, waits_for_frame};
 use super::schedule::{Asked, Pending, pointer_ask_renders};
 use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
-use super::{Ask, CrtcNow, name_gpu, pick_gpu};
+use super::{Ask, CrtcNow, name_gpu, pick_gpu, renderer};
 use crate::capture::Drew;
 use crate::config::OutputMode;
 use crate::glass::{Drawn, Under};
@@ -12,6 +12,7 @@ use crate::harness::Harness;
 use crate::output::ModeInfo;
 use crate::reblur::holds;
 use crate::waterview::Stepped;
+use smithay::backend::{egl::EGLContext, renderer::gles::Capability};
 use smithay::output::{PhysicalProperties, Subpixel};
 use smithay::utils::{Point, Rectangle};
 use std::time::Duration;
@@ -22,6 +23,17 @@ fn asked(asks: &[Ask]) -> Asked {
         a.add(*ask);
     }
     a
+}
+
+#[test]
+fn gl_a_software_renderer_leaves_the_commit_threads_no_fence_to_ask_for() {
+    let headless = reprisefx::headless::renderer();
+    for software in [false, true] {
+        let context = EGLContext::new(headless.egl_context().display()).unwrap();
+        let r = renderer(context, software).unwrap();
+        let exports = r.capabilities().contains(&Capability::ExportFence);
+        assert_eq!(exports, !software, "software {software}");
+    }
 }
 
 #[test]

@@ -50,7 +50,7 @@ use smithay::{
         egl::{EGLContext, EGLDevice, EGLDisplay, context::ContextPriority},
         renderer::{
             ImportDma, ImportMemWl,
-            gles::{Capability, GlesRenderer},
+            gles::{Capability, GlesError, GlesRenderer},
             utils::CommitCounter,
         },
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
@@ -399,6 +399,22 @@ pub fn shm_gpu_copy_changed(state: &mut State) {
     b.shm_textures.set_zero(&mut b.renderer, zero);
 }
 
+/// `context` is current only on this thread.
+fn renderer(context: EGLContext, software: bool) -> Result<GlesRenderer, GlesError> {
+    // SAFETY: as above.
+    let supported = unsafe { GlesRenderer::supported_capabilities(&context)? };
+    let capabilities = supported.into_iter().filter(|c| match c {
+        // It fences every draw and upload for contexts sharing the textures, and none does.
+        Capability::Fencing => false,
+        // Asked for a fence's fd, Mesa's llvmpipe flushes every context on the asking thread: an
+        // output's commit thread, while main draws. Without one each frame ends in glFinish.
+        Capability::ExportFence => !software,
+        _ => true,
+    });
+    // SAFETY: as above.
+    unsafe { GlesRenderer::with_capabilities(context, capabilities) }
+}
+
 pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     let (mut session, notifier) = LibSeatSession::new()?;
     let seat = session.seat();
@@ -440,23 +456,16 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
 
     // SAFETY: the EGL display is created on and only used from this thread and outlives the renderer.
     let display = unsafe { EGLDisplay::new(gbm.clone())? };
-    let render_node = EGLDevice::device_for_display(&display)
-        .ok()
-        .and_then(|d| d.try_get_render_node().ok().flatten())
-        .unwrap_or(node);
+    let device = EGLDevice::device_for_display(&display).ok();
+    let render_node =
+        device.as_ref().and_then(|d| d.try_get_render_node().ok().flatten()).unwrap_or(node);
     // A hint: i915 and xe refuse High without CAP_SYS_NICE, and Mesa's iris reports High anyway.
     let context = EGLContext::new_with_priority(&display, ContextPriority::High)?;
     match context.get_context_priority() {
         Some(p) => log::info!("GPU context priority: EGL reports {p:?} (asked for High)"),
         None => log::info!("GPU context priority: EGL has no priorities"),
     }
-    // No fencing: it fences every texture draw and upload for other contexts sharing the textures, and none shares this one.
-    // SAFETY: the context is current only on this thread.
-    let capabilities = unsafe { GlesRenderer::supported_capabilities(&context)? }
-        .into_iter()
-        .filter(|c| *c != Capability::Fencing);
-    // SAFETY: as above.
-    let mut renderer = unsafe { GlesRenderer::with_capabilities(context, capabilities)? };
+    let mut renderer = renderer(context, device.is_some_and(|d| d.is_software()))?;
     state.env.gl_renderer = crate::readback::renderer_name(&mut renderer).unwrap_or_default();
     log::info!(
         "renderer: {} on {render_node}, {}",
