@@ -1058,6 +1058,8 @@ impl State {
             return;
         }
         self.cancel_interaction_for(w);
+        let live = self.snap_live();
+        let live = |m| live.contains(&m);
         let zone = self.carried_zone(w, &from, &to);
         let Some(own) = self.carry_own(w, &from, &to) else {
             return;
@@ -1068,7 +1070,7 @@ impl State {
         if win.maximized || win.fullscreen {
             // The frame under it: a snapped window's is its zone.
             let under = match zone {
-                Some(z) => self.active_zones(&to).0[z],
+                Some((l, z)) => self.wm.snap.landing(&to.name(), &l, true, tw, &live).1[z],
                 None if win.snapped.is_some() => self.carried_rect(win, win.normal_frame(), sw, tw),
                 None => own,
             };
@@ -1092,12 +1094,15 @@ impl State {
             Some(_) => self.carried_rect(win, r, sw, tw),
             None => own,
         };
-        if let Some(zone) = zone {
-            let live = self.snap_live();
-            let landing =
-                (self.wm.snap).key_zone(w, &to.name(), tw, zone, false, |m| live.contains(&m));
-            if let Some(l) = landing {
-                self.snap_to_zone(w, l.zones[zone]);
+        if let Some((layout, zone)) = zone {
+            let (snap, name) = (&mut self.wm.snap, to.name());
+            let explicit = layout != ActiveLayout::default_for(tw).layout;
+            let corner = snap.by_corner(&from.name(), &live) && !snap.holds(&name, &layout, &live);
+            if let Some(zones) = snap.apply(w, &name, layout, explicit, true, tw, zone, live) {
+                if corner {
+                    snap.set_by_corner(&name, true);
+                }
+                self.snap_to_zone(w, zones[zone]);
                 return;
             }
         }
@@ -1157,18 +1162,24 @@ impl State {
         Some(n)
     }
 
-    /// The zone of `to`'s active layout holding most of `w`'s zone, carried over.
-    fn carried_zone(&self, w: WindowId, from: &Output, to: &Output) -> Option<usize> {
+    /// The layout and zone `w` takes on `to`: its own, but from the halves each output starts with
+    /// the zone of `to`'s active layout holding most of its zone, carried over.
+    fn carried_zone(&self, w: WindowId, from: &Output, to: &Output) -> Option<(ZoneLayout, usize)> {
         let win = self.win(w)?;
+        let (sw, tw) = (self.usable_area(Some(from)), self.usable_area(Some(to)));
+        let halves = ActiveLayout::default_for(tw).layout;
+        if let Some(own) = self.wm.snap.own_zone(w).filter(|(l, _)| *l != halves) {
+            return Some(own);
+        }
         let grouped = win.snapped.is_some() || self.wm.snap.group_of(w).is_some();
         let (zones, _) = self.active_zones(from);
         let live = self.snap_live();
         let member = (self.wm.snap).member_zone(w, &from.name(), &|m| live.contains(&m));
         let own = || crate::snap::zone_of(&zones, win.normal_frame());
         let at = member.or_else(|| grouped.then(own).flatten())?;
-        let (sw, tw) = (self.usable_area(Some(from)), self.usable_area(Some(to)));
         let carried = crate::snap::carried(*zones.get(at)?, sw, tw);
-        crate::snap::zone_of(&self.active_zones(to).0, carried)
+        let (layout, _, zones) = self.wm.snap.active_target(&to.name(), tw, &|m| live.contains(&m));
+        crate::snap::zone_of(&zones, carried).map(|z| (layout, z))
     }
 
     /// Joins the group a drop there joins; a member it swaps with fills the zone `w` left. False
