@@ -114,7 +114,7 @@ fn backspace_goes_up_outside_the_file_name_field() {
     }
     d.focus = Focus::FileName;
     d.set_file_name("b.txt");
-    assert!(matches!(d.key(R, bs(), None, Mods::default()), Event::Redraw));
+    assert!(matches!(d.key(R, bs(), None, Mods::default()), Event::Edited));
     assert_eq!(d.file_name(), "", "the field deletes its selected name");
 }
 

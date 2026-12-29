@@ -1618,6 +1618,105 @@ fn the_dialogs_caret_blinks_alone_in_file_name_and_in_a_rename_box() {
     std::fs::remove_dir_all(&t).ok();
 }
 
+/// Types into the field with the keyboard and sweeps over it, each frame compared with a whole one.
+fn typing(app: &mut Program, w: &mut crate::FrameCheck, words: &str, ctx: &mut crate::Ctx) {
+    use crate::Frame;
+    let field = |app: &Program, ctx: &crate::Ctx| {
+        let (cw, ch) = app.dlg.client();
+        let px = ctx.forms().fonts.size_px;
+        app.dlg.edited_rect(&ctx.text, px, Rect::new(0, 0, cw, ch)).expect("a field")
+    };
+    let mods = |shift| crate::Mods { shift, ..Default::default() };
+    let special = |sym, shift| crate::KeyInput::pressed(sym, None, mods(shift));
+    let letter = |c: char| crate::KeyInput::pressed(c as u32, Some(&c.to_string()), mods(false));
+    let letters = words.chars().flat_map(|c| [special(keysym::SHIFT_L, false), letter(c)]);
+    let ends = [(keysym::LEFT, true), (keysym::HOME, true), (keysym::BACKSPACE, false)];
+    for k in letters.chain(ends.map(|(sym, shift)| special(sym, shift))) {
+        let was = field(app, ctx);
+        let frame = w.event(app, Event::Key(k.clone()), ctx);
+        let both = was.join(&field(app, ctx));
+        match keysym::is_shift(k.sym) {
+            true => assert_eq!(frame, Frame::None),
+            false => assert!(
+                matches!(&frame, Frame::Parts(areas, _) if areas[..] == [both]),
+                "{k:?}: {frame:?} for {both:?}"
+            ),
+        }
+        assert_eq!(w.event(app, Event::KeyUp(k), ctx), Frame::None);
+    }
+    for c in "swept".chars() {
+        w.event(app, Event::Key(letter(c)), ctx);
+    }
+    let r = field(app, ctx);
+    let (x, y) = (r.x + 5, r.y + r.height / 2);
+    let press = PointerInput::Press { x, y, button: crate::BTN_LEFT, time: 0, mods: mods(false) };
+    w.event(app, Event::Pointer(press), ctx);
+    let frame = w.event(app, Event::Pointer(PointerInput::Motion { x: r.right() - 3, y }), ctx);
+    assert!(matches!(&frame, Frame::Parts(areas, _) if areas[..] == [r]), "{frame:?} for {r:?}");
+    let release = PointerInput::Release { x, y, button: crate::BTN_LEFT, mods: mods(false) };
+    w.event(app, Event::Pointer(release), ctx);
+}
+
+#[test]
+fn typing_in_a_dialog_draws_the_field_as_a_whole_frame_does() {
+    use crate::Frame;
+    let t = tempfile::tempdir().unwrap();
+    std::fs::create_dir(t.path().join("Reports")).unwrap();
+    for name in ["Report gj.txt", "Repeat.txt", "Repeat.png"] {
+        t.file(name, "");
+    }
+    let filters = || vec!["Text (*.txt)".into(), "Pictures (*.png)".into()];
+    for (look, scale, mode, view_mode) in [
+        (Interface::Classic, 1, DlgMode::Open, Mode::List),
+        (Interface::Classic, 2, DlgMode::Save, Mode::Icons),
+        (Interface::Blue, 1, DlgMode::Save, Mode::Details),
+        (Interface::Blue, 2, DlgMode::Folder, Mode::Tiles),
+        (Interface::Glass, 1, DlgMode::Folder, Mode::Thumbnails),
+        (Interface::Glass, 2, DlgMode::Open, Mode::Details),
+    ] {
+        let mut ctx = ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(look);
+        ctx.text = std::rc::Rc::new(TextRenderer::load(&ctx.theme.fonts));
+        ctx.size = (800, 560);
+        let mut host = host_in(t.path());
+        let mut dlg = host.icons.dialog(Fields { mode, filters: filters(), ..open_fields() });
+        view(&mut host, &mut dlg, view_mode);
+        let mut app = Program { host, dlg, closed: false };
+        thumbs_on(&mut app, DLG, &ctx.wake);
+        for ev in [Event::Resized, Event::Focus(true)] {
+            let _ = crate::App::event(&mut app, DLG, ev, &mut ctx);
+        }
+        let target = reprisekit::raster::Target::plain(scale);
+        let mut w = crate::FrameCheck::new(&mut app, DLG, target, &mut ctx);
+        w.event(&mut app, key('R' as u32, false, Some("R")), &mut ctx);
+        testbus::until("File name offers the folder's names", || {
+            app.host.take_thumbs(&mut app.dlg, &mut ctx.icons);
+            app.dlg.completion().0.list.is_open()
+        });
+        w.event(&mut app, Event::Resized, &mut ctx);
+        for sym in [keysym::DOWN, keysym::DOWN, keysym::UP, keysym::ESCAPE] {
+            let frame = w.event(&mut app, key(sym, false, None), &mut ctx);
+            assert!(matches!(frame, Frame::Parts(..)), "{look:?}: {sym:x}: {frame:?}");
+        }
+        typing(
+            &mut app,
+            &mut w,
+            "eport/a name far longer than the field that it is typed into, gj",
+            &mut ctx,
+        );
+        if mode == DlgMode::Save {
+            let mut last = Frame::None;
+            for c in ".png".chars() {
+                last = w.event(&mut app, key(c as u32, false, Some(&c.to_string())), &mut ctx);
+            }
+            assert_eq!(last, Frame::Whole, "another type lists other files");
+        }
+        assert!(app.dlg.resume_rename("Reports", "Reports"));
+        w.event(&mut app, Event::Resized, &mut ctx);
+        typing(&mut app, &mut w, "a name for the folder gj", &mut ctx);
+    }
+}
+
 #[test]
 fn the_wheel_moves_a_dialogs_list_and_draws_the_rest_as_a_whole_frame_does() {
     let t = tempfile::tempdir().unwrap();

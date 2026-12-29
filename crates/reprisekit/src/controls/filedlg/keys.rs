@@ -254,7 +254,9 @@ impl FileDlg {
     pub(super) fn filter_event(&mut self, before: usize, ev: Event) -> Event {
         let ev = self.left_address(ev);
         self.match_name_and_type(before);
-        if self.filetype.selected != before && matches!(ev, Event::Redraw | Event::None) {
+        if self.filetype.selected != before
+            && matches!(ev, Event::Redraw | Event::Edited | Event::None)
+        {
             self.wildcard = None;
             self.end_found_for_relist();
             Event::FilterChanged(self.filetype.selected)
@@ -290,7 +292,7 @@ impl FileDlg {
         }
         if self.focus == Focus::FileName && self.complete.nav(&mut self.filename, &key) {
             self.typed = self.complete.typed(&self.filename).to_string();
-            return Event::Redraw;
+            return Event::Edited;
         }
         // A dropped list owns the keyboard.
         if self.lookin.open.is_some() {
@@ -349,7 +351,7 @@ impl FileDlg {
                     let (complete, name) = self.completion();
                     if complete.edit(name, ek) {
                         self.typed = self.complete.typed(&self.filename).to_string();
-                        Event::Redraw
+                        Event::Edited
                     } else {
                         Event::None
                     }
@@ -486,7 +488,7 @@ impl FileDlg {
             return Event::None;
         };
         let changed = self.shell.edit.as_mut().is_some_and(|(_, ed)| ed.key(ek).changed());
-        if changed { Event::Redraw } else { Event::None }
+        if changed { Event::Edited } else { Event::None }
     }
 
     pub(super) fn delete_selected(&self, erase: bool) -> Event {

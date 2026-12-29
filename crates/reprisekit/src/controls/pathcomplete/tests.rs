@@ -594,8 +594,8 @@ fn the_file_dialogs_file_name_completes_from_its_folder_on_a_popup() {
     assert!(left.set_keyboard(false) && !left.completion().0.list.is_open());
     assert!(!left.set_keyboard(true), "and stays closed");
 
-    assert!(matches!(key(&mut d, form::Key::Down), filedlg::Event::Redraw));
-    assert!(matches!(key(&mut d, form::Key::Enter), filedlg::Event::Redraw));
+    assert!(matches!(key(&mut d, form::Key::Down), filedlg::Event::Edited));
+    assert!(matches!(key(&mut d, form::Key::Enter), filedlg::Event::Edited));
     assert_eq!(d.file_name(), "notes/", "Enter takes the row and opens nothing");
 }
 
