@@ -73,11 +73,19 @@ pub fn refuse_mount_point(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// `path`, or where the item is that it leads to through an open folder.
+fn known(path: &Path) -> PathBuf {
+    match path.starts_with("/proc/self/fd") {
+        true => lexical_canonical(path),
+        false => path.to_path_buf(),
+    }
+}
+
 /// The error naming `path` as a mounted drive's root or a btrfs subvolume, which a move or merge
 /// does not take.
 pub(crate) fn mount_root_error(path: &Path) -> io::Error {
     let subvolume = is_mount_point(path) && !mounted_at(path);
-    let path = shown_path(path);
+    let path = shown_path(&known(path));
     let text = match subvolume {
         true => reprisekit::tr!("subvolume-root", path = path.as_str()),
         false => reprisekit::tr!("mount-root", path = path.as_str()),
@@ -99,10 +107,10 @@ pub fn refuse_holding_mount(root: &Path) -> io::Result<()> {
         }
         Ok(dev)
     };
-    let walked = crate::progress::current().is_some_and(|m| m.walked_clear(root));
+    let walked = crate::progress::current().is_some_and(|m| m.walked_clear(&known(root)));
     let dev_of: Option<DevOf> = (!walked).then_some(&dev_of);
     if let Some(inner) = mount_under(root, dev_of, &mount_points())? {
-        let (root, at) = (shown_path(root), shown_path(&inner));
+        let (root, at) = (shown_path(&known(root)), shown_path(&known(&inner)));
         let text = match mounted_at(&inner) {
             true => reprisekit::tr!("holds-mount", root = root, inner = at),
             false => reprisekit::tr!("holds-subvolume", root = root, inner = at),

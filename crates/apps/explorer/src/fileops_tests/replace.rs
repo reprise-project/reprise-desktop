@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use reprisefs::undo::Label;
 use reprisekit::controls::replacebox::{Inside, Work};
 
@@ -301,6 +302,7 @@ fn undo_of_a_paste_brings_back_the_files_it_replaced() {
     assert_eq!(read("a.txt"), "new a");
     assert!(dest.join("Reports/mine.txt").exists(), "the folder merged");
     assert_eq!(t.names(), ["a.txt", "r.txt"], "what they replaced");
+    crate::tests::undo_at_a_link(&mut ex, (&dest, &t.path().folder("away")), &mut ctx);
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))));
@@ -407,7 +409,7 @@ fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
         };
         let items = pending.items();
         ex.start_put(pending, items, &ctx);
-        ex.put.as_mut().expect("the put").job = PutJob::replaying(events);
+        ex.put.as_mut().expect("the put").job = PutJob::replaying(events, Vec::new());
         ex.finish_puts(&mut ctx);
         assert!(ex.put.is_none());
         ex.undo

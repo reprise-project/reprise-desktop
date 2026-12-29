@@ -105,7 +105,7 @@ fn a_folder_its_group_can_write_is_the_users_alone_only_by_a_private_group_and_n
 
 fn undone(undo: &Undoable) -> crate::undo::Reversed {
     let mut out = Default::default();
-    undo.reverse(None, false, Since::Copied, &mut out).unwrap();
+    undo.reverse(None, &[], false, Since::Copied, &mut out).unwrap();
     out
 }
 
@@ -855,7 +855,7 @@ fn an_undo_tells_an_item_made_anew_on_the_old_ones_number_by_its_birth() {
         if !births {
             it.id = it.id.file.into();
         }
-        let undone = undo.reverse(None, false, Since::Copied, &mut Default::default());
+        let undone = undo.reverse(None, &[], false, Since::Copied, &mut Default::default());
         assert_eq!((undone.is_err(), mode(&path) == closed), (births, births), "{name} {births}");
     }
 }
@@ -879,7 +879,7 @@ fn an_undo_leaves_rights_that_changed_while_the_rest_of_the_set_was_written() {
     let w = crate::props::write_set(paths.to_vec(), None, moves, Some(true), false);
     another.join().unwrap();
     let undone = |undo: &Undoable| {
-        let _ = undo.reverse(None, false, Since::Copied, &mut Default::default());
+        let _ = undo.reverse(None, &[], false, Since::Copied, &mut Default::default());
     };
     w.allowed.iter().for_each(undone);
     assert_eq!([".a", ".b"].map(|name| mode(&at(name))), [0o640, 0o600]);

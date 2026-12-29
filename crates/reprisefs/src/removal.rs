@@ -6,6 +6,7 @@
 use crate::batchrename;
 use crate::bincap::Measured;
 use crate::deadline::ACTION_DEADLINE;
+use crate::ops::Target;
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Totals};
 use crate::props::{Inside, InsideWrite};
 use crate::replace::Replacing;
@@ -39,7 +40,7 @@ pub enum Removal {
         files: PathBuf,
         record: Option<Trashed>,
         over: Option<Box<Replacing>>,
-        into: Option<crate::ops::Target>,
+        into: Option<Target>,
     },
     /// What a question counted in one trash ([`trash::Counted`]).
     Empty(Arc<CountedBin>),
@@ -63,6 +64,8 @@ pub enum Removed {
     /// In the bin.
     Trashed {
         trashed: Trashed,
+        /// The folder it was in, for [`crate::undo::About::places`].
+        from: Target,
     },
     Erased,
     /// Back where [`trash::RestoredOver`] says, with the undo of a restore that sent a file to the
@@ -248,6 +251,7 @@ impl Removal {
         match self {
             Removal::Trash { path, known } => {
                 let bins = bins.ok_or_else(trash::no_trash)?;
+                let from = Target::of(path.parent().unwrap_or(path));
                 let trashed = match filled {
                     Some(filled) => {
                         let trashed = bins.trash_only(path, *known)?;
@@ -256,7 +260,7 @@ impl Removal {
                     }
                     None => bins.trash(path, *known)?,
                 };
-                Ok(Removed::Trashed { trashed })
+                Ok(Removed::Trashed { trashed, from })
             }
             Removal::Erase { path, asked } => {
                 trash::erase_with_record(path, *asked, Some(m)).map(|()| Removed::Erased)
@@ -273,11 +277,15 @@ impl Removal {
                     Err(_) if into.is_some() => trash::unrecorded(files)?,
                     t => t?,
                 };
-                let held = into.as_ref().map(crate::ops::Target::open).transpose()?;
+                let held = into.as_ref().map(Target::open).transpose()?;
                 if let Some(held) = &held {
                     t.original = held.shown.join(t.original.file_name().unwrap_or_default());
                 }
                 let folder = t.original.parent().unwrap_or(&t.original).to_path_buf();
+                // What the restore makes above the item is no link.
+                let place = into
+                    .clone()
+                    .or_else(|| folder.ancestors().find(|dir| dir.is_dir()).map(Target::of));
                 // Read before the restore, which may leave part of a folder there. A merge that
                 // falls back to a restore beside the folder keeps the system's text.
                 let is_dir =
@@ -299,7 +307,7 @@ impl Removal {
                 };
                 // Undo takes the restored item back to the bin first, freeing the name for the
                 // file it replaced.
-                use crate::undo::Label;
+                use crate::undo::{About, Label};
                 let merged = std::mem::take(&mut back.merged);
                 let restored = || {
                     let at = back.to.clone();
@@ -312,15 +320,18 @@ impl Removal {
                         None => Undoable::Landed(at, landed, Label::Restore),
                     }
                 };
-                let named = |steps| Undoable::Batch(Some(Label::Restore), steps);
+                let named = |steps| {
+                    let (label, places) = (Some(Label::Restore), place.into_iter().collect());
+                    About { label, places }.entry(steps)
+                };
                 let undo = match back.replaced.clone() {
                     _ if back.unrecorded => None,
                     Some(old) if back.left.is_empty() => {
                         let at = back.to.clone();
-                        Some(named(vec![Undoable::displaced(old, at), restored()]))
+                        named(vec![Undoable::displaced(old, at), restored()])
                     }
-                    None if !back.merge && back.left.is_empty() => Some(restored()),
-                    _ => (!merged.is_empty()).then(|| named(merged)),
+                    None if !back.merge && back.left.is_empty() => named(vec![restored()]),
+                    _ => named(merged),
                 };
                 let stays = std::fs::symlink_metadata(files).is_ok();
                 let back = Box::new(back);
@@ -662,9 +673,8 @@ impl Drop for RemoveJob {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::Target;
     use crate::testfs::{dead, waker};
-    use crate::undo::UndoStack;
+    use crate::undo::{SharedUndo, UndoStack, tests::turned_past_a_link};
     use reprisebus::testbus::{CEILING, until};
     use reprisebus::testsession::TestDir as _;
     use std::os::unix::fs::PermissionsExt;
@@ -1675,6 +1685,9 @@ mod tests {
             // The bin of a drive names no place off it.
             ("home/x.txt", "STICK/docs", "STICK/docs/x.txt", 0),
             ("home/x.txt", "Documents", "STICK/docs/x.txt", 0),
+            // Back where it was.
+            ("home/Docs/x.txt", "home/Docs", "home/Docs/x.txt", 0),
+            ("STICK/docs/x.txt", "STICK/docs", "STICK/docs/x.txt", 0),
         ] {
             let t = tempfile::tempdir().unwrap();
             let p = |n: &str| t.path().join(n);
@@ -1682,6 +1695,7 @@ mod tests {
             bins.policy.older_than_days = older_than_days;
             std::os::unix::fs::symlink(t.folder("STICK/docs"), p("Documents")).unwrap();
             t.folder(into);
+            let back_there = Path::new(from).parent() == Some(Path::new(into));
             let files = bins.trash(&t.file(from, "x"), None).unwrap().files;
             let info = trash::info_path(&files).unwrap();
             let text = std::fs::read_to_string(&info).unwrap();
@@ -1694,7 +1708,7 @@ mod tests {
                     files,
                     record: Some(put.clone()),
                     over: None,
-                    into: Some(Target::of(&p(into))),
+                    into: (!back_there).then(|| Target::of(&p(into))),
                 }],
                 Some(bins.clone()),
                 wake,
@@ -1711,18 +1725,19 @@ mod tests {
             };
             let moved = p(into).join("x.txt");
             assert_eq!(back.to, moved);
-            assert!(moved.exists() && !p(from).exists());
+            assert!(moved.exists() && (back_there || !p(from).exists()));
             assert!(!put.info.exists(), "the record goes with the item");
 
-            let mut u = UndoStack::default();
-            u.push_all(vec![(**undo).clone()]);
+            let undos = SharedUndo::at(p("history"));
+            undos.push((**undo).clone());
+            let away = t.folder("away");
             let binned = || {
                 let bins = bins.roots().into_iter().flat_map(|root| trash::by_origin(&root));
                 bins.flat_map(|(_, items)| items).collect::<Vec<_>>()
             };
             // Also once more after a Redo.
             for _ in 0..2 {
-                u.undo_in(Some(&bins), false).unwrap().unwrap();
+                turned_past_a_link((&undos, false), &bins, (&p(into), &away));
                 assert!(!moved.exists());
                 match binned().as_slice() {
                     [t] if listed == from && older_than_days == 0 => assert_eq!(*t, put),
@@ -1732,8 +1747,9 @@ mod tests {
                     }
                     all => panic!("{all:?}"),
                 }
-                u.redo_in(Some(&bins)).unwrap().unwrap();
-                assert!(moved.exists() && !p(from).exists() && binned().is_empty());
+                turned_past_a_link((&undos, true), &bins, (&p(into), &away));
+                assert!(moved.exists() && (back_there || !p(from).exists()));
+                assert!(binned().is_empty());
             }
         }
     }

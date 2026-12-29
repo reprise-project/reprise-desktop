@@ -6,7 +6,7 @@ use crate::ops::at::proc_path;
 use crate::ops::{DropOp, Held, LeftOut, Target, Why};
 use crate::progress::{Asked, Cause, Decision, Meter, Phase, Totals};
 use crate::replace::{Clashes, FileAt, Found, Seen, Verdict};
-use crate::undo::{Label, Undoable};
+use crate::undo::{About, Label, Undoable};
 use reprisebus::mutex::lock;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
@@ -326,15 +326,22 @@ pub enum ForUndo {
 }
 
 impl ForUndo {
-    /// The entry of the folder or zip that the job made at `path`.
-    pub(crate) fn made(path: &Path, label: crate::undo::Label) -> ForUndo {
-        ForUndo::made_as(path.to_path_buf(), crate::undo::landed(path), label)
+    /// The entry of the folder or zip that the job made at `path` in `place`, read there as `landed`.
+    pub(crate) fn made(
+        path: PathBuf,
+        landed: Option<crate::undo::Landed>,
+        place: Target,
+        label: Label,
+    ) -> ForUndo {
+        match landed {
+            Some(_) => ForUndo::put(place, vec![Undoable::Landed(path, landed, label)], label),
+            None => ForUndo::Nothing,
+        }
     }
 
-    fn made_as(path: PathBuf, l: Option<crate::undo::Landed>, label: Label) -> ForUndo {
-        l.map_or(ForUndo::Nothing, |l| {
-            ForUndo::Entry(Box::new(Undoable::Landed(path, Some(l), label)))
-        })
+    fn put(place: Target, steps: Vec<Undoable>, label: Label) -> ForUndo {
+        let about = About { label: Some(label), places: vec![place] };
+        ForUndo::Entry(Box::new(Undoable::Batch(about, steps)))
     }
 }
 
@@ -1056,7 +1063,7 @@ impl Extracted {
         let name = path.file_name().unwrap_or_default();
         let into = to.shown.join(name);
         let landed = crate::undo::landed(&to.path().join(name));
-        let undo = ForUndo::made_as(into.clone(), landed, Label::Extract);
+        let undo = ForUndo::made(into.clone(), landed, to.target(), Label::Extract);
         Extracted { into, made: true, put: Vec::new(), left: LeftOut::default(), undo }
     }
 }
@@ -1386,7 +1393,7 @@ fn extract(
     let undo = match steps.is_empty() {
         _ if gone => ForUndo::Barrier,
         true => ForUndo::Nothing,
-        false => ForUndo::Entry(Box::new(Undoable::Batch(Some(Label::Extract), steps))),
+        false => ForUndo::put(to.target(), steps, Label::Extract),
     };
     Ok(Extracted { into: dir.to_path_buf(), made: false, put, left, undo })
 }
@@ -4709,6 +4716,55 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn undo_and_redo_of_an_archive_job_touch_nothing_where_a_link_in_place_of_its_folder_leads() {
+        // Into the folder there over a file, into one that it makes, and a zip made there.
+        for (job, linked) in ["here", "all", "compress"].map(|j| [(j, false), (j, true)]).concat() {
+            let t = tempfile::tempdir().unwrap();
+            let _bin = crate::trash::TempBin::at(t.path());
+            let src = t.folder("src");
+            src.file("docs/a.txt", "new");
+            t.file("real/docs/a.txt", "old");
+            let pack = t.path().join("pack.tar");
+            bsdtar(&src, &["-cf", pack.to_str().unwrap(), "docs"]);
+            let d = t.path().join("d");
+            match linked {
+                true => std::os::unix::fs::symlink(t.path().join("real"), &d).unwrap(),
+                false => std::fs::rename(t.path().join("real"), &d).unwrap(),
+            }
+            let got = match job {
+                "compress" => {
+                    let (tx, rx) = mpsc::channel();
+                    let send = |ev| tx.send(ev).is_ok();
+                    crate::compress::tests::compressed(&d.join("docs"), &Meter::default(), &send);
+                    rx.try_iter().collect()
+                }
+                _ => {
+                    let items =
+                        vec![Archive { src: pack, here: job == "here", to: Some(d.clone()) }];
+                    let yes = |taken| verdicts(taken, || Yes);
+                    run_over(Listings::default(), items, Decision::Abort, &[], &yes).0
+                }
+            };
+            let undo = got.into_iter().find_map(|ev| match ev {
+                ArchiveEvent::Landed { undo: ForUndo::Entry(u), .. } => Some(*u),
+                _ => None,
+            });
+            let there = || (names_in(&d), std::fs::read_to_string(d.join("docs/a.txt")).unwrap());
+            let (undone, done) = ((vec!["docs".to_string()], "old".to_string()), there());
+            assert_ne!(done, undone, "{job}");
+            let undos = crate::undo::SharedUndo::at(t.path().join("history"));
+            undos.push(undo.expect("an entry"));
+            let bins = crate::trash::Bins::system().unwrap();
+            let away = t.folder("away");
+            away.folder("docs");
+            for (redo, now) in [(false, undone), (true, done)] {
+                crate::undo::tests::turned_past_a_link((&undos, redo), &bins, (&d, &away));
+                assert_eq!(there(), now, "{job}, linked {linked}, redo {redo}");
+            }
+        }
+    }
+
     fn left_in(got: &[ArchiveEvent]) -> Vec<(String, Why)> {
         (got.iter())
             .filter_map(|ev| match ev {
@@ -4894,8 +4950,9 @@ pub(crate) mod tests {
                 assert_eq!(landed.is_some(), when == "filling", "{case}: {got:?}");
                 if let (Some(undo), "") = (landed, swapped) {
                     let out = crate::undo::landed(&t.path().join("aside").join(&own));
+                    let Undoable::Batch(_, steps) = &**undo else { panic!("{case}: {undo:?}") };
                     assert!(
-                        matches!(&**undo, Undoable::Landed(at, l, _) if *at == d.join(&own) && *l == out),
+                        matches!(&steps[..], [Undoable::Landed(at, l, _)] if *at == d.join(&own) && *l == out),
                         "{case}: {undo:?}"
                     );
                 }

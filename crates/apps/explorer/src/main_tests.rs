@@ -390,6 +390,38 @@ pub(crate) fn navigate(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
     reply
 }
 
+/// Undo while a link to the empty `away` stands in place of `folder`: a box says so, nothing goes
+/// there, and once the folder is back Undo can be tried again.
+pub(crate) fn undo_at_a_link(ex: &mut Explorer, (folder, away): (&Path, &Path), ctx: &mut Ctx) {
+    let aside = folder.with_extension("aside");
+    std::fs::rename(folder, &aside).unwrap();
+    std::os::unix::fs::symlink(away, folder).unwrap();
+    let undo = ex.undo;
+    ex.run(Command::Undo, ctx);
+    ex.finish_puts(ctx);
+    let failed = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.answer_failed(reprisefs::progress::Decision::Abort, ctx).map(|(_, text)| text)
+    };
+    let mut told = failed(ex, ctx);
+    if let (None, Some(Dialog::Confirm(_))) = (&told, ex.dialog()) {
+        ex.dialog_event(alt('y'), ctx);
+        ex.finish_puts(ctx);
+        told = failed(ex, ctx);
+    }
+    while let Some(d) = ex.dialog() {
+        if let Dialog::Message { text, .. } = d {
+            told.get_or_insert(text.text.clone());
+        }
+        let reply = ex.dismiss_up(ctx);
+        ex.raise_waiting(reply, ctx);
+    }
+    assert!(told.as_ref().is_some_and(|t| t.contains("a link took the place")), "{told:?}");
+    assert_eq!(std::fs::read_dir(away).unwrap().count(), 0);
+    std::fs::remove_file(folder).unwrap();
+    std::fs::rename(&aside, folder).unwrap();
+    assert!(undo.is_some() && ex.undo == undo);
+}
+
 pub(crate) fn alt(c: char) -> Event {
     Event::Key(repriseapp::KeyInput::pressed(c as u32, Some(&c.to_string()), repriseapp::Mods::ALT))
 }

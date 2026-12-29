@@ -467,7 +467,7 @@ fn delete_trashes_the_selection_and_undo_restores_it() {
     ex.sv.selection.set_only(Some(0));
 
     ex.run(Command::Delete { erase: false }, &mut ctx);
-    assert!(ex.dialog().is_some());
+    assert!(ex.take_up().is_some());
     assert!(dir.join("a.txt").exists());
 
     ex.trash_now(&[dir.join("a.txt")], &mut ctx);
@@ -478,6 +478,7 @@ fn delete_trashes_the_selection_and_undo_restores_it() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
     assert!(ex.items.is_empty(), "the view re-listed without it");
 
+    crate::tests::undo_at_a_link(&mut ex, (&dir, &home.path().folder("away")), &mut ctx);
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
 

@@ -4,18 +4,22 @@
 
 use super::at::{c_name, c_path, cwd, id_now, mkdir_at, open_resolved, proc_path};
 use super::resolved;
-use crate::undo::FileId;
+use crate::undo::{FileId, format::full};
+use reprisekit::tr;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Target {
     /// Where its path led at the click.
+    #[serde(with = "full")]
     pub real: PathBuf,
     /// Its path, which names it in messages, records and logs.
+    #[serde(with = "full")]
     pub shown: PathBuf,
     /// Of the folders in it that items go into, those that were links at the click.
     links: BTreeMap<String, Target>,
@@ -58,10 +62,42 @@ impl Target {
         self
     }
 
+    /// The folder of `path`, for its Undo, in the one of `places` that holds it; None in no such one.
+    pub(crate) fn reach(places: &[Target], path: &Path) -> io::Result<Option<Held>> {
+        let dir = path.parent().unwrap_or(path);
+        let below = |t: &Target| {
+            let rel = dir.strip_prefix(&t.shown).or_else(|_| dir.strip_prefix(&t.real));
+            rel.ok().map(Path::to_path_buf)
+        };
+        let near = (places.iter().flat_map(|t| std::iter::once(t).chain(t.links.values())))
+            .filter_map(|t| Some((t, below(t)?)))
+            .min_by_key(|(_, rel)| rel.components().count());
+        let open = |(t, rel): (&Target, PathBuf)| {
+            let top = t.opened()?;
+            let fd = top.folder(&rel)?;
+            Ok(Held { fd, real: top.real.join(&rel), shown: dir.to_path_buf() })
+        };
+        let name = crate::bincap::label(path);
+        near.map(open).transpose().map_err(|e| told(e, tr!("undo-link-changed", name = name)))
+    }
+
     /// Fails once its path leads elsewhere, so that nothing lands where nobody looks for it.
     pub(crate) fn open(&self) -> io::Result<Held> {
-        if std::fs::canonicalize(&self.shown)? != self.real {
-            return Err(changed());
+        self.opened().map_err(changed)
+    }
+
+    /// `ELOOP` once its path leads elsewhere.
+    fn opened(&self) -> io::Result<Held> {
+        let led = std::fs::canonicalize(&self.shown).or_else(|e| {
+            // Where a link took the place of a folder above it, the rest of the path may be missing.
+            let missing = e.kind() == io::ErrorKind::NotFound;
+            let mut above = self.shown.ancestors();
+            let above = above.find(|a| missing && a.symlink_metadata().is_ok());
+            let led = above.and_then(|a| a.canonicalize().ok());
+            led.filter(|led| !self.real.starts_with(led)).ok_or(e)
+        })?;
+        if led != self.real {
+            return Err(io::Error::from_raw_os_error(libc::ELOOP));
         }
         #[cfg(test)]
         crate::testfs::dead::at("looked", &self.shown);
@@ -97,7 +133,7 @@ impl Target {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,
             Err(e) => return Err(e),
         };
-        let fd = open_unlinked(top.as_fd(), &name)?;
+        let fd = open_unlinked(top.as_fd(), &name).map_err(changed)?;
         let held = Held { fd, real: top.real.join(sub), shown: top.shown.join(sub) };
         let made = match made {
             true => Some(Made { id: id_now(top.as_fd(), &name)?, top, name }),
@@ -108,12 +144,18 @@ impl Target {
 }
 
 impl Held {
+    /// What its Undo opens again.
+    pub(crate) fn target(&self) -> Target {
+        let (real, shown) = (self.real.clone(), self.shown.clone());
+        Target { real, shown, links: BTreeMap::new() }
+    }
+
     /// A path that names it wherever its own leads by now.
     pub(crate) fn path(&self) -> PathBuf {
         proc_path(self.as_fd())
     }
 
-    /// Opens the folder `rel` in it, through no link.
+    /// Opens the folder `rel` in it, through no link (`ELOOP`).
     pub(crate) fn folder(&self, rel: &Path) -> io::Result<OwnedFd> {
         open_unlinked(self.as_fd(), &c_path(&Path::new(".").join(rel))?)
     }
@@ -137,15 +179,20 @@ impl Made {
     }
 }
 
-fn changed() -> io::Error {
-    io::Error::other(reprisekit::tr!("put-link-changed"))
+fn changed(e: io::Error) -> io::Error {
+    told(e, tr!("put-link-changed"))
 }
 
-/// The folder `path` from `dir`, refusing a link anywhere on it.
+/// `e`, in the words `link` where a link is in the way.
+fn told(e: io::Error, link: String) -> io::Error {
+    match e.raw_os_error() {
+        Some(libc::ELOOP) => io::Error::other(link),
+        _ => e,
+    }
+}
+
+/// The folder `path` from `dir`, refusing a link anywhere on it with `ELOOP`.
 fn open_unlinked(dir: BorrowedFd, path: &CStr) -> io::Result<OwnedFd> {
     let flags = libc::O_PATH | libc::O_DIRECTORY;
-    open_resolved(dir, path, flags, libc::RESOLVE_NO_SYMLINKS).map_err(|e| match e.raw_os_error() {
-        Some(libc::ELOOP) => changed(),
-        _ => e,
-    })
+    open_resolved(dir, path, flags, libc::RESOLVE_NO_SYMLINKS)
 }

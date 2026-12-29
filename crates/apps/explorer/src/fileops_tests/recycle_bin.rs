@@ -867,10 +867,10 @@ fn an_empty_that_fails_drops_the_undos_of_what_went_and_keeps_that_of_what_staye
     assert!(matches!(ex.dialog(), Some(Dialog::Message { .. })));
     assert!(!home.path().join("Trash/files/a.txt").exists());
     let top = ex.undos.top(|_, u| match u {
-        Undoable::Trash(t, _) => t.original.clone(),
+        Undoable::Batch(_, steps) => steps.iter().map(|s| s.path().to_path_buf()).collect(),
         other => panic!("{other:?}"),
     });
-    assert_eq!(top, Some(stuck));
+    assert_eq!(top, Some(vec![stuck]));
 }
 
 #[test]

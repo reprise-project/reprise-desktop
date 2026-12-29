@@ -1234,7 +1234,7 @@ fn copying(t: &Path, events: Vec<PutEvent>) -> (repriseapp::Ctx, Explorer) {
     let pending = PendingPut::new(DropOp::Copy, vec![item], vec![false], dest, None);
     let items = pending.items();
     ex.start_put(pending, items, &ctx);
-    ex.put.as_mut().expect("the put").job = PutJob::replaying(events);
+    ex.put.as_mut().expect("the put").job = PutJob::replaying(events, Vec::new());
     (ctx, ex)
 }
 
