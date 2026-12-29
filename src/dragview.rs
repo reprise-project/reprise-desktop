@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use reprisefs::apps::AppEntry;
+use reprisefs::ops;
 use reprisefs::progress::go_on;
 use reprisefs::undo::{SharedUndo, Undoable, item_id};
 use reprisekit::taskbar::{TaskbarHit, TaskbarLayout};
@@ -192,7 +193,7 @@ pub struct Drags {
     pub armed: Option<DragState>,
     /// Reprise's own target under the seat's drag of the desktop's icons, and its answer (`dndsource`).
     pub over: Option<(DropTarget, Answer)>,
-    pub pending_drop: Option<(Vec<DragSource>, DropTarget)>,
+    pub pending_drop: Option<(Vec<DragSource>, DropTarget, Option<ops::Target>)>,
 }
 
 /// What a left drop of `grabbed` on `target` does with no modifier: move an icon about the desktop or
@@ -733,10 +734,7 @@ impl State {
         if d.button == BTN_RIGHT
             && !matches!(target, DropTarget::Zip(_) | DropTarget::Launch { .. })
         {
-            self.cancel_waiting_drop();
-            self.drags.pending_drop = Some((d.sources, target));
-            self.open_drop_menu(at, DropOp::Move, Allowed::ALL);
-            return;
+            return self.ask_drop(d.sources, target, at, DropOp::Move);
         }
         let op = left_drop_op(&grabbed, &target);
         self.perform_all(&d.sources, &target, op);
@@ -886,9 +884,76 @@ impl State {
         }
     }
 
-    /// The grabbed source comes first. On a desktop cell its icon lands there and the others keep
-    /// their grid offsets, falling to the next free cell if taken.
+    /// The folder a drop on `target` puts into.
+    pub(crate) fn drop_dir(&self, target: &DropTarget) -> Option<PathBuf> {
+        match target {
+            DropTarget::Folder(dir) => Some(dir.clone()),
+            DropTarget::Desktop(_) => self.desktop.as_ref().map(|v| v.dir.clone()),
+            DropTarget::Quick(_)
+            | DropTarget::Pin { .. }
+            | DropTarget::Trash
+            | DropTarget::Zip(_)
+            | DropTarget::Launch { .. } => None,
+        }
+    }
+
+    /// Reads where `dir` leads before `then` asks anybody for data or an answer, so that nobody can
+    /// put a link in its place first. A box titled `title` names a drive that does not answer.
+    pub(crate) fn at_click(
+        &mut self,
+        dir: Option<PathBuf>,
+        title: String,
+        then: impl FnOnce(&mut State, Option<ops::Target>) + Send + 'static,
+    ) {
+        let Some(dir) = dir else {
+            return then(self, None);
+        };
+        self.spawn_fs_action(Action::reads(title), move |_| {
+            let into = ops::Target::of(&dir);
+            Box::new(move |state| then(state, Some(into)))
+        });
+    }
+
+    /// The drop menu of the desktop's own drag.
+    pub(crate) fn ask_drop(
+        &mut self,
+        sources: Vec<DragSource>,
+        target: DropTarget,
+        at: (i32, i32),
+        default: DropOp,
+    ) {
+        self.at_click(self.drop_dir(&target), default.failure_title(), move |state, into| {
+            if state.desktop_locked() {
+                return;
+            }
+            state.cancel_waiting_drop();
+            state.drags.pending_drop = Some((sources, target, into));
+            state.open_drop_menu(at, default, Allowed::ALL);
+        });
+    }
+
     pub fn perform_all(&mut self, sources: &[DragSource], target: &DropTarget, op: DropOp) {
+        let icons = sources.iter().all(|s| matches!(s, DragSource::Icon { .. }));
+        let dir = match target {
+            // Only their cells change.
+            DropTarget::Desktop(_) if icons && op == DropOp::Move => None,
+            _ => self.drop_dir(target),
+        };
+        let (sources, target) = (sources.to_vec(), target.clone());
+        self.at_click(dir, op.failure_title(), move |state, into| {
+            state.perform_in(&sources, &target, into, op)
+        });
+    }
+
+    /// The grabbed source comes first. On a desktop cell its icon lands there and the others keep
+    /// their grid offsets, falling to the next free cell if taken. `into`: [`Self::at_click`].
+    pub(crate) fn perform_in(
+        &mut self,
+        sources: &[DragSource],
+        target: &DropTarget,
+        into: Option<ops::Target>,
+        op: DropOp,
+    ) {
         if self.desktop_locked() {
             log::info!("desktop: a drop under the lock is refused");
             return;
@@ -900,26 +965,28 @@ impl State {
                 _ => None,
             })
             .collect();
-        match (target, self.desktop.as_ref()) {
-            (DropTarget::Desktop(_), Some(view)) if !files.is_empty() => {
+        match (target, into) {
+            (DropTarget::Desktop(_), Some(into)) if !files.is_empty() => {
                 // Whether a file sits in the desktop folder resolves links, which a file on a
                 // mount that never answers holds.
-                let dir = view.dir.clone();
                 let (sources, target) = (sources.to_vec(), target.clone());
                 self.spawn_fs_action(Action::reads(op.failure_title()), move |gate| {
-                    let found = gate.steps.over(|| in_folder(files, &dir));
-                    Box::new(move |state: &mut State| state.put_all(&sources, &target, op, &found))
+                    let found = gate.steps.over(|| in_folder(files, &into.shown));
+                    Box::new(move |state: &mut State| {
+                        state.put_all(&sources, &target, Some(into), op, &found)
+                    })
                 });
             }
-            _ => self.put_all(sources, target, op, &Found::default()),
+            (_, into) => self.put_all(sources, target, into, op, &Found::default()),
         }
     }
 
-    /// [`Self::perform_all`] once `found` holds what `sources` are on disk.
+    /// [`Self::perform_in`] once `found` holds what `sources` are on disk.
     pub(crate) fn put_all(
         &mut self,
         sources: &[DragSource],
         target: &DropTarget,
+        into: Option<ops::Target>,
         op: DropOp,
         found: &Found,
     ) {
@@ -948,9 +1015,9 @@ impl State {
                 Some(BinDrop::Files(paths)) => self.trash_files(paths),
                 None => {}
             },
-            DropTarget::Folder(dir) => {
+            DropTarget::Folder(_) => {
                 let puts = sources.iter().map(|s| (s.clone(), None, None)).collect();
-                self.put_into(dir.clone(), op, puts, Vec::new(), found);
+                self.put_into(into, op, puts, Vec::new(), found);
             }
             DropTarget::Zip(zip) => {
                 let files = (sources.iter())
@@ -978,7 +1045,6 @@ impl State {
                 let Some(view) = self.desktop.as_ref() else {
                     return;
                 };
-                let dir = view.dir.clone();
                 let existing: Vec<String> = view.entries.iter().map(|e| e.name.clone()).collect();
                 let grid = self.desktop_grid();
                 let cell = at.cell;
@@ -1069,10 +1135,7 @@ impl State {
                 for (key, cell) in places {
                     self.place_icon(&key, cell);
                 }
-                if puts.is_empty() {
-                    return;
-                }
-                self.put_into(dir, op, puts, existing, found);
+                self.put_into(into, op, puts, existing, found);
             }
         }
     }
@@ -1082,18 +1145,21 @@ impl State {
     /// what the sources are on disk.
     fn put_into(
         &mut self,
-        dir: PathBuf,
+        into: Option<ops::Target>,
         op: DropOp,
         puts: Vec<Put>,
         existing: Vec<String>,
         found: &Found,
     ) {
+        let Some(into) = into else {
+            return;
+        };
         let (launchers, files): (Vec<Put>, Vec<Put>) = puts
             .into_iter()
             .partition(|(s, _, link)| link.is_some() || matches!(s, DragSource::App { .. }));
         if !files.is_empty() {
-            let same_dir = |p: &Path| found.here.contains(p) || p.parent() == Some(dir.as_path());
-            let on_desktop = self.desktop.as_ref().is_some_and(|v| v.dir == dir);
+            let same_dir = |p: &Path| found.here.contains(p) || p.parent() == Some(&*into.shown);
+            let on_desktop = self.desktop.as_ref().is_some_and(|v| v.dir == into.shown);
             let landings = if on_desktop {
                 let paths: Vec<&Path> = files.iter().map(|(s, ..)| s.path()).collect();
                 let names = crate::filejobs::landing_names(&paths, op, same_dir, &existing, found);
@@ -1105,10 +1171,10 @@ impl State {
             };
             let sources: Vec<PathBuf> =
                 files.into_iter().map(|(s, ..)| s.path().to_path_buf()).collect();
-            self.put_files(&dir, op, sources, landings);
+            self.put_files(into.clone(), op, sources, landings);
         }
         if !launchers.is_empty() {
-            self.write_launchers(dir, op, launchers, existing);
+            self.write_launchers(into, op, launchers, existing);
         }
     }
 
@@ -1117,7 +1183,7 @@ impl State {
     /// says why.
     pub(crate) fn write_launchers(
         &mut self,
-        dir: PathBuf,
+        into: ops::Target,
         op: DropOp,
         puts: Vec<Put>,
         existing: Vec<String>,
@@ -1133,7 +1199,7 @@ impl State {
         let history = self.desktop_history();
         let action = Action::changes(op.failure_title(), State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
-            if !gate.change(&dir) {
+            if !gate.change(&into.shown) {
                 return Box::new(|_| {});
             }
             history.iter().for_each(SharedUndo::clear);
@@ -1142,13 +1208,19 @@ impl State {
             let mut failed = None;
             for ((source, cell, link), tell) in puts.iter().zip(&tells) {
                 let op = if link.is_some() { DropOp::Shortcut } else { op };
-                match put_in(source, tell.as_deref(), &dir, op, &taken, link.as_ref()) {
-                    Ok(name) => {
+                let put = |dir: &Path| {
+                    put_in(source, tell.as_deref(), dir, op, &taken, link.as_ref())
+                        .map(PathBuf::from)
+                };
+                match into.make(put) {
+                    Ok(dest) => {
+                        let name = dest.file_name().unwrap_or_default();
+                        let name = name.to_string_lossy().into_owned();
                         taken.push(name.clone());
                         landed.push((name, cell.clone()));
                     }
                     Err(e) => {
-                        log::warn!("drop into {}: {e}", dir.display());
+                        log::warn!("drop into {}: {e}", into.shown.display());
                         failed = Some(op.failure(source.name(), &e));
                         break;
                     }
@@ -1168,12 +1240,17 @@ impl State {
     /// On a desktop cell the first lands there and the rest in the free cells after it; on a folder
     /// icon they go by name. A link is named after its page ([`reprisefs::dropdata::link_name`]),
     /// and numbered past a taken name.
-    pub fn put_links(&mut self, links: Vec<reprisefs::dropdata::Dropped>, target: &DropTarget) {
-        if links.is_empty() {
+    pub fn put_links(
+        &mut self,
+        links: Vec<reprisefs::dropdata::Dropped>,
+        target: &DropTarget,
+        into: Option<ops::Target>,
+    ) {
+        let Some(into) = into.filter(|_| !links.is_empty()) else {
             return;
-        }
-        let (dir, cells) = match target {
-            DropTarget::Folder(dir) => (dir.clone(), vec![None; links.len()]),
+        };
+        let cells = match target {
+            DropTarget::Folder(_) => vec![None; links.len()],
             DropTarget::Desktop(at) => {
                 let desks = self.desks();
                 let Some((k, _)) = crate::desktopview::desk_of(&desks, at.screen.as_ref()) else {
@@ -1191,15 +1268,14 @@ impl State {
                     .map(|r| desktop::cell_at(grid, area, r.x, r.y))
                     .collect();
                 taken.extend(blocked);
-                let cells = links
+                links
                     .iter()
                     .map(|_| {
                         let c = desktop::free_cell_near(grid, area, &taken, at.cell);
                         taken.insert(c);
                         Some(DeskCell { screen: Some(desks[k].screen.clone()), cell: c })
                     })
-                    .collect();
-                (view.dir.clone(), cells)
+                    .collect()
             }
             DropTarget::Quick(_)
             | DropTarget::Pin { .. }
@@ -1213,7 +1289,7 @@ impl State {
         let op = reprisefs::dropdata::made_by(&links);
         let action = Action::changes(op.failure_title(), State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
-            if !gate.change(&dir) {
+            if !gate.change(&into.shown) {
                 return Box::new(|_| {});
             }
             let mut landed = Vec::new();
@@ -1224,7 +1300,7 @@ impl State {
                 let (name, made) = match link {
                     Dropped::File(_) => continue,
                     Dropped::Picture { name, bytes } => {
-                        let made = reprisefs::dragpicture::save(&dir, name, bytes);
+                        let made = into.make(|dir| reprisefs::dragpicture::save(dir, name, bytes));
                         (name.clone(), made)
                     }
                     Dropped::Url { url, title } => {
@@ -1232,7 +1308,7 @@ impl State {
                         let Some(text) = reprisefs::apps::link_text(&name, url) else {
                             continue;
                         };
-                        let made = reprisefs::apps::write_link(&dir, &name, &text);
+                        let made = into.make(|dir| reprisefs::apps::write_link(dir, &name, &text));
                         (name, made)
                     }
                 };
@@ -1244,7 +1320,7 @@ impl State {
                         news.push(Undoable::New(dest, id));
                     }
                     Err(e) => {
-                        log::warn!("drop into {}: {e}", dir.display());
+                        log::warn!("drop into {}: {e}", into.shown.display());
                         failed = Some(op.failure(&name, &e.into()));
                         break;
                     }

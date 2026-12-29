@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use reprisefs::dropdata::Mark;
 use reprisefs::itemmenu::Verb;
 use reprisefs::names::Ending;
+use reprisefs::ops;
 use reprisefs::undo::{EntryId, Hold, SharedUndo, Undoable, item_id};
 use reprisekit::gridstep::Step;
 use reprisekit::selection::Mods;
@@ -212,7 +213,27 @@ impl State {
         if !shortcut && !self.clip_has_files() && self.clip_has_image() {
             return self.paste_image(target);
         }
-        self.clip_files(move |state, clip| state.paste_clip(clip, &target, shortcut, keep_here));
+        self.at_paste(self.drop_dir(&target), move |state, into| {
+            state.clip_files(move |state, clip| {
+                state.paste_clip(clip, (&target, into), shortcut, keep_here)
+            });
+        });
+    }
+
+    /// [`State::at_click`] for a paste. A copy made while the folder was read is not what it meant.
+    pub(crate) fn at_paste(
+        &mut self,
+        dir: Option<PathBuf>,
+        then: impl FnOnce(&mut State, Option<ops::Target>) + Send + 'static,
+    ) {
+        let changes = self.clip.changes;
+        self.at_click(dir, tr!("desk-paste"), move |state, into| {
+            if state.clip.changes == changes {
+                return then(state, into);
+            }
+            let text = tr!("desk-paste-clipboard-changed");
+            state.open_dialog(Dialog::error(&tr!("desk-paste"), text));
+        });
     }
 
     /// As a drop on the launcher would open them.
@@ -249,7 +270,13 @@ impl State {
 
     /// A cut file leaves Reprise's clipboard only once it has moved, so a move that fails keeps it.
     /// A file gone since stays in, so the job says so.
-    fn paste_clip(&mut self, clip: FileClip, target: &DropTarget, shortcut: bool, keep_here: bool) {
+    fn paste_clip(
+        &mut self,
+        clip: FileClip,
+        (target, into): (&DropTarget, Option<ops::Target>),
+        shortcut: bool,
+        keep_here: bool,
+    ) {
         let dir = self.desktop.as_ref().map(|v| v.dir.clone());
         let target = target.clone();
         // A clipboard file may sit on a mount that never answers.
@@ -257,7 +284,14 @@ impl State {
             let looked = |dir: &PathBuf| crate::dragview::in_folder(clip.paths.clone(), dir);
             let found = gate.steps.over(|| dir.as_ref().map(looked)).unwrap_or_default();
             Box::new(move |state: &mut State| {
-                state.paste_found(clip.paths, clip.cut, &found, &target, shortcut, keep_here)
+                state.paste_found(
+                    clip.paths,
+                    clip.cut,
+                    &found,
+                    (&target, into),
+                    shortcut,
+                    keep_here,
+                )
             })
         });
     }
@@ -268,7 +302,7 @@ impl State {
         paths: Vec<PathBuf>,
         cut: bool,
         found: &crate::dragview::Found,
-        target: &DropTarget,
+        (target, into): (&DropTarget, Option<ops::Target>),
         shortcut: bool,
         keep_here: bool,
     ) {
@@ -287,7 +321,7 @@ impl State {
             (_, true) => DropOp::Move,
             (_, false) => DropOp::Copy,
         };
-        self.put_all(&sources, target, op, found);
+        self.put_all(&sources, target, into, op, found);
         if op == DropOp::Move && matches!(target, DropTarget::Desktop(_)) {
             let in_place: Vec<PathBuf> =
                 paths.into_iter().filter(|p| found.here.contains(p)).collect();

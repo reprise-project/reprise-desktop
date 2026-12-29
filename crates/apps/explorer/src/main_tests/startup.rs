@@ -365,23 +365,25 @@ fn a_start_menu_entrys_file_is_named_and_drawn_as_its_entry() {
 fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
     let alone = |args: &[&str]| parse_args(args.iter().map(std::ffi::OsString::from)).alone;
     assert_eq!(
-        alone(&["--put", "move", "/t", "--", "/a", "/b"]),
+        alone(&["--put", "move", "/t", "/r", "--", "/a", "/b"]),
         Some(Alone::Put {
             op: DropOp::Move,
-            target: PathBuf::from("/t"),
+            target: reprisefs::ops::Target::led("/t".into(), "/r".into()),
             sources: vec![PathBuf::from("/a"), PathBuf::from("/b")],
         })
     );
     assert_eq!(
-        alone(&["--put", "link", "/t", "--", "/a"])
+        alone(&["--put", "link", "/t", "/t", "--", "/a"])
             .map(|a| matches!(a, Alone::Put { op: DropOp::Shortcut, .. })),
         Some(true)
     );
     for bad in [
-        &["--put", "copy", "t", "--", "/a"][..],
-        &["--put", "copy", "/t", "/a"],
-        &["--put", "copy", "/t", "--"],
-        &["--put", "paste", "/t", "--", "/a"],
+        &["--put", "copy", "t", "/t", "--", "/a"][..],
+        &["--put", "copy", "/t", "t", "--", "/a"],
+        &["--put", "copy", "/t", "--", "/a"],
+        &["--put", "copy", "/t", "/t", "/a"],
+        &["--put", "copy", "/t", "/t", "--"],
+        &["--put", "paste", "/t", "/t", "--", "/a"],
         &["--delete"],
         &["--zip", "a.txt"],
         &["--appimage-run"],
@@ -455,7 +457,7 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
             sources: vec![PathBuf::from("/s/b.txt")],
         })
     );
-    for job in [&["--put", "copy", "/t"][..], &["--add-to-zip", "/t/a.zip"]] {
+    for job in [&["--put", "copy", "/t", "/t"][..], &["--add-to-zip", "/t/a.zip"]] {
         let source = PathBuf::from(format!("/keyed{}", job[0]));
         let run = |mark| alone(&[job, &[mark, source.to_str().unwrap()]].concat());
         let named = run("--").expect("a job");
@@ -463,7 +465,7 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
         assert_eq!(run(reprisefs::dropdata::KEYED_SOURCES), Some(named));
         assert!(reprisefs::dropdata::keyed(&source), "{job:?}");
     }
-    let start = parse_args(["--put", "copy", "/t", "--", "/a"].map(std::ffi::OsString::from));
+    let start = parse_args(["--put", "copy", "/t", "/r", "--", "/a"].map(std::ffi::OsString::from));
     assert_eq!(start.place, Place::Folder(PathBuf::from("/t")));
 }
 

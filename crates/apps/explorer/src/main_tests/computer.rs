@@ -1680,7 +1680,8 @@ fn retry_mounts_the_stick_of_the_job_that_was_put_back_in_and_no_other() {
     type Start = fn(&mut Explorer, &Path, &mut Ctx);
     let put: Start = |ex, dir, ctx| {
         let (from, to) = (dir.join("a.txt"), dir.join("STICK"));
-        let args = ["--put".into(), "copy".into(), to.into(), "--".into(), from.into()];
+        let to = to.as_os_str().to_owned();
+        let args = ["--put".into(), "copy".into(), to.clone(), to, "--".into(), from.into()];
         ex.open_alone(crate::parse_args(args).alone.as_ref(), ctx);
     };
     let extract: Start = |ex, dir, ctx| {

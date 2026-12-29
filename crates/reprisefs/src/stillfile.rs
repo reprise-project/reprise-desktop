@@ -428,9 +428,7 @@ fn encode_or_png(
 pub fn write_pasted(to: &Target, file: &[u8], ext: &str, secs: i64) -> std::io::Result<PathBuf> {
     use std::io::Write;
     let name = pasted_name(&crate::locale::localtime(secs), ext);
-    (to.open())
-        .and_then(|dir| crate::ops::write_numbered(&dir.path().join(name), |f| f.write_all(file)))
-        .map(|landed| to.shown.join(landed.file_name().unwrap_or_default()))
+    to.make(|dir| crate::ops::write_numbered(&dir.join(name), |f| f.write_all(file)))
         .map_err(|e| std::io::Error::new(e.kind(), reprisekit::ioerr::why(&e)))
 }
 

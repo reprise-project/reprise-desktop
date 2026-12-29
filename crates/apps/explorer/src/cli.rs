@@ -4,7 +4,7 @@ use crate::place::Place;
 use crate::{Lazy, appimage, filemanager, preview, shown, tabs};
 use repriseapp::thumbs;
 use reprisefs::netshare::Address;
-use reprisefs::ops::DropOp;
+use reprisefs::ops::{DropOp, Target};
 use std::path::{Path, PathBuf};
 
 /// What the command line asks for, read without touching the file system: the place, the
@@ -52,8 +52,9 @@ pub(crate) enum Alone {
     BinProperties,
     /// `--folder-options`.
     FolderOptions,
-    /// `--put copy|move|link TARGET -- SOURCES...`: the SOURCES pasted into folder TARGET.
-    Put { op: DropOp, target: PathBuf, sources: Vec<PathBuf> },
+    /// `--put copy|move|link TARGET REAL -- SOURCES...`: the SOURCES pasted into folder TARGET,
+    /// which led to REAL at the click.
+    Put { op: DropOp, target: Target, sources: Vec<PathBuf> },
     /// `--add-to-zip ZIP -- SOURCES...`: copies of the SOURCES dropped onto the zip ZIP.
     AddToZip { zip: PathBuf, sources: Vec<PathBuf> },
     /// `--delete [--erase] PATHS...`: Delete on the PATHS, Shift+Delete with `--erase`.
@@ -103,12 +104,16 @@ fn source_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option<Vec
     Some(sources)
 }
 
-/// `--put`'s arguments: the op, the absolute TARGET and [`source_args`].
+/// `--put`'s arguments: the op, the absolute TARGET and REAL and [`source_args`].
 fn put_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option<Alone> {
     let op = DropOp::named(args.next()?.to_str()?)?;
-    let target = PathBuf::from(args.next()?);
+    let (shown, real) = (PathBuf::from(args.next()?), PathBuf::from(args.next()?));
     let sources = source_args(args)?;
-    target.is_absolute().then_some(Alone::Put { op, target, sources })
+    (shown.is_absolute() && real.is_absolute()).then(|| Alone::Put {
+        op,
+        target: Target::led(shown, real),
+        sources,
+    })
 }
 
 /// `--add-to-zip`'s arguments: the absolute ZIP and [`source_args`].
@@ -210,7 +215,7 @@ pub(crate) fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> 
             Alone::NewShortcut(dir) => Place::from_path(dir),
             Alone::BinProperties | Alone::EmptyBin => Place::RecycleBin,
             Alone::FolderOptions | Alone::Undo { .. } => Place::Home,
-            Alone::Put { target, .. } => Place::from_path(target),
+            Alone::Put { target, .. } => Place::from_path(&target.shown),
             Alone::AddToZip { zip, .. } | Alone::ZipPassword(_, zip) => {
                 zip.parent().map_or(Place::Home, Place::from_path)
             }

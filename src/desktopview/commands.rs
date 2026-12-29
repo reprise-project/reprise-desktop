@@ -632,27 +632,31 @@ impl State {
     /// ([`reprisefs::stillfile::pasted_file`]), selected with its rename begun. The encode runs on
     /// a file job of its own: a JPEG XL takes past an action's deadline.
     pub(crate) fn paste_image(&mut self, target: DropTarget) {
-        let (dir, cell) = match target {
-            DropTarget::Desktop(cell) => match self.desktop.as_ref() {
-                Some(v) => (v.dir.clone(), Some(cell)),
-                None => return,
-            },
-            DropTarget::Folder(dir) => (dir, None),
-            _ => return,
+        let dir = self.drop_dir(&target);
+        let cell = match target {
+            DropTarget::Desktop(cell) => Some(cell),
+            _ => None,
         };
         let how = self.config.screenshot.still();
         let picked = self.desktop.as_ref().map(crate::filejobs::selected_names);
-        self.clip_image(move |state, mime, bytes| {
-            state.spawn_fs_job(move || {
-                let file = reprisefs::stillfile::pasted_file(&bytes, Some(mime), &how);
-                Box::new(move |state: &mut State| state.write_pasted(dir, (cell, picked), file))
+        self.at_paste(dir, move |state, into| {
+            let Some(into) = into else {
+                return;
+            };
+            state.clip_image(move |state, mime, bytes| {
+                state.spawn_fs_job(move || {
+                    let file = reprisefs::stillfile::pasted_file(&bytes, Some(mime), &how);
+                    Box::new(move |state: &mut State| {
+                        state.write_pasted(into, (cell, picked), file)
+                    })
+                });
             });
         });
     }
 
     fn write_pasted(
         &mut self,
-        dir: PathBuf,
+        into: ops::Target,
         (cell, picked): (Option<DeskCell>, Option<BTreeSet<String>>),
         file: std::io::Result<(Vec<u8>, &'static str)>,
     ) {
@@ -661,12 +665,12 @@ impl State {
             .map_or(0, |d| d.as_secs() as i64);
         let action = Action::changes(tr!("desk-paste"), State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
-            if !gate.change(&dir) {
+            if !gate.change(&into.shown) {
                 return Box::new(|_| {});
             }
-            let to = ops::Target::of(&dir);
-            let made = file
-                .and_then(|(file, ext)| reprisefs::stillfile::write_pasted(&to, &file, ext, secs));
+            let made = file.and_then(|(file, ext)| {
+                reprisefs::stillfile::write_pasted(&into, &file, ext, secs)
+            });
             if let Ok(path) = &made {
                 record_new(&history, path);
             }
@@ -960,10 +964,10 @@ impl State {
                 };
                 // Another program's drop hears the answer first; one its source does not allow is
                 // cancelled.
-                if let Some((sources, target)) = self.drags.pending_drop.take()
+                if let Some((sources, target, into)) = self.drags.pending_drop.take()
                     && self.drop_menu_answered(Some(op))
                 {
-                    self.perform_all(&sources, &target, op);
+                    self.perform_in(&sources, &target, into, op);
                 }
             }
             Dc::DropCancel => {

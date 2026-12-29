@@ -301,6 +301,17 @@ pub fn scratch_dir(name: &str) -> std::path::PathBuf {
     dir
 }
 
+/// Two new folders, and what puts a link to the second in the place of the first.
+pub fn folder_to_swap() -> (std::path::PathBuf, std::path::PathBuf, impl Fn() + use<>) {
+    let (dir, away) = (scratch_dir("swapped"), scratch_dir("away"));
+    let (at, to) = (dir.clone(), away.clone());
+    let swap = move || {
+        std::fs::rename(&at, at.with_extension("aside")).unwrap();
+        std::os::unix::fs::symlink(&to, &at).unwrap();
+    };
+    (dir, away, swap)
+}
+
 /// Makes client `d` stand for process `pid`, held by a pidfd when a process has that pid.
 fn stand_for(d: &mut ClientState, pid: i32) {
     d.pid = Some(pid);
@@ -2563,6 +2574,8 @@ pub struct ClientSide {
     /// How each drag a source started ended: true for `dnd_finished`, false for `cancelled`.
     pub source_ends: Vec<bool>,
     pub source_drops: usize,
+    /// Run once, as a source hears of its drop or is asked for its data.
+    pub before_answer: Option<Box<dyn FnOnce()>>,
     /// The type of each `send` a data device or data control source heard.
     pub source_sends: Vec<String>,
     data_device: Option<wl_data_device::WlDataDevice>,
@@ -3100,6 +3113,9 @@ impl Answers {
 }
 
 heard!(ClientSide, wl_data_source::WlDataSource, Answers, |st, _, ev, answers| {
+    if let wl_data_source::Event::DndDropPerformed | wl_data_source::Event::Send { .. } = ev {
+        st.before_answer.take().into_iter().for_each(|act| act());
+    }
     match ev {
         wl_data_source::Event::Target { mime_type } => st.source_targets.push(mime_type),
         wl_data_source::Event::DndDropPerformed => st.source_drops += 1,
@@ -3138,6 +3154,7 @@ impl wc::Dispatch<ExtDataControlDeviceV1, ()> for ClientSide {
 
 heard!(ClientSide, ExtDataControlSourceV1, Answers, |st, _, ev, answers| {
     if let ext_data_control_source_v1::Event::Send { mime_type, fd } = ev {
+        st.before_answer.take().into_iter().for_each(|act| act());
         answers.send(&mime_type, fd);
         st.source_sends.push(mime_type);
     }

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use reprisefs::dropdata;
 use reprisefs::names::numbered_as;
-use reprisefs::ops::DropOp;
+use reprisefs::ops::{self, DropOp};
 use reprisefs::undo::EntryId;
 use reprisekit::tr;
 
@@ -171,7 +171,7 @@ impl State {
     /// `landings`: the desktop icons it will make, with their cells.
     pub(crate) fn put_files(
         &mut self,
-        dir: &Path,
+        into: ops::Target,
         op: DropOp,
         sources: Vec<PathBuf>,
         landings: Vec<(String, Option<DeskCell>)>,
@@ -180,7 +180,7 @@ impl State {
             return;
         }
         let mut args: Vec<OsString> = ["--put", op.name()].map(OsString::from).into();
-        args.push(dir.into());
+        args.extend([into.shown.into(), into.real.into()]);
         args.extend(source_args(&sources));
         let moving = match op {
             DropOp::Move => sources,

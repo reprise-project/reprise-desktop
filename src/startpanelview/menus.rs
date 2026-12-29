@@ -448,7 +448,11 @@ impl State {
                 let dir = view.dir.clone();
                 let taken = view.entries.iter().map(|e| e.name.clone()).collect();
                 let app = vec![(DragSource::App { entry: entry.into(), file }, None, None)];
-                self.write_launchers(dir, DropOp::Copy, app, taken);
+                self.at_click(Some(dir), DropOp::Copy.failure_title(), |state, into| {
+                    if let Some(into) = into {
+                        state.write_launchers(into, DropOp::Copy, app, taken);
+                    }
+                });
             }
             StartRow::Properties(a) => {
                 let Some(e) = entry(self, a) else {
