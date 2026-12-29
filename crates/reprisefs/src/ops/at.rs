@@ -196,17 +196,20 @@ fn rename_over_own(
     dir: BorrowedFd,
     to: &CStr,
 ) -> io::Result<()> {
-    match create_at(dir, to, 0o600) {
+    let made = match create_at(dir, to, 0o600) {
         Err(e) if e.raw_os_error() == Some(libc::EEXIST) => return Err(e),
         // A full drive takes no new file, but still another name.
         Err(_) => return rename(free),
-        Ok(own) => drop(own),
-    }
+        Ok(made) => made,
+    };
+    // An SMB share told the number as it made the file; a look would ask it again.
+    let told = (free != 0).then(|| stat_fd(made.as_fd())).transpose()?;
+    drop(made);
     let path = proc_path(dir).join(OsStr::from_bytes(to.to_bytes()));
     #[cfg(test)]
     crate::testfs::dead::at("name held", &path);
     let empty = || super::stat_now(&path).map(|now| (now.len() == 0).then(|| now.ino()));
-    let Some(own) = empty()? else {
+    let Some(own) = told.map_or_else(empty, |st| Ok(Some(st.st_ino)))? else {
         return Err(io::Error::from_raw_os_error(libc::EEXIST));
     };
     let done = rename(0);
