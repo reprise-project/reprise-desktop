@@ -7,6 +7,8 @@ use repriseapp::picture::Effect;
 use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::accel::{self, Accel};
 use reprisekit::controls::menu::MenuItem;
+use reprisekit::controls::multiedit::MultiKey;
+use reprisekit::textedit::EditKey;
 use reprisekit::textedit::keysym::{KP_0, KP_1, KP_ADD, KP_SUBTRACT};
 
 const PLUS: u32 = 0x2b;
@@ -213,6 +215,13 @@ impl Paint {
                 self.doc.redo();
                 self.hold_scroll(ctx);
             }
+            (title::EDIT, r @ (row::CUT | row::COPY)) if self.doc.text_box.is_some() => {
+                let key = if r == row::CUT { EditKey::Cut } else { EditKey::Copy };
+                return reply.and(self.text_edit(MultiKey::Edit(key), ctx));
+            }
+            (title::EDIT, row::PASTE) if self.pastes_text() => {
+                return reply.and(self.text_edit(MultiKey::Edit(EditKey::Paste), ctx));
+            }
             (title::EDIT, row::CUT) => {
                 reply.copy_image = self.selection_png();
                 self.doc.delete_selection();
@@ -281,12 +290,14 @@ impl Paint {
         self.menu_files.show(&mut self.bar.menus[title::FILE], self.recent.files());
         let selected = self.doc.sel.is_some();
         let pending = self.doc.text_box.is_some() || self.doc.pending();
+        let picked = self.doc.text_box.is_some() && self.text.edit.has_selection();
+        let pastes = self.pastes_text() || Self::pastes_a_file() || repriseapp::clipboard().image;
         let live = [
             (title::EDIT, row::UNDO, self.doc.hist.can_undo() || pending || self.floating()),
             (title::EDIT, row::REDO, self.doc.hist.can_redo()),
-            (title::EDIT, row::CUT, selected),
-            (title::EDIT, row::COPY, selected),
-            (title::EDIT, row::PASTE, repriseapp::clipboard().image || Self::pastes_a_file()),
+            (title::EDIT, row::CUT, selected || picked),
+            (title::EDIT, row::COPY, selected || picked),
+            (title::EDIT, row::PASTE, pastes),
             (title::EDIT, row::CLEAR_SELECTION, selected),
             (title::EDIT, row::COPY_TO, selected),
             (title::IMAGE, row::CROP, selected),
@@ -316,6 +327,10 @@ impl Paint {
 
     fn floating(&self) -> bool {
         self.doc.sel.as_ref().is_some_and(|s| s.float.is_some())
+    }
+
+    fn pastes_text(&self) -> bool {
+        self.doc.text_box.is_some() && repriseapp::clipboard().text
     }
 
     /// The clipboard holds files and no picture.

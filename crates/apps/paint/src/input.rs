@@ -283,7 +283,10 @@ impl Paint {
             self.text.clear();
             return Some(Reply::redraw());
         }
-        let key = textbox::key_of(k)?;
+        Some(self.text_edit(textbox::key_of(k)?, ctx))
+    }
+
+    pub(crate) fn text_edit(&mut self, key: MultiKey, ctx: &Ctx) -> Reply {
         let l = self.lay(ctx);
         let was = self.marked(&l, ctx);
         let mut reply = Reply::none();
@@ -298,7 +301,7 @@ impl Paint {
         self.text.key(key, w);
         // A box out of the view still tells its caret with a draw.
         let changed = self.marked(&l, ctx).changed(&was, true, ctx).filter(|r| !r.is_empty());
-        Some(reply.and(changed.map_or_else(Reply::redraw, Reply::changed)))
+        reply.and(changed.map_or_else(Reply::redraw, Reply::changed))
     }
 
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
