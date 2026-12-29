@@ -1036,27 +1036,34 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_bar_counts_the_bytes_bsdtar_has_read_before_its_entry_line() {
-        let t = tempfile::tempdir().unwrap();
-        let d = t.path().to_path_buf();
-        let big = d.file("big", vec![7u8; 4 << 20]);
-        let (_bin, path) =
-            fake_bsdtar(&format!("{TARGET}\ncat '{}' > \"$f\"\nexec sleep 30", big.display()));
-        let c = Compress { paths: vec![big], zip: d.join("big.zip") };
-        let m = Arc::new(Meter::default());
-        let (tx, rx) = mpsc::channel();
-        let m2 = m.clone();
-        let worker = std::thread::spawn(move || {
-            run(&c, &m2, Some(&path), &|ev| tx.send(ev).is_ok());
-        });
-        until("the bytes read reach 4 MiB", || m.snapshot().bytes >= 4 << 20);
-        let s = m.snapshot();
-        assert_eq!((s.bytes, s.total_bytes), (4 << 20, 4 << 20));
-        assert_eq!((s.items, s.total_items), (0, 1), "no entry line yet");
-        m.cancel();
-        let ev = rx.recv_timeout(reprisebus::testbus::CEILING).unwrap();
-        assert!(matches!(ev, ArchiveEvent::Finished), "{ev:?}");
-        worker.join().unwrap();
+    fn the_bar_counts_what_bsdtar_has_read_and_fills_with_the_last_entry() {
+        let rows = [(1u64, 4 << 20, 0u64, 4_190_211), (3, 9, 1, 9), (3, 9, 3, 27)];
+        for (files, size, said, want) in rows {
+            let t = tempfile::tempdir().unwrap();
+            let d = t.path().to_path_buf();
+            let paths: Vec<PathBuf> =
+                (0..files).map(|n| d.file(n.to_string(), vec![7u8; size])).collect();
+            let (_bin, path) = fake_bsdtar(&format!(
+                "{TARGET}\ncat '{}' > \"$f\"\nfor n in $(seq {said}); do echo \"a $n\" >&2; done\n\
+                 exec sleep 30",
+                paths[0].display()
+            ));
+            let c = Compress { paths, zip: d.join("big.zip") };
+            let m = Arc::new(Meter::default());
+            let (tx, rx) = mpsc::channel();
+            let m2 = m.clone();
+            let worker = std::thread::spawn(move || {
+                run(&c, &m2, Some(&path), &|ev| tx.send(ev).is_ok());
+            });
+            until("the bar gets there", || m.snapshot().bytes >= want);
+            let s = m.snapshot();
+            assert_eq!((s.bytes, s.items), (want, said), "{files} of {size} bytes");
+            assert_eq!((s.total_bytes, s.total_items), (files * size as u64, files));
+            m.cancel();
+            let ev = rx.recv_timeout(reprisebus::testbus::CEILING).unwrap();
+            assert!(matches!(ev, ArchiveEvent::Finished), "{ev:?}");
+            worker.join().unwrap();
+        }
     }
 
     #[test]

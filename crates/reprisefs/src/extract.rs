@@ -2189,6 +2189,10 @@ const READS_EVERY: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 1
 /// What bsdtar says when it cannot write its zip, whatever the reason.
 const WRITE_ERROR: &str = "Write error";
 
+/// Bytes an entry counts for on the bar beside its own, as bsdtar reads more of its own files than
+/// many small ones hold.
+const ENTRY_WEIGHS: u64 = 4 << 10;
+
 /// The bar of a bsdtar that writes a zip.
 #[derive(Clone, Copy)]
 pub(crate) struct Written {
@@ -2212,15 +2216,18 @@ pub(crate) fn writing(
     let pid = child.id();
     let items = std::cell::Cell::new(0u64);
     let read = std::cell::Cell::new(io_count(pid, "rchar"));
+    let part = |of: u128, whole: u128| (u128::from(total.bytes) * of / whole.max(1)) as u64;
+    let weigh = |bytes: u64, items: u64| u128::from(bytes) + u128::from(ENTRY_WEIGHS * items);
     let settle = || {
-        let done = u128::from(total.bytes) * u128::from(items.get());
-        let share = (done / u128::from(total.items.max(1))) as u64;
+        let items = items.get();
+        let share = part(items.into(), total.items.into());
         let bytes = match read.get() {
             Some(read) if packed => read.max(share),
             Some(read) => read,
             None => share,
         };
-        m.settle(Totals { items: items.get(), bytes: from + bytes.min(total.bytes) });
+        let done = weigh(bytes.min(total.bytes), items);
+        m.settle(Totals { items, bytes: from + part(done, weigh(total.bytes, total.items)) });
     };
     let look = || {
         let now = io_count(pid, "rchar");
