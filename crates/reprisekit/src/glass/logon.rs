@@ -129,7 +129,7 @@ const SHEEN: [(f64, Px); 4] =
 const CELL_FOCUS: LightBox = cell(150, (Color::rgb(0xFF, 0xFF, 0xFF), 60));
 const CELL_HOT: LightBox = cell(90, (Color::rgb(0xFF, 0xFF, 0xFF), 34));
 const CELL_PRESSED: LightBox = cell(150, (Color::rgb(0x33, 0x59, 0x8C), 40));
-/// Under the now-playing strip and a message, which read on any wallpaper there.
+/// Under the now-playing strip, a message and the security items, which read on any wallpaper there.
 const TEXT_BOX: LightBox = cell(90, (Color::rgb(0x00, 0x00, 0x00), 80));
 
 const RIM: Px = grey(230.0);
