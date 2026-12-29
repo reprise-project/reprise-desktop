@@ -610,8 +610,11 @@ delete-hidden-in-bin = { $hidden ->
 }
 # Before the question of a Delete, of Empty Recycle Bin and of Clean Up, whose Yes can damage other
 # files. No is the button that Enter presses.
-# $drives is the name of the drive, or the names of several.
-delete-cut-off = An unfinished copy on { $drives } is among what you delete. If the drive was unplugged or the power went, deleting it can damage or remove other files on { $drives }, also ones that you save there later: answer No, copy all files you need from { $drives } to another drive, and then format { $drives } with a disk program. If neither happened, answer Yes.
+# $drives is the name of the drive, or the names of several, and $count says how many.
+delete-cut-off =
+    An unfinished copy on { $drives } is among what you delete. If { $count ->
+       *[other] the drive
+    } was unplugged or the power went, deleting it can damage or remove other files on { $drives }, also ones that you save there later: answer No, copy all files you need from { $drives } to another drive, and then format { $drives } with a disk program. If neither happened, answer Yes.
 # Why an item stays where it was, or was not put into the Recycle Bin, after "Cannot delete NAME: "
 # and the like.
 cut-off-stays = it is, or holds, an unfinished copy; if the drive was unplugged or the power went, copy the files you need from the drive to another one, then format it
@@ -1028,6 +1031,8 @@ eject-busy =
 eject-denied = You do not have permission to eject '{ $volume }'.
 eject-failed = '{ $volume }' could not be ejected.
 already-unmounted-one = '{ $name }' was already unmounted.
+# One of the volumes in $rest of already-unmounted-many, where commas separate them.
+already-unmounted-name = '{ $name }'
 already-unmounted-many = { $rest } and '{ $last }' were already unmounted.
 
 ## File search

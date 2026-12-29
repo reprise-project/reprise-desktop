@@ -580,8 +580,12 @@ delete-others-people = { $others ->
 delete-hidden-in-bin = A Lomtárban { $hidden } rejtett elem is van.
 # Before the question of a Delete, of Empty Recycle Bin and of Clean Up, whose Yes can damage other
 # files. No is the button that Enter presses.
-# $drives is the name of the drive, or the names of several.
-delete-cut-off = A törlendő elemek között befejezetlen másolat van itt: { $drives }. Ha a meghajtót kihúzták, vagy elment az áram, a törlés más fájlokat is megrongálhat vagy eltávolíthat a meghajtóról, azokat is, amelyeket később ment oda. Ebben az esetben kattintson a Nem gombra, másolja át az összes szükséges fájlt a meghajtóról egy másikra, majd egy lemezkezelő programmal formázza ezt: { $drives }. Ha egyik sem történt, kattintson az Igen gombra.
+# $drives is the name of the drive, or the names of several, and $count says how many.
+delete-cut-off =
+    { $count ->
+        [one] A törlendő elemek között befejezetlen másolat van ezen a meghajtón: { $drives }. Ha a meghajtót kihúzták, vagy elment az áram, a törlés más fájlokat is megrongálhat vagy eltávolíthat a meghajtóról, azokat is, amelyeket később ment oda. Ebben az esetben kattintson a Nem gombra, másolja át az összes szükséges fájlt a meghajtóról egy másikra, majd egy lemezkezelő programmal formázza a meghajtót. Ha egyik sem történt, kattintson az Igen gombra.
+       *[other] A törlendő elemek között befejezetlen másolat van ezeken a meghajtókon: { $drives }. Ha valamelyiket kihúzták, vagy elment az áram, a törlés más fájlokat is megrongálhat vagy eltávolíthat a meghajtókról, azokat is, amelyeket később ment oda. Ebben az esetben kattintson a Nem gombra, másolja át az összes szükséges fájlt a meghajtókról egy másikra, majd egy lemezkezelő programmal formázza a meghajtókat. Ha egyik sem történt, kattintson az Igen gombra.
+    }
 # Why an item stays where it was, or was not put into the Recycle Bin, after "Cannot delete NAME: "
 # and the like.
 cut-off-stays = befejezetlen másolat, vagy ilyen van benne. Ha a meghajtót kihúzták, vagy elment az áram, másolja át a szükséges fájlokat a meghajtóról egy másikra, majd formázza
@@ -991,6 +995,8 @@ eject-busy =
 eject-denied = Nincs jogosultsága ezt kiadni: „{ $volume }”.
 eject-failed = „{ $volume }” kiadása nem sikerült.
 already-unmounted-one = „{ $name }” már le van választva.
+# One of the volumes in $rest of already-unmounted-many, where commas separate them.
+already-unmounted-name = „{ $name }”
 already-unmounted-many = { $rest } és „{ $last }” már le van választva.
 
 ## File search
