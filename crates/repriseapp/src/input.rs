@@ -53,6 +53,14 @@ impl DownSyms {
 #[derive(Default)]
 pub(crate) struct Withheld(Vec<u32>);
 
+/// Whether key `sym` says something of the text it is typed into. A Shift that comes up is told
+/// where its press was ([`Withheld::key`]).
+fn spells(sym: u32, types: bool, pressed: bool) -> bool {
+    types
+        || reprisekit::compose::makes_text(sym)
+        || pressed && reprisebus::keymonitor::picks_letter(sym)
+}
+
 impl Withheld {
     /// Whether key `code` is told to no one; `secret` when it types into a password field, `waits`
     /// when it waits behind a paste, whose Tab or click may still move the focus into one.
@@ -103,7 +111,7 @@ impl Host {
         let typed =
             event.utf8.as_deref().filter(|t| t.chars().all(|c| !c.is_control()) && !t.is_empty());
         // What goes into a password field stays in the program.
-        let made = typed.is_some() || reprisekit::compose::makes_text(event.keysym.raw());
+        let made = spells(event.keysym.raw(), typed.is_some(), pressed);
         let waits = made && self.paste_wait.holding();
         if (self.withheld).key(event.raw_code, pressed, secret && made, waits) {
             return;
@@ -649,7 +657,7 @@ impl Dispatch2<zwp_text_input_v3::ZwpTextInputV3, Host> for TextInputOf {
 
 #[cfg(test)]
 mod tests {
-    use super::{DownSyms, Rect, Withheld, precedes, pressed, turns_across};
+    use super::{DownSyms, Rect, Withheld, precedes, pressed, spells, turns_across};
     use crate::{Event, KeyInput, Mods};
 
     #[test]
@@ -694,6 +702,16 @@ mod tests {
     #[test]
     fn the_release_of_a_password_letter_is_told_to_no_one_after_tab() {
         const N: u32 = 49;
+        const SHIFT: u32 = 0xffe1;
+        // Tab, Backspace, Left, Enter, Ctrl, Caps Lock.
+        for told in [0xff09, 0xff08, 0xff51, 0xff0d, 0xffe3, 0xffe5] {
+            assert!(!spells(told, false, true), "{told:x}");
+        }
+        let mut w = Withheld::default();
+        assert!(w.key(N, true, spells(SHIFT, false, true), false));
+        assert!(w.key(N, false, spells(SHIFT, false, false), false));
+        assert!(!w.key(N, true, false, false), "Shift+Tab into the field");
+        assert!(!w.key(N, false, spells(SHIFT, false, false), false));
         let mut w = Withheld::default();
         assert!(w.key(N, true, true, false));
         assert!(w.key(N, false, false, false), "up in a plain field");
