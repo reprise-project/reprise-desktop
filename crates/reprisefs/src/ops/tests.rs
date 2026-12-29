@@ -4444,6 +4444,25 @@ fn a_file_system_without_noreplace_or_links_takes_the_name_before_the_file_does(
 }
 
 #[test]
+fn an_smb_share_is_asked_once_for_its_type_and_every_other_drive_each_time() {
+    let (near, far) = crate::testfs::two_drives();
+    let asked = std::cell::Cell::new(0);
+    let ask = |dir: &Path, answer| {
+        let answers = || {
+            asked.set(asked.get() + 1);
+            Ok(answer)
+        };
+        (super::at::type_at(dir, answers).unwrap(), asked.replace(0))
+    };
+    let (smb, ext4) = (super::unfit::SERVED[1], libc::EXT4_SUPER_MAGIC as u64);
+    assert_eq!(ask(far.path(), ext4), (ext4, 1));
+    assert_eq!(ask(near.path(), smb), (smb, 1));
+    assert_eq!(ask(near.path(), smb), (smb, 0));
+    assert_eq!(ask(far.path(), ext4), (ext4, 1), "beside a share");
+    assert_eq!(ask(near.path(), smb), (smb, 0), "the share again");
+}
+
+#[test]
 fn a_rename_on_an_smb_share_replaces_no_file_though_the_share_would() {
     let t = tempfile::tempdir().unwrap();
     on_share(t.path(), Share::Numbered);

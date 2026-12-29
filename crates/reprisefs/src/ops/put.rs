@@ -1074,19 +1074,21 @@ pub(super) fn no_journal(fs: u64) -> bool {
 
 /// The `statfs` type of the file system holding `dir`.
 pub(super) fn fs_type(dir: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
     #[cfg(test)]
     if let Some(t) = FS_TYPE.get() {
         return Some(t);
     }
-    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
-    let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // SAFETY: `c` is NUL-terminated and `fs` points at room for a statfs.
-    if unsafe { libc::statfs(c.as_ptr(), fs.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    // SAFETY: statfs returned 0, so it filled `fs`.
-    Some(unsafe { fs.assume_init() }.f_type as u64)
+    let ask = || {
+        let c = super::at::c_path(dir)?;
+        let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+        // SAFETY: `c` is NUL-terminated and `fs` points at room for a statfs.
+        if unsafe { libc::statfs(c.as_ptr(), fs.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: statfs returned 0, so it filled `fs`.
+        Ok(unsafe { fs.assume_init() }.f_type as u64)
+    };
+    super::at::type_at(dir, ask).ok()
 }
 
 /// Give `aside`, the part name keeping the file a plain rename replaced at `dest`, a numbered name
