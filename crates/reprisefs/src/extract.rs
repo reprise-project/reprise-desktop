@@ -1547,11 +1547,14 @@ fn set_apart(dir: &Path, from: &Path, name: &OsStr, folder: bool) -> Result<Path
     Ok(landed)
 }
 
+/// Ends the name of a [`staging`] folder.
+pub(crate) const STAGING: &str = ".extracting";
+
 /// The hidden folder Extract Here fills before moving its entries into place.
 fn staging(name: &OsStr) -> OsString {
     let mut s = OsString::from(".");
     s.push(name);
-    s.push(".extracting");
+    s.push(STAGING);
     s
 }
 

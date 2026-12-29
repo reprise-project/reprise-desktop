@@ -1932,13 +1932,16 @@ fn the_into_itself_check_passes_a_sibling_and_the_folder_above() {
 }
 
 #[test]
-fn a_copied_merge_skips_a_fifo() {
+fn a_copied_merge_skips_a_fifo_and_a_half_item() {
     let t = tempfile::tempdir().unwrap();
     let (src, dest) = (t.path().join("src/Reports"), t.path().join("dest"));
     fs::create_dir_all(&src).unwrap();
     fs::create_dir_all(dest.join("Reports")).unwrap();
     mkfifo(&src.join("pipe"));
     src.file("a.txt", "a");
+    let half = own_part();
+    src.file(&half, "half");
+    FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
     let sc = |_: &str| None;
     put_in_with(
         &src,
@@ -1951,8 +1954,10 @@ fn a_copied_merge_skips_a_fifo() {
         yes(Seen::of(&dest.join("Reports"))).as_ref(),
     )
     .unwrap();
+    FS_TYPE.set(None);
     assert!(dest.join("Reports/a.txt").exists());
     assert!(fs::symlink_metadata(dest.join("Reports/pipe")).is_err());
+    assert!(!dest.join("Reports").join(half).exists());
 }
 
 #[test]
@@ -4734,23 +4739,31 @@ fn erasing_what_was_made_names_a_subfolder_swapped_for_another_and_a_file_swappe
 }
 
 #[test]
-fn erasing_what_was_made_leaves_a_fifo_and_a_socket_with_their_folder() {
+fn erasing_what_was_made_leaves_a_fifo_a_socket_and_a_half_item_with_their_folder() {
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("src");
     fs::create_dir_all(src.join("sub")).unwrap();
     src.file("a.txt", "a");
     mkfifo(&src.join("sub/pipe"));
     let _socket = std::os::unix::net::UnixListener::bind(src.join("sub/sock")).unwrap();
+    let half = format!("sub/{}", own_part().display());
+    src.file(&half, "half");
+    FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
     let made =
         build_dir(&src, Top::Follow, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
     assert!(erase_made(&src, &made).unwrap().named.is_empty());
+    FS_TYPE.set(None);
     assert_eq!(
         named(&made.into_left()),
-        [("sub/pipe".to_string(), Why::Special), ("sub/sock".to_string(), Why::Special)]
+        [
+            (half.clone(), Why::Failed(cut_off_stays().to_string())),
+            ("sub/pipe".to_string(), Why::Special),
+            ("sub/sock".to_string(), Why::Special)
+        ]
     );
     let mut left = walkdir(&src);
     left.sort();
-    assert_eq!(left, ["sub", "sub/pipe", "sub/sock"]);
+    assert_eq!(left, ["sub", &half, "sub/pipe", "sub/sock"]);
     let mut copied = walkdir(&t.path().join("copy"));
     copied.sort();
     assert_eq!(copied, ["a.txt", "sub"]);

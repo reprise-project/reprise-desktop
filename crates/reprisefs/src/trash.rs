@@ -3,7 +3,7 @@
 
 use reprisebus::mutex::lock;
 use reprisekit::tr;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -460,8 +460,9 @@ impl Bins {
         if within_bin(path) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("trash-in-bin")));
         }
+        // The bin would free its space later, under what was written since.
         if crate::ops::may_be_cut_off(path) {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, tr!("trash-unfinished")));
+            return Err(crate::ops::cut_off_stays());
         }
         // Taken before the walk, so the item that moves is the one measured, and before the bin is
         // looked for, so that one that is gone is told as gone.
@@ -722,6 +723,9 @@ impl Bins {
                 }
             }
         }
+        // Lists each folder in them, so not within the drives' time.
+        let roots = Vec::from_iter(counted.bins.iter().map(|bin| bin.root.clone()));
+        counted.cut_off = crate::ops::drives_cut_off(&roots);
         counted
     }
 
@@ -753,6 +757,8 @@ pub struct Counted {
     bins: Vec<Arc<CountedBin>>,
     /// The names of the drives whose trash could not be read.
     left_out: Vec<String>,
+    /// [`crate::ops::drives_cut_off`] of the trashes.
+    cut_off: BTreeSet<String>,
 }
 
 /// One trash of a [`Counted`].
@@ -786,15 +792,17 @@ impl Counted {
         (count > 0).then(|| tr!("bin-left-out", count = count, drives = drives))
     }
 
-    /// The `question` of Empty Recycle Bin, led by what it leaves out and by how many of the items
-    /// it counts are hidden, unless hidden files are `shown`.
+    /// [`bincap::cut_off_text`] of the trashes.
+    pub fn cut_off(&self) -> Option<String> {
+        bincap::cut_off_text(&self.cut_off)
+    }
+
+    /// The `question` of Empty Recycle Bin, led by [`Counted::cut_off`], by what it leaves out and
+    /// by how many of the items it counts are hidden, unless hidden files are `shown`.
     pub fn lead(&self, question: String, shown: bool) -> String {
         let hidden = self.hidden();
         let hidden = (hidden > 0 && !shown).then(|| tr!("delete-hidden-in-bin", hidden = hidden));
-        let leads = [hidden, self.left_out()].into_iter().flatten();
-        leads.fold(question, |question, lead| {
-            tr!("delete-prompt-lead", lead = lead.as_str(), question = question.as_str())
-        })
+        bincap::led([hidden, self.left_out(), self.cut_off()], question)
     }
 
     pub fn count(&self) -> usize {
@@ -1595,7 +1603,9 @@ fn restore_replacing(
 /// Erases `held` ([`Bins::make_way`]) from its trash. One that will not go stays listed there.
 pub(crate) fn erase_held(held: &Trashed) {
     let now = Arrival::of(&held.files, Some(held));
-    if let Err(e) = erase_counted(&held.files, now.as_ref(), None) {
+    let erased = crate::ops::refuse_cut_off(&held.files)
+        .and_then(|()| erase_counted(&held.files, now.as_ref(), None));
+    if let Err(e) = erased {
         log::warn!(
             "trash: {} was replaced, but the old file stays in the bin: {e}",
             held.original.display()
@@ -4910,6 +4920,15 @@ mod tests {
             }
             drives.count_drive(top)
         });
+
+        let steps = crate::progress::Steps::default();
+        crate::ops::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+        let half = Path::new("deep").join(crate::ops::own_part());
+        own[1].join("files").file(&half, "");
+        let warned = steps.over(|| bins.counted()).cut_off();
+        crate::ops::FS_TYPE.set(None);
+        fs::remove_dir_all(own[1].join("files/deep")).unwrap();
+        assert!(warned.is_some() && steps.taken() > 3);
 
         assert_eq!(counted.count(), 2);
         assert_eq!(

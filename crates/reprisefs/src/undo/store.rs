@@ -420,7 +420,8 @@ impl SharedUndo {
             return Ok(());
         };
         for aside in left {
-            if let Err(e) = bin.erase_aside(&aside) {
+            let whole = crate::ops::refuse_cut_off(&root.join("expunged").join(&aside));
+            if let Err(e) = whole.and_then(|()| bin.erase_aside(&aside)) {
                 log::warn!("trash: a killed clearing's rest stays in {}: {e}", root.display());
             }
         }

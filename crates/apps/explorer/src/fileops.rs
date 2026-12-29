@@ -2279,6 +2279,7 @@ impl Explorer {
             let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
             let mut c = ex.delete_question(kind, &name, count, no_bin, icon, asks);
             c.text = mode.lead(others.lead(kind, c.text));
+            c.risks = mode.risks();
             ex.raise(Dialog::Confirm(c))
         })
     }
@@ -2322,6 +2323,7 @@ impl Explorer {
             let asks = Asks::Delete { paths: vec![path], plans: mode.plans.clone() };
             let mut c = ex.delete_question(kind, &name, 1, mode.no_bin, icon, asks);
             c.text = mode.lead(others.lead(kind, c.text));
+            c.risks = mode.risks();
             ex.raise(Dialog::Confirm(c))
         })
     }
@@ -2417,7 +2419,7 @@ impl Explorer {
             });
             (counted, one)
         };
-        self.act(ctx, Action::reads(delete_title()), work, |ex, (counted, one), ctx| {
+        self.act(ctx, Action::looks(delete_title()), work, |ex, (counted, one), ctx| {
             let count = counted.count();
             if count == 0 {
                 return match counted.left_out() {
@@ -2518,6 +2520,7 @@ impl Explorer {
                     tr!("fileops-undo-copies", count = count, folder = folder, question = question);
             }
             c.text = mode.lead(others.lead(kind, c.text));
+            c.risks = mode.risks();
             ex.raise(Dialog::Confirm(c))
         })
     }
@@ -2697,7 +2700,7 @@ impl Explorer {
         match asker.step() {
             TooBigStep::Ask(path, is_dir) => {
                 let kind = ConfirmKind::of(1, is_dir);
-                let text = reprisefs::bincap::too_big_text(&reprisefs::bincap::label(path));
+                let text = asker.text(path);
                 let icon = question_icon(ctx, is_dir);
                 let asks = Asks::TooBig(asker);
                 let mut c = self.delete_question(kind, "", 1, BinLack::None, icon, asks);

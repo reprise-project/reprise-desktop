@@ -5,7 +5,7 @@ use crate::apps::MimeDb;
 use crate::netshare::{Address, shown_path};
 use crate::{bincap, hidden, names, places, trash};
 use reprisekit::tr;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -68,37 +68,49 @@ pub fn deletable(
     paths: &[PathBuf],
     shift: bool,
 ) -> Result<bincap::DeleteMode, (PathBuf, io::Error)> {
-    let bins = trash::Bins::system();
+    let (bins, mut cut_off) = (trash::Bins::system(), BTreeSet::new());
     let looked = (paths.iter().take_while(|_| crate::progress::go_on()))
         .map(|p| {
             crate::ops::refuse_mount_point(p).map_err(|e| (p.clone(), e))?;
-            Ok(look_at(bins.as_ref(), p))
+            Ok(look_at(bins.as_ref(), p, &mut cut_off))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(mode_of(bins.as_ref(), &looked, shift))
+    Ok(mode_of(bins.as_ref(), &looked, cut_off, shift))
 }
 
-/// Stats each item and its mount, so a host runs it off its loop.
+/// Stats each item and its mount and lists the folders on a drive without a journal, so a host runs
+/// it off its loop.
 pub fn delete_mode(paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
     mode_in(trash::Bins::system().as_ref(), paths, shift)
 }
 
 fn mode_in(bins: Option<&trash::Bins>, paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
-    let looked: Vec<_> = paths.iter().map(|p| look_at(bins, p)).collect();
-    mode_of(bins, &looked, shift)
+    let mut cut_off = BTreeSet::new();
+    let looked: Vec<_> = paths.iter().map(|p| look_at(bins, p, &mut cut_off)).collect();
+    mode_of(bins, &looked, cut_off, shift)
 }
 
 type Looked = (bincap::Fate, Option<crate::ops::Marked>);
 
-fn look_at(bins: Option<&trash::Bins>, path: &Path) -> Looked {
+/// `cut_off` takes in the drive of a `path` that is one of [`crate::ops::drives_cut_off`].
+fn look_at(bins: Option<&trash::Bins>, path: &Path, cut_off: &mut BTreeSet<String>) -> Looked {
+    cut_off.append(&mut crate::ops::drives_cut_off(&[path.to_path_buf()]));
     let fate = bins.map_or(bincap::Fate::NoBin, |b| b.fate(path));
     (fate, crate::ops::Marked::at(path))
 }
 
-fn mode_of(bins: Option<&trash::Bins>, items: &[Looked], shift: bool) -> bincap::DeleteMode {
+/// `items` and `cut_off` are from [`look_at`].
+fn mode_of(
+    bins: Option<&trash::Bins>,
+    items: &[Looked],
+    cut_off: BTreeSet<String>,
+    shift: bool,
+) -> bincap::DeleteMode {
     let confirm = bins.map_or(bincap::Policy::default().confirm, |b| b.policy.confirm);
     let mut mode = bincap::delete_mode(confirm, items, shift);
     mode.unread = bins.and_then(|b| b.untold(items));
+    mode.cut_off = cut_off;
+    mode.ask |= !mode.cut_off.is_empty();
     mode
 }
 
@@ -329,6 +341,9 @@ mod tests {
         let steps = crate::progress::Steps::default();
         steps.over(|| deletable(&item, true)).unwrap();
         assert_eq!(steps.taken(), 1, "one look at each item, which is a step");
+        crate::ops::FS_ASKED.set(0);
+        assert!(crate::ops::drives_cut_off(&item).is_empty());
+        assert_eq!(crate::ops::FS_ASKED.get(), 0, "a server is asked nothing about a plain file");
         let shift = mode_in(Some(&bins), &item, true);
         assert!(shift.erases_all() && shift.ask, "{shift:?}");
         let plain = mode_in(Some(&bins), &item, false);
@@ -360,6 +375,68 @@ mod tests {
         let again = mode(&item);
         assert!(again.ask && !again.erases(), "{again:?}");
         assert_eq!(again.lead("Sure?".into()), "Sure?");
+    }
+
+    #[test]
+    fn a_half_item_on_a_fat_drive_is_erased_only_after_a_question_that_warned() {
+        let part = crate::ops::own_part().into_string().unwrap();
+        let binned = part.replace(".part", ".2.part");
+        let zip = ".box.zip.0123456789abcdef.compress";
+        for name in [&*part, &*binned, zip, ".box.extracting", ".a.png.0123456789abcdef.tmp"] {
+            let t = tempfile::tempdir().unwrap();
+            let mut bins = trash::Bins::new(t.path().join("Trash"), vec![t.path().into()]);
+            bins.policy.confirm = false;
+            let old = |item: &str| {
+                t.file(format!("{item}/deep/{name}"), "half");
+                let put = trash::trash_in(&bins.home, &t.path().join(item)).unwrap();
+                let old = "[Trash Info]\nPath=/x\nDeletionDate=2020-01-01T00:00:00\n";
+                std::fs::write(&put.info, old).unwrap();
+                trash::trashed(&put.files).unwrap()
+            };
+            let (first, held, plain) = (old("first"), old("held"), old("plain"));
+            std::fs::remove_dir_all(plain.files.join("deep")).unwrap();
+            let half = t.file(format!("docs/deep/{name}"), "half");
+            let docs = t.path().join("docs");
+            crate::ops::FS_TYPE.set(Some(libc::MSDOS_SUPER_MAGIC as u64));
+
+            assert!(crate::ops::erase(&docs).is_err());
+            trash::CROSS_MOUNTS.set(true);
+            for (from, to) in [(&half, "alone"), (&docs, "all")] {
+                trash::move_to_free(from, &t.path().join(to)).unwrap_err();
+                assert!(half.exists(), "{name} moved to {to}");
+            }
+            trash::CROSS_MOUNTS.set(false);
+            let (new, seen) = (t.file("new", ""), crate::replace::Seen::of(&half).unwrap());
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            let put = crate::ops::put_restored(&new, (&half, &half), seen, &stop);
+            assert!(put.landed.is_err() && std::fs::read_to_string(&half).unwrap() == "half");
+            trash::erase_held(&held);
+            let bin = crate::bindir::BinDir::open(&bins.home).unwrap();
+            let seen = bincap::stamp(&bins.home);
+            bincap::make_room((&bins.home, &bin), seen, 0, "".as_ref(), |room| room.take());
+            assert_eq!(crate::binage::purge_in(&bins.home, 1, 1_800_000_000), 1);
+            let binned = [&first, &held].map(|put| put.files.join("deep").join(name));
+            assert!(!plain.files.exists() && binned.iter().all(|half| half.exists()), "{name}");
+
+            for path in [&half, &docs, &first.files] {
+                let mode = mode_in(Some(&bins), std::slice::from_ref(path), false);
+                assert!(mode.ask && mode.risks(), "{mode:?}");
+                assert!(mode.lead("Sure?".into()).ends_with("with a disk program. Sure?"));
+            }
+            bins.policy.global.max_percent = 1;
+            let cap = bins.policy.global.cap(bincap::drive_size(&bins.home));
+            std::fs::File::create(docs.join("big")).unwrap().set_len(cap + 1).unwrap();
+            let asker =
+                measure_in(Some(&bins), vec![docs.clone()], vec![bincap::Plan::Trash(None)]);
+            assert!(matches!(asker.step(), bincap::TooBigStep::Ask(..)));
+            assert!(asker.text(&docs).contains("with a disk program. 'docs' is too big"));
+            trash::erase_with_record(&docs, crate::ops::Marked::at(&docs), None).unwrap();
+            let counted = bins.counted();
+            assert!(counted.lead("Sure?".into(), true).ends_with("with a disk program. Sure?"));
+            assert_eq!(counted.erase().unwrap(), 2);
+            crate::ops::FS_TYPE.set(None);
+            assert!(!docs.exists());
+        }
     }
 
     #[test]

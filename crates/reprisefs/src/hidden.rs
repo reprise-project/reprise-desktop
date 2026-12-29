@@ -205,7 +205,7 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
     let dfd = dir.as_raw_fd();
     let mut n = 0u32;
     let (tmp, mut file) = loop {
-        let tmp = CString::new(format!(".hidden.reprise-{}-{n}", std::process::id()))
+        let tmp = CString::new(format!(".hidden.{:08x}{n:08x}.tmp", std::process::id()))
             .expect("no NUL in the name");
         match create_at(dir.as_fd(), &tmp, 0o600) {
             Ok(file) => break (tmp, std::fs::File::from(file)),

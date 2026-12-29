@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// The end of the temp name a zip is written under. No other job's, as [`clear_left`] deletes by it.
-const TEMP_SUFFIX: &str = "compress";
+pub(crate) const TEMP_SUFFIX: &str = "compress";
 /// How long nothing wrote to a temp file that [`clear_left`] deletes.
 const LEFT_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 

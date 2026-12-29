@@ -461,6 +461,7 @@ impl Cleanup {
             });
             lines.extend(taken(p, &self.places));
             lines.extend(f.bin.left_out());
+            lines.extend(f.bin.cut_off());
             lines.extend(f.caches.iter().map(|c| {
                 let size = short_size(c.size);
                 match cache_name(c) {

@@ -62,16 +62,16 @@ pub use mounts::{
 #[cfg(test)]
 pub(crate) use parts::own as own_part;
 pub(crate) use parts::{
-    Part, collect_left, finish_replaced, made_at_once, may_be_cut_off, note_left, remove_made,
-    settle_left,
+    Part, collect_left, cut_off_stays, drives_cut_off, finish_replaced, made_at_once,
+    may_be_cut_off, note_left, refuse_cut_off, remove_made, settle_left,
 };
 pub(crate) use program::{close_written, full_in, is_full, read_back, sync_written, written};
 pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;
 #[cfg(test)]
 pub(crate) use put::{
-    AFTER_BINNING, AFTER_SWAP, FAIL_PUT_BACK, FLUSHES, FS_TYPE, GROWS, IN_FLUSH, NO_EXCHANGE,
-    NO_LINK, SYNCED,
+    AFTER_BINNING, AFTER_SWAP, FAIL_PUT_BACK, FLUSHES, FS_ASKED, FS_TYPE, GROWS, IN_FLUSH,
+    NO_EXCHANGE, NO_LINK, SYNCED,
 };
 pub use put::{
     CopyNote, Over, PutError, copy_newer, into_own_tree, put_in, put_in_with, put_program_in,
