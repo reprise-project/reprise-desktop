@@ -377,14 +377,18 @@ fn run(
     let context = pipewire::context::ContextRc::new(&main_loop, None).map_err(|e| e.to_string())?;
     let core = context.connect_rc(None).map_err(|e| e.to_string())?;
     let registry = core.get_registry_rc().map_err(|e| e.to_string())?;
-    // The compositor tells an app's cast from its own programs' by the name.
-    let node_name = match capturer {
+    // The compositor tells an app's cast from its own programs' by the name's start.
+    let kind = match capturer {
         Capturer::App(_) => "reprise-screencast",
         Capturer::RemoteDesktop | Capturer::Recorder => "reprise-own-screencast",
     };
+    // WirePlumber finds the default video source by name: of two casts with one name, it may move
+    // the reader of the first to the second.
+    static CASTS: AtomicU32 = AtomicU32::new(1);
+    let node_name = format!("{kind}-{}", CASTS.fetch_add(1, Ordering::Relaxed));
     let mut props = pipewire::properties::properties! {
         *pipewire::keys::MEDIA_CLASS => "Video/Source",
-        *pipewire::keys::NODE_NAME => node_name,
+        *pipewire::keys::NODE_NAME => node_name.as_str(),
         *pipewire::keys::MEDIA_ROLE => "Screen",
     };
     if !app.is_empty() {
