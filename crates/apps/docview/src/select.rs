@@ -12,6 +12,7 @@ use reprisekit::controls::finddlg::{self, FindFields, Query};
 use reprisekit::controls::form;
 use reprisekit::controls::imageview;
 use reprisekit::controls::pagecolumn;
+use reprisekit::controls::statusbar::{self, StatusBar};
 use reprisekit::frame::{Chrome, FrameGeometry};
 use reprisekit::toolplace;
 
@@ -80,6 +81,40 @@ pub(crate) struct Copying {
     clipboard: bool,
     /// A pick by the pointer or the keys offers it as the primary selection.
     primary: bool,
+}
+
+/// What a drag that picks text changes of the window.
+pub(crate) struct PickShown {
+    /// None until the text under both is read.
+    ends: Option<((u32, usize), (u32, usize))>,
+    /// From the first line picked in view to the last, logical px.
+    boxes: Vec<Rect>,
+    status: Option<(StatusBar, Rect)>,
+}
+
+impl PickShown {
+    pub(crate) fn changed(&self, was: &PickShown, ctx: &Ctx) -> Reply {
+        let status = statusbar::changed(was.status.as_ref(), self.status.as_ref(), ctx.theme.text);
+        let Some(mut rects) = status else {
+            return Reply::redraw();
+        };
+        let picked = differing(&was.boxes, &self.boxes);
+        rects.extend((!picked.is_empty()).then_some(picked));
+        // Only a draw asks for text not yet read, at the ends or on a page between.
+        match rects.is_empty() && (self.ends.is_none() || self.ends != was.ends) {
+            true => Reply::redraw(),
+            false => Reply::changed(rects),
+        }
+    }
+}
+
+/// Around the boxes of `a` and `b` between those that both start with and those that both end with.
+fn differing(a: &[Rect], b: &[Rect]) -> Rect {
+    let alike = a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    let (a, b) = (&a[alike..], &b[alike..]);
+    let after = a.iter().rev().zip(b.iter().rev()).take_while(|(a, b)| a == b).count();
+    let (a, b) = (&a[..a.len() - after], &b[..b.len() - after]);
+    a.iter().chain(b).fold(Rect::default(), |all, r| all.join(r))
 }
 
 impl Viewer {
@@ -348,6 +383,18 @@ impl Viewer {
         self.selecting = Some((x, y));
         self.head_to(x, y, ctx);
         self.frame(ctx).is_some_and(|f| past_edge(f.lay.view, x, y) != (0, 0))
+    }
+
+    pub(crate) fn pick_shown(&mut self, ctx: &Ctx) -> PickShown {
+        let mut boxes = Vec::new();
+        if let Some(f) = self.frame(ctx) {
+            for i in f.shown() {
+                let size = self.upright(i as u32);
+                let on = |b| f.on_page(i, size, b).logical_at(f.lay.d).intersect(&f.lay.view);
+                boxes.extend(self.picked_boxes(i as u32).into_iter().map(on));
+            }
+        }
+        PickShown { ends: self.ends(), boxes, status: self.status(ctx) }
     }
 
     fn head_to(&mut self, x: i32, y: i32, ctx: &Ctx) {
