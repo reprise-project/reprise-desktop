@@ -73,9 +73,7 @@ impl State {
         self.scene.set_position(content, client.x, client.y);
         self.scene.rect_set_size(dim, (client.width.max(1), client.height.max(1)));
         self.scene.set_position(surface, -gx, -gy);
-        if let Some(input) = self.win(w).map(|x| x.surface_input(tiled)) {
-            self.scene.set_input(surface, input);
-        }
+        self.place_grip(w, tiled);
         self.sync_popups(w);
         self.redraw_frame(w);
         self.flip_window_changed(w);

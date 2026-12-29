@@ -62,6 +62,9 @@ impl State {
                 drawn: false,
             }
         });
+        let grip = scene.rect_create(tree, (1, 1), [0.0; 4]);
+        scene.set_opacity(grip, 0.0);
+        scene.set_enabled(grip, false);
         let content = scene.tree_create(tree);
         let surface = scene.surface_create(content, wl.clone());
         let dim = scene.rect_create(content, (1, 1), [0.0; 4]);
@@ -95,6 +98,7 @@ impl State {
             blur: Vec::new(),
             blur_ops: Default::default(),
             client_glass: Vec::new(),
+            grip,
             content,
             surface,
             dim,

@@ -21,6 +21,7 @@ use std::sync::{Arc, Weak};
 use reprisebus::tagmark;
 use reprisekit::anim::HoverFade;
 use reprisekit::classic::frame::{CaptionButton, Chrome, Edges, FrameGeometry, FrameHit};
+use reprisekit::frame::band_edges;
 use reprisekit::icon::IconSource;
 use reprisekit::style::Style;
 use reprisescene::{BufferId, RectId, SurfaceId, TreeId};
@@ -265,6 +266,8 @@ pub struct Window {
     blur_ops: crate::clientglass::BlurOps,
     /// The frame's glass under each `blur` rect while Glass draws it.
     client_glass: Vec<ClientGlass>,
+    /// Under the client: undrawn, it takes the pointer round a snapped window without our frame.
+    pub(crate) grip: RectId,
     /// Client surface tree at the client area's top-left, offset by its window geometry; popups
     /// above.
     pub content: TreeId,
@@ -582,7 +585,16 @@ impl Window {
     }
 
     pub fn hit_at(&self, lx: f64, ly: f64, m: &Metrics) -> FrameHit {
-        match self.geom.hit(lx as i32 - self.x, ly as i32 - self.y, m) {
+        let (x, y) = (lx as i32 - self.x, ly as i32 - self.y);
+        match self.geom.hit(x, y, m) {
+            // On the grip of a snapped window ([`State::place_grip`]).
+            FrameHit::Outside if !self.has_frame() => {
+                let (r, (w, h)) = (grip_width(m), self.geom.total);
+                match band_edges((w + 2 * r, h + 2 * r), x + r, y + r, r, r) {
+                    Edges::NONE => FrameHit::Outside,
+                    e => FrameHit::Resize(e),
+                }
+            }
             FrameHit::Resize(_) if self.shaded => FrameHit::Title,
             // A bare caption draws no icon: its place moves and maximizes like the rest.
             FrameHit::Icon if self.bare_caption => FrameHit::Title,
@@ -976,6 +988,11 @@ impl Window {
     pub fn normal_chrome(&self) -> Chrome {
         Chrome { decorated: self.framed_normally(), ..self.chrome() }
     }
+}
+
+/// How far a frame of ours can be gripped, and a snapped window without one.
+pub(crate) fn grip_width(m: &Metrics) -> i32 {
+    m.resize_border.max(m.frame_width)
 }
 
 /// The parent X11 window `x` names in WM_TRANSIENT_FOR, whether or not Reprise manages it.
