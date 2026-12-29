@@ -31,16 +31,16 @@ use smithay::{
     wayland::{
         buffer::BufferHandler,
         compositor::{
-            CompositorClientState, CompositorHandler, CompositorState, get_children, get_parent,
-            get_role, is_sync_subsurface, with_states,
+            CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
+            get_children, get_parent, get_role, is_sync_subsurface, with_states,
         },
         dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
         output::OutputHandler,
         selection::{data_device::set_data_device_focus, primary_selection::set_primary_focus},
         shell::kde::decoration::{KdeDecorationHandler, KdeDecorationState},
         shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XDG_POPUP_ROLE, XdgPopupSurfaceData,
-            XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
+            PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XDG_POPUP_ROLE,
+            XdgPopupSurfaceData, XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
             decoration::XdgDecorationHandler,
             dialog::{ToplevelDialogHint, XdgDialogHandler},
         },
@@ -102,6 +102,7 @@ impl CompositorHandler for State {
         // Before the buffer handler takes the new buffer.
         let (pixels, tree_kept, input_kept) = crate::samepixels::check(surface);
         let view = crate::samepixels::view(surface);
+        keep_opaque_in_window(surface);
         on_commit_buffer_handler::<Self>(surface);
         if let Some(b) = self.backend.as_mut() {
             b.shm_textures.committed(&mut b.renderer, surface);
@@ -573,6 +574,22 @@ impl State {
             surface.send_configure();
         }
     }
+}
+
+/// What a program draws outside its window geometry is a shadow, so its word that a part of it is
+/// opaque does not count: Electron names its window's place on the screen, not in the surface.
+fn keep_opaque_in_window(surface: &WlSurface) {
+    with_states(surface, |states| {
+        let mut xdg = states.cached_state.get::<SurfaceCachedState>();
+        let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+        if let Some(window) = xdg.current().geometry
+            && let Some(region) = &mut attributes.current().opaque_region
+        {
+            region
+                .rects
+                .retain_mut(|(_, r)| r.intersection(window).map(|inside| *r = inside).is_some());
+        }
+    });
 }
 
 /// None once the client acked every one.

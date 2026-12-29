@@ -2312,6 +2312,21 @@ fn a_toplevel_that_negotiates_nothing_and_draws_its_own_shadow_maps_unframed() {
 }
 
 #[test]
+fn a_shadow_a_program_calls_opaque_is_drawn_as_a_shadow() {
+    let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
+    let t = h.map_toplevel_after(&mut c, "adw", 350, 250, |h, c, t| {
+        c.side.shells[t.shell].xdg.set_window_geometry(25, 25, 300, 200);
+        h.roundtrip(c);
+    });
+    h.draw_opaque(&mut c, t, 0xff40_4040);
+    let surface = h.state.win(t.id).expect("the window").wl_surface().clone();
+    let opaque = smithay::backend::renderer::utils::with_renderer_surface_state(&surface, |s| {
+        s.opaque_regions().map(<[_]>::to_vec)
+    });
+    assert_eq!(opaque, Some(Some(vec![Rectangle::new((25, 25).into(), (300, 200).into())])));
+}
+
+#[test]
 fn a_toplevel_asking_for_the_frame_keeps_it_though_its_geometry_is_inset() {
     let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let manager: ZxdgDecorationManagerV1 = c.bind("zxdg_decoration_manager_v1", 2);
