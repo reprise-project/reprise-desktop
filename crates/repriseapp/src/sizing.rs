@@ -114,10 +114,12 @@ impl Fit {
         };
         let size = match moved_bounds && size == self.size && !stated {
             true => {
-                let side = |v, pick, held| if held { pick } else { v };
+                // A state that ended may have left its own size, which is no pick.
+                let at = bounded(self.picked, self.bounds);
+                let side = |v, pick, at, held| if held && v == at { pick } else { v };
                 let to = (
-                    side(size.0, self.picked.0, self.held.0),
-                    side(size.1, self.picked.1, self.held.1),
+                    side(size.0, self.picked.0, at.0, self.held.0),
+                    side(size.1, self.picked.1, at.1, self.held.1),
                 );
                 let to = bounded(to, bounds);
                 own |= to != size;

@@ -1318,6 +1318,11 @@ fn a_snapped_window_keeps_its_zone_size_when_the_bounds_change() {
     let rebounded = snapped.configured(ask(944, 1002), Some((1912, 1016)), false, true);
     assert_eq!(rebounded.size, (944, 1002));
     assert!(rebounded.at_pick());
+    // Its screen goes, and it stands free at the zone's size on another, then comes back.
+    let away = rebounded.configured(ask(944, 1002), Some((1520, 1010)), false, false);
+    assert_eq!(away.size, (944, 1002));
+    let back = away.configured(ask(944, 1002), SCALE1, false, false);
+    assert_eq!(back.size, (944, 1002));
     let unsnapped = rebounded.configured(ask(1904, 1002), SCALE1, false, false);
     assert_follows_its_pick(unsnapped);
 }
