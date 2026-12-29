@@ -893,17 +893,29 @@ fn a_set_holds_a_program_only_with_a_launcher_or_a_link_to_one() {
 }
 
 #[test]
-fn only_the_sheet_of_one_file_looks_for_the_driver_of_its_drive() {
+fn the_sheet_of_several_items_asks_their_folder_and_drive_once_and_looks_for_no_driver() {
     let t = tempfile::tempdir().unwrap();
-    let file = t.file("a.txt", "a");
+    let (file, other) = (t.file("a.txt", "a"), t.file("b.txt", "b"));
     let db = apps::mime_globs();
+    let mut folders = Folders::default();
     DRIVER_ASKED.set(Some(0));
-    glance_among(&file, "a.txt", &[], &db, None).unwrap();
+    glance_among(&file, "a.txt", &db, &mut folders).unwrap();
     let among = DRIVER_ASKED.get();
     let alone = glance_in(&file, "a.txt", &[], &db, None).unwrap();
     let asked = DRIVER_ASKED.replace(None);
     assert_eq!((among, asked), (Some(0), Some(1)));
     assert!(!alone.can_set_executable, "the drive keeps no modes");
+
+    t.file(".hidden", "b.txt\n");
+    let link = t.path().join("c.txt");
+    std::os::unix::fs::symlink(&other, &link).unwrap();
+    let read = |path: &Path, folders: &mut Folders| {
+        let info = glance_among(path, "b.txt", &db, folders).unwrap();
+        (info.listed, info.rights.unwrap().kept())
+    };
+    assert_eq!(read(&other, &mut folders), (false, false), "as the first item had it");
+    assert_eq!(read(&link, &mut folders), (false, true), "a link has its own drive");
+    assert_eq!(read(&other, &mut Folders::default()), (true, true));
 }
 
 #[test]
@@ -1075,10 +1087,11 @@ fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
     let file = t.file("a.txt", "x");
     let fixed = |path: &Path| glance(path, "a", &[]).unwrap().fixed;
     assert_eq!(fixed(&file), Fixed::default());
-    assert!(can_set_hidden(&file, me + 1, false), "anyone in the folder renames");
+    let lets_hide = |dir: &Path, listed| Folder::read(dir).lets_hide(me + 1, listed);
+    assert!(lets_hide(t.path(), false), "anyone in the folder renames");
     let mode = |m| fs::set_permissions(t.path(), fs::Permissions::from_mode(m)).unwrap();
     mode(0o1777);
-    assert!(can_set_hidden(&file, me + 1, false), "the folder is this user's");
+    assert!(lets_hide(t.path(), false), "the folder is this user's");
     mode(0o555);
     let shut = fixed(&file);
     mode(0o755);
@@ -1088,7 +1101,8 @@ fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
     DRIVER_ASKED.set(Some(0));
     let on_fuse = fixed(&file).read_only;
     let gadget = crate::ops::OnAGadget::new();
-    let info = glance_among(&file, "a", &[], &MimeDb::empty(), None).unwrap();
+    let folders = &mut Folders::default();
+    let info = glance_among(&file, "a", &MimeDb::empty(), folders).unwrap();
     drop(gadget);
     DRIVER_ASKED.set(None);
     assert!(!on_fuse && info.fixed.read_only, "a share that takes no mode");
@@ -1099,9 +1113,8 @@ fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
     assert!(!can_set_mode(me, on(true, true)));
     let tmp = fs::metadata("/tmp").unwrap();
     if tmp.mode() & libc::S_ISVTX != 0 && tmp.uid() != me {
-        let other = Path::new("/tmp/a.txt");
-        assert!(!can_set_hidden(other, me + 1, false), "sticky, and neither is this user's");
-        assert!(can_set_hidden(other, me + 1, true), "the folder's list hides it");
+        assert!(!lets_hide(Path::new("/tmp"), false), "sticky, and neither is this user's");
+        assert!(lets_hide(Path::new("/tmp"), true), "the folder's list hides it");
     }
 }
 

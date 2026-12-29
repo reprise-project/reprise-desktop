@@ -245,27 +245,127 @@ pub fn glance_in(
     db: &MimeDb,
     defaults: Option<&Defaults>,
 ) -> std::io::Result<FileInfo> {
-    let mut info = glance_among(path, name, apps, db, defaults)?;
+    use crate::launcher::Kind;
+    let (mut info, meta, mime) = read_item(path, name, db, &mut Folders::default())?;
     if info.can_set_executable && Mount::of(path).fixed_modes {
         info.can_set_executable = false;
     }
+    if info.is_dir {
+        (info.own_icon, info.own_picture) = crate::meta::folder_look(path);
+        return Ok(info);
+    }
+    if !info.is_shortcut {
+        info.summary = crate::meta::summary(path);
+    }
+    // A program runs when opened, so it opens with nothing; its sheet names it instead.
+    let program = crate::program::is_program(path, &meta);
+    if !program {
+        let target_mime = match &info.launcher {
+            Some(l) if l.kind == Kind::Symlink && meta.is_file() => {
+                std::fs::canonicalize(path).ok().and_then(|to| apps::mime_of_in(db, &to))
+            }
+            _ => None,
+        };
+        // A type no program opens still gets its row, so Change... can pick one.
+        let typed = mime.is_some() || !info.is_shortcut && apps::ending_type(path).is_some();
+        let mime = mime.or(target_mime);
+        let entry = (defaults.filter(|_| mime.is_some() || typed))
+            .and_then(|d| d.opener(path, mime.as_deref(), apps));
+        info.opens_with = match (entry, defaults) {
+            (Some(a), _) => Some(a.name.clone()),
+            (None, Some(_)) => typed.then(|| tr!("props-no-program")),
+            (None, None) => typed.then(String::new),
+        };
+        info.opens_with_icon = entry.and_then(|a| a.icon.clone());
+    }
+    info.description = match &info.launcher {
+        Some(l) if info.opens_with.is_none() => Some(match l.kind {
+            Kind::Symlink => {
+                let to = std::fs::read_link(path).unwrap_or_default();
+                to.file_name().unwrap_or(to.as_os_str()).to_string_lossy().into_owned()
+            }
+            _ => name.to_string(),
+        }),
+        _ if program => Some(name.to_string()),
+        _ => None,
+    };
     Ok(info)
 }
 
-/// [`glance_in`] for the sheet of several items, which has no Executable box: `can_set_executable`
-/// may be true on a drive mounted by ntfs-3g, which takes a look at every process to tell.
+/// What the items of a sheet have in common by their folder, each asked once: a server answers no
+/// `statfs` from memory.
+#[derive(Default)]
+pub struct Folders(HashMap<PathBuf, Folder>);
+
+struct Folder {
+    hidden: crate::hidden::Listed,
+    /// This user may add and rename in it, and rename what is another's.
+    writable: bool,
+    any_owner: bool,
+    /// The mount of each device its items are on.
+    mounts: HashMap<u64, Mount>,
+}
+
+impl Folders {
+    fn of(&mut self, item: &Path) -> &mut Folder {
+        let dir = item.parent().unwrap_or(item);
+        self.0.entry(dir.to_path_buf()).or_insert_with(|| Folder::read(dir))
+    }
+}
+
+impl Folder {
+    fn read(dir: &Path) -> Folder {
+        use std::os::unix::fs::MetadataExt;
+        // A sticky one that is not [`Mount::remote`] lets only the owner of either rename.
+        let any_owner = |d: std::fs::Metadata| {
+            d.mode() & libc::S_ISVTX == 0 || owns(d.uid()) || Mount::by_statfs(dir).remote
+        };
+        Folder {
+            hidden: crate::hidden::Listed::read(dir),
+            writable: crate::ops::can_write(dir),
+            any_owner: std::fs::metadata(dir).is_ok_and(any_owner),
+            mounts: HashMap::new(),
+        }
+    }
+
+    /// Hiding renames the item of `owner` (a uid), or on a `listed` one edits the folder's
+    /// `.hidden`.
+    fn lets_hide(&self, owner: u32, listed: bool) -> bool {
+        self.writable && (listed || self.any_owner || owns(owner))
+    }
+
+    /// [`Mount::by_statfs`] of `path`, which `meta` follows to its target.
+    fn mount(&mut self, path: &Path, meta: &std::fs::Metadata) -> Mount {
+        use std::os::unix::fs::MetadataExt;
+        *self.mounts.entry(meta.dev()).or_insert_with(|| Mount::by_statfs(path))
+    }
+}
+
+/// [`glance_in`] for the sheet of several items, without what only the sheet of one shows. It does
+/// not look for ntfs-3g's driver, so `can_set_executable` may be wrong on such a drive.
 pub fn glance_among(
     path: &Path,
     name: &str,
-    apps: &[AppEntry],
     db: &MimeDb,
-    defaults: Option<&Defaults>,
+    folders: &mut Folders,
 ) -> std::io::Result<FileInfo> {
+    read_item(path, name, db, folders).map(|(info, ..)| info)
+}
+
+/// [`glance_among`], and what `path` leads to with the type of a file that is no shortcut.
+fn read_item(
+    path: &Path,
+    name: &str,
+    db: &MimeDb,
+    folders: &mut Folders,
+) -> std::io::Result<(FileInfo, std::fs::Metadata, Option<String>)> {
     use crate::launcher::{Kind, Launcher};
     use std::os::unix::fs::MetadataExt;
     let link = std::fs::symlink_metadata(path)?;
     let symlink = link.file_type().is_symlink();
     let followed = std::fs::metadata(path);
+    let folder = folders.of(path);
+    let mount = followed.as_ref().map(|to| folder.mount(path, to)).unwrap_or_default();
     let broken = symlink && matches!(&followed, Err(e) if crate::listing::is_gone(e));
     let meta = followed.unwrap_or_else(|_| link.clone());
     let is_dir = meta.is_dir() && !symlink;
@@ -285,44 +385,8 @@ pub fn glance_among(
         _ if is_shortcut => crate::listing::shortcut_text(),
         _ => kind_of(path, is_dir, mime.as_deref()),
     };
-    let target_mime = match &launcher {
-        Some(l) if l.kind == Kind::Symlink && meta.is_file() => {
-            std::fs::canonicalize(path).ok().and_then(|to| apps::mime_of_in(db, &to))
-        }
-        _ => None,
-    };
-    // A program runs when opened, so it opens with nothing; its sheet names it instead.
-    let program = !is_dir && crate::program::is_program(path, &meta);
-    // A type no program opens still gets its row, so Change... can pick one.
-    let typed = !is_dir
-        && !program
-        && (mime.is_some() || !is_shortcut && apps::ending_type(path).is_some());
-    let opens_with_entry = match defaults {
-        Some(d) if !is_dir && !program => {
-            let mime = mime.or(target_mime);
-            (mime.is_some() || typed).then(|| d.opener(path, mime.as_deref(), apps)).flatten()
-        }
-        _ => None,
-    };
-    let opens_with = match (opens_with_entry, defaults) {
-        (Some(a), _) => Some(a.name.clone()),
-        (None, Some(_)) => typed.then(|| tr!("props-no-program")),
-        (None, None) => typed.then(String::new),
-    };
-    let opens_with_icon = opens_with_entry.and_then(|a| a.icon.clone());
-    let description = match &launcher {
-        Some(l) if opens_with.is_none() => Some(match l.kind {
-            Kind::Symlink => {
-                let to = std::fs::read_link(path).unwrap_or_default();
-                to.file_name().unwrap_or(to.as_os_str()).to_string_lossy().into_owned()
-            }
-            _ => name.to_string(),
-        }),
-        _ if program => Some(name.to_string()),
-        _ => None,
-    };
     let own = if symlink { &link } else { &meta };
-    let (mount, listed) = (Mount::by_statfs(path), crate::hidden::is_listed(path));
+    let listed = path.file_name().is_some_and(|name| folder.hidden.contains(name));
     let modeless = mount.fuse && crate::ops::on_a_gadget(path);
     let (size, on_disk) = if is_dir { (0, 0) } else { (own.len(), own.blocks() * 512) };
     let secs = |t: std::io::Result<std::time::SystemTime>| {
@@ -331,11 +395,7 @@ pub fn glance_among(
     let file_name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
     let hidden_ext =
         file_name.strip_prefix(name).filter(|ext| ext.starts_with('.')).unwrap_or("").to_string();
-    let (own_icon, own_picture) = match is_dir {
-        true => crate::meta::folder_look(path),
-        false => (None, None),
-    };
-    Ok(FileInfo {
+    let info = FileInfo {
         name: name.to_string(),
         labelled: crate::apps::shortcut_at(path, &meta).is_some(),
         hidden_ext,
@@ -343,8 +403,8 @@ pub fn glance_among(
         is_dir,
         links_folder: symlink && meta.is_dir(),
         type_name,
-        opens_with,
-        opens_with_icon,
+        opens_with: None,
+        opens_with_icon: None,
         location: crate::netshare::shown_location(path),
         size,
         on_disk,
@@ -362,7 +422,7 @@ pub fn glance_among(
             && can_set_executable(meta.uid(), mount),
         fixed: Fixed {
             read_only: modeless || !can_set_mode(meta.uid(), mount),
-            hidden: !can_set_hidden(path, own.uid(), listed),
+            hidden: !folder.lets_hide(own.uid(), listed),
         },
         hidden: listed || file_name.starts_with('.'),
         listed,
@@ -371,15 +431,19 @@ pub fn glance_among(
         robots: crate::meta::robots(path, crate::meta::BACKUP)
             .zip(crate::meta::robots(path, crate::meta::INDEX))
             .map(|(b, i)| [b, i]),
-        summary: (!is_dir && !is_shortcut).then(|| crate::meta::summary(path)).flatten(),
-        own_icon,
-        own_picture,
+        summary: None,
+        own_icon: None,
+        own_picture: None,
         taken: None,
         camera: None,
         launcher,
-        description,
-        rights: Rights::read(path),
-    })
+        description: None,
+        rights: match mount.remote && !symlink {
+            true => Some(Rights::unkept()),
+            false => Rights::read(path),
+        },
+    };
+    Ok((info, meta, mime))
 }
 
 /// Writes the Read-only attribute of what `path` leads to ([`crate::readonly::set`]).
@@ -547,19 +611,6 @@ fn can_set_mode(owner: u32, mount: Mount) -> bool {
 fn owns(owner: u32) -> bool {
     let me = rustix::process::geteuid().as_raw();
     owner == me || me == 0
-}
-
-/// Hiding renames the item, which a sticky folder that is not [`Mount::remote`] allows only the
-/// owner of either, or on a `listed` one edits the folder's `.hidden`.
-fn can_set_hidden(path: &Path, owner: u32, listed: bool) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let Some(dir) = path.parent().filter(|d| crate::ops::can_write(d)) else {
-        return false;
-    };
-    listed
-        || owns(owner)
-        || std::fs::metadata(dir).is_ok_and(|d| d.mode() & libc::S_ISVTX == 0 || owns(d.uid()))
-        || Mount::by_statfs(dir).remote
 }
 
 /// What a write to an item and to everything in it could not change.
