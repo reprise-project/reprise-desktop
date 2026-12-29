@@ -417,6 +417,7 @@ Reprise trusts an `xdg_activation_v1` token for 30 s, when it comes from:
 - An app that took your drop, once and within 3 s. The token works until you press anywhere, or type or tap in another program or Reprise.
 - An app that heard your newest click or touch, within 3 s, such as a panel that takes no keyboard.
 - The installed `reprise-explorer`, `reprise-settings` or `reprise-notes`, called from the focused program or its multiplexer.
+- The installed `reprise-explorer`, called by the desktop portal for a sandboxed program that wants to show a folder. That program must have the keyboard and have heard your newest input within 3 s. The portal does not say which program asked, so there is no token while another program has a portal request open too. Accepted: a hostile sandboxed program can take its own request off the portal's list before the portal calls Explorer, so its folder can open in front while the focused program has a request open.
 
 What a token or a start gives:
 

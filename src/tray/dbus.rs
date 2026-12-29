@@ -424,8 +424,8 @@ impl Shell {
         windows.ok_or_else(|| zbus::fdo::Error::Failed("no window list".into()))
     }
 
-    /// Empty unless `caller`'s process holds the keyboard. Only the installed [`MINTS_FOR_CALLERS`]
-    /// may ask.
+    /// Empty unless `caller`'s process holds the keyboard; a sandboxed one also needs the user's
+    /// newest input. Only the installed [`MINTS_FOR_CALLERS`] may ask.
     async fn activation_for(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -433,13 +433,20 @@ impl Shell {
         caller: String,
     ) -> zbus::fdo::Result<String> {
         installed_caller(conn, &hdr, &MINTS_FOR_CALLERS, "not the file manager").await?;
-        let caller = reprisebus::peer::pid(conn, &caller).await;
-        let Some(caller) = caller.and_then(|p| i32::try_from(p).ok()) else {
+        let Some((peer, placed)) = reprisebus::peer::placed_pid(conn, &caller).await else {
             return Ok(String::new());
         };
+        let Ok(caller) = i32::try_from(peer) else {
+            return Ok(String::new());
+        };
+        let host = matches!(placed, reprisebus::peer::Placement::Host { .. });
+        let flatpak = reprisebus::peer::calling_flatpak_app(peer, std::path::Path::new("/proc"));
         let (lineage, session) = crate::mapfocus::lineage(caller);
         let order = move |s: &mut State| {
-            let token = s.token_for_focus_holder(&lineage, session);
+            let token = match host {
+                true => s.token_for_focus_holder(&lineage, session),
+                false => s.token_for_picked_sandboxed(caller, flatpak.as_deref()),
+            };
             log::info!("activation for pid {caller}: token {}", token.is_some());
             token.unwrap_or_default()
         };

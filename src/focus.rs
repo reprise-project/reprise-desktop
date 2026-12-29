@@ -1183,6 +1183,16 @@ impl State {
         (self.holds_keyboard(lineage, session)).then(|| self.new_activation_token())
     }
 
+    /// [`State::token_for_focus_holder`] for a sandboxed program, process `pid` of Flatpak app
+    /// `app`: also the user's newest input went to it just now ([`crate::activation::Turns`]).
+    pub fn token_for_picked_sandboxed(&mut self, pid: i32, app: Option<&str>) -> Option<String> {
+        let surface = self.keyboard().current_focus()?;
+        let client = self.keyboard_client()?;
+        let picked = self.program_of_surface(&surface)?.runs_as(Some(pid), app)
+            && self.turns.just_used(&client, std::time::Instant::now());
+        picked.then(|| self.new_activation_token())
+    }
+
     /// Whether the process `lineage` and `session` describe holds the keyboard
     /// ([`crate::mapfocus::holds_focus`]) or runs in a multiplexer pane its terminal serves
     /// ([`crate::mapfocus::serves_multiplexer`]); never under the lock.
@@ -1404,6 +1414,31 @@ pub(crate) mod tests {
             Some(notes.id),
             "a token asked before the user moved on raises nothing"
         );
+    }
+
+    #[test]
+    fn a_sandboxed_program_gets_a_token_only_in_front_and_after_input_to_it() {
+        let (mut h, _host, _) =
+            crate::harness::Harness::new().screen_and_window("editor", 300, 200);
+        let (pid, proxy) = (i32::MAX - 640, i32::MAX - 641);
+        let mut c = h.connect_in_flatpak_as("org.example.Browser", pid);
+        let browser = h.map_toplevel(&mut c, "browser", 300, 200);
+        h.state.focus_window(browser.id);
+        let ask = |h: &mut crate::harness::Harness, pid: i32, app: Option<&str>| {
+            h.state.token_for_picked_sandboxed(pid, app).is_some()
+        };
+        let own = Some("org.example.Browser");
+        assert!(!ask(&mut h, pid, own), "in front, with no input to it");
+        h.tap_key(KEY_A);
+        assert!(ask(&mut h, pid, None), "its process");
+        assert!(ask(&mut h, proxy, own), "its bus proxy");
+        assert!(!ask(&mut h, proxy, Some("org.example.Other")), "another app");
+        assert!(!ask(&mut h, proxy, None), "another process");
+        h.state.turns.age_client_input(crate::activation::PICK_GRACE);
+        assert!(!ask(&mut h, pid, own), "long after the input");
+        h.tap_key(KEY_A);
+        crate::lockview::lock(&mut h.state);
+        assert!(!ask(&mut h, pid, own), "locked");
     }
 
     #[test]
