@@ -1716,16 +1716,18 @@ mod tests {
         type Record = fn(&str) -> String;
         // What `home` was at the delete, whose record it is, what changed since, whether a question
         // comes, whether it is answered Yes, and where the item lands.
-        let rows: [(&str, Record, &str, bool, bool, &str); 28] = [
+        let rows: [(&str, Record, &str, bool, bool, &str); 30] = [
             ("folder", own, "", false, false, "home/x"),
             ("folder", own, "no x", false, false, "home/x"),
-            ("folder", own, "x is a link", false, false, ""),
-            ("folder", own, "home is a link", false, false, ""),
+            ("folder", own, "x is a link", true, false, ""),
+            ("folder", own, "x is a link", true, true, "away"),
+            ("folder", own, "home is a link", true, true, "away/x"),
             ("folder", own, "x is a dangling link", false, false, ""),
             ("link", own, "", false, false, "real/x"),
             ("link", own, "no x", false, false, "real/x"),
-            ("link", own, "x is a link", false, false, ""),
-            ("link", own, "home is a link", false, false, ""),
+            ("folder", own, "x is a link, then another", true, true, ""),
+            ("link", own, "x is a link", true, true, "away"),
+            ("link", own, "home is a link", true, true, "away/x"),
             ("link", own, "home is a folder", false, false, "home/x"),
             ("folder", foreign, "", false, false, "home/x"),
             ("folder", foreign, "x is a link", true, false, ""),
@@ -1738,10 +1740,10 @@ mod tests {
             ("link at $HOME", foreign, "", false, false, "real/x"),
             ("link above $HOME", foreign, "no x", false, false, "real/x"),
             ("link at $HOME", foreign, "x is a link", true, false, ""),
-            ("link at $HOME", own, "home is a link", false, false, ""),
+            ("link at $HOME", own, "home is a link", true, true, "away/x"),
             ("folder", strange, "", false, false, "home/x"),
-            ("folder", strange, "x is a link", false, false, ""),
-            ("link", strange, "", false, false, ""),
+            ("folder", strange, "x is a link", true, false, ""),
+            ("link", strange, "", true, true, "real/x"),
             ("folder", relative, "x is a link", true, true, "away"),
             ("folder", own, "x is a link while it is opened", false, false, ""),
             ("link", own, "no x, then a link while it is opened", false, false, ""),
