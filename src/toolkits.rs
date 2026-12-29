@@ -19,6 +19,10 @@ mod gtk4;
 /// The two GTK theme directories the CSS alternates between.
 pub const GTK_SLOTS: [&str; 2] = ["Reprise", "Reprise-alt"];
 
+/// GTK4 opens only the one named for the colour scheme and contrast in force, and with that one
+/// missing takes its own theme.
+const GTK4_SHEETS: [&str; 4] = ["gtk.css", "gtk-dark.css", "gtk-hc.css", "gtk-hc-dark.css"];
+
 /// In the order `QT_QPA_PLATFORMTHEME` prefers them.
 const QT_TOOLS: [&str; 2] = ["qt6ct", "qt5ct"];
 
@@ -165,9 +169,11 @@ pub fn update(generated: &mut Generated, cfg: &Config, icon_theme: &str, dirs: &
             let written = toolkit::gtk3_assets(colors, cfg.interface, text_size)
                 .iter()
                 .try_for_each(|(rel, bytes)| write_bytes_if_changed(&dir.join(rel), bytes))
-                .and_then(|()| write_if_changed(&theme.join("gtk-4.0/gtk.css"), &gtk4))
-                // GTK4 reads gtk-dark.css instead under a dark colour scheme.
-                .and_then(|_| write_if_changed(&theme.join("gtk-4.0/gtk-dark.css"), &gtk4))
+                .and_then(|()| {
+                    GTK4_SHEETS.iter().try_for_each(|name| {
+                        write_if_changed(&theme.join("gtk-4.0").join(name), &gtk4).map(drop)
+                    })
+                })
                 .and_then(|_| write_if_changed(&dir.join("gtk.css"), &css));
             match written {
                 Ok(_) => {
@@ -314,23 +320,12 @@ mod tests {
             std::fs::read_to_string(&first).unwrap(),
             toolkit::gtk3_css(&cfg.theme.colors, cfg.interface, cfg.accessibility.text_size)
         );
-        assert_eq!(
-            std::fs::read_to_string(d.data_home.join("themes/Reprise/gtk-4.0/gtk.css")).ok(),
-            Some(toolkit::gtk4_theme_css(
-                &cfg.theme.colors,
-                cfg.interface,
-                cfg.accessibility.text_size
-            ))
-        );
-        assert_eq!(
-            std::fs::read_to_string(d.data_home.join("themes/Reprise/gtk-4.0/gtk-dark.css")).ok(),
-            Some(toolkit::gtk4_theme_css(
-                &cfg.theme.colors,
-                cfg.interface,
-                cfg.accessibility.text_size
-            )),
-            "and under a dark colour scheme"
-        );
+        let gtk4 =
+            toolkit::gtk4_theme_css(&cfg.theme.colors, cfg.interface, cfg.accessibility.text_size);
+        for variant in ["", "-dark", "-hc", "-hc-dark"] {
+            let file = d.data_home.join(format!("themes/Reprise/gtk-4.0/gtk{variant}.css"));
+            assert_eq!(std::fs::read_to_string(file).as_ref().ok(), Some(&gtk4), "{variant}");
+        }
         for (rel, bytes) in
             toolkit::gtk3_assets(&cfg.theme.colors, cfg.interface, cfg.accessibility.text_size)
         {
