@@ -407,7 +407,7 @@ fn survey(path: &Path, m: &Meter, found: &mut Found) -> Option<()> {
 
 /// [`survey`] of `path`, which has `meta`.
 fn survey_as(path: &Path, meta: &Metadata, m: &Meter, found: &mut Found) -> Option<()> {
-    if m.cancelled() {
+    if m.hold().is_err() {
         return None;
     }
     if !(meta.is_file() || meta.is_dir() || meta.is_symlink()) {
@@ -452,7 +452,7 @@ fn survey_as(path: &Path, meta: &Metadata, m: &Meter, found: &mut Found) -> Opti
 fn entries(dir: &Path, m: &Meter) -> Result<Vec<(PathBuf, Metadata)>, Shut> {
     dir.join(".").symlink_metadata()?;
     let mut all = Vec::new();
-    for entry in std::fs::read_dir(dir)?.take_while(|_| !m.cancelled()) {
+    for entry in std::fs::read_dir(dir)?.take_while(|_| m.hold().is_ok()) {
         let entry = entry?;
         match entry.path().symlink_metadata() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}

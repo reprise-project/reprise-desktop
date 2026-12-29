@@ -48,7 +48,7 @@ pub const EMPTY_ZIP: [u8; 22] =
 /// zip itself and once on the files it holds.
 pub const UPDATE_MOST: u64 = 256 << 20;
 
-/// Seconds of running time that replace every rewrite's deadline, to try a timeout by hand.
+/// Seconds that replace every rewrite's deadline, to try a timeout by hand.
 const DEADLINE_ENV: &str = "REPRISE_ZIP_DEADLINE_SECS";
 
 /// What a rewrite's temp file ends in, apart from a document save's `.tmp`, which only its
@@ -62,7 +62,7 @@ const HELD_EVERY: Duration = Duration::from_millis(50);
 /// over a file on an SMB share takes that away first.
 const GONE_AFTER: Duration = Duration::from_secs(1);
 
-/// How often a rewrite's deadline counts the time it ran.
+/// How often a rewrite's deadline looks for a step of the rewrite.
 const WATCH_EVERY: Duration = Duration::from_millis(250);
 
 /// Zip bytes per added file or entry kept, past its data: its local and central headers (the
@@ -862,13 +862,14 @@ fn too_large(bytes: u64, most: u64) -> String {
     tr!("archive-update-too-large", size = size, most = most)
 }
 
-/// Cancels a meter once it has run, outside its pauses and its questions, for its deadline, unless
-/// dropped first.
+/// Cancels a meter once it has taken no step, outside its pauses and its questions, for its
+/// deadline, unless dropped first.
 struct Watch {
     state: Arc<(Mutex<Watched>, Condvar)>,
 }
 
 struct Watched {
+    deadline: Duration,
     left: Duration,
     done: bool,
     passed: bool,
@@ -877,7 +878,7 @@ struct Watched {
 impl Watch {
     fn start(m: Arc<Meter>, after: Duration) -> Watch {
         let state = Arc::new((
-            Mutex::new(Watched { left: after, done: false, passed: false }),
+            Mutex::new(Watched { deadline: after, left: after, done: false, passed: false }),
             Condvar::new(),
         ));
         let shared = state.clone();
@@ -886,10 +887,12 @@ impl Watch {
             let Ok(mut held) = lock.lock() else {
                 return;
             };
-            let mut from = Instant::now();
+            let (mut from, mut steps) = (Instant::now(), m.stirring().0);
             while !held.done {
-                let now = Instant::now();
-                if !m.paused() && !m.asking() {
+                let (now, (taken, rest)) = (Instant::now(), m.stirring());
+                if taken != steps {
+                    (held.left, steps) = (held.deadline, taken);
+                } else if rest == progress::Rest::No {
                     held.left = held.left.saturating_sub(now - from);
                 }
                 from = now;
@@ -908,10 +911,10 @@ impl Watch {
         Watch { state }
     }
 
-    /// Gives the rewrite `after` more running time from now.
+    /// Makes `after` the deadline, from now.
     fn reset(&self, after: Duration) {
         if let Ok(mut s) = self.state.0.lock() {
-            s.left = after;
+            (s.deadline, s.left) = (after, after);
         }
         self.state.1.notify_all();
     }
@@ -1097,8 +1100,7 @@ fn rewrite_watched(
     };
     let work = Scratch::new(&Store::of(zip)).map_err(io)?;
     let mut surveyed = Surveyed::default();
-    let own_time = forced.is_none().then_some(watch);
-    let (mut adds, copied) = copy_named(picked, (zip, &work), (m, own_time), &mut surveyed.left)?;
+    let (mut adds, copied) = copy_named(picked, (zip, &work), m, &mut surveyed.left)?;
     for a in &mut adds {
         a.under = archive::joined(&a.under);
     }
@@ -1266,6 +1268,8 @@ fn rewrite_watched(
     if password.is_some() {
         budget = budget.saturating_add(count.div_ceil(KEYED_ENTRIES_PER_SEC));
     }
+    // bsdtar names the links too, which no listing has.
+    let entries = (expected.len() + links.len()) as u64;
     // The bar runs over the old password's check, a Delete's copy or [`copy_named`]'s, then over
     // the rewrite.
     let checked = match old_key {
@@ -1274,13 +1278,10 @@ fn rewrite_watched(
     };
     m.add_totals(Totals {
         bytes: checked.saturating_add(bytes).saturating_sub(2 * copied.bytes),
-        items: (expected.len() as u64).saturating_sub(copied.items),
+        items: entries.saturating_sub(copied.items),
     });
     m.set_phase(Phase::Copying);
     if let Some(key) = old_key {
-        if forced.is_none() {
-            watch.reset(Duration::from_secs(2 * budget));
-        }
         m.set_current(zip.file_name().unwrap_or_default());
         let mut read = |n: u64| m.settle(Totals { bytes: n.min(checked), items: 0 });
         if !archive::decrypts_whole(&file, key, (budget, &mut read), m)? {
@@ -1290,9 +1291,6 @@ fn rewrite_watched(
     let kept = match keeping {
         Some((into, taken)) => {
             let cpu = archive::cpu_secs(before.len().saturating_add(kept_bytes));
-            if forced.is_none() {
-                watch.reset(Duration::from_secs(2 * cpu));
-            }
             let total = Totals { bytes: kept_bytes, items: kept_listed.len() as u64 };
             let argv = edits::keep_argv(edit.out.iter().map(|p| in_zip(p)));
             match keep_copy((&file, argv), into, (taken, &kept_listed), (cpu, total), m) {
@@ -1361,7 +1359,7 @@ fn rewrite_watched(
         };
         // In the order the child asks: it reads an entry before it writes it.
         let keys: Vec<Key> = [old_key, new_key].into_iter().flatten().cloned().collect();
-        let total = Totals { bytes, items: expected.len() as u64 };
+        let total = Totals { bytes, items: entries };
         let sink = out.try_clone().map_err(io)?;
         run(
             &argvs,
@@ -1851,7 +1849,7 @@ impl Drop for Temp {
 fn copy_named(
     adds: Vec<Adding>,
     (zip, work): (&Path, &Scratch),
-    (m, watch): (&Arc<Meter>, Option<&Watch>),
+    m: &Arc<Meter>,
     left: &mut LeftOut,
 ) -> Result<(Vec<Adding>, Totals), String> {
     let (mut out, mut named) = (Vec::new(), Vec::new());
@@ -1876,9 +1874,6 @@ fn copy_named(
         let folder = work.path().parent().unwrap_or(work.path()).display().to_string();
         let size = crate::props::short_size(size.bytes);
         return Err(tr!("archive-no-room-first", folder = folder, size = size));
-    }
-    if let Some(watch) = watch {
-        watch.reset(Duration::from_secs(2 * archive::cpu_secs(size.bytes)));
     }
     // Each byte is read once more, into the zip.
     m.add_totals(Totals { bytes: 2 * size.bytes, ..size });
@@ -1915,7 +1910,7 @@ fn walk(
         let mut todo = a.names.clone();
         let mut adding = Vec::new();
         while let Some(name) = todo.pop() {
-            if m.cancelled() {
+            if m.hold().is_err() {
                 return Err(Failure::Cancelled.why());
             }
             let (path, inner) = (a.dir.join(&name), a.at(&name));
@@ -2339,13 +2334,17 @@ mod tests {
     }
 
     fn pasting(zip: &Path, names: &[&str]) -> Result<(Wrote, Rewrote), String> {
+        pasting_on(zip, names, &meter())
+    }
+
+    fn pasting_on(zip: &Path, names: &[&str], m: &Arc<Meter>) -> Result<(Wrote, Rewrote), String> {
         let adds = [Adding {
             dir: zip.with_file_name("src"),
             names: names.iter().map(PathBuf::from).collect(),
             under: PathBuf::new(),
             over: Over::Replaces,
         }];
-        adding(zip, &adds).map_err(|e| e.why())
+        adding_on(zip, &adds, m).map_err(|e| e.why())
     }
 
     fn adding(zip: &Path, adds: &[Adding]) -> Result<(Wrote, Rewrote), Unwritten> {
@@ -2569,7 +2568,9 @@ mod tests {
     fn a_pasted_link_goes_in_as_a_link_and_not_as_what_it_points_at() {
         let links = [("ln", "-> big.txt"), ("dead", "-> gone"), ("big.txt", "target")];
         let (t, zip) = zip_of(&[("a.txt", "a")], &links);
-        pasting(&zip, &["ln", "dead"]).expect("written");
+        let m = meter();
+        pasting_on(&zip, &["ln", "dead"], &m).expect("written");
+        assert_eq!((m.snapshot().items, m.snapshot().total_items), (3, 3));
         let out = t.folder("out");
         let status = std::process::Command::new("bsdtar")
             .args(["-x", "-f"])
@@ -3300,6 +3301,36 @@ mod tests {
             );
             assert_eq!(got, Err(why.to_string()), "{first}, {last}");
         }
+    }
+
+    #[test]
+    fn each_file_looked_at_before_the_packing_is_headway() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.folder("made");
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            dir.file(name, name);
+        }
+        let m = meter();
+        let steps = |look: &dyn Fn()| {
+            let before = m.stirring().0;
+            look();
+            m.stirring().0 - before
+        };
+        let looked = steps(&|| {
+            let look =
+                Surveyed::default().look(std::slice::from_ref(&dir), |_| None, &m, &|_| true);
+            look.unwrap();
+        });
+        let walked = steps(&|| {
+            let mut adds = [Adding {
+                dir: t.path().to_path_buf(),
+                names: vec!["made".into()],
+                under: PathBuf::new(),
+                over: Over::Fresh,
+            }];
+            walk(&mut adds, (&HashMap::new(), &HashSet::new(), &HashSet::new()), &m, 9).unwrap();
+        });
+        assert!(looked >= 7 && walked >= 4, "{looked}, {walked}");
     }
 
     #[test]
@@ -4323,7 +4354,7 @@ mod tests {
     }
 
     #[test]
-    fn the_deadline_counts_running_time_and_not_a_pause_or_a_question() {
+    fn the_deadline_counts_time_without_a_step_and_not_a_pause_a_question_or_a_flush() {
         let m = Arc::new(Meter::default());
         m.ask_on_failure();
         m.set_paused(true);
@@ -4334,7 +4365,14 @@ mod tests {
         std::thread::sleep(Duration::from_millis(900));
         assert!(!watch.passed() && !m.cancelled());
         m.decide(Decision::Skip);
-        until("the deadline passes once it runs", || watch.passed());
+        m.flush_wait(|| std::thread::sleep(Duration::from_millis(900)));
+        assert!(!watch.passed(), "a slow server's flush");
+        for _ in 0..45 {
+            m.stir();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!watch.passed(), "it goes on");
+        until("the deadline passes once it stands still", || watch.passed());
         assert!(m.cancelled());
     }
 }

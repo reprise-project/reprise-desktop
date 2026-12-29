@@ -57,7 +57,7 @@ The others stand in for hardware and long waits, or check drawing:
 - `REPRISE_SYSFS_ROOT=<dir>`: the compositor reads `<dir>` in place of `/sys` for backlights and monitors, and writes the brightness to its file there. For a computer without a backlight.
 - `REPRISE_BLUEZ_BUS=session`: `reprise-bluetooth` looks for BlueZ on the session bus, where a stand-in service can take its name.
 - `REPRISE_LOW_SPACE_PATHS=<dir>[:<dir>...]`: `reprise-drives` watches these folders for low disk space in place of `$HOME` and `/`. Mount a small file system on one.
-- `REPRISE_ZIP_DEADLINE_SECS=<s>`: a change inside a zip file gives up after `<s>` seconds of work.
+- `REPRISE_ZIP_DEADLINE_SECS=<s>`: a change inside a zip file gives up after `<s>` seconds without a step.
 
 ## Understand the code layout
 
