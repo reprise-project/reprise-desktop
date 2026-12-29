@@ -1247,7 +1247,7 @@ mod tests {
             ("what is shown", vec![shown], [0, 3200, 1920]),
             ("the left one at 400%", vec![large], [0, 1760, 480]),
             ("400%, then put back", vec![large, shown], [0, 3200, 1920]),
-            ("the two swapped", vec![[(1920, 1.0), (0, 1.0)]], [1920, 0, 3840]),
+            ("the two swapped", vec![[(1920, 1.0), (0, 1.0)]], [1920, 0, -1280]),
             ("one over the other", vec![[(0, 1.0), (0, 1.0)]], [0, 0, 1920]),
         ] {
             for arranged in [false, true] {
@@ -1300,28 +1300,93 @@ mod tests {
                     // A copy is not among the screens that `shown` lists.
                     want.remove(1);
                 }
+                // Shown further right while one is below 0.
+                want.iter_mut().for_each(|(_, x)| *x -= panel.min(0));
                 assert_eq!(sorted(&h), want, "{what}: open");
             }
         }
     }
 
     #[test]
-    fn a_monitor_over_the_laptop_that_is_made_smaller_with_the_lid_shut_stays_over_it() {
-        let mut h = crate::harness::Harness::new();
-        driven(&mut h, "DP-1", "A");
-        driven(&mut h, "eDP-1", "P");
-        let over = |scale| ("DP-1".to_string(), crate::harness::head_at((0, 0), scale));
-        let panel = ("eDP-1".to_string(), crate::harness::head_at((100, 1080), 1.0));
-        assert!(crate::outputmgmt::apply(&mut h.state, vec![over(1.0), panel]));
-        h.dispatch();
-        crate::power::switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
-        h.dispatch();
-        assert!(crate::outputmgmt::apply(&mut h.state, vec![over(2.0)]));
-        h.dispatch();
-        crate::power::switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::Off);
-        h.dispatch();
-        let want = [("DP-1", (0, 0)), ("eDP-1", (100, 540))].map(|(n, at)| (n.to_string(), at));
-        assert_eq!(shown(&h), want);
+    fn a_laptop_keeps_its_side_of_the_monitors_changed_with_the_lid_shut() {
+        let at = |name: &str, at, scale| (name.to_string(), crate::harness::head_at(at, scale));
+        let off = |name: &str| {
+            let req = crate::harness::head_at((0, 0), 1.0);
+            (name.to_string(), HeadRequest { enabled: false, ..req })
+        };
+        let over = vec![at("DP-1", (0, 0), 1.0), at("eDP-1", (100, 1080), 1.0)];
+        let last =
+            vec![at("DP-1", (0, 0), 2.0), at("DP-2", (960, 0), 4.0), at("eDP-1", (1440, 0), 1.0)];
+        let upper =
+            vec![at("DP-1", (0, 0), 2.0), at("DP-2", (0, 540), 2.0), at("eDP-1", (960, 0), 4.0)];
+        for (what, names, arranged, asked, want) in [
+            (
+                "under one made smaller",
+                vec!["DP-1", "eDP-1"],
+                over,
+                vec![at("DP-1", (0, 0), 2.0)],
+                vec![("DP-1", (0, 0)), ("eDP-1", (100, 540))],
+            ),
+            (
+                "left of one, as nobody arranged them",
+                vec!["eDP-1", "DP-1"],
+                vec![],
+                vec![at("DP-1", (0, 0), 2.0)],
+                vec![("DP-1", (1920, 0)), ("eDP-1", (0, 0))],
+            ),
+            (
+                "between two, the left one turned off",
+                vec!["DP-1", "eDP-1", "DP-2"],
+                vec![],
+                vec![at("DP-2", (1920, 0), 1.0), off("DP-1")],
+                vec![("DP-2", (1920, 0)), ("eDP-1", (0, 0))],
+            ),
+            (
+                "left of two that are swapped",
+                vec!["eDP-1", "DP-1", "DP-2"],
+                vec![],
+                vec![at("DP-1", (1920, 0), 1.0), at("DP-2", (0, 0), 1.0)],
+                vec![("DP-1", (3840, 0)), ("DP-2", (1920, 0)), ("eDP-1", (0, 0))],
+            ),
+            (
+                "right of two, the left one larger by more than the other is wide",
+                vec!["DP-1", "DP-2", "eDP-1"],
+                last,
+                vec![at("DP-1", (0, 0), 1.0), at("DP-2", (1920, 0), 4.0)],
+                vec![("DP-1", (0, 0)), ("DP-2", (1920, 0)), ("eDP-1", (2400, 0))],
+            ),
+            (
+                "beside the upper of two, the lower one made larger",
+                vec!["DP-1", "DP-2", "eDP-1"],
+                upper,
+                vec![at("DP-1", (0, 0), 2.0), at("DP-2", (0, 540), 1.0)],
+                vec![("DP-1", (0, 0)), ("DP-2", (0, 540)), ("eDP-1", (960, 0))],
+            ),
+            (
+                "left of two, one made smaller by a tool that moves nothing",
+                vec!["eDP-1", "DP-1", "DP-2"],
+                vec![],
+                vec![at("DP-1", (0, 0), 2.0), at("DP-2", (1920, 0), 1.0)],
+                vec![("DP-1", (1920, 0)), ("DP-2", (2880, 0)), ("eDP-1", (0, 0))],
+            ),
+        ] {
+            let mut h = crate::harness::Harness::new();
+            for name in names {
+                driven(&mut h, name, name);
+            }
+            assert!(crate::outputmgmt::apply(&mut h.state, arranged), "{what}");
+            h.dispatch();
+            crate::power::switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+            h.dispatch();
+            assert!(crate::outputmgmt::apply(&mut h.state, asked), "{what}");
+            h.dispatch();
+            crate::power::switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::Off);
+            h.dispatch();
+            let mut shown = shown(&h);
+            shown.sort();
+            let shown: Vec<_> = shown.iter().map(|(n, at)| (n.as_str(), *at)).collect();
+            assert_eq!(shown, want, "{what}");
+        }
     }
 
     #[test]
