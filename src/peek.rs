@@ -671,6 +671,24 @@ mod tests {
     }
 
     #[test]
+    fn a_pointer_put_on_show_desktop_by_an_unplugged_screen_peeks_only_once_it_rests_there_itself()
+    {
+        let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
+        h.output("TEST-1", 1024, 768);
+        let taller = h.output("TEST-2", 1024, 1080);
+        let (_c, _) = h.client("a", 300, 200);
+        h.pointer_to(1900.0, 1000.0);
+        h.unplug(&taller);
+        let strip = h.state.pointer_location();
+        h.run_for(PEEK_MS + 200);
+        assert!(!h.state.peek.active());
+        h.pointer_to(500.0, 300.0);
+        h.pointer_to(strip.x, strip.y);
+        h.run_for(PEEK_MS + 200);
+        assert!(h.state.peek.active(), "{strip:?} is on the strip");
+    }
+
+    #[test]
     fn a_hover_arms_the_timer_once_and_a_new_target_rearms_it() {
         let mut p = Peek::default();
         assert_eq!(p.hovered(PeekTarget::Window(w(1))), Hovered::Arm);

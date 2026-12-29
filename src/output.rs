@@ -929,6 +929,10 @@ impl State {
         {
             crate::shakeview::layout_moved_pointer(self);
             self.repoint(p.into(), InputTime::now());
+            // No one rests the pointer where its screen's going put it.
+            if kept.is_none() {
+                crate::peek::leave(self);
+            }
         }
         self.redraw_switcher();
         if self.flip_misplaced() {
