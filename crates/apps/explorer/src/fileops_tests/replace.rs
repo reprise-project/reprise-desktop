@@ -1,4 +1,5 @@
 use super::*;
+use reprisefs::undo::Label;
 use reprisekit::controls::replacebox::{Inside, Work};
 
 pub(super) fn paste_onto_taken_names(
@@ -646,7 +647,7 @@ fn do_this_for_all_ends_with_its_paste() {
 }
 
 #[test]
-fn extract_here_asks_before_it_replaces_a_file_and_bins_that_file() {
+fn extract_here_asks_before_it_replaces_a_file_and_undo_brings_that_file_back() {
     let t = OwnBin::new();
     let d = t.folder();
     std::fs::create_dir(t.path().join("src")).expect("mkdir");
@@ -660,9 +661,16 @@ fn extract_here_asks_before_it_replaces_a_file_and_bins_that_file() {
     assert!(packed.expect("bsdtar runs").success());
     std::fs::write(d.join("a.txt"), "old").expect("write");
     let (mut ctx, mut ex) = folder_window(&d);
+    let before = reprisefs::undo::Undoable::New(d.clone(), reprisefs::undo::item_id(&d));
+    ex.record_undos(&ctx, move |u| u.push(before));
     let cancel = key_event_escape as fn() -> repriseapp::Event;
-    for (answer, there, binned) in [(cancel, "old", &[][..]), (|| alt('y'), "new", &["a.txt"][..])]
-    {
+    let yes = || alt('y');
+    for (keys, answer, there, binned, undo) in [
+        ("", cancel, "old", &[][..], Some(Label::New)),
+        ("", yes, "new", &["a.txt"][..], Some(Label::Extract)),
+        ("remove_immediately = true\n", yes, "new", &[][..], None),
+    ] {
+        t.recycle_bin(keys);
         ex.select_paths(&[d.join("pack.tar")]);
         ex.run(Command::Extract { here: true }, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
@@ -676,6 +684,18 @@ fn extract_here_asks_before_it_replaces_a_file_and_bins_that_file() {
         assert_eq!(std::fs::read_to_string(d.join("a.txt")).expect("read"), there);
         assert_eq!(d.join("b.txt").exists(), there == "new");
         assert_eq!(t.names(), binned);
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
+        assert_eq!(ex.undo, undo);
+        if undo == Some(Label::Extract) {
+            ex.run(Command::Undo, &mut ctx);
+            ex.finish_puts(&mut ctx);
+            assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))));
+            ex.dialog_outcome(reprisekit::controls::form::Event::Default, &mut ctx);
+            ex.finish_puts(&mut ctx);
+            assert_eq!(std::fs::read_to_string(d.join("a.txt")).expect("read"), "old");
+            assert!(!d.join("b.txt").exists());
+            std::fs::remove_dir_all(t.path().join("Trash")).expect("rm");
+        }
     }
 }
 

@@ -95,6 +95,11 @@ impl Held {
     pub(crate) fn path(&self) -> PathBuf {
         proc_path(self.as_fd())
     }
+
+    /// Opens the folder `rel` in it, through no link.
+    pub(crate) fn folder(&self, rel: &Path) -> io::Result<OwnedFd> {
+        open_unlinked(self.as_fd(), &c_path(&Path::new(".").join(rel))?)
+    }
 }
 
 impl AsFd for Held {
