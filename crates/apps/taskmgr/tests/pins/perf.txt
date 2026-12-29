@@ -1,20 +1,20 @@
-Classic Cpu e77c2e87087e293f f12fb39a21a06a4b
-Classic Memory afb901c70c9d438d 9a0ed108030f4b27
-Classic Disk("nvme0n1") bf527d9647288679 bb163fb6738fba19
-Classic Net("enp4s0") 142669cd4185b2a8 53d36a957db33d06
-Classic Net("wlan0") 7a3f387340dbd2b8 f33f5bbbf14d21ce
-Classic Gpu("card1") a7fc555449b4a203 0031e6bf1194f05d
-Classic Gpu("card2") c303410e7a6a2475 1b67f7050d92e49a
-Classic Sensors 9e4a23723216b4a0 67f5d704ddb7e75b
+Classic Cpu e77c2e87087e293f f842d3932a5f9d6b
+Classic Memory afb901c70c9d438d c3a9cb0cb2788a3b
+Classic Disk("nvme0n1") bf527d9647288679 e3cd68cbaef07edd
+Classic Net("enp4s0") 142669cd4185b2a8 ba276d6f61fa9ece
+Classic Net("wlan0") 7a3f387340dbd2b8 7c89df877698d4de
+Classic Gpu("card1") a7fc555449b4a203 f86fbecc4ab863e1
+Classic Gpu("card2") c303410e7a6a2475 87d2035125ec3e32
+Classic Sensors 9e4a23723216b4a0 a592314af3bb4233
 Classic per core @1 2a5b72fae16c0434
-Blue Cpu cedcf55ea1d13f85 dcd93c1c5e9c2a03
-Blue Memory 4ce029ba9bc1cc06 019a5e4bdb464efa
-Blue Disk("nvme0n1") b8f456fb5cd915b0 b771b863dae62afe
-Blue Net("enp4s0") 30aa92bb8687cd5f 42ed4f7117e6e67b
-Blue Net("wlan0") fb6c2905f6df616a 2dcac9d7a63dfed9
-Blue Gpu("card1") 7c47b48b25624a25 a1fec5b6cd242a81
-Blue Gpu("card2") 8a19d657881affdc 59a4748d52b517cc
-Blue Sensors 6b5e087e853c1e2d 155ae25225e7c48e
+Blue Cpu cedcf55ea1d13f85 b19e3ef52a86637b
+Blue Memory 4ce029ba9bc1cc06 5d90313460acdc60
+Blue Disk("nvme0n1") b8f456fb5cd915b0 76773f53af811f2c
+Blue Net("enp4s0") 30aa92bb8687cd5f 25d3f64a92424cbf
+Blue Net("wlan0") fb6c2905f6df616a 3bc7c4b19616d911
+Blue Gpu("card1") 7c47b48b25624a25 fd583ae8918bdc99
+Blue Gpu("card2") 8a19d657881affdc c4ba352d9d430414
+Blue Sensors 6b5e087e853c1e2d 34bba6d8d2df6e46
 Blue per core @1 388720063ccc9393
 Glass Cpu 0336e7aebe447ca3 5b3f846540eb3e6d
 Glass Memory 055ce6a8706111a6 56b18a13ef9b6d66
@@ -25,7 +25,7 @@ Glass Gpu("card1") fea9d8eb148c73a2 ab72d4c88bcbe086
 Glass Gpu("card2") 0e80b4ba459f1285 d375d220c894fed1
 Glass Sensors 0d91026b800afa15 395cc1c620d0444b
 Glass per core @1 866d848489ead31b
-Classic Cpu (824, 560) 125% text 0f5983d0204479d8 b7b79ac5b519acfd
-Classic Memory (824, 560) 125% text f23568304f009a90 85302bcfbe18cf29
-Classic Cpu (720, 500) 125% text ca1931ab384c2628 bd3758b05ac285db
-Classic Memory (720, 500) 125% text a3c3b3ec3686446c 86119fcdb6c3aca8
+Classic Cpu (824, 560) 125% text eca0646ec084f184 327812358e9d2acd
+Classic Memory (824, 560) 125% text 05e1631110a80170 c107c63ee59ec249
+Classic Cpu (720, 500) 125% text 83f55c3cfc000030 e3f1e72254d2257f
+Classic Memory (720, 500) 125% text d36c5456eaf89568 73cc70bb8b6a16a8

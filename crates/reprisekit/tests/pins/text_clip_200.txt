@@ -373,6 +373,7 @@ glass.png "View" x2
 glass.png "notes.txt" x3
 glass.png "report.odt" x3
 glass.png "setup.exe" x3
+key-sheet.png "Super+Ctrl+Right" x2
 list-tree-200.png "1,860 K" x2
 list-tree-200.png "2,944 K" x2
 list-tree-200.png "38,212 K" x2

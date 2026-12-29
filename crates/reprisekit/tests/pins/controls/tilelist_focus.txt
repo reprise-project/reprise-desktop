@@ -1,6 +1,6 @@
-classic ring false 9b015a90b8a25b41 a8a898a221f0085d
-classic ring true 7f507da34a196830 bc43bddc0e9540dd
-blue ring false 3a991a2266411644 9a6394938f24fa7d
-blue ring true 77373c539bb78033 6632ae224abc2365
+classic ring false 9b015a90b8a25b41 b9147e353e707a14
+classic ring true 7f507da34a196830 2022c64e4e2852d4
+blue ring false 3a991a2266411644 3388db578dd4d78c
+blue ring true 77373c539bb78033 bb04eae7040cb3c4
 glass ring false b5cf4c11bff75eb9 704fdfa9e38d1b7c
 glass ring true cc86409a1153ff63 70d65fd209d13b65

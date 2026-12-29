@@ -1,6 +1,6 @@
-Classic at rest 18ffdfdfffd401dd fdcc74ec7a404c0d
-Classic typed 2fb08317796f750d bcbe0cf14f167909
-Blue at rest 4e608cbf6c075543 07e9391ee07a4d48
-Blue typed b01a763bdbc817ca 356180543834b664
+Classic at rest 18ffdfdfffd401dd b95cee8bc4642a44
+Classic typed 2fb08317796f750d 2d3b6b965468d6b8
+Blue at rest 4e608cbf6c075543 919c8d0b39c76cee
+Blue typed b01a763bdbc817ca eabd7a83463b68c2
 Glass at rest 88bc3af3bbd18930 a9cfd977e6fe987e
 Glass typed 82f9d585e598086e 730de3cc0d3d91ef

@@ -153,7 +153,7 @@ fn only_a_smoothed_outline_glyph_has_a_subpixel_plane() {
     let index = face.get_char_index('中' as usize).expect("中");
     let strike = (smooth.rasterize(&face, index, 22, Some(22), true)).expect("the strike");
     assert!(strike.source.is_none(), "a strike");
-    let src = Source { face, index, px: 22 };
+    let src = Source { face, index, px: 22, thicker: 0 };
     assert!(rasterize_lcd(&src, false).is_none(), "a strike loads no outline");
     std::fs::remove_file(path).ok();
 
@@ -161,7 +161,7 @@ fn only_a_smoothed_outline_glyph_has_a_subpixel_plane() {
     let lib = Library::init().expect("FreeType");
     let emoji = fonts::open_face(&lib, &dir.join("NotoColorEmoji.ttf"), 0).expect("emoji face");
     let index = emoji.get_char_index('😀' as usize).expect("😀");
-    let src = Source { face: emoji, index, px: 12 };
+    let src = Source { face: emoji, index, px: 12, thicker: 0 };
     assert!(rasterize_lcd(&src, false).is_none(), "a colour glyph loads no outline");
 }
 
@@ -172,10 +172,11 @@ fn a_failed_subpixel_load_leaves_the_face_unwidened() {
     let index = face.get_char_index('M' as usize).expect("M");
     let advance = || t.rasterize(&face, index, 12, None, true).unwrap().advance;
     let before = advance();
-    let missing = Source { face: face.clone(), index: face.num_glyphs() as u32 + 7, px: 12 };
+    let missing =
+        Source { face: face.clone(), index: face.num_glyphs() as u32 + 7, px: 12, thicker: 0 };
     assert!(rasterize_lcd(&missing, false).is_none());
     assert_eq!(advance(), before);
-    let m = Source { face: face.clone(), index, px: 12 };
+    let m = Source { face: face.clone(), index, px: 12, thicker: 0 };
     assert!(rasterize_lcd(&m, false).is_some());
     assert_eq!(advance(), before);
 }
