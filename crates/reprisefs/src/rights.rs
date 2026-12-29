@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 mod change;
 mod passing;
 pub use change::{
-    Access, Allowed, Before, Change, Choices, Kept, Moded, Picked, Room, Shown, allow, kept_box,
+    Access, Allowed, Before, Change, Checked, Choices, Kept, Moded, Picked, Room, Shown, kept_box,
 };
 pub(crate) use change::{allow_inside, take_back};
 #[cfg(test)]
