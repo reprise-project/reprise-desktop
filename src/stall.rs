@@ -549,16 +549,18 @@ mod tests {
                 *d = Some(seen.turn.load(Ordering::Relaxed));
             })
             .unwrap();
+        let mut in_turn = None;
+        lp.dispatch(Some(Duration::ZERO), &mut in_turn).unwrap();
+        assert_eq!(beacon.turn.load(Ordering::Relaxed) & 1, 1, "busy until the next sleep");
         let reader = beacon.clone();
         let sleeping = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(150));
-            let turn = reader.turn.load(Ordering::Relaxed);
+            reprisebus::testbus::until("the loop is idle in its poll", || {
+                reader.turn.load(Ordering::Relaxed) & 1 == 0
+            });
             wake.ping();
-            turn
         });
-        let mut in_turn = None;
         lp.dispatch(None, &mut in_turn).unwrap();
-        assert_eq!(sleeping.join().unwrap() & 1, 0, "idle while blocked in the poll");
+        sleeping.join().unwrap();
         assert_eq!(in_turn.unwrap() & 1, 1, "busy in a callback");
         assert_eq!(beacon.turn.load(Ordering::Relaxed) & 1, 1, "busy until the next sleep");
     }
