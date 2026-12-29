@@ -78,6 +78,9 @@ pub fn monitored_sink(id: u32) -> Option<u32> {
     (id & MONITOR != 0).then_some(id & !MONITOR)
 }
 
+/// The id of an [`Offer`]'s device.
+const NO_NODE: u32 = !MONITOR;
+
 /// The description, else the nick, else `node.name`, as one shown line.
 pub fn node_label<'a>(get: impl Fn(&str) -> Option<&'a str>) -> String {
     ["node.description", "node.nick", "node.name"]
@@ -127,6 +130,11 @@ impl Device {
         monitored_sink(self.id).is_some()
     }
 
+    /// It has no volume to set and nothing can play to it before it is the default.
+    pub fn is_offer(&self) -> bool {
+        self.id == NO_NODE
+    }
+
     /// It has no card, so Disable and a card's arrival leave it alone.
     pub fn monitor_of(sink: &Device, volume: f64, mute: bool, channels: Channels) -> Device {
         Device {
@@ -148,6 +156,37 @@ pub struct Route {
     pub device: u32,
     pub index: u32,
     pub card_device: u32,
+}
+
+/// An output that has a sink only after its card changed to `profile` ([`Snapshot::set_default`]).
+/// Its name is ours, not a `node.name`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offer {
+    pub device: Device,
+    pub route: Route,
+    pub profile: u32,
+}
+
+impl Offer {
+    fn switch(&self) -> bool {
+        let Route { device: card, card_device, .. } = self.route;
+        let sink = move || {
+            let ours = |r: Route| (r.device, r.card_device) == (card, card_device);
+            (snapshot_now().sinks.into_iter()).find(|d| d.route.is_some_and(ours)).map(|d| d.name)
+        };
+        let done = move |took| {
+            if took && let Some(name) = sink() {
+                set_default(Direction::Output, &name);
+            }
+        };
+        let write = (WPCTL, profile_args(card, self.profile));
+        writer().send_checked(
+            Key::Profile(card),
+            write,
+            Box::new(move || sink().is_some()),
+            Box::new(done),
+        )
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -260,6 +299,7 @@ impl App {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub sinks: Vec<Device>,
+    pub offers: Vec<Offer>,
     pub sources: Vec<Device>,
     pub default_sink: Option<String>,
     pub default_source: Option<String>,
@@ -428,13 +468,18 @@ impl Store {
                     }
                     let mut d = device(id, object);
                     d.channels.shares = self.shares(id);
-                    d.route = self.route(object);
+                    if let Some((route, port)) = self.route(object) {
+                        d.route = Some(route);
+                        d.label = plugged_name(port).unwrap_or(d.label);
+                    }
                     for &direction in directions {
                         snap.push(direction, d.clone());
                     }
                 }
                 Some(DEVICE) if object["info"]["props"]["media.class"] == "Audio/Device" => {
-                    snap.cards.push(card(id, object));
+                    let card = card(id, object);
+                    snap.offers.extend(offers(&card, object));
+                    snap.cards.push(card);
                 }
                 Some(METADATA) if object["props"]["metadata.name"] == "default" => {
                     snap.default_sink = default_name(object, DEFAULT_SINK);
@@ -465,16 +510,13 @@ impl Store {
     }
 
     /// The active `Route` on the node's `card.profile.device`.
-    fn route(&self, node: &Value) -> Option<Route> {
+    fn route(&self, node: &Value) -> Option<(Route, &Value)> {
         let props = &node["info"]["props"];
         let device = number(&props["device.id"])?;
         let card_device = number(&props["card.profile.device"])?;
         let routes = self.objects.get(&device)?["info"]["params"]["Route"].as_array()?;
-        let index = routes
-            .iter()
-            .find(|r| number(&r["device"]) == Some(card_device))
-            .and_then(|r| number(&r["index"]))?;
-        Some(Route { device, index, card_device })
+        let port = routes.iter().find(|r| number(&r["device"]) == Some(card_device))?;
+        Some((Route { device, index: number(&port["index"])?, card_device }, port))
     }
 }
 
@@ -538,6 +580,21 @@ impl Snapshot {
             return Some((&d.channels, d.route));
         }
         self.apps.iter().flat_map(|a| &a.streams).find(|s| s.id == id).map(|s| (&s.channels, None))
+    }
+
+    /// The offers' devices follow the sinks.
+    pub fn with_offers(mut self) -> Snapshot {
+        self.sinks.extend(self.offers.iter().map(|o| o.device.clone()));
+        self
+    }
+
+    /// `name` is a listed device's or an offer's, whose card changes its profile first.
+    /// WirePlumber remembers both.
+    pub fn set_default(&self, direction: Direction, name: &str) -> bool {
+        match self.offers.iter().find(|o| o.device.name == name) {
+            Some(offer) => offer.switch(),
+            None => set_default(direction, name),
+        }
     }
 
     /// One app per media name ([`App::by_media`]), so two things one program plays get a volume
@@ -783,8 +840,7 @@ fn card(id: u32, object: &Value) -> Card {
         .unwrap_or_default()
         .to_string();
     let params = &object["info"]["params"];
-    let profiles: &[Value] = params["EnumProfile"].as_array().map_or(&[], Vec::as_slice);
-    let index = |p: &Value| p["index"].as_u64().map(|i| i as u32);
+    let profiles = items(&params["EnumProfile"]);
     let is_off = |p: &Value| p["name"] == "off";
     let carries = |class: &str| {
         profiles
@@ -792,29 +848,85 @@ fn card(id: u32, object: &Value) -> Card {
             .any(|p| p["classes"].as_array().is_some_and(|cs| cs.iter().any(|c| c[0] == class)))
     };
     let ranked = |usable: bool| {
-        profiles
-            .iter()
-            .filter(|p| !is_off(p) && (!usable || p["available"] != "no"))
-            .max_by_key(|p| p["priority"].as_i64().unwrap_or(0))
-            .and_then(index)
+        best_profile(profiles, |p| !is_off(p) && (!usable || p["available"] != "no"))
+            .and_then(|p| number(&p["index"]))
     };
     Card {
         id,
         serial: serial(&props["object.serial"]),
         label,
         off: params["Profile"][0]["name"] == "off",
-        screen: params["Route"].as_array().into_iter().flatten().any(on_screen),
+        screen: items(&params["Route"]).iter().any(|r| route_info(r, "port.type") == Some("hdmi")),
         sinks: carries("Audio/Sink"),
         sources: carries("Audio/Source"),
-        off_index: profiles.iter().find(|p| is_off(p)).and_then(index),
+        off_index: profiles.iter().find(|p| is_off(p)).and_then(|p| number(&p["index"])),
         best: ranked(true).or_else(|| ranked(false)),
     }
 }
 
-/// `info` is `[COUNT, KEY, VALUE, ...]`; DisplayPort counts as `hdmi` too.
-fn on_screen(route: &Value) -> bool {
-    (route["info"].as_array())
-        .is_some_and(|info| info.windows(2).any(|w| w[0] == "port.type" && w[1] == "hdmi"))
+fn items(v: &Value) -> &[Value] {
+    v.as_array().map_or(&[], Vec::as_slice)
+}
+
+fn best_profile(profiles: &[Value], usable: impl Fn(&Value) -> bool) -> Option<&Value> {
+    profiles.iter().filter(|p| usable(p)).max_by_key(|p| p["priority"].as_i64().unwrap_or(0))
+}
+
+/// From `info`, which is `[COUNT, KEY, VALUE, ...]`; a DisplayPort's `port.type` is `hdmi` too.
+fn route_info<'a>(route: &'a Value, key: &str) -> Option<&'a str> {
+    items(&route["info"]).windows(2).find(|w| w[0] == key)?[1].as_str()
+}
+
+/// The monitor's own name and its port, as two of a kind share the name. `None` for a port that
+/// does not tell.
+fn plugged_name(port: &Value) -> Option<String> {
+    let product = route_info(port, "device.product.name")?;
+    let name = port["description"].as_str().unwrap_or_default();
+    Some(reprisefs::names::shown_line(&format!("{product} ({name})"), NAME_MAX))
+}
+
+/// The ports with something plugged in, or that cannot tell, on which no sink plays yet. Only of
+/// ALSA cards: the ports of a Bluetooth device are the same speakers in two qualities.
+fn offers(card: &Card, object: &Value) -> Vec<Offer> {
+    let info = &object["info"];
+    if card.off || info["props"]["device.api"] != "alsa" {
+        return Vec::new();
+    }
+    let params = &info["params"];
+    let mut taken: Vec<&Value> = items(&params["Route"]).iter().map(|r| &r["device"]).collect();
+    (items(&params["EnumRoute"]).iter())
+        .filter(|r| r["direction"] == "Output" && r["available"] != "no")
+        .filter_map(|port| {
+            let devices = items(&port["devices"]);
+            // Headphones and speakers can be two ports of one sink.
+            if devices.iter().any(|d| taken.contains(&d)) {
+                return None;
+            }
+            let profile = best_profile(items(&params["EnumProfile"]), |p| {
+                items(&port["profiles"]).contains(&p["index"])
+            })?;
+            let sinks = items(&profile["classes"]).iter().filter(|c| c[0] == "Audio/Sink");
+            let sink = sinks.flat_map(|c| items(&c[3])).find(|d| devices.contains(d))?;
+            let index = number(&port["index"])?;
+            taken.extend(devices);
+            let name = port["description"].as_str().unwrap_or_default();
+            let on_card =
+                || reprisefs::names::shown_line(&format!("{} {name}", card.label), NAME_MAX);
+            let device = Device {
+                id: NO_NODE,
+                name: format!("{}/{index}", card.id),
+                serial: None,
+                label: plugged_name(port).unwrap_or_else(on_card),
+                volume: 0.0,
+                mute: false,
+                card: Some(card.id),
+                channels: Channels::default(),
+                route: None,
+            };
+            let route = Route { device: card.id, index, card_device: number(sink)? };
+            Some(Offer { device, route, profile: number(&profile["index"])? })
+        })
+        .collect()
 }
 
 fn default_name(object: &Value, key: &str) -> Option<String> {
@@ -1195,11 +1307,11 @@ fn levels_args(id: u32, route: Option<Route>, levels: &[f64]) -> Vec<String> {
 }
 
 pub fn set_profile(card: u32, index: u32) -> bool {
-    writer().send(
-        Key::Profile(card),
-        WPCTL,
-        vec!["set-profile".into(), card.to_string(), index.to_string()],
-    )
+    writer().send(Key::Profile(card), WPCTL, profile_args(card, index))
+}
+
+fn profile_args(card: u32, index: u32) -> Vec<String> {
+    vec!["set-profile".into(), card.to_string(), index.to_string()]
 }
 
 /// `sink` is a serial; `None` goes back to the default. WirePlumber remembers the pick for the
@@ -2341,6 +2453,44 @@ mod tests {
                     {{ "index": 2, "direction": "Output", "info": {info}, "device": 8 }}] }} }} }}]"#
             )));
             assert_eq!(store.snapshot().cards[0].screen, screen, "{info}");
+        }
+    }
+
+    /// The card of a computer with two monitors on HDMI, cut from a dump of PipeWire 1.6.12.
+    const TWO_MONITORS: &str = include_str!("../tests/fixtures/pw-dump-two-monitors.json");
+
+    #[test]
+    fn an_output_of_a_profile_that_is_not_on_is_offered_while_something_is_plugged_in() {
+        const SECOND: (&str, u32, u32) = ("HDP-V104 (HDMI / DisplayPort 2)", 5, 11);
+        const HEADPHONES: (&str, u32, u32) = ("Built-in Audio Headphones", 1, 7);
+        type Row = (&'static str, fn(&mut Value), &'static [(&'static str, u32, u32)]);
+        let rows: [Row; 5] = [
+            ("as dumped", |_| {}, &[SECOND]),
+            ("unplugged", |i| i["params"]["EnumRoute"][3]["available"] = "no".into(), &[]),
+            ("off", |i| i["params"]["Profile"][0]["name"] = "off".into(), &[]),
+            ("bluetooth", |i| i["props"]["device.api"] = "bluez5".into(), &[]),
+            (
+                "headphones and a line out, two ports of one sink",
+                |i| {
+                    let ports = i["params"]["EnumRoute"].as_array_mut().unwrap();
+                    ports[1]["available"] = "yes".into();
+                    ports.push(ports[1].clone());
+                },
+                &[HEADPHONES, SECOND],
+            ),
+        ];
+        for (case, change, want) in rows {
+            let mut dump = json(TWO_MONITORS);
+            let card = dump.as_array_mut().unwrap().iter_mut().find(|o| o["id"] == 44).unwrap();
+            change(&mut card["info"]);
+            let mut store = Store::new();
+            store.apply(&dump);
+            let snap = store.snapshot();
+            assert_eq!(snap.sinks[0].label, "28E850 (HDMI / DisplayPort)", "{case}");
+            let got: Vec<_> = (snap.offers.iter())
+                .map(|o| (o.device.label.as_str(), o.profile, o.route.card_device))
+                .collect();
+            assert_eq!(got, want, "{case}");
         }
     }
 

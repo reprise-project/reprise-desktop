@@ -226,6 +226,8 @@ Type as the window opens, or press `Ctrl+F`, to search pages and controls. `Rest
 - **Sounds and Audio Devices** sets the default devices, disables those you don't use, tests levels, and picks what happens when a device connects (`[sounds] on_connect`).
 - **Volume Control** adds balance and a Recording view.
 
+Two monitors with sound, or the speakers and a TV, can share one sound card that plays on one of them at a time. Both are in the device lists while something is plugged in, and the sound moves to the one you pick.
+
 `[sounds] allow_boost = true` raises sliders and volume keys up to 150%.
 
 ## Network Connections

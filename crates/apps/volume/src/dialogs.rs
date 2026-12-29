@@ -38,8 +38,9 @@ pub struct Props {
 
 impl Props {
     pub fn new(snap: &Snapshot, o: &Options) -> Props {
-        let devices: Vec<String> = snap.sinks.iter().map(|d| d.name.clone()).collect();
-        let labels: Vec<&str> = snap.sinks.iter().map(|d| d.label.as_str()).collect();
+        let outputs = snap.clone().with_offers().sinks;
+        let devices: Vec<String> = outputs.iter().map(|d| d.name.clone()).collect();
+        let labels: Vec<&str> = outputs.iter().map(|d| d.label.as_str()).collect();
         let picked = view::sink(snap, o.device.as_deref())
             .and_then(|d| devices.iter().position(|n| *n == d.name))
             .unwrap_or(0);
@@ -260,6 +261,9 @@ mod tests {
     #[test]
     fn ok_takes_the_ticks_and_the_device() {
         let o = Options::new(View::Playback);
+        let route = repriseaudio::Route { device: 44, index: 3, card_device: 11 };
+        let offer = repriseaudio::Offer { device: dev(42, "tv"), route, profile: 5 };
+        let snap = || Snapshot { offers: vec![offer.clone()], ..snap() };
         let mut p = Props::new(&snap(), &o);
         assert_eq!(p.options(&o).device, None, "untouched, it follows the default");
         p.form.set_combo(DEVICE, 0);
@@ -269,6 +273,8 @@ mod tests {
         p.changed(SHOWN, &snap());
         let out = p.options(&o);
         assert_eq!(out.device.as_deref(), Some("hdmi"));
+        p.form.set_combo(DEVICE, 2);
+        assert_eq!(p.options(&o).device.as_deref(), Some("tv"));
         assert!(out.hidden.contains("app:firefox"));
         assert!(!out.hidden.contains("master"));
     }

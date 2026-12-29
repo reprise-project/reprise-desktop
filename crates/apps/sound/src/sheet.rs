@@ -236,6 +236,7 @@ pub struct Sheet {
 impl Sheet {
     /// Without the devices' icons ([`Sheet::set_icons`]).
     pub fn new(snap: &Snapshot, connect: OnConnect, boost: bool) -> Sheet {
+        let snap = &snap.clone().with_offers();
         let mut items = row_items(&SINK, SINK_Y, &tr!("group-playback"));
         items.extend(row_items(&SOURCE, SOURCE_Y, &tr!("group-recording")));
         items.push(Item::label_at(CONNECT_LABEL, 21, CONNECT_Y - 16, 220, &tr!("connect-label")));
@@ -312,6 +313,7 @@ impl Sheet {
     /// The lists always follow, and so does every value the user has not changed since the last
     /// Apply.
     pub fn refresh(&mut self, snap: &Snapshot) {
+        let snap = &snap.clone().with_offers();
         if self.dirty() {
             self.pending.rows = [true, false].map(|sink| self.refreshed_row(sink, snap));
             self.applied = snap.clone();
@@ -854,7 +856,8 @@ impl Sheet {
             .and_then(|o| entries.iter().position(|e| *e == o))
             .or_else(|| pick.and_then(|i| entries.iter().position(|e| *e == Entry::Device(i))))
             .or_else(|| (!entries.is_empty()).then_some(0));
-        let on = pick.and_then(|i| self.list(ids.sink).get(i)).is_some_and(|d| self.device_on(d));
+        let on = (pick.and_then(|i| self.list(ids.sink).get(i)))
+            .is_some_and(|d| self.device_on(d) && !d.is_offer());
         let Picked { volume, mute, .. } = self.pending.rows[k];
         let chosen = sel.and_then(|i| entries.get(i).copied());
         let can_default = match chosen {
@@ -945,7 +948,7 @@ impl Sheet {
         let on = chosen.is_some();
         let keys = (apps.iter()).map(|a| (a.key.clone(), a.program.clone())).collect();
         let mut outputs: Vec<String> = std::iter::once(app_default())
-            .chain(self.applied.sinks.iter().map(|d| d.label.clone()))
+            .chain(self.applied.sinks.iter().filter(|d| !d.is_offer()).map(|d| d.label.clone()))
             .collect();
         let mut output = chosen
             .and_then(|a| self.app_output(a))
@@ -1447,6 +1450,27 @@ mod tests {
                 Change::Default(Direction::Output, "auto_null".into()),
                 Change::Default(Direction::Input, "usb-mic".into())
             ])
+        );
+    }
+
+    #[test]
+    fn an_offered_output_is_picked_as_a_device_is_and_has_no_volume_yet() {
+        let mut s = sheet(&crate::tests::two_monitors());
+        assert_eq!(
+            rows(&list(&s, SINK.list)),
+            [
+                "28E850 (HDMI / DisplayPort) (Default Device)",
+                "HDP-V104 (HDMI / DisplayPort 2) (Ready)"
+            ]
+        );
+        assert_eq!(s.sheet.pages[APPS].combo(APP_OUTPUT).unwrap().items.len(), 2);
+        select(&mut s, SINK.list, 1);
+        press_button(&mut s, SINK.set_default);
+        assert!(!track(&s, SINK.track).enabled);
+        s.refresh(&crate::tests::two_monitors());
+        assert_eq!(
+            s.event(propsheet::Event::Apply),
+            Outcome::Apply(vec![Change::Default(Direction::Output, "44/3".into())])
         );
     }
 

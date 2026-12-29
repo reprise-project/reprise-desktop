@@ -668,7 +668,12 @@ impl Volume {
                 Reply::redraw()
             }
             form::Event::Default | form::Event::Pressed(form::OK) => {
-                let o = p.options(&self.opts);
+                let mut o = p.options(&self.opts);
+                // An offer has no volume before it is the default, which `None` follows.
+                let offered = |n: &String| self.snapshot.offers.iter().any(|f| f.device.name == *n);
+                if let Some(name) = o.device.take_if(|n| offered(n)) {
+                    self.snapshot.set_default(repriseaudio::Direction::Output, &name);
+                }
                 self.props = None;
                 self.set_options(o, ctx);
                 Reply::redraw_all()
