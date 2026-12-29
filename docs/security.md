@@ -382,8 +382,9 @@ One prompt at a time has the keyboard, so a password typed for one never lands i
 - When the prompt in front is answered, closed, withdrawn, minimized or left on another desktop, the oldest waiting one comes up, with the keyboard if it is for [the program you use](#prompts-for-another-program). Its time limit starts then. Only a password box of Explorer, Document Viewer, Network Connections, User Accounts or an Open or Save box stays under a window you turned to.
 - You can pick a waiting prompt at any time with a click, a touch, the taskbar or Alt+Tab. A token cannot.
 - A prompt that waited ignores input for its first half second.
+- When a box for the administrator's password, a drive's passphrase or a network's key goes by itself while you type, the rest of your keys go nowhere until you click or use a shortcut. One with no password in it yet gives the keyboard back, unless the program that draws it ended.
 - Waiting grants nothing. A prompt that is withdrawn or runs out of time closes as with `Esc`. For the background prompt that means the program goes on this once.
-- The location prompt waits unopened and is refused when it runs out of time. After a withdrawn keyring prompt, or a password box that went with its program, a prompt that waited stays in view until you pick it.
+- The location prompt waits unopened and is refused when it runs out of time. After a withdrawn keyring prompt, or a half typed password box that went by itself, a prompt that waited stays in view until you pick it.
 
 Other windows do not take the keyboard from a prompt either, whatever token, start or `ActivateWindow` call brings them up, not even those of the prompt's own program. They open under it, flash their task button and get the keyboard after the last waiting prompt, unless you turned. Two windows do take it: a box that the prompt owns, and the open window of a program whose notification you clicked while the prompt was up. A taskbar program or a panel gets past a prompt only within 3 s of your press or key into it, or a panel that you just started.
 

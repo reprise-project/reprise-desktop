@@ -129,6 +129,8 @@ struct DrivesApp {
     /// Which of [`UNLOCK`] and [`UNLOCK_NEXT`] the box is in; it changes as a box closes, so
     /// the next maps a window of its own.
     unlock_turn: bool,
+    /// The box that went half typed with its drive, until the next reply names it.
+    cut: Option<WinId>,
     /// Containers with an unlock under way, and whether it is still wanted: one cancelled while
     /// it ran is locked again when it lands.
     unlocking: HashMap<String, bool>,
@@ -225,6 +227,9 @@ impl DrivesApp {
             std::mem::replace(seen, shown) && !shown
         });
         if box_gone {
+            let typed =
+                (self.unlock.as_ref()).is_some_and(|u| repriseapp::keys::password_typed(&u.form));
+            self.cut = typed.then(|| self.unlock_win());
             self.close_unlock();
         }
         for tag in done {
@@ -846,7 +851,7 @@ impl DrivesApp {
         if let Some(u) = self.unlock.as_mut() {
             u.land_icon(ctx);
         }
-        self.open_unlock(ctx)
+        Reply { withdrawn: self.cut.take(), ..self.open_unlock(ctx) }
     }
 
     fn menu<'a>(f: &'a mut Flyout, ctx: &Ctx) -> &'a mut PopupMenu {
@@ -1018,6 +1023,10 @@ impl App for DrivesApp {
 }
 
 impl repriseapp::Extended for DrivesApp {
+    fn takes_password(&self, win: WinId) -> bool {
+        win == self.unlock_win() && self.unlock.as_ref().is_some_and(|u| u.takes_password())
+    }
+
     fn hidden(&self) -> bool {
         true
     }
@@ -1535,8 +1544,14 @@ mod tests {
         app.open_unlock(&mut test_ctx(100));
         app.snapshot_in(locked("A", None));
         assert!(app.unlock.is_some() && app.open_after.contains_key("sdb1"));
+        assert!(repriseapp::Extended::takes_password(&app, app.unlock_win()));
+        app.unlock.as_mut().unwrap().form.show_edit_text("passphrase", "hun");
+        let win = app.unlock_win();
         app.snapshot_in(locked("B", None));
         assert!(app.unlock.is_none() && app.open_after.is_empty());
+        let mut ctx = test_ctx(100);
+        let mut wake = || app.event(repriseapp::MAIN, Event::Wake, &mut ctx).withdrawn;
+        assert_eq!([wake(), wake()], [Some(win), None], "half typed");
     }
 
     #[test]

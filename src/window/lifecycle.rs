@@ -163,6 +163,7 @@ impl State {
             prompt: false,
             password: false,
             unasked: false,
+            withdrawn: false,
             asks: false,
             waits: false,
             held: None,
@@ -1229,10 +1230,11 @@ impl State {
     }
 
     /// Whether `w`, leaving, goes under a password being typed: the keyring's withdrawn prompt, or
-    /// a password box whose program ended, as the portal ends the one of a withdrawn request.
+    /// a password box that is [`tagmark::WITHDRAWN`](reprisebus::tagmark) or whose program ended.
     fn cuts_password(&self, w: WindowId) -> bool {
         self.keyring_grant.closed == Some(w)
-            || self.win(w).is_some_and(|x| x.asks && x.password) && self.connected_pid(w).is_none()
+            || (self.win(w).filter(|x| x.asks && x.password))
+                .is_some_and(|x| x.withdrawn || self.connected_pid(w).is_none())
     }
 
     /// After `w` cut a password off ([`State::cuts_password`]), its rest goes nowhere. A prompt

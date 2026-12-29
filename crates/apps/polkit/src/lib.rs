@@ -145,6 +145,8 @@ struct PolkitApp {
     first: FirstPrompts,
     /// A request ended since the last reply: the pastes it asked for must not reach the next one.
     ended: bool,
+    /// The box that a withdrawn request took down half typed, until the next reply names it.
+    cut: Option<WinId>,
     /// Whether the box is [`RUNAS_NEXT`]'s.
     turn: bool,
     /// The process whose password the last approved request went on from, and when.
@@ -226,6 +228,11 @@ impl PolkitApp {
     /// Close the active request with `out` and wipe its field. A Cancel drained in
     /// the same wake as a Done(Success) wins; polkitd ignores the late SUCCESS.
     fn finish(&mut self, out: Outcome) {
+        if out == Outcome::Withdrawn
+            && (self.active.as_ref()).is_some_and(|a| !a.dialog.password().is_empty())
+        {
+            self.cut = Some(self.runas());
+        }
         // Its session hung up before polkitd hears of the end: until then a late finger could still
         // answer it.
         if let Some(r) = self.close() {
@@ -482,6 +489,7 @@ impl App for PolkitApp {
             reply = Reply::redraw_all();
         }
         reply.drop_pastes |= std::mem::take(&mut self.ended);
+        reply.withdrawn = self.cut.take();
         reply
     }
 
@@ -502,6 +510,10 @@ impl repriseapp::Extended for PolkitApp {
         let r = &self.active.as_ref().filter(|_| win == self.runas())?.request;
         let unlocks = r.asked.is_some_and(|a| a.unlock);
         Some(Asker { pid: r.asker, app_id: r.app_id.clone(), unlocks })
+    }
+
+    fn takes_password(&self, win: WinId) -> bool {
+        win == self.runas() && self.active.as_ref().is_some_and(|a| !a.dialog.busy())
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
@@ -1350,6 +1362,28 @@ mod tests {
         let b = s.app.active.as_ref().unwrap();
         assert_eq!(b.dialog.form.edit_text("password"), "", "nothing lands later");
         assert!(!b.dialog.busy(), "the next request is not submitted");
+    }
+
+    #[test]
+    fn only_a_half_typed_box_that_polkitd_withdraws_is_called_withdrawn() {
+        for (typed, polkitd, cut) in [("hun", true, true), ("", true, false), ("hun", false, false)]
+        {
+            let mut s = Seat::new();
+            let win = s.app.runas();
+            assert!(repriseapp::Extended::takes_password(&s.app, win));
+            typed.chars().for_each(|c| s.typed(c));
+            let reply = match polkitd {
+                true => {
+                    s.app.handle(Msg::Cancel("a".into()));
+                    s.app.event(repriseapp::MAIN, Event::Wake, &mut s.ctx)
+                }
+                false => s.app.event(win, Event::CloseRequest, &mut s.ctx),
+            };
+            assert_eq!(reply.withdrawn, cut.then_some(win), "{typed:?}, by polkitd: {polkitd}");
+        }
+        let mut s = Seat::new();
+        s.app.active.as_mut().unwrap().dialog.set_busy(true);
+        assert!(!repriseapp::Extended::takes_password(&s.app, s.app.runas()), "it is sent");
     }
 
     #[test]

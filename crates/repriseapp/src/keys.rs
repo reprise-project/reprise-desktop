@@ -396,6 +396,14 @@ pub fn has_password_field(form: &Form) -> bool {
     )
 }
 
+/// Whether something stands in a password field of `form` ([`crate::Reply::withdrawn`]).
+pub fn password_typed(form: &Form) -> bool {
+    (form.items.iter()).any(|i| match &i.control {
+        form::Control::Edit { edit, .. } => edit.is_secret() && !edit.text().is_empty(),
+        _ => false,
+    })
+}
+
 /// Has label `note` say that Caps Lock is `on` while the keys go to a password; the host reads the
 /// state as it draws ([`crate::caps_lock`]).
 pub fn show_caps_note(form: &mut Form, note: &str, on: bool) {

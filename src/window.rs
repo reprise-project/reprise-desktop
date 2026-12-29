@@ -405,6 +405,8 @@ pub struct Window {
     pub prompt: bool,
     /// Its tag says that a password is being typed into it ([`tagmark::PASSWORD`]).
     pub password: bool,
+    /// Its program takes it down by itself ([`tagmark::WITHDRAWN`]).
+    pub withdrawn: bool,
     /// Its tag says that its program put it up by itself ([`tagmark::UNASKED`]).
     pub unasked: bool,
     /// A prompt, by [`crate::mapfocus::is_prompt_window`] or as a `password` box of a program known
@@ -1059,6 +1061,12 @@ impl State {
     }
 
     pub fn set_tag(&mut self, w: WindowId, tag: &str) {
+        if tag == tagmark::WITHDRAWN {
+            if let Some(win) = self.win_mut(w) {
+                win.withdrawn = true;
+            }
+            return;
+        }
         // The marks stand last, behind the asker.
         let (tag, password) = tagmark::PASSWORD.split(tag);
         let (tag, unasked) = tagmark::UNASKED.split(tag);
