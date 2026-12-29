@@ -871,6 +871,7 @@ filepick-add = Add
 filepick-desktop-entries-desktop = Desktop Entries (*.desktop)
 filepick-all-files = All Files (*.*)
 filepick-browse = Browse
+filepick-login-pictures = Background Files (*.bmp;*.jpg;*.jpeg;*.dib;*.png)
 filepick-browse-for-folder = Browse for Folder
 filepick-export = Export
 filepick-import = Import
