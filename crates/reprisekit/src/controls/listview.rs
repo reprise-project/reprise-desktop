@@ -2004,12 +2004,13 @@ pub fn draw<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>
     px: u32,
 ) {
     let Paint { cs, s, .. } = *p;
-    let frame = lay.frame.scaled(s);
-    c.fill_rect(frame, cs.button_face);
+    let (frame, header, body) = (lay.frame.scaled(s), lay.header.scaled(s), lay.body.scaled(s));
+    for r in frame.around(&body) {
+        c.fill_rect(r, cs.button_face);
+    }
     if lv.frame {
         draw_field_frame(c, p, frame, cs.window);
     }
-    let (header, body) = (lay.header.scaled(s), lay.body.scaled(s));
     let left = lv.left_in(lay);
     if c.reaches(header) {
         c.with_clip(header, |c| draw_header(c, text, p, lv, lay, header, px));

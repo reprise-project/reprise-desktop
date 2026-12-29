@@ -327,9 +327,10 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
     let cs = &ctx.theme.colors;
     let px = ctx.theme.fonts.size_px;
     let lay = ex.layout(ctx);
-    c.fill_rect(lay.client, cs.button_face);
-
     let sl = ex.view_layout(lay.view, ctx);
+    for r in lay.client.around(&sl.frame) {
+        c.fill_rect(r, cs.button_face);
+    }
     shellview::draw(
         c,
         &ctx.text,

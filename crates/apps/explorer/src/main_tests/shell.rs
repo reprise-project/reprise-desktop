@@ -1296,6 +1296,23 @@ fn typing_and_sweeping_in_a_rename_box_draw_the_box_as_a_whole_frame_does() {
     }
 }
 
+#[test]
+fn a_frame_fills_the_view_once() {
+    use reprisekit::controls::shellview::Mode::Icons;
+    for mk in [|| plain(Interface::Classic), || plain(Interface::Blue), || glass(false)] {
+        for mode in [Details, Icons] {
+            let mut ctx = mk();
+            let (_dir, mut ex) = in_folder(&mut ctx);
+            ex.sv.set_mode(mode);
+            let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+            let ((), filled) =
+                reprisekit::pins::filled_px(|| crate::window::draw(&ex, &mut c, &ctx));
+            let window = (ctx.size.0 * ctx.size.1) as u64;
+            assert!(filled < window * 2, "{mode:?}: {filled} px for a window of {window}");
+        }
+    }
+}
+
 /// The wheel and a drag of the bar's thumb, each frame compared with a whole one
 /// ([`repriseapp::FrameCheck`]). The frames that moved what they keep.
 fn scroll_through(
