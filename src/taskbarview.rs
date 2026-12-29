@@ -763,7 +763,8 @@ impl State {
     ) -> i32 {
         let theme = &self.config.theme;
         let clock = self.side_clock_w();
-        crate::barplace::thickness(edge, &theme.metrics, &theme.taskbar_shape(), sizes, clock, area)
+        let m = reprisekit::look::bar_metrics(theme, &self.text);
+        crate::barplace::thickness(edge, &m, &theme.taskbar_shape(), sizes, clock, area)
     }
 
     /// The widest one-line clock in the bar's font, px.

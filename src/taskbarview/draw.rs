@@ -117,7 +117,7 @@ impl State {
             crate::tray::bar_icons(self, self.config.theme.icon_size() * scale, revealed);
         let base = crate::opaquebar::bar_theme(&self.config, bar.opaque);
         let base = base.as_ref();
-        let m = &base.metrics;
+        let m = &reprisekit::look::bar_metrics(base, &self.text);
         let (locked, bands) = (self.bar_shared.locked, self.bar_shared.bands);
         let show_desktop = self.config.taskbar.show_desktop_button;
         let [time, weekday, date] = crate::taskbar::bar_clock_lines();
