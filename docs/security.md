@@ -75,7 +75,7 @@ All X11 programs, Flatpaks with X11 access too, share one Xwayland server, and n
 
 - **Access.** Xwayland wants the random cookie in `$XDG_RUNTIME_DIR/xauth_reprise-<n>` (`0600`, `XAUTHORITY`). A Flatpak without X11 access does not get it.
 - **The display.** Reprise holds the display's lock file and sockets from login to the end of the session, so `DISPLAY` never names another server. When X11 programs cannot run, it stays held and refuses connections.
-- **A busy server.** Any X11 program can keep the X server from answering Reprise. Once Reprise has waited 10 seconds, in one wait or in several of at least a second close together, it ends the server and shows a notice. That closes every X11 program. Wayland programs go on, and the next X11 program starts a new server.
+- **A busy server.** Any X11 program can keep the X server from answering Reprise. Once Reprise has waited 10 seconds, in one wait or in several of at least a second close together, it ends the server and shows a notice. That closes every X11 program. Wayland programs go on, and the next X11 program starts a new server. An X11 program that sends too fast is held back, and the other X11 programs wait with it.
 - **Processes.** Reprise takes a window's process from Xwayland's own connection data, never from `_NET_WM_PID`. Ending an `ssh -X` window disconnects it and leaves the local `ssh` alone.
 - **Always on top.** A program may keep its own window on top (`_NET_WM_STATE_ABOVE`), but not a sandboxed one or one whose process Reprise cannot place, unless its window names one that is on top as its owner. A dock is on top by itself. The window gets no keyboard by that and stays under the lock, prompts, a full-screen window and a modal box you type into.
 
