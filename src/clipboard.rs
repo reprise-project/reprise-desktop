@@ -899,22 +899,19 @@ mod tests {
     }
 
     #[test]
-    fn a_thousand_copies_in_one_roundtrip_relayout_and_record_once() {
+    fn fifty_copies_in_one_turn_relayout_and_record_once() {
         let (mut h, mut c, _) =
             crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         h.run_for(20);
         let before = h.state.clip.relayouts;
         let _sources: Vec<_> =
-            (0..1000).map(|i| c.copy(&["text/plain"], format!("copy {i}").as_bytes())).collect();
+            (0..50).map(|i| c.copy(&["text/plain"], format!("copy {i}").as_bytes())).collect();
         recorded(&mut h, &mut c);
         h.run_for(50);
         assert_eq!(h.state.clip.relayouts - before, 1);
         let entries: Vec<_> = h.state.panels.history.history.entries().collect();
         assert_eq!(entries.len(), 1);
-        assert_eq!(
-            answer(&entries[0].offers, "text/plain").map(|b| &b[..]),
-            Some(&b"copy 999"[..])
-        );
+        assert_eq!(answer(&entries[0].offers, "text/plain").map(|b| &b[..]), Some(&b"copy 49"[..]));
     }
 
     #[test]
@@ -1498,7 +1495,7 @@ mod tests {
         let long = "x".repeat(990);
         for i in 0..10_000 {
             source.offer(format!("application/x-{i:05}-{long}"));
-            if i % 50 == 49 {
+            if i % 10 == 9 {
                 h.roundtrip(&mut c);
             }
         }

@@ -960,7 +960,7 @@ impl Harness {
         ((v.x + r.x + r.width / 2).into(), (v.y + r.y + r.height / 2).into())
     }
 
-    /// Requests and events back and forth until both sides have nothing left.
+    /// Requests and events back and forth, four times: at most 16 KB of requests.
     pub fn roundtrip(&mut self, c: &mut TestClient) {
         self.exchange(&mut c.queue, &mut c.side);
     }
