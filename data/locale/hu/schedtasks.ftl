@@ -110,30 +110,48 @@ after =
 every =
     { $days ->
         [none] {""}
-       *[other] { $days } { $hours ->
+       *[other] { $hours ->
             [none] { $minutes ->
                 [none] { $seconds ->
-                    [none] naponként
-                   *[other] nap{ " " }
+                    [none] { $days ->
+                        [one] naponta
+                       *[other] { $days } naponként
+                    }
+                   *[other] { $days } nap{ " " }
                 }
-               *[other] nap{ " " }
+               *[other] { $days } nap{ " " }
             }
-           *[other] nap{ " " }
+           *[other] { $days } nap{ " " }
         }
     }{ $hours ->
         [none] {""}
-       *[other] { $hours } { $minutes ->
+       *[other] { $minutes ->
             [none] { $seconds ->
-                [none] óránként
-               *[other] óra{ " " }
+                [none] { $hours ->
+                    [one] { $days ->
+                        [none] óránként
+                       *[other] { $hours } óránként
+                    }
+                   *[other] { $hours } óránként
+                }
+               *[other] { $hours } óra{ " " }
             }
-           *[other] óra{ " " }
+           *[other] { $hours } óra{ " " }
         }
     }{ $minutes ->
         [none] {""}
-       *[other] { $minutes } { $seconds ->
-            [none] percenként
-           *[other] perc{ " " }
+       *[other] { $seconds ->
+            [none] { $minutes ->
+                [one] { $hours ->
+                    [none] { $days ->
+                        [none] percenként
+                       *[other] { $minutes } percenként
+                    }
+                   *[other] { $minutes } percenként
+                }
+               *[other] { $minutes } percenként
+            }
+           *[other] { $minutes } perc{ " " }
         }
     }{ $seconds ->
         [none] {""}
