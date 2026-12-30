@@ -200,6 +200,7 @@ impl State {
                 self.caret.x11_left = x11.map(|s| (s, down));
                 keyboard.withhold(self, serial);
             } else {
+                self.vk_restore();
                 // The enter reaches `focus_changed`, as any enter does.
                 keyboard.restore(self, serial);
                 if let Some(w) = self.panels.over.take() {

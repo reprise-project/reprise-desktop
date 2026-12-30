@@ -194,6 +194,7 @@ pub fn popup_gone(state: &mut State, gone: &WlSurface, root: &WlSurface) {
         if to.is_none() {
             state.keyboard_turn.left();
         }
+        state.vk_restore();
         keyboard.set_focus(state, to, SERIAL_COUNTER.next_serial());
         state.follow_frame_keys();
     }
@@ -375,6 +376,7 @@ impl PointerGrab<State> for PopupPointer {
             && let Some(root) = root_of(&self.popup).filter(at)
         {
             let to = home(data, &root);
+            data.vk_restore();
             keyboard.set_focus(data, Some(to), SERIAL_COUNTER.next_serial());
         }
     }
@@ -617,6 +619,46 @@ mod tests {
         let mut launcher = h.connect();
         let _flyout = h.map_flyout(&mut launcher);
         assert_eq!(home(&h.state, &root), root);
+    }
+
+    #[test]
+    fn a_keymap_made_for_typed_text_reaches_no_other_programs_menu_and_does_not_leave_one() {
+        for im_grab in [false, true] {
+            let (mut h, mut c, _) =
+                crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
+            let mut bar = h.connect();
+            let panel = h.map_panel(&mut bar);
+            let mut v = h.connect();
+            let vk = v.virtual_keyboard_on("de");
+            let types = |h: &mut crate::harness::Harness, v: &mut crate::harness::TestClient| {
+                v.vk_key(vk, KEY_B, true);
+                v.vk_key(vk, KEY_B, false);
+                h.roundtrip(v);
+            };
+            types(&mut h, &mut v);
+            h.click(20.0, 10.0);
+            h.roundtrip(&mut bar);
+            bar.side.keymap = None;
+            let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
+            assert_eq!(bar.side.keyboard_focus.as_ref(), Some(&menu.surface));
+            assert!(bar.side.keymap.is_none(), "typed into the window");
+
+            h.roundtrip(&mut c);
+            c.side.keymap = None;
+            types(&mut h, &mut v);
+            h.roundtrip(&mut bar);
+            assert!(bar.side.keymap.is_some());
+            if im_grab {
+                let kb = h.state.keyboard();
+                let grab = Passthrough(smithay::input::keyboard::GrabStartData { focus: None });
+                kb.set_grab(&mut h.state, grab, SERIAL_COUNTER.next_serial());
+            }
+            bar.hide_popup(&menu);
+            h.roundtrip(&mut bar);
+            h.roundtrip(&mut c);
+            assert!(c.side.keyboard_focus.is_some());
+            assert!(c.side.keymap.is_none(), "typed into the menu, under another grab: {im_grab}");
+        }
     }
 
     #[test]

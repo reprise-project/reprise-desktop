@@ -334,14 +334,17 @@ impl VirtualKeyboardHandler for State {
                         keyboard.input_forward(self, code, key_state, serial, time, true);
                     }
                 } else {
-                    self.vk_keymap(&device);
+                    let pressed = key_state == KeyState::Pressed;
+                    // The press may have moved the keyboard to a window that heard no key of it.
+                    if pressed {
+                        self.vk_keymap(&device);
+                    }
                     let device_source = *self
                         .ime
                         .vk
                         .sources
                         .entry(device)
                         .or_insert_with(KeyboardSource::new_auxiliary);
-                    let pressed = key_state == KeyState::Pressed;
                     self.as_app_if(as_app, |s| s.route_key(code, pressed, time, device_source));
                 }
                 if key_state == KeyState::Released && app.is_some_and(|k| !k.held) {
@@ -366,6 +369,14 @@ impl VirtualKeyboardHandler for State {
                 mods_locked,
                 group,
             }) => {
+                // Modifiers let go of after such a move went with the keymap.
+                let seat = self.ime.vk.own.as_ref().map(|(own, _)| own.id());
+                let in_force = [seat, Some(keyboard.keymap_file().id())];
+                if (mods_depressed, mods_latched, mods_locked, group) == (0, 0, 0, 0)
+                    && device.keymap().is_some_and(|k| !in_force.contains(&Some(k.id())))
+                {
+                    return;
+                }
                 self.vk_keymap(&device);
                 let before = self.ime.vk.active.is_none().then(|| self.xkb_mask());
                 let mods_before = keyboard.modifier_state();
@@ -466,6 +477,8 @@ impl State {
         }
     }
 
+    /// Comes before every move of the keyboard: a keymap made for a text spells it to whoever is
+    /// entered with it.
     pub fn vk_restore(&mut self) {
         let Some((own, mask)) = self.ime.vk.own.take() else {
             return;
@@ -1956,6 +1969,66 @@ mod harness_tests {
             [(KEY_A, true), (KEY_A, false)],
             "the seat's key types after it"
         );
+    }
+
+    #[test]
+    fn a_window_without_the_keyboard_hears_no_keymap_until_its_enter() {
+        let (mut h, mut back, b) = focused_client();
+        let (mut front, f) = h.client("test.front", 300, 200);
+        let seat = front.side.keymap_text();
+        assert_eq!(back.side.keymap_text(), seat);
+        back.side.keymap = None;
+
+        h.state.type_text("\u{e9}");
+        let mut v = h.connect();
+        let vk = v.virtual_keyboard_on("de");
+        h.roundtrip(&mut v);
+        v.vk_key(vk, KEY_B, true);
+        h.roundtrip(&mut v);
+        h.roundtrip(&mut front);
+        h.roundtrip(&mut back);
+        assert_eq!(front.side.keys.len(), 3);
+        assert_ne!(front.side.keymap_text(), seat);
+        assert!(back.side.keymap.is_none());
+
+        h.state.focus_window(b.id);
+        v.vk_key(vk, KEY_B, false);
+        v.vk_modifiers(vk, 0, 0, 0);
+        h.roundtrip(&mut v);
+        h.roundtrip(&mut back);
+        assert!(back.side.keyboard_focus.is_some());
+        assert!(back.side.keymap.is_none(), "typed into the window before");
+
+        h.roundtrip(&mut front);
+        front.side.keymap = None;
+        h.state.config.keyboard.layout = "hu".into();
+        h.state.apply_keyboard();
+        h.roundtrip(&mut front);
+        assert!(front.side.keymap.is_none());
+        h.state.focus_window(f.id);
+        h.roundtrip(&mut front);
+        assert_eq!(front.side.keymap_text(), h.state.keymap_text());
+    }
+
+    #[test]
+    fn a_window_under_a_field_hears_no_keymap_of_what_was_typed_there() {
+        let (mut h, mut c, _) = focused_client();
+        let mut v = h.connect();
+        let vk = v.virtual_keyboard_on("de");
+        h.roundtrip(&mut v);
+        h.state.toggle_launcher();
+        h.roundtrip(&mut c);
+        assert!(c.side.keyboard_focus.is_none());
+        c.side.keymap = None;
+        v.vk_key(vk, KEY_ESC, true);
+        h.roundtrip(&mut v);
+        assert!(h.state.launcher.is_none());
+        v.vk_key(vk, KEY_ESC, false);
+        v.vk_modifiers(vk, 0, 0, 0);
+        h.roundtrip(&mut v);
+        h.roundtrip(&mut c);
+        assert!(c.side.keyboard_focus.is_some());
+        assert!(c.side.keymap.is_none());
     }
 
     #[test]

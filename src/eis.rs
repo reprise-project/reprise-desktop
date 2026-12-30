@@ -1029,6 +1029,7 @@ impl State {
     /// hands the mapping straight to `xkb_keymap_new_from_string`.
     fn keymap_fd(&mut self) -> Option<(BorrowedFd<'_>, u32)> {
         if self.inputproto.eis.keymap.is_none() {
+            self.vk_restore();
             let mut bytes = self.keymap_text().into_bytes();
             bytes.push(0);
             let fd = sealed_memfd(&bytes)?;
@@ -1435,6 +1436,22 @@ mod tests {
         h.tap_key(58);
         h.ei_hear(&mut peer);
         assert_eq!(locked_mods(&peer).last(), Some(&(1 << 1)), "Caps Lock locks the Lock modifier");
+    }
+
+    #[test]
+    fn a_sender_hears_the_layouts_keymap_while_one_made_for_text_is_on() {
+        let (mut h, _c, _) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
+        let seat = h.state.keymap_text();
+        let mut v = h.connect();
+        let vk = v.virtual_keyboard_on("fr");
+        v.vk_key(vk, 30, true);
+        v.vk_key(vk, 30, false);
+        h.roundtrip(&mut v);
+        assert_ne!(h.state.keymap_text(), seat);
+        let (_peer, keyboard) = sender_keyboard(&mut h);
+        let fd = keyboard.keymap().expect("a keymap").fd.try_clone().unwrap();
+        let heard = std::io::read_to_string(std::fs::File::from(fd)).unwrap();
+        assert!(heard.trim_end_matches('\0') == seat);
     }
 
     #[test]

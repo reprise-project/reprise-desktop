@@ -2528,7 +2528,7 @@ pub struct ClientSide {
     /// How many `wl_keyboard.leave`s the keyboard heard.
     pub leaves: usize,
     /// The seat's keymap as the keyboard got it: the file and its size.
-    keymap: Option<(std::os::fd::OwnedFd, u32)>,
+    pub keymap: Option<(std::os::fd::OwnedFd, u32)>,
     im_manager: Option<ZwpInputMethodManagerV2>,
     ti_manager: Option<ZwpTextInputManagerV3>,
     vk_manager: Option<ZwpVirtualKeyboardManagerV1>,

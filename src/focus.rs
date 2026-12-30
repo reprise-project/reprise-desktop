@@ -1343,6 +1343,7 @@ impl State {
         }
         let keyboard = self.keyboard();
         if keyboard.current_focus() != surface {
+            self.vk_restore();
             let to_x11 = surface.as_ref().map(|s| self.is_x11(s));
             if crate::xwayland::menus::keyboard_move_closes(to_x11) {
                 self.handle.insert_idle(crate::xwayland::menus::dismiss);
