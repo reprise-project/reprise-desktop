@@ -99,7 +99,7 @@ fn groups_record_their_arrangement() {
     assert_eq!(r.len(), 1);
     assert_eq!(r[0].members, vec![(0, a), (1, b)]);
     s.active.insert(k("DP-1"), ActiveLayout::new(halves(), true, WORK));
-    s.key_zone(b, "DP-1", WORK, 0, false, all);
+    s.key_zone(b, "DP-1", WORK, 0, false, &[a, b]);
     assert_eq!(s.group_of(b), Some(g), "a step inside its own group keeps it");
 }
 
@@ -115,7 +115,9 @@ fn a_drop_into_the_active_layout_joins_its_group() {
     assert_eq!(s.free_zones(b, 4, |_| true), vec![1, 3]);
     s.apply(c, "DP-1", quarters.clone(), true, true, WORK, 2, all);
     assert_eq!(s.group_of(c), g);
-    assert_eq!(s.group_of(b), None, "covered, out of the group");
+    assert_eq!(s.group_of(b), g, "covered, still in its zone");
+    assert_eq!([a, b, c].map(|w| s.is_covered(w, &[a, b, c])), [false, true, false]);
+    assert_eq!([a, b, c].map(|w| s.is_covered(w, &[c, b])), [false, false, true], "b raised");
     s.apply(d, "DP-1", halves(), true, true, WORK, 0, all);
     assert_ne!(s.group_of(d), g, "another layout starts a group");
     s.apply(b, "DP-1", halves(), true, false, WORK, 1, all);
@@ -352,9 +354,9 @@ fn a_key_step_joins_the_group_a_drop_joins() {
     s.move_splits(a, WORK, &[(true, 960, 1100)]);
     let outline = s.active[&k("DP-1")].clone().splits.zones(WORK).to_vec();
     // b leaves its own, newer group for a's.
-    assert_eq!(s.key_zone(b, "DP-1", WORK, 2, false, all).map(|l| l.zones), Some(outline));
+    assert_eq!(s.key_zone(b, "DP-1", WORK, 2, false, &[a, b]).map(|l| l.zones), Some(outline));
     assert_eq!(s.group_of(b), s.group_of(a));
-    assert_eq!(s.key_zone(b, "DP-1", WORK, 4, false, all), None, "no fifth zone");
+    assert_eq!(s.key_zone(b, "DP-1", WORK, 4, false, &[a, b]), None, "no fifth zone");
 }
 
 #[test]
@@ -374,7 +376,7 @@ fn a_super_arrow_step_swaps_with_the_member_holding_the_zone() {
         let KeyStep::Zone(i) = crate::snap::key_step(WORK, &rects, at, false, true, 0, dir) else {
             panic!("{dir:?} steps into a zone");
         };
-        s.key_zone(w, "DP-1", WORK, i, false, all).unwrap().swapped
+        s.key_zone(w, "DP-1", WORK, i, false, &[x, y, z]).unwrap().swapped
     };
     assert_eq!(step(&mut s, y, Dir::Down), Some((z, 1)));
     assert_eq!(zones(&s), [Some(0), Some(2), Some(1)]);
@@ -389,27 +391,30 @@ fn a_super_arrow_step_swaps_with_the_member_holding_the_zone() {
 fn a_super_arrow_snap_leaves_free_only_the_zones_no_member_holds() {
     let (a, b) = (WindowId::next(), WindowId::next());
     let mut s = Snapping::default();
-    let l = s.key_zone(a, "DP-1", WORK, 0, false, all).unwrap();
+    let l = s.key_zone(a, "DP-1", WORK, 0, false, &[a, b]).unwrap();
     assert_eq!(s.free_zones(a, l.zones.len(), all), vec![1]);
-    let l = s.key_zone(b, "DP-1", WORK, 1, false, all).unwrap();
+    let l = s.key_zone(b, "DP-1", WORK, 1, false, &[a, b]).unwrap();
     assert_eq!(s.free_zones(b, l.zones.len(), all), Vec::<usize>::new());
-    let l = s.key_zone(a, "DP-1", WORK, 1, false, all).unwrap();
+    let l = s.key_zone(a, "DP-1", WORK, 1, false, &[a, b]).unwrap();
     assert_eq!(l.swapped, Some((b, 0)));
     assert_eq!(s.free_zones(a, l.zones.len(), all), Vec::<usize>::new(), "a swap");
 }
 
 #[test]
-fn a_step_from_outside_a_zone_covers_the_occupant() {
+fn a_step_from_outside_a_zone_covers_the_occupant_and_one_from_inside_swaps_with_the_upper() {
     let (a, b, c) = (WindowId::next(), WindowId::next(), WindowId::next());
     let mut s = Snapping::default();
     s.apply(a, "DP-1", halves(), true, true, WORK, 0, all);
     s.apply(b, "DP-1", halves(), true, true, WORK, 1, all);
-    let l = s.key_zone(c, "DP-1", WORK, 1, false, all).unwrap();
+    let l = s.key_zone(c, "DP-1", WORK, 1, false, &[a, b, c]).unwrap();
     assert_eq!(l.swapped, None, "a free window");
-    assert_eq!(s.group_of(b), None);
-    let l = s.key_zone(a, "DP-1", WORK, 1, true, all).unwrap();
+    let l = s.key_zone(a, "DP-1", WORK, 1, true, &[a, b, c]).unwrap();
     assert_eq!(l.swapped, None, "a maximized window");
-    assert_eq!(s.group_of(c), None);
+    // c came into the zone after b, and b was raised since.
+    let stack = [c, b, a];
+    let step = |s: &mut Snapping, z| s.key_zone(a, "DP-1", WORK, z, false, &stack);
+    assert_eq!([0, 1].map(|z| step(&mut s, z).unwrap().swapped), [None, Some((b, 0))]);
+    assert_eq!([b, c].map(|w| s.member_zone(w, "DP-1", &all)), [Some(0), Some(1)]);
 }
 
 #[test]
@@ -424,22 +429,6 @@ fn a_window_outside_the_active_layouts_groups_has_no_member_zone() {
     s.apply(b, "DP-1", thirds, true, true, WORK, 2, all);
     assert_eq!(s.member_zone(b, "DP-1", &all), Some(2));
     assert_eq!(s.member_zone(a, "DP-1", &all), None, "its halves are no longer the active layout");
-}
-
-#[test]
-fn a_drop_covers_only_an_occupant_on_screen() {
-    let (a, b, c, d) = (WindowId::next(), WindowId::next(), WindowId::next(), WindowId::next());
-    let mut s = Snapping::default();
-    s.apply(a, "DP-1", halves(), true, true, WORK, 0, all);
-    s.join_group(a, b, 1);
-    // b is minimized or on another desktop.
-    let shown = |m: WindowId| m != b;
-    s.apply(c, "DP-1", halves(), true, true, WORK, 1, shown);
-    assert_eq!(s.group_of(b), s.group_of(a));
-    assert_eq!(s.group_of(c), s.group_of(a));
-    s.apply(d, "DP-1", halves(), true, true, WORK, 0, shown);
-    assert_eq!(s.group_of(a), None);
-    assert_eq!(s.group_of(d), s.group_of(b));
 }
 
 #[test]
@@ -959,6 +948,80 @@ fn a_snapped_pair_follows_the_tab_that_shows() {
     h.state.focus_window(t.id);
     h.state.join_leader(b.id, t.id);
     assert_eq!(h.state.wm.snap.group_of(b.id), None, "b went in behind");
+}
+
+#[test]
+fn a_window_snapped_over_another_leaves_it_in_its_zone() {
+    let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("test.a", 300, 200);
+    let frames = |h: &crate::harness::Harness, ws: &[crate::harness::Toplevel]| {
+        ws.iter().map(|w| h.state.win(w.id).expect("window").frame_rect()).collect::<Vec<_>>()
+    };
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    let b = h.map_toplevel(&mut c, "test.b", 300, 200);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    assert!(h.state.snap_assist_open(), "a covered window is offered for the free half");
+    h.state.close_overview();
+    drag_frame(&mut h, &mut c, (511, 400), (600, 400));
+    let at = frames(&h, &[a, b]);
+    assert_eq!((at[0], at[1].right() > 550), (at[1], true), "both take the zone's new size");
+    super_arrow(&mut h, &mut c, KEY_RIGHT);
+    let at = frames(&h, &[a, b]);
+    assert_eq!(at[0].right(), at[1].x, "side by side");
+    drag_frame(&mut h, &mut c, (at[1].x + 1, 400), (400, 400));
+    let at = frames(&h, &[a, b]);
+    assert_eq!((at[0].right(), at[1].x < 450), (at[1].x, true), "both follow the line");
+    let third = h.map_toplevel_after(&mut c, "test.c", 300, 200, |_, c, t| {
+        c.side.shells[t.shell].toplevel.set_min_size(350, 100);
+    });
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    h.state.focus_window(a.id);
+    let line = frames(&h, &[a])[0].right();
+    drag_frame(&mut h, &mut c, (line + 1, 400), (300, 400));
+    let at = frames(&h, &[a, b, third]);
+    assert_eq!((at[0].right(), at[1].x < 350), (at[1].x, true), "a, raised over the third, and b");
+    assert!(at[2].width > 350, "its smallest size held no border");
+}
+
+#[test]
+fn a_covered_window_fills_its_zone_once_it_shows_again() {
+    let quarters = crate::snap::quarters();
+    for (layout, zone, second) in [(halves(), 1, Edges::LEFT), (quarters, 3, Edges::TOP)] {
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        let (mut c, mut other) = (h.connect(), h.connect());
+        let covered = h.map_toplevel(&mut other, "test.covered", 300, 200);
+        h.state.apply_layout(&o, layout.clone(), true, covered.id, zone);
+        h.roundtrip(&mut other);
+        let shown: Vec<_> = (0..layout.zone_count())
+            .map(|z| {
+                let w = h.map_toplevel(&mut c, "test.shown", 300, 200);
+                h.state.apply_layout(&o, layout.clone(), true, w.id, z);
+                w
+            })
+            .collect();
+        let front = shown[zone];
+        h.state.close_overview();
+        h.roundtrip(&mut c);
+        let frame = |h: &crate::harness::Harness, w: crate::harness::Toplevel| {
+            h.state.win(w.id).expect("window").frame_rect()
+        };
+        let before = frame(&h, front);
+        assert_eq!(frame(&h, covered), before);
+        // Covered, its program answers no size in between.
+        for side in [Edges::LEFT, second] {
+            let r = frame(&h, front);
+            let (from, by) = match side {
+                Edges::LEFT => ((r.x + 1, r.y + r.height / 2), (80, 0)),
+                _ => ((r.x + r.width / 2, r.y + 1), (0, 80)),
+            };
+            drag_frame(&mut h, &mut c, from, (from.0 - by.0, from.1 - by.1));
+        }
+        let r = frame(&h, front);
+        assert!(r.x < before.x - 50 && r.right() == before.right(), "{zone}: {r:?}");
+        h.state.focus_window(covered.id);
+        h.roundtrip(&mut other);
+        assert_eq!(frame(&h, covered), r, "{zone}");
+    }
 }
 
 #[test]

@@ -639,16 +639,16 @@ impl Recents {
         self.list.iter()
     }
 
-    pub fn suggestions(
-        &self,
-        output: &str,
-        w: WindowId,
-        open: impl Fn(WindowId) -> bool,
-    ) -> Vec<Suggestion> {
+    /// `open` holds the open windows, the lowest first: of two in one zone the higher is named.
+    pub fn suggestions(&self, output: &str, w: WindowId, open: &[WindowId]) -> Vec<Suggestion> {
         let mut out: Vec<Suggestion> = Vec::new();
         for a in self.list.iter().filter(|a| a.output == output) {
-            let filled: Vec<(usize, WindowId)> =
-                (a.members.iter().copied()).filter(|&(_, m)| m != w && open(m)).collect();
+            let mut filled: Vec<(usize, WindowId)> = (open.iter().rev())
+                .filter_map(|&o| a.members.iter().copied().find(|&(_, m)| m == o && m != w))
+                .collect();
+            // Stable, so the highest of a zone stays first.
+            filled.sort_by_key(|f| f.0);
+            filled.dedup_by_key(|f| f.0);
             if filled.is_empty() || filled.len() >= a.layout.zone_count() {
                 continue;
             }
@@ -1481,12 +1481,14 @@ mod tests {
         r.record(arr(1, "1|1", &[(0, a), (1, b)]));
         r.record(arr(2, "1|1:2", &[(0, a), (1, shut), (2, me)]));
         r.record(arr(3, "2|1", &[(0, shut)]));
-        let open = |w: WindowId| w != shut;
-        let s = r.suggestions("DP-1", me, open);
-        assert_eq!(s.len(), 1, "halves are full; the shut window's entry has nobody open");
+        r.record(arr(4, "3|1", &[(0, a), (0, b)]));
+        let open = [b, me, a];
+        let mut s = r.suggestions("DP-1", me, &open);
+        assert_eq!(s.len(), 2, "halves are full; the shut window's entry has nobody open");
+        assert_eq!(s.remove(0).filled, vec![(0, a)], "of two in one zone the upper");
         assert_eq!(s[0].layout, zl("1|1:2"));
         assert_eq!(s[0].filled, vec![(0, a)], "neither the window being snapped nor the shut one");
         assert_eq!(s[0].free(), vec![1, 2]);
-        assert!(r.suggestions("HDMI-A-1", me, open).is_empty(), "another output's");
+        assert!(r.suggestions("HDMI-A-1", me, &open).is_empty(), "another output's");
     }
 }

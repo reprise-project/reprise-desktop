@@ -325,7 +325,7 @@ impl Snapping {
         a.splits.zones(work);
         let splits = a.splits.clone();
         match target {
-            Some(id) => Some(self.join_zone(id, w, zone, work, live)).filter(|z| zone < z.len()),
+            Some(id) => Some(self.join_zone(id, w, zone, work)).filter(|z| zone < z.len()),
             None => {
                 self.new_group(w, output, &layout, splits, zone);
                 Some(zones)
@@ -364,7 +364,7 @@ impl Snapping {
     }
 
     /// Puts `w` into a zone of the active layout. It swaps with the member there when it steps out
-    /// of a zone of that group, else covers it.
+    /// of a zone of that group, else covers it. `stack`: the windows on screen, lowest first.
     pub fn key_zone(
         &mut self,
         w: WindowId,
@@ -372,8 +372,9 @@ impl Snapping {
         work: Rect,
         zone: usize,
         maximized: bool,
-        live: impl Fn(WindowId) -> bool,
+        stack: &[WindowId],
     ) -> Option<KeyLanding> {
+        let live = |m| stack.contains(&m);
         let (layout, explicit, _) = self.active_target(output, work, &live);
         let from = (!maximized)
             .then(|| self.member_zone(w, output, &live))
@@ -402,10 +403,10 @@ impl Snapping {
         let joins = self.landing(output, &layout, true, work, &live).0;
         let occupant = from.filter(|_| joins.is_some() && joins == group).and_then(|f| {
             let g = &self.groups[self.group_index(w)?];
-            let o = (g.members.iter()).find(|&&(z, m)| z == zone && m != w && live(m))?;
-            Some((o.1, f))
+            let holds = |m: &&WindowId| **m != w && g.members.contains(&(zone, **m));
+            Some((*stack.iter().rfind(holds)?, f))
         });
-        let zones = self.apply(w, output, layout, explicit, true, work, zone, &live)?;
+        let zones = self.apply(w, output, layout, explicit, true, work, zone, live)?;
         if let Some((o, f)) = occupant
             && let Some(i) = self.group_index(w)
         {
@@ -418,15 +419,8 @@ impl Snapping {
         Some(KeyLanding { zones, swapped: occupant })
     }
 
-    /// An on-screen member holding the zone is covered and leaves.
-    fn join_zone(
-        &mut self,
-        id: u64,
-        w: WindowId,
-        zone: usize,
-        work: Rect,
-        live: impl Fn(WindowId) -> bool,
-    ) -> Vec<Rect> {
+    /// Members already in the zone stay in it, covered.
+    fn join_zone(&mut self, id: u64, w: WindowId, zone: usize, work: Rect) -> Vec<Rect> {
         if self.group_of(w) != Some(id)
             && let Some(o) = self.remove(w)
         {
@@ -435,7 +429,7 @@ impl Snapping {
         let Some(g) = self.groups.iter_mut().find(|g| g.id == id) else {
             return Vec::new();
         };
-        g.members.retain(|&(z, m)| m != w && (z != zone || !live(m)));
+        g.members.retain(|&(_, m)| m != w);
         g.members.push((zone, w));
         let zones = g.splits.zones(work).to_vec();
         self.record(id);
@@ -517,6 +511,16 @@ impl Snapping {
 
     pub fn shares_group(&self, a: WindowId, b: WindowId) -> bool {
         a == b || self.group_of(a).is_some_and(|g| self.group_of(b) == Some(g))
+    }
+
+    /// Whether a member higher in `stack`, the windows on screen from the lowest, holds `w`'s zone.
+    pub fn is_covered(&self, w: WindowId, stack: &[WindowId]) -> bool {
+        let Some(g) = self.group_index(w).map(|i| &self.groups[i]) else {
+            return false;
+        };
+        let zone = g.members.iter().find(|m| m.1 == w).map(|m| m.0);
+        let mut above = stack.iter().rev().take_while(|&&m| m != w);
+        above.any(|&m| g.members.iter().any(|&(z, x)| x == m && Some(z) == zone))
     }
 
     pub fn group_of(&self, w: WindowId) -> Option<u64> {
@@ -737,7 +741,7 @@ impl Snapping {
             near(crate::snap::side_at(z, facing)) || near(crate::snap::side_at(z, beside))
         };
         let shown = (g.members.iter())
-            .filter(|&&(_, m)| m != w && live(m))
+            .filter(|&&(i, m)| i != own && live(m))
             .filter_map(|&(i, _)| zones.get(i));
         if shown.into_iter().any(|&z| bounded(z)) {
             return None;
