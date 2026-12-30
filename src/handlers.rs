@@ -220,6 +220,7 @@ impl SeatHandler for State {
         let window = focused.and_then(|s| self.window_for_surface(s));
         (self.keyboard_turn).entered(client.as_ref().map(|c| c.id()), enter);
         self.text_inputs_entered();
+        self.ime.owed.take_if(|(surface, _)| Some(&*surface) != focused);
         set_data_device_focus(&self.dh, seat, client.clone());
         set_primary_focus(&self.dh, seat, client);
         self.refresh_inhibitors(focused);

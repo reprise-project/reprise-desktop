@@ -418,6 +418,9 @@ impl State {
         if pressed && !matches!(routed.route, KeyRoute::Lock | KeyRoute::Greeter) {
             self.compose_chord(code);
         }
+        if pressed && routed.route == KeyRoute::Client {
+            self.send_owed();
+        }
         // The seat follows every key; only the client's route reaches the focused client. A release
         // goes where its press went. Under the lock, `lockview::key` decides each key: a locker's
         // own surface takes it through the seat, else the lock screen's field does.

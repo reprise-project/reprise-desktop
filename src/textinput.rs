@@ -88,6 +88,9 @@ pub struct Ime {
     cursors: HashMap<ObjectId, TiState>,
     pub vk: VkKeymap,
     vk_key: bool,
+    /// The surface whose field was on as the keyboard was withheld from it, and the text that waits
+    /// for the program to turn one on again.
+    pub owed: Option<(WlSurface, String)>,
     /// The focused client's compose sequence, from its first composed-for press.
     compose: Option<Compose>,
     /// The compose sequence of Reprise's own field with the keyboard, and that field.
@@ -141,6 +144,7 @@ impl Ime {
             cursors: HashMap::new(),
             vk: VkKeymap::default(),
             vk_key: false,
+            owed: None,
             compose: None,
             own_compose: None,
         }
@@ -649,9 +653,13 @@ struct TiState {
     /// The field takes a password or a PIN, or hides what is typed. A client may leave it unsaid
     /// for the next such field, so turning the text input off and on keeps it.
     secret: bool,
+    /// The field is a terminal's. foot drops a text whose `done` does not count foot's latest
+    /// commit, and it commits each time that its caret moves.
+    terminal: bool,
     pending_enable: Option<bool>,
     pending_cursor: Option<Rect>,
     pending_secret: Option<bool>,
+    pending_terminal: Option<bool>,
 }
 
 impl TiState {
@@ -673,6 +681,8 @@ impl TiState {
             zwp_text_input_v3::REQ_SET_CONTENT_TYPE_OPCODE => {
                 if let [hint, purpose] = *ints {
                     self.pending_secret = Some(hides_text(hint as u32, purpose as u32));
+                    let terminal = u32::from(zwp_text_input_v3::ContentPurpose::Terminal);
+                    self.pending_terminal = Some(purpose as u32 == terminal);
                 }
             }
             zwp_text_input_v3::REQ_COMMIT_OPCODE => {
@@ -682,6 +692,9 @@ impl TiState {
                 }
                 if let Some(secret) = self.pending_secret.take() {
                     self.secret = secret;
+                }
+                if let Some(terminal) = self.pending_terminal.take() {
+                    self.terminal = terminal;
                 }
                 if let Some(c) = self.pending_cursor.take() {
                     self.cursor = Some(c);
@@ -727,6 +740,9 @@ fn ti_peek(data: &mut State, call: Call) -> Option<Data> {
     }
     let ret = call.pass(data);
     if opcode == zwp_text_input_v3::REQ_COMMIT_OPCODE {
+        if data.client_field().is_some() {
+            data.send_owed();
+        }
         data.picker_caret_heard();
     }
     ret
@@ -937,10 +953,7 @@ impl State {
     /// with no text input at work composes for itself, an input method that grabbed the keyboard
     /// composes for all, and a game keeps its text input at work while it plays by the keys.
     pub fn compose_client_key(&mut self, code: Keycode) -> bool {
-        let ti = self.seat.text_input().clone();
-        let mut active = false;
-        ti.with_active_text_input(|_, _| active = true);
-        if !active
+        if self.client_field().is_none()
             || self.seat.input_method().keyboard_grabbed()
             || self.keys_go_to_a_constrained_pointer()
         {
@@ -964,10 +977,17 @@ impl State {
         let compose = (self.ime.compose).get_or_insert_with(|| Compose::over(table));
         let press = compose.press(sym);
         if !press.text.is_empty() {
-            ti.with_active_text_input(|ti, _| ti.commit_string(Some(press.text.to_string())));
-            ti.done(false);
+            self.commit_to_client(&press.text);
         }
         press.took
+    }
+
+    /// As an input method's text. False while no field of the client is on.
+    pub fn commit_to_client(&self, text: &str) -> bool {
+        let ti = self.seat.text_input();
+        ti.with_active_text_input(|ti, _| ti.commit_string(Some(text.into())));
+        ti.done(false);
+        self.client_field().is_some()
     }
 
     /// The press of `code`, whoever it goes to but the lock or the login screen: a shortcut drops
@@ -998,11 +1018,20 @@ impl State {
         }
     }
 
-    /// The field with the keyboard is a client's that says it hides what is typed ([`hides_text`]).
-    pub fn client_takes_password(&self) -> bool {
+    /// The text input at work, of the client with the keyboard.
+    fn client_text_input(&self) -> Option<&TiState> {
         let mut field = None;
         (self.seat.text_input()).with_active_text_input(|ti, _| field = Some(ti.id()));
-        field.and_then(|id| self.ime.cursors.get(&id)).is_some_and(|ti| ti.secret)
+        self.ime.cursors.get(&field?)
+    }
+
+    /// The field with the keyboard is a client's that says it hides what is typed ([`hides_text`]).
+    pub fn client_takes_password(&self) -> bool {
+        self.client_text_input().is_some_and(|ti| ti.secret)
+    }
+
+    pub fn client_is_terminal(&self) -> bool {
+        self.client_text_input().is_some_and(|ti| ti.terminal)
     }
 
     /// The keyboard went to another field: a sequence begun in the last one ends.
@@ -2213,9 +2242,31 @@ mod compose_tests {
             assert!(h.state.keys_go_to_a_constrained_pointer(), "locks: {locks}");
             c.side.keys.clear();
             tap(&mut h, &mut c, &[KEY_A, KEY_B]);
-            let taps = [KEY_A, KEY_B].map(|k| [(k, true), (k, false)]).concat();
+            h.state.type_text("é");
+            h.roundtrip(&mut c);
+            let taps = [KEY_A, KEY_B, KEY_Q].map(|k| [(k, true), (k, false)]).concat();
             assert_eq!(c.side.keys, taps, "locks: {locks}");
             assert_eq!(c.side.text_commits, [""; 0], "locks: {locks}");
+        }
+    }
+
+    #[test]
+    fn text_typed_as_a_whole_goes_into_a_field_as_text_unless_that_is_a_terminals() {
+        let (mut h, mut c) = window();
+        let long = "😀".repeat(1001);
+        for (text, purpose, as_text) in [
+            ("é", ContentPurpose::Terminal, false),
+            ("é", ContentPurpose::Normal, true),
+            ("\0", ContentPurpose::Normal, false),
+            (&long, ContentPurpose::Normal, false),
+        ] {
+            c.side.text_inputs[0].set_content_type(ContentHint::None, purpose);
+            enable(&mut h, &mut c);
+            (c.side.keys, c.side.text_commits) = Default::default();
+            h.state.type_text(text);
+            h.roundtrip(&mut c);
+            let what = (c.side.text_commits == [text], c.side.keys.is_empty());
+            assert_eq!(what, (as_text, as_text), "{:?} {purpose:?}", text.chars().next());
         }
     }
 

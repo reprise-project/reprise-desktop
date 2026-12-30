@@ -207,6 +207,63 @@ fn an_emoji_picked_over_a_window_reaches_it() {
     picked_reaches_the_window(|h| h.state.toggle_emoji(), [(KEY_Q, true), (KEY_Q, false)]);
 }
 
+/// The client turns its field on or off.
+fn field(h: &mut Harness, c: &mut TestClient, on: bool) {
+    let ti = &c.side.text_inputs[0];
+    if on {
+        ti.enable()
+    } else {
+        ti.disable()
+    }
+    ti.commit();
+    settle(h, c);
+}
+
+fn open_emoji(h: &mut Harness, c: &mut TestClient) {
+    h.state.toggle_emoji();
+    h.until("the picker", |s| s.panels.emojiview.is_some());
+    settle(h, c);
+    field(h, c, false);
+}
+
+#[test]
+fn an_emoji_picked_over_a_field_waits_until_that_is_on_again() {
+    type Way<'a> = (&'a str, fn(&mut Harness, &mut TestClient), usize, &'a [(u32, bool)]);
+    let typed = [(KEY_Q, true), (KEY_Q, false), (KEY_A, true), (KEY_A, false)];
+    let second_pick = |h: &mut Harness, c: &mut TestClient| {
+        open_emoji(h, c);
+        h.tap_key(KEY_ENTER)
+    };
+    let click = |h: &mut Harness, _: &mut TestClient| {
+        let (x, y) = h.centre(h.state.focused.unwrap());
+        h.click(x, y)
+    };
+    let ways: [Way; 5] = [
+        ("nothing", |_, _| {}, 1, &[]),
+        ("a second pick", second_pick, 2, &[]),
+        ("a key", |h, _| h.tap_key(KEY_A), 0, &typed),
+        ("a click", click, 0, &typed[..2]),
+        ("another window", |h, c| _ = h.map_toplevel(c, "test.b", 300, 200), 0, &[]),
+    ];
+    for (what, between, picks, heard) in ways {
+        let (mut h, mut c, _) = Harness::new().screen_and_window("test.a", 300, 200);
+        c.text_input();
+        settle(&mut h, &mut c);
+        field(&mut h, &mut c, true);
+        open_emoji(&mut h, &mut c);
+        // A tap on an on-screen keyboard.
+        h.state.pressed_into(Some(&c.server), Default::default());
+        h.tap_key(KEY_ENTER);
+        c.side.key_log.clear();
+        between(&mut h, &mut c);
+        settle(&mut h, &mut c);
+        assert_eq!(c.side.text_commits, [""; 0], "{what}: before");
+        field(&mut h, &mut c, true);
+        let texts = vec!["😀".repeat(picks); picks.min(1)];
+        assert_eq!((&c.side.text_commits, c.keys_heard()), (&texts, heard.to_vec()), "{what}");
+    }
+}
+
 #[test]
 fn a_clipboard_history_pick_over_a_window_pastes_into_it() {
     picked_reaches_the_window(

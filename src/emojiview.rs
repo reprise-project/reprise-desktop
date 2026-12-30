@@ -1,5 +1,5 @@
-//! The emoji picker as a panel on the menu layer. A pick is typed with a key made for each code
-//! point; the clipboard is left alone.
+//! The emoji picker as a panel on the menu layer. A pick goes to a client's field as an input
+//! method's text, elsewhere as a key made for each code point; the clipboard is left alone.
 
 use reprisekit::access::ROOT;
 use reprisekit::controls::emojipicker::{self, EmojiPicker, Event, Hit, RECENT};
@@ -206,10 +206,32 @@ impl State {
         shows && !self.dialog_is_modal() && !self.consent_form_has_keyboard()
     }
 
-    /// With keys made for `text`; nothing is sent to a keyring prompt whose arm is shut.
+    /// To the client with the keyboard, unless that is a keyring prompt whose arm is shut. `text`
+    /// waits while a client that only now got the keyboard back turns its field on again.
     pub(crate) fn type_text(&mut self, text: &str) {
+        let back = self.keyboard().is_withheld();
         // Before the keyring check and the keymap: the enter may rearm the keyring prompt.
         self.follow_client_keyboard();
+        if back
+            && self.client_hearing_keys().is_some()
+            && !self.keyring_refuses_text()
+            && let Some((_, owed)) = &mut self.ime.owed
+        {
+            owed.push_str(text);
+            return;
+        }
+        self.send_owed();
+        self.send_text(text);
+    }
+
+    /// The text that waits for its field goes out: the field is on, or a key or a press comes next.
+    pub(crate) fn send_owed(&mut self) {
+        if let Some((_, text)) = self.ime.owed.take_if(|(_, text)| !text.is_empty()) {
+            self.send_text(&text);
+        }
+    }
+
+    fn send_text(&mut self, text: &str) {
         let keyboard = self.keyboard();
         let Some(client) = self.client_hearing_keys().filter(|_| !self.keyring_refuses_text())
         else {
@@ -218,6 +240,13 @@ impl State {
         let chars: Vec<char> = text.chars().collect();
         if self.is_x11(&client) {
             return self.type_to_x11(&chars);
+        }
+        // `commit_string` holds 4000 bytes and no NUL.
+        let keys = text.len() > 4000 || text.contains(char::is_control);
+        if !(keys || self.client_is_terminal() || self.keys_go_to_a_constrained_pointer())
+            && self.commit_to_client(text)
+        {
+            return;
         }
         let (mask, _) = self.xkb_mask();
         let own = self.keymap_text();

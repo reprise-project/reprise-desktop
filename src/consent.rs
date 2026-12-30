@@ -1294,6 +1294,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_pick_that_the_keyring_prompt_refused_does_not_wait_for_its_field() {
+        let mut h = Harness::new();
+        let (mut gcr, prompt) = granted_prompt(&mut h);
+        gcr.text_input();
+        let field_on = |h: &mut Harness, gcr: &mut TestClient| {
+            gcr.side.text_inputs[0].enable();
+            gcr.side.text_inputs[0].commit();
+            h.roundtrip(gcr);
+        };
+        h.roundtrip(&mut gcr);
+        field_on(&mut h, &mut gcr);
+        h.state.open_emoji(None);
+        h.dispatch();
+        tap(&mut h, InputSource::Physical, KEY_ENTER);
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        field_on(&mut h, &mut gcr);
+        assert_eq!(gcr.side.text_commits, [""; 0]);
+        h.state.type_text("é");
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.text_commits, ["é"], "text after the arm types");
+    }
+
+    #[test]
     fn only_a_wait_that_was_over_as_a_picker_opened_stays_over_once_that_closes() {
         use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
         type Open = fn(&mut Harness);
