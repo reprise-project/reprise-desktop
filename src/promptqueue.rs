@@ -1468,16 +1468,25 @@ mod tests {
 
     #[test]
     fn the_administrators_box_takes_the_keyboard_only_for_the_program_in_front() {
-        type Client = fn(&mut Harness) -> TestClient;
+        type Client<'a> = &'a dyn Fn(&mut Harness) -> TestClient;
         type Then<'a> = &'a dyn Fn(&mut Harness, &mut TestClient, Toplevel);
-        let terminal = i32::try_from(std::os::unix::process::parent_id()).expect("a pid");
-        // Started from the terminal, as its command below is from it.
-        let program: Client = |h| h.connect_as(std::process::id() as i32);
-        let flatpak: Client = |h| h.connect_in_flatpak_as("org.example.App", i32::MAX - 46);
-        let drives: Client = |h| h.connect_as(TEST_DRIVES_PID);
-        let other: Client = |h| h.connect_as(OTHER_APP);
-        let mut command = std::process::Command::new("sleep").arg("60").spawn().expect("sleep");
-        let command_pid = i32::try_from(command.id()).expect("a pid");
+        let terminal = std::process::id() as i32;
+        // Started from the terminal, as its command is from it. Every test shares the launches,
+        // and most connect as this process, so the one started here is another.
+        let mut started = std::process::Command::new("sh")
+            .args(["-c", "sleep 60 & echo $!; wait"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("sh");
+        let mut line = String::new();
+        let out = started.stdout.take().expect("its output");
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(out), &mut line).expect("a line");
+        let command_pid: i32 = line.trim().parse().expect("the command's pid");
+        let program_pid = started.id() as i32;
+        let program: Client = &|h| h.connect_as(program_pid);
+        let flatpak: Client = &|h| h.connect_in_flatpak_as("org.example.App", i32::MAX - 46);
+        let drives: Client = &|h| h.connect_as(TEST_DRIVES_PID);
+        let other: Client = &|h| h.connect_as(OTHER_APP);
         let stays: Then = &|_, _, _| {};
         let draws: Then = &|h, _, _| {
             let x = h.connect_x11();
@@ -1498,17 +1507,16 @@ mod tests {
             close(h, c, w);
             password(h, c, w);
         };
-        let own_pid = std::process::id() as i32;
         let started_and_closed: Then = &|h, c, w| {
             let turns = h.state.turns.count();
-            crate::mapfocus::grant(own_pid, turns);
-            let launch = crate::mapfocus::take_recorded_launch(&[own_pid], None, None, turns);
+            crate::mapfocus::grant(program_pid, turns);
+            let launch = crate::mapfocus::take_recorded_launch(&[program_pid], None, None, turns);
             h.state.win_mut(w.id).expect("the window").launch = launch;
             close(h, c, w);
         };
         let picked: Then = &|h, c, w| {
             started_and_closed(h, c, w);
-            crate::mapfocus::grant(own_pid, h.state.turns.count());
+            crate::mapfocus::grant(program_pid, h.state.turns.count());
         };
         fn panel(h: &mut Harness, c: &mut TestClient, w: Toplevel) {
             use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
@@ -1534,9 +1542,9 @@ mod tests {
             close(h, c, w);
             h.state.input_to_reprise();
         };
-        let this = Asker::process(std::process::id());
-        let its_command = Asker::process(command.id());
-        let app = Asker { app_id: Some("org.example.App".into()), ..Asker::process(command.id()) };
+        let this = Asker::process(started.id());
+        let its_command = Asker::process(command_pid as u32);
+        let app = Asker { app_id: Some("org.example.App".into()), ..its_command.clone() };
         let applet = Asker::process(TEST_DRIVES_PID as u32);
         let tray = Asker::process(OTHER_APP as u32);
         for (what, client, then, asker, takes) in [
@@ -1578,7 +1586,9 @@ mod tests {
             let front = if takes { t.id } else { front };
             assert_eq!(h.state.focused, Some(front), "{what}");
         }
-        command.kill().and_then(|()| command.wait()).expect("sleep ends");
+        let command = crate::hang::process_pidfd(command_pid).expect("the command");
+        reprisebus::pidfd::signal(&command, libc::SIGTERM).expect("it ends");
+        started.wait().expect("and sh with it");
     }
 
     #[test]
