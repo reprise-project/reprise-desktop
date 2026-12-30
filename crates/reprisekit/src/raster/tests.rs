@@ -140,6 +140,9 @@ fn mix_cuts_a_rect_hanging_over_the_bounds() {
     assert_eq!(m.get(1, 0), 0xFF_00_00_FF);
     assert_eq!(m.get(2, 0), 0, "past the rect untouched");
     assert_eq!(m.get(0, 1), 0, "row below untouched");
+    let kept = m.pixels.clone();
+    m.mix_all_at(&[(&b, 1.0)], Rect::new(-6, 0, 4, 2), (-6, 0));
+    assert!(m.pixels == kept, "past the edge altogether");
 }
 
 #[test]

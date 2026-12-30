@@ -668,9 +668,8 @@ pub struct RowChange<W> {
     pub removed: Vec<usize>,
 }
 
-/// From `old` to `new` as shown, rects in along/across form. None for a mere reorder, and when the
-/// row shrank or grew to fit: a button that stays changed its width without turning between an idle
-/// pin and a running one or changing its window count.
+/// Rects in along/across form. None when the row refits: a button that stays changed its width as
+/// neither its pin nor its window count did. A mere reorder moves nothing: a drag slides its own.
 pub fn row_change<W: PartialEq + Copy>(
     (old, old_rects): (&[Slot<W>], &[Rect]),
     (new, new_rects): (&[Slot<W>], &[Rect]),
@@ -703,10 +702,6 @@ pub fn row_change<W: PartialEq + Copy>(
         }
     }
     let removed: Vec<usize> = (0..taken.len()).filter(|&i| !taken[i]).collect();
-    let reshaped = pairs.iter().any(|&(i, j, _)| old[i] != new[j]);
-    if added.is_empty() && removed.is_empty() && !reshaped {
-        return None;
-    }
     let idle = |s: &Slot<W>| s.pin.is_some() && s.windows.is_empty();
     let refit = pairs.iter().any(|&(i, j, _)| {
         idle(&old[i]) == idle(&new[j])
@@ -715,6 +710,10 @@ pub fn row_change<W: PartialEq + Copy>(
     });
     if refit {
         return None;
+    }
+    let reshaped = pairs.iter().any(|&(i, j, _)| old[i] != new[j]);
+    if added.is_empty() && removed.is_empty() && !reshaped {
+        pairs.clear();
     }
     let mut slides = Vec::new();
     let mut wrapped = Vec::new();

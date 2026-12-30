@@ -83,8 +83,7 @@ impl Before {
 }
 
 /// After the row was laid out again from `old`. A resized bar, a new [`RowSource`], a refit row, a
-/// button changing rows and `animate` off snap, dropping the running fades and ghosts. Whether
-/// anything started.
+/// button changing rows and `animate` off snap, dropping what runs. Whether anything started.
 pub fn row_changed(
     bar: &mut Bar,
     scene: &DeskScene,
@@ -103,15 +102,16 @@ pub fn row_changed(
     if old.slots == bar.slots && old.rects == new_rects && old.size == size && !resourced {
         return false;
     }
-    if animate && resourced {
-        bar.task_slides.clear();
-    }
     let moves = (animate && old.size == size && !resourced)
         .then(|| start_moves(bar, scene, &old, &new_rects, now, scale))
         .flatten();
     if moves.is_none() {
         bar.task_ghosts.clear();
         bar.task_fades.clear();
+        // Off `animate`, they are a drag's, which leads them on (`State::slide_row_moved`).
+        if animate {
+            bar.task_slides.clear();
+        }
     }
     moves.unwrap_or(false)
 }
@@ -619,18 +619,19 @@ mod tests {
     }
 
     #[test]
-    fn a_row_that_refits_drops_its_ghosts_and_fades() {
+    fn a_row_that_refits_drops_all_that_runs() {
         let (mut h, mut c, _, mut tops) = three_at_rest(crate::config::Config::default());
         let width = h.state.bars[0].layout.tasks[0].width;
         c.destroy(tops.remove(1));
         h.roundtrip(&mut c);
-        assert_eq!(h.state.bars[0].task_ghosts.len(), 1);
+        let bar = &h.state.bars[0];
+        assert_eq!((bar.task_ghosts.len(), bar.task_slides.len()), (1, 1));
         for n in 0..7 {
             h.map_toplevel(&mut c, &format!("more{n}.app"), 300, 200);
         }
         let bar = &h.state.bars[0];
         assert!(bar.layout.tasks[0].width < width, "the buttons narrowed to fit");
-        assert!(bar.task_ghosts.is_empty() && bar.task_fades.is_empty(), "the refit snaps");
+        assert!(still(bar), "the refit snaps");
     }
 
     #[test]
