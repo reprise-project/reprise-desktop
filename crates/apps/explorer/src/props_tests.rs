@@ -1947,9 +1947,7 @@ fn a_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_sheet(
     confirm_read_only_held(&mut ex, &full, &gate, &mut ctx);
     sheet_up(&mut ex, &b, &mut ctx);
     drop(writing);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-        ex.acting.is_empty() && ex.props_due.is_none()
-    });
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy() && ex.props_due.is_none());
     let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode();
     assert_eq!(mode(&full) & 0o222, 0, "the write landed");
     assert_eq!(ex.props.as_ref().map(|p| p.info.path.clone()), Some(b));
