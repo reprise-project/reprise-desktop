@@ -129,6 +129,8 @@ struct Parting {
     /// The window the box last made room for, and its size then, so a box the user moved stays
     /// there.
     clear_of: Option<(WindowId, (i32, i32))>,
+    /// Whether the box had the keyboard at the last tick, with no press or double click under way.
+    keyed: bool,
 }
 
 /// A window asked to close: a Cancel starts its app again once it is gone.
@@ -2369,7 +2371,8 @@ fn silent(state: &State, w: WindowId) -> bool {
     state.win(w).is_some_and(|x| x.close_asked.is_some())
 }
 
-/// What comes in front as `w` goes, and whether it gets the keyboard ([`next_asking`]).
+/// What comes in front as `w` goes ([`next_asking`]), and whether it is next for the keyboard,
+/// which goes nowhere at one that may ask inside ([`left_to_user`]).
 pub(crate) fn next_question(state: &State, w: WindowId) -> Option<(WindowId, bool)> {
     let e = state.ending.as_ref()?;
     let closed = e.parting.has_asked(w);
@@ -2377,7 +2380,8 @@ pub(crate) fn next_question(state: &State, w: WindowId) -> Option<(WindowId, boo
         return None;
     }
     // A question that goes may be followed by a Save As, which the keys typed by then are for.
-    next_asking(state, e, |q| q != w).map(|(q, question)| (q, question && closed))
+    next_asking(state, e, |q| q != w)
+        .map(|(q, question)| (q, closed && (question || left_to_user(state, q))))
 }
 
 /// The last used question in sight that `fits` takes, with true, else the last used window asked to
@@ -2468,7 +2472,13 @@ fn sync_prompt(state: &mut State) {
     if state.scene.outputs().is_empty() {
         return;
     }
-    if prompt_index(state).is_none() {
+    // The box moves off what comes in front, so not from under a press or a double click.
+    let keyed = box_has_keys(state)
+        && state.buttons_down == 0
+        && !state.turns.input_within(state.double_click(), Instant::now());
+    let was =
+        (state.ending.as_mut()).is_some_and(|e| std::mem::replace(&mut e.parting.keyed, keyed));
+    if prompt_index(state).is_none() || keyed && !was {
         show_asking(state);
     }
     let Some(e) = state.ending.as_ref() else {
@@ -4930,7 +4940,7 @@ mod tests {
             ("a tap, and the window closed", true, true, false, false),
             ("a tap, the next asks inside its window", true, true, false, true),
         ] {
-            let (mut h, [_own, mut c, mut kate], [note, text, save, other]) = two_questions(inside);
+            let (mut h, [_own, mut c, mut kate], [_, text, save, other]) = two_questions(inside);
             h.state.config.theme.metrics.double_click_ms = 900;
             h.add_touchscreen();
             for c in [&mut c, &mut kate] {
@@ -4961,11 +4971,11 @@ mod tests {
             press(&mut h);
             assert_eq!(heard(&mut h, &mut c), 0, "{what}");
             let keyed = match (closes, inside) {
-                (true, true) => note,
-                (true, false) => other,
-                (false, _) => text,
+                (true, true) => None,
+                (true, false) => Some(other.id),
+                (false, _) => Some(text.id),
             };
-            assert_eq!(h.state.focused, Some(keyed.id), "{what}");
+            assert_eq!(h.state.focused, keyed, "{what}");
             crate::harness::clock::advance(CONSENT_ARM * 2);
             press(&mut h);
             assert_ne!(heard(&mut h, &mut c), 0, "{what}, a while later");
@@ -5047,14 +5057,14 @@ mod tests {
         pad.destroy(pad_asks);
         h.roundtrip(&mut pad);
         assert_eq!(h.state.focused, Some(pad_text.id));
-        assert!(above(&h, late.id, pad_text.id), "not the one whose question was cancelled");
+        assert!(above(&h, pad_text.id, late.id), "none hides the one that keeps the keyboard");
         pad.destroy(pad_text);
         h.roundtrip(&mut pad);
-        assert_eq!(h.state.focused, Some(text.id), "the keyboard stays with one in use");
+        assert_eq!(h.state.focused, None, "nor does one behind get it");
         assert!(above(&h, late.id, text.id));
         slow.destroy(late);
         h.roundtrip(&mut slow);
-        assert_eq!(h.state.focused, Some(text.id));
+        assert_eq!(h.state.focused, None);
         assert!(above(&h, letter.id, text.id), "after one that closed by itself");
         h.state.centre_window(letter.id, None);
         feed(&mut h.state, Event::Deadline);
@@ -5086,6 +5096,7 @@ mod tests {
 
     #[test]
     fn a_window_that_may_ask_inside_gets_the_keyboard_from_the_user_alone() {
+        const TAB: u32 = 15;
         const ENTER: u32 = 28;
         // Kate, used last, is answered and gone. The text editor is next.
         let answered = || {
@@ -5154,6 +5165,34 @@ mod tests {
         h.roundtrip(&mut slow);
         tick(&mut h.state);
         assert!(above(&h, note.id, letter.id), "not over where the user went, as the list changes");
+        let double = h.state.double_click();
+        for (held, row) in [(2 * double, false), (Duration::ZERO, true)] {
+            h.state.focus_window(note.id);
+            let v = &h.state.dialogs.views[prompt_index(&h.state).unwrap()];
+            let form = v.dialog.form().unwrap().open_page();
+            let list = form.item(endsession::LIST).unwrap().rect;
+            let cap = v.layout.caption;
+            let (x, y) = match row {
+                true => (form.origin.0 + list.x + 20, form.origin.1 + list.y + 8),
+                false => (cap.x + 30, cap.y + cap.height / 2),
+            };
+            h.pointer_to(f64::from(v.x + x), f64::from(v.y + y));
+            crate::harness::clock::advance(CONSENT_ARM);
+            h.button(crate::harness::LEFT, true);
+            crate::harness::clock::advance(held);
+            tick(&mut h.state);
+            assert!(h.state.dialog_has_keyboard());
+            assert!(above(&h, note.id, letter.id), "nothing moves under a press");
+            h.button(crate::harness::LEFT, false);
+            tick(&mut h.state);
+            assert_eq!(above(&h, letter.id, note.id), !row, "a second press may follow on a row");
+        }
+        crate::harness::clock::advance(double);
+        tick(&mut h.state);
+        assert!(above(&h, letter.id, note.id), "once the user is back on the list");
+        // From the row over End Now back to Cancel.
+        (0..2).for_each(|_| h.tap_key(TAB));
+        h.state.focus_window(note.id);
         h.state.set_minimized(note.id, true);
         assert!(h.state.dialog_has_keyboard(), "the text editor does not get it by itself");
         h.click(1900.0, 900.0);
