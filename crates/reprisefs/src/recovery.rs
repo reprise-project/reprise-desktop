@@ -286,7 +286,7 @@ impl Claim {
     /// Whether the next session finds the work for sure: memory ends with this one, and a renamed
     /// folder or another mount point hides what is beside its document.
     pub fn lasts(&self) -> bool {
-        self.at == self.path
+        self.at == self.path && self.path.exists()
     }
 }
 

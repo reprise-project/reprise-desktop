@@ -225,12 +225,17 @@ impl Notepad {
     }
 
     /// Whether the recovery file has the unsaved text, and which text it is: its file's folder or,
-    /// with no file, its first words.
+    /// with no file, its first words. Also a recovered text that no answer took yet.
     fn holds_log_off(&self) -> Option<String> {
         const WORDS_CHARS: usize = 28;
         const LINES: usize = 100;
         if !self.dirty() {
-            return None;
+            return self.asks.iter().find_map(|(_, ask)| match ask {
+                Ask::Recovered(claim, name) if claim.lasts() => {
+                    Some(tr!("logout-recovered", name = name.as_str()))
+                }
+                _ => None,
+            });
         }
         let kept = match self.kept() {
             true => "yes",
@@ -705,8 +710,12 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         None => notepad.offer_recovered(),
     }
     notepad.tell_unsaved();
-    let unsaved = notepad.unsaved.clone();
-    reprisebus::inhibit::on_query_end(move || reprisebus::mutex::lock(&unsaved).clone());
+    let (unsaved, wake) = (notepad.unsaved.clone(), repriseapp::waker().waking());
+    reprisebus::inhibit::on_query_end(move || {
+        // The next answer sees whether the recovery file is still there.
+        wake();
+        reprisebus::mutex::lock(&unsaved).clone()
+    });
     repriseapp::run(Box::new(notepad)).unwrap_or_else(|e| e.exit());
 }
 

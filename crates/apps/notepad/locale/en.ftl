@@ -102,6 +102,8 @@ logout-words = { $kept ->
         [yes] Kept: "{ $words }"
        *[no] Not saved: "{ $words }"
     }
+# While the question of recovered is open; $name as there.
+logout-recovered = Kept: { $name }
 # A button beside Yes and No of changed-on-disk: saves nothing and opens the file as it is now in a
 # second window.
 show-other-text = &Show Other Text
