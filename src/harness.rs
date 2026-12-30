@@ -2537,8 +2537,9 @@ pub struct ClientSide {
     pub text_inputs: Vec<ZwpTextInputV3>,
     /// Whether each of `text_inputs` heard an `enter` it has not heard a `leave` after.
     pub text_input_entered: Vec<bool>,
-    /// The text each `commit_string` to a text input carried.
+    /// The text each `commit_string` to a text input carried, once its `done` came.
     pub text_commits: Vec<String>,
+    text_pending: Option<String>,
     pub vks: Vec<ZwpVirtualKeyboardV1>,
     pub shells: Vec<Shell>,
     /// Each key event the keyboard heard: its evdev code and whether it went down.
@@ -3246,9 +3247,8 @@ heard!(ClientSide, ZwpTextInputV3, usize, |st, _, ev, &i| {
     match ev {
         zwp_text_input_v3::Event::Enter { .. } => st.text_input_entered[i] = true,
         zwp_text_input_v3::Event::Leave { .. } => st.text_input_entered[i] = false,
-        zwp_text_input_v3::Event::CommitString { text } => {
-            st.text_commits.push(text.unwrap_or_default())
-        }
+        zwp_text_input_v3::Event::CommitString { text } => st.text_pending = text,
+        zwp_text_input_v3::Event::Done { .. } => st.text_commits.extend(st.text_pending.take()),
         _ => {}
     }
 });

@@ -190,6 +190,10 @@ impl State {
                 if picker {
                     self.panels.over = self.picker_took_keyboard();
                 }
+                // Before the leave, after which no field is on.
+                let field = self.client_field().map(|(surface, _)| (surface, String::new()));
+                let waits = self.ime.owed.take().filter(|(_, text)| !text.is_empty());
+                self.ime.owed = field.or(waits);
                 // Smithay deactivates the input method on the leave, as on any.
                 if keyboard.current_focus().is_some() {
                     self.ime.vk.im_deactivated();

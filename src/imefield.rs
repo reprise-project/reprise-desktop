@@ -817,9 +817,8 @@ mod harness_tests {
             h.roundtrip(&mut c);
             let open = h.state.panels.clipview.is_some() || h.state.panels.emojiview.is_some();
             assert!(!open, "clip {clip}: Enter picked");
-            let want =
-                if clip { [(47, true), (47, false)] } else { [(KEY_Q, true), (KEY_Q, false)] };
-            assert_eq!(c.side.keys, want, "clip {clip}: the window hears the pick");
+            let want: &[_] = if clip { &[(47, true), (47, false)] } else { &[] };
+            assert_eq!(c.side.keys, want, "clip {clip}: the window hears the pasted one");
             assert!(c.side.text_input_entered[ti], "clip {clip}");
             m.side.ims[0].events.clear();
             enable(&mut h, &mut c, &mut m);
@@ -828,6 +827,7 @@ mod harness_tests {
                 "clip {clip}: the window's text input has it: {:?}",
                 m.side.ims[0].events
             );
+            assert_eq!(c.side.text_commits, vec!["😀"; usize::from(!clip)], "clip {clip}");
         }
     }
 
