@@ -266,6 +266,10 @@ impl FileMonitor {
             Some(m) => Some(OutputMode::parse(&m).ok()?),
             None => None,
         };
+        let max = crate::config::MAX_POSITION;
+        if self.position.iter().any(|at| !(-max..=max).contains(at)) {
+            return None;
+        }
         let layout = MonitorLayout {
             enabled: self.enabled,
             mode,
@@ -673,7 +677,7 @@ position = [0, 0]
 scale = 1.0
 transform = "normal"
 "#;
-        let l = Layouts::parse(text);
+        let l = Layouts::parse(&(text.to_string() + &text.replace("0, 0", "0, 2147483000")));
         assert_eq!(l.list.len(), 1);
         assert!(l.find(&ids(&["a"]), "f").is_some());
         assert_eq!(Layouts::parse("not toml ["), Layouts::default());
