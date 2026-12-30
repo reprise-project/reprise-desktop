@@ -635,6 +635,7 @@ pub fn seal(state: &mut State, raise: impl FnOnce(&mut State)) {
     state.abort_interaction();
     state.release_all_buttons(InputTime::now());
     state.cancel_client_gesture();
+    state.end_client_touch(InputTime::now());
     state.tools_leave(InputTime::now());
     state.drop_kept_swipe();
     state.caption_clicks.reset();
@@ -2467,12 +2468,17 @@ mod tests {
     }
 
     #[test]
-    fn a_lock_during_a_caption_drag_ends_it_and_takes_the_pointer_from_the_windows() {
-        use crate::harness::LEFT;
+    fn a_lock_during_a_caption_drag_ends_it_and_takes_pointer_and_touch_from_the_windows() {
+        use crate::harness::{LEFT, TouchHeard};
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.lock.helpers.finger = |_| None;
+        h.add_touchscreen();
         let (mut c, t) = h.client("test.app", 300, 200);
+        c.bind_touch();
+        h.roundtrip(&mut c);
+        let on_window = h.centre(t.id);
+        h.finger_down(0, on_window.0, on_window.1);
         let w = h.state.win(t.id).expect("the window");
         let (px, py) = (
             f64::from(w.x + w.geom.caption.x + w.geom.caption.width / 2),
@@ -2490,9 +2496,14 @@ mod tests {
         let focus = h.state.pointer().current_focus();
         assert!(focus.is_none_or(|f| f.surface().is_none()), "no client has the pointer");
         h.button(LEFT, false);
+        h.finger_up(0);
         h.state.settle_moves();
         h.roundtrip(&mut c);
         assert!(c.side.buttons.is_empty());
+        assert_eq!(c.side.touch_heard.last(), Some(&TouchHeard::Cancel));
         assert_eq!(h.state.win(t.id).expect("the window").frame_rect(), held);
+        unlock(&mut h.state);
+        let warned = crate::dnd::spring_tests::tracing_warnings(|| lock(&mut h.state));
+        assert!(warned.is_empty(), "no finger is down: {warned:?}");
     }
 }

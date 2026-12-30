@@ -21,7 +21,7 @@ pub fn begin(state: &mut State) {
     state.with_source(InputSource::Other, |s| {
         let now = InputTime::now();
         s.release_all_buttons(now);
-        s.cancel_client_touch(now);
+        s.end_client_touch(now);
         s.tools_leave(now);
         s.cancel_client_gesture();
         s.pointer_to(at, now);

@@ -410,7 +410,7 @@ impl State {
         };
         let theirs = (start.focus.as_ref().and_then(|(f, _)| f.surface()))
             .is_some_and(|f| f.id().same_client_as(&surface.id()));
-        if !theirs || self.console_locked() || self.inputproto.gated() {
+        if !theirs || self.inputproto.gated() {
             return false;
         }
         let Some(at) = hand_to_pointer(&mut self.devices.touch.points, start.slot) else {
@@ -524,7 +524,7 @@ impl State {
         let slot = ev.slot();
         match self.route(slot) {
             Some(Route::Client { .. }) => {
-                if self.console_locked() || self.inputproto.gated() {
+                if self.inputproto.gated() {
                     return;
                 }
                 let pos = self.touch_point(ev);
@@ -643,6 +643,13 @@ impl State {
         self.finger_up(slot, time);
     }
 
+    /// [`State::cancel_client_touch`] unless no client has a finger, at which Smithay warns.
+    pub(crate) fn end_client_touch(&mut self, time: InputTime) {
+        if self.devices.touch.points.iter().any(|(_, r)| matches!(r, Route::Client { .. })) {
+            self.cancel_client_touch(time);
+        }
+    }
+
     /// Cancel what every client has of touch: its other fingers go nowhere
     /// until they lift. Smithay cancels only points that had an event since
     /// the last frame, so each client point first gets a motion where it is.
@@ -689,9 +696,7 @@ impl State {
 
     /// Every finger is gone at once (its device was unplugged).
     fn release_all_fingers(&mut self, time: InputTime) {
-        if self.devices.touch.points.iter().any(|(_, r)| matches!(r, Route::Client { .. })) {
-            self.cancel_client_touch(time);
-        }
+        self.end_client_touch(time);
         self.hold_end();
         let points = &mut self.devices.touch.points;
         let stirring: Vec<TouchSlot> =
