@@ -1865,21 +1865,34 @@ mod tests {
     fn an_x11_drag_picture_lets_the_pointer_through_wherever_its_program_moves_it() {
         use crate::input::Hit;
 
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let x = h.connect_x11();
-        let picture = h.map_x11_override(&x, 80, 40, Some("_NET_WM_WINDOW_TYPE_DND"));
-        let on_desktop = |h: &crate::harness::Harness| {
-            let w = h.state.win(picture).unwrap();
-            let middle = (f64::from(w.x + 40), f64::from(w.y + 20));
-            matches!(h.state.scene_hit(middle.into()), Hit::Desktop { .. })
-        };
-        assert!(on_desktop(&h), "as it maps");
-        let to = ConfigureWindowAux::new().x(300).y(200);
-        (x.conn().configure_window(h.x11_id(picture), &to)).expect("configure_window");
-        x.conn().flush().expect("X flush");
-        h.until("the picture moves", |s| s.win(picture).is_some_and(|w| (w.x, w.y) == (300, 200)));
-        assert!(on_desktop(&h));
+        for kind in [Some("_NET_WM_WINDOW_TYPE_DND"), None] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let x = h.connect_x11();
+            let source = h.map_x11(&x, "source", 300, 200);
+            h.state.move_to(source, 600, 400);
+            let picture = h.map_x11_override(&x, 80, 40, kind);
+            let on_desktop = |h: &crate::harness::Harness| {
+                let w = h.state.win(picture).unwrap();
+                let middle = (f64::from(w.x + 40), f64::from(w.y + 20));
+                matches!(h.state.scene_hit(middle.into()), Hit::Desktop { .. })
+            };
+            assert_eq!(on_desktop(&h), kind.is_some(), "{kind:?} before a drag");
+            let (sx, sy) = h.centre(source);
+            h.pointer_to(sx, sy);
+            h.button(crate::harness::LEFT, true);
+            x.drag_text(h.x11_id(source));
+            h.x11_handled(&x, source, "dragging");
+            h.pointer_to(sx + 20.0, sy);
+            assert!(h.state.x11_drag_running());
+            let to = ConfigureWindowAux::new().x(300).y(200);
+            (x.conn().configure_window(h.x11_id(picture), &to)).expect("configure_window");
+            x.conn().flush().expect("X flush");
+            h.until("the picture moves", |s| {
+                s.win(picture).is_some_and(|w| (w.x, w.y) == (300, 200))
+            });
+            assert!(on_desktop(&h), "{kind:?} moved by its drag");
+        }
     }
 
     /// `x`'s program asks for the client of its window `xid` at `to`.
