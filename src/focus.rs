@@ -363,7 +363,8 @@ impl State {
     /// anything moved.
     pub(crate) fn refresh_kept_screens(&mut self) -> bool {
         let keepers = self.screen_keepers();
-        let stale = self.windows.iter().any(|x| {
+        // One not mapped yet goes to its layer as it maps.
+        let stale = self.windows.iter().filter(|x| x.mapped).any(|x| {
             let up = self.scene.parent(x.tree) == Some(self.layers.fullscreen);
             self.is_lifted(x.id, &keepers) != up
         });
@@ -1762,6 +1763,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_x11_menu_opens_over_the_fullscreen_window_of_its_program() {
+        use smithay::wayland::xwayland_shell::XWaylandShellHandler as _;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let x = h.connect_x11();
@@ -1774,6 +1776,16 @@ pub(crate) mod tests {
             matches!(hit, crate::input::Hit::Surface { window: Some(w), .. } if w == menu),
             "{hit:?}"
         );
+        // Xwayland may tie the next one to its surface a turn before the first buffer comes.
+        let tied = h.state.win(menu).and_then(Window::x11).cloned().expect("the menu");
+        let xwm = h.state.xwayland.wm_id().expect("a window manager");
+        let mut c = h.connect();
+        let bare = h.bare_surface(&mut c);
+        h.state.destroy_window(menu);
+        h.dispatch();
+        h.state.surface_associated(xwm, bare, tied);
+        h.dispatch();
+        assert!(h.state.windows.iter().any(|w| w.override_redirect && !w.mapped));
     }
 
     #[test]
