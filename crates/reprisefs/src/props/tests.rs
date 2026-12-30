@@ -133,8 +133,19 @@ fn a_properties_rename_runs_the_rename_rules_on_a_retyped_name() {
 
 #[test]
 fn a_type_is_named_by_reprise_then_the_mime_data_then_its_extension() {
-    let plain = "<comment>Plain text document</comment>\n<comment xml:lang=\"uk\">x</comment>\n";
-    assert_eq!(comment_of(plain).as_deref(), Some("Plain text document"));
+    let text = r#"  <comment>Text</comment>
+  <comment xml:lang="hu">Szöveg</comment>
+  <comment xml:lang="zh-Hant-TW">文字</comment>
+  <comment xml:lang="sr-Latn">Tekst</comment>"#;
+    for (locale, name) in [
+        ("hu_HU.UTF-8", "Szöveg"),
+        ("zh_TW", "文字"),
+        ("sr_RS@latin", "Tekst"),
+        ("sr_RS", "Text"),
+        ("C", "Text"),
+    ] {
+        assert_eq!(comment_of(text, &[locale.into()]).as_deref(), Some(name), "{locale}");
+    }
     let db = tempfile::tempdir().unwrap();
     db.file("audio/amr.xml", "<comment>AMR audio</comment>");
     for (mime, name) in
