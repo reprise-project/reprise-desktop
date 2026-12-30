@@ -1,6 +1,6 @@
 //! A second X11 connection beside Smithay's window manager, on its own thread so a round trip never
-//! holds up the event loop. It gives the X input focus to the window Reprise focuses and keeps it
-//! with that window's program, reads `_NET_WM_ICON`, keeps RandR's primary output on the primary
+//! holds up the event loop. It keeps the X input focus with the program of the window Reprise
+//! focuses, reads `_NET_WM_ICON`, keeps RandR's primary output on the primary
 //! screen, hears bells (XKB `BellNotify`, on a second thread), and counts X11 programs (X-Resource)
 //! as top-level windows go: with none connected for [`IDLE_GRACE`] the server stops. Xwayland's
 //! `-terminate` never fires, since this connection and the window manager's keep it up.
@@ -54,7 +54,6 @@ pub enum Req {
     /// The user picked the focused window again: it gets the X input focus unless that is in it or
     /// in a pop-up of its program.
     Refocus(Focus),
-    Unfocus(u32),
     /// The window with the X input focus loses it and gets it back, which tells its program the
     /// keys that are down (`KeymapNotify`).
     Renew,
@@ -150,6 +149,9 @@ const MAX_MODES_LEN: u32 = 4 * 32;
 pub struct Helper {
     tx: mpsc::Sender<Req>,
     census: Census<super::Asked>,
+    /// The X window that has the X input focus or is asked to take it, 0 for none. Set before the
+    /// focus moves and read after the server's time, so a late request for another one is refused.
+    pub focused: Arc<AtomicU32>,
 }
 
 impl Helper {
@@ -173,12 +175,14 @@ impl Helper {
                 },
             )?
         };
+        let focused = Arc::new(AtomicU32::new(NONE));
+        let now = focused.clone();
         std::thread::Builder::new().name("x11-helper".into()).spawn(move || {
-            if let Err(e) = run(display, cookie, (&rx, recount), &back, &census_base) {
+            if let Err(e) = run(display, cookie, (&rx, recount), &back, &census_base, &now) {
                 log::warn!("X11 focus connection: {e}");
             }
         })?;
-        Ok(Helper { tx, census })
+        Ok(Helper { tx, census, focused })
     }
 
     pub fn send(&self, req: Req) {
@@ -225,6 +229,7 @@ fn run(
     (rx, recount): (&mpsc::Receiver<Req>, mpsc::Sender<Req>),
     back: &Sender<Back>,
     census_base: &AtomicU32,
+    now_focused: &AtomicU32,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let conn = Arc::new(connect(display, cookie)?);
     let root = conn.setup().roots[0].root;
@@ -265,6 +270,7 @@ fn run(
         wm_take_focus: atom(b"WM_TAKE_FOCUS")?,
         net_active_window: atom(b"_NET_ACTIVE_WINDOW")?,
         clock,
+        now_focused,
     };
     let net_wm_icon = atom(b"_NET_WM_ICON")?;
     let emulated_modes = atom(b"_XWAYLAND_RANDR_EMU_MONITOR_RECTS")?;
@@ -374,7 +380,7 @@ fn run(
         };
         match req {
             Req::Focus(f) => {
-                keeper.give(f)?;
+                keeper.watch(f.window)?;
                 conn.flush()?;
                 (focused, given) = (Some(f), Instant::now());
                 // No event tells of a window that could not take it yet.
@@ -385,14 +391,6 @@ fn run(
                     given = Instant::now();
                 }
                 focused = Some(f);
-            }
-            Req::Unfocus(window) => {
-                if focused.is_some_and(|f| f.window == window) {
-                    conn.set_input_focus(InputFocus::NONE, NONE, CURRENT_TIME)?;
-                    keeper.set_active(NONE)?;
-                    conn.flush()?;
-                    (focused, look_at, later_at) = (None, None, None);
-                }
             }
             Req::Renew => keeper.renew()?,
             Req::FocusMoved => {
@@ -571,6 +569,8 @@ struct FocusKeeper<'a> {
     net_active_window: u32,
     /// The counter that is the server's time.
     clock: u32,
+    /// [`Helper::focused`].
+    now_focused: &'a AtomicU32,
 }
 
 impl FocusKeeper<'_> {
@@ -580,8 +580,7 @@ impl FocusKeeper<'_> {
         self.conn.change_window_attributes(window, &events).map(drop)
     }
 
-    /// EWMH's record of the active window, which Smithay only clears on a focus change it sees as
-    /// one to nothing.
+    /// EWMH's record of the active window, where Smithay names one that took the focus.
     fn set_active(&self, window: u32) -> Result<(), ConnectionError> {
         self.conn
             .change_property32(
@@ -594,9 +593,15 @@ impl FocusKeeper<'_> {
             .map(drop)
     }
 
+    /// The server's time. It refuses a focus change with that time once the focus moved later.
+    fn now(&self) -> Result<u32, ConnectionError> {
+        let now = self.conn.sync_query_counter(self.clock)?.reply();
+        Ok(now.map_or(CURRENT_TIME, |r| r.counter_value.lo))
+    }
+
     /// Gives `f` the focus, or offers it: another program's window that has it meanwhile loses it
     /// first, so the keys go nowhere until `f` answers.
-    fn give(&self, f: Focus) -> Result<(), ConnectionError> {
+    fn give(&self, f: Focus, now: u32) -> Result<(), ConnectionError> {
         self.watch(f.window)?;
         let to = if f.input {
             Some(f.window)
@@ -605,13 +610,9 @@ impl FocusKeeper<'_> {
             at.filter(|&at| self.is_another(f, at)).map(|_| NONE)
         };
         if let Some(to) = to {
-            self.conn.set_input_focus(InputFocus::NONE, to, CURRENT_TIME)?;
+            self.conn.set_input_focus(InputFocus::NONE, to, now)?;
         }
         if f.take {
-            // Read after the focus moved, as the server takes no older time for the answer. Wine
-            // answers no CURRENT_TIME while another of its windows is in front.
-            let now = self.conn.sync_query_counter(self.clock)?.reply();
-            let now = now.map_or(CURRENT_TIME, |r| r.counter_value.lo);
             let event = ClientMessageEvent::new(
                 32,
                 f.window,
@@ -623,27 +624,26 @@ impl FocusKeeper<'_> {
         self.set_active(f.window)
     }
 
-    /// Gives `f` the focus again when it is not held; how it was. The server grab keeps a program
-    /// from moving the focus between the look and the give.
+    /// Gives `f` the focus again when it is not held; how it was.
     fn keep(&self, f: Focus, pick: Pick) -> Result<Held, ConnectionError> {
-        self.conn.grab_server()?;
+        let now = self.now()?;
+        if self.now_focused.load(Ordering::SeqCst) != f.window {
+            return Ok(Held::Yes);
+        }
         let held = self.held(f, pick);
-        let given = match held {
-            Held::No => self.give(f),
-            Held::Yes | Held::Awaited => Ok(()),
-        };
-        self.conn.ungrab_server()?;
+        if held == Held::No {
+            self.give(f, now)?;
+        }
         self.conn.flush()?;
-        given.map(|()| held)
+        Ok(held)
     }
 
     fn renew(&self) -> Result<(), ConnectionError> {
-        self.conn.grab_server()?;
+        let now = self.now()?;
         if let Some(at) = self.focus_at().filter(|&at| !self.is_nobody(at)) {
-            self.conn.set_input_focus(InputFocus::NONE, NONE, CURRENT_TIME)?;
-            self.conn.set_input_focus(InputFocus::NONE, at, CURRENT_TIME)?;
+            self.conn.set_input_focus(InputFocus::NONE, NONE, now)?;
+            self.conn.set_input_focus(InputFocus::NONE, at, now)?;
         }
-        self.conn.ungrab_server()?;
         self.conn.flush()
     }
 
@@ -740,8 +740,8 @@ fn set_primary(conn: &RustConnection, root: u32, name: &str, randr: bool) {
 /// The longest `RESOURCE_MANAGER` rewritten, in 32-bit units; a longer one is left as it is.
 const MAX_RESOURCES_LEN: u32 = 1 << 16;
 
-/// Under a server grab, so no `xrdb -merge` lands between the read and the write. Returns the value
-/// the line had.
+/// Returns the value the line had. Xwayland ignores the grab, as of every client but the window
+/// manager, so an `xrdb -merge` between the read and the write is lost.
 fn set_xft_dpi(
     conn: &RustConnection,
     root: u32,

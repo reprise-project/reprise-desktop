@@ -22,6 +22,7 @@ pub use claims::Offered;
 use std::os::fd::{AsFd, OwnedFd};
 use std::process::Stdio;
 use std::rc::Rc;
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant};
 
 use reprisekit::frame::{Chrome, Edges};
@@ -228,6 +229,24 @@ impl Xwayland {
     fn send(&self, req: helper::Req) {
         if let Some(h) = &self.helper {
             h.send(req);
+        }
+    }
+
+    /// While the window manager holds the server, the helper's connection waits and the keys do not.
+    fn focus(&self, x: &X11Surface, focus: helper::Focus) {
+        let (Some(wm), Some(h)) = (&self.wm, &self.helper) else {
+            return;
+        };
+        h.focused.store(focus.window, SeqCst);
+        tell("focus", wm.set_input_focus(Some(x)));
+        h.send(helper::Req::Focus(focus));
+    }
+
+    fn unfocus(&self, window: X11Window) {
+        if let (Some(wm), Some(h)) = (&self.wm, &self.helper)
+            && h.focused.compare_exchange(window, x11rb::NONE, SeqCst, SeqCst).is_ok()
+        {
+            tell("unfocus", wm.set_input_focus(None));
         }
     }
 
@@ -901,7 +920,7 @@ impl State {
     pub fn activate_x11(&mut self, x: &X11Surface, on: bool) {
         tell("activate", x.set_activated(on));
         if !on {
-            self.xwayland.send(helper::Req::Unfocus(x.window_id()));
+            self.xwayland.unfocus(x.window_id());
             return;
         }
         self.renew_refused_selections();
@@ -913,7 +932,7 @@ impl State {
             self.xwayland.told_stack.raised(x.window_id());
         }
         if let Some(focus) = self.x11_focus(x) {
-            self.xwayland.send(helper::Req::Focus(focus));
+            self.xwayland.focus(x, focus);
         }
     }
 
@@ -930,7 +949,7 @@ impl State {
     /// again.
     pub(crate) fn x11_focus_gone(&self, w: WindowId) {
         if let Some(x) = self.win(w).and_then(crate::window::Window::x11) {
-            self.xwayland.send(helper::Req::Unfocus(x.window_id()));
+            self.xwayland.unfocus(x.window_id());
         }
     }
 
@@ -1787,6 +1806,7 @@ mod tests {
     use std::io::Read as _;
     use std::os::fd::AsRawFd as _;
     use std::os::linux::net::SocketAddrExt;
+    use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
     use x11rb::connection::Connection as _;
     use x11rb::protocol::Event;
     use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _};
@@ -2150,6 +2170,103 @@ mod tests {
 
         let x = h.connect_x11();
         h.map_x11(&x, "next", 300, 200);
+    }
+
+    /// The rounds that the client of [`flood`] sends.
+    const ROUNDS: i32 = 500;
+
+    /// A second X client sends without a pause, at the end of each round a move of `window` to the
+    /// round's number; how many rounds the server took.
+    fn flood(h: &crate::harness::Harness, window: WindowId) -> std::sync::Arc<AtomicI32> {
+        use x11rb::protocol::xproto::{AtomEnum, PropMode};
+        use x11rb::wrapper::ConnectionExt as _;
+
+        let (xid, sent) = (h.x11_id(window), std::sync::Arc::new(AtomicI32::new(0)));
+        let (display, cookie) = h.state.xwayland.display().expect("the display");
+        let told = sent.clone();
+        std::thread::spawn(move || {
+            let c = helper::connect(display, cookie).expect("a second client");
+            for round in 1..=ROUNDS {
+                for _ in 0..64 {
+                    let (name, text) = (AtomEnum::WM_NAME, AtomEnum::STRING);
+                    c.change_property8(PropMode::REPLACE, xid, name, text, b"a").unwrap();
+                }
+                c.configure_window(xid, &ConfigureWindowAux::new().x(round)).unwrap();
+                c.get_input_focus().unwrap().reply().unwrap();
+                told.store(round, Relaxed);
+            }
+        });
+        sent
+    }
+
+    #[test]
+    fn an_x_client_that_sends_without_a_pause_gets_little_ahead_of_the_desktop() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let menu = h.map_x11_override(&x, 120, 80, None);
+        let sent = flood(&h, menu);
+        let (mut at, mut ahead) = (0, 0);
+        let end = Instant::now() + crate::harness::CEILING;
+        while at < ROUNDS {
+            assert!(Instant::now() < end, "the desktop is at round {at} of {ROUNDS}");
+            h.dispatch();
+            at = h.state.win(menu).unwrap().x;
+            ahead = ahead.max(sent.load(Relaxed) - at);
+        }
+        assert!(ahead < ROUNDS / 2, "{ahead} rounds ahead");
+    }
+
+    #[test]
+    fn the_x_focus_moves_at_once_while_another_client_sends_without_a_pause() {
+        use crate::harness::x11::{await_x, x_once};
+        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, EventMask};
+
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let menu = h.map_x11_override(&x, 120, 80, None);
+        let names = ["first", "next", "asker", "last"];
+        let windows @ [first, next, asker, last] = names.map(|n| h.map_x11(&x, n, 200, 100));
+        let xids = windows.map(|w| h.x11_id(w));
+        h.x11_only_asks_for_focus(&x, xids[2]);
+        h.until("it only asks", |s| {
+            let asker = s.win(asker).and_then(crate::window::Window::x11);
+            asker.is_some_and(|x| x.input_model() == WmInputModel::GloballyActive)
+        });
+        h.state.focus_window(first);
+        h.run_for(300);
+        x_once(&mut h, &x, |c| {
+            for xid in xids {
+                let events = ChangeWindowAttributesAux::new().event_mask(EventMask::FOCUS_CHANGE);
+                c.change_window_attributes(xid, &events).unwrap().check().unwrap();
+            }
+        });
+        // Another program's, as the X focus may stay with any window of one program.
+        h.state.win_mut(first).unwrap().x11_pid = Some(i32::MAX - 710);
+        let sent = flood(&h, menu);
+        // Without a turn of the loop the window manager holds the server from the first full queue.
+        let mut focus = |to, heard: &dyn Fn(&Event) -> bool| {
+            h.state.focus_window(to);
+            await_x(x.conn(), |e| heard(e).then_some(()));
+        };
+        let gets = |xid| move |e: &Event| matches!(e, Event::FocusIn(e) if e.event == xid);
+        for _ in 0..20 {
+            focus(next, &gets(xids[1]));
+            focus(asker, &|e| matches!(e, Event::ClientMessage(e) if e.window == xids[2]));
+            focus(first, &gets(xids[0]));
+        }
+        // The helper goes to look after `first`, and the server answers it once the loop turns.
+        std::thread::sleep(Duration::from_millis(100));
+        while x.conn().poll_for_event().unwrap().is_some() {}
+        focus(last, &gets(xids[3]));
+        h.until("all is taken", |_| sent.load(Relaxed) == ROUNDS);
+        h.run_for(300);
+        let later = x_once(&mut h, &x, |c| {
+            let events = std::iter::from_fn(|| c.poll_for_event().expect("an event"));
+            events.filter(|e| matches!(e, Event::FocusIn(_) | Event::FocusOut(_))).count()
+        });
+        assert_eq!(later, 0, "the look after `first` moves nothing");
     }
 
     /// An X client that asks for the clipboard's types only when its owner changes, as GTK 4 does.
