@@ -62,6 +62,7 @@ pub use mounts::{
     Drive, file_system_of, is_mount_point, mount_points, mount_root, refuse_holding_mount,
     refuse_mount_point,
 };
+pub use parts::is_written_now;
 pub(crate) use parts::{
     Dest, Part, builds_in, collect_left, cut_off_on, cut_off_stays, drives_cut_off, end_builds,
     erase_warned, finish_replaced, made_at_once, may_be_cut_off, note_left, refuse_cut_off,

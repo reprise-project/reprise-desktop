@@ -1029,13 +1029,15 @@ pub fn list(
     }
 }
 
-/// `items` without the hidden ones unless `show_hidden`, and how many that leaves out.
+/// `items` without the hidden ones unless `show_hidden`, and how many that leaves out. A file that
+/// Reprise is still writing does not count.
 fn less_hidden(mut items: Vec<Item>, show_hidden: bool) -> (Vec<Item>, usize) {
-    let all = items.len();
-    if !show_hidden {
-        items.retain(|i| !i.hidden);
-    }
-    let hidden = all - items.len();
+    let mut hidden = 0;
+    items.retain(|i| {
+        let shown = show_hidden || !i.hidden;
+        hidden += usize::from(!shown && !reprisefs::ops::is_written_now(&i.name));
+        shown
+    });
     (items, hidden)
 }
 
