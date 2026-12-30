@@ -298,6 +298,8 @@ impl State {
                 if self.focuses_on_press(window) {
                     self.focus_window(window);
                 }
+                // A middle click pastes what the window was offered before it.
+                self.follow_client_keyboard();
                 if mods == keys::MOD_LOGO && button == BTN_LEFT && !inhibited {
                     crate::popupgrab::press_unheard(self);
                     self.begin_move(window, false);

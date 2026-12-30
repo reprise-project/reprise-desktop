@@ -1072,6 +1072,60 @@ mod tests {
     }
 
     #[test]
+    fn a_sandboxed_program_hears_of_no_copy_until_it_has_the_keyboard_again() {
+        use crate::harness::keys::{KEY_ESC, KEY_LEFTMETA};
+        for taker in [
+            "another window",
+            "the empty desktop",
+            "the Start menu",
+            "Start until a middle click",
+            "the lock screen",
+        ] {
+            let (mut h, mut host) = crate::harness::Harness::new().screen_and_client();
+            let mut app = h.connect_sandboxed();
+            app.data_device();
+            app.hear_primary();
+            let window = h.map_toplevel(&mut app, "test.app", 300, 200);
+            let mut copy = |h: &mut crate::harness::Harness, mime: &str| {
+                host.control_copy(&[mime], b"x");
+                host.control_primary(&[mime], b"x");
+                h.roundtrip(&mut host);
+            };
+            copy(&mut h, "test/before");
+            h.roundtrip(&mut app);
+            let heard = |app: &crate::harness::TestClient| {
+                (app.selection_mimes(), app.side.primaries_heard.clone())
+            };
+            assert_eq!(heard(&app), (strs(&["test/before"]), vec![0]));
+            let mut other = h.connect();
+            match taker {
+                "another window" => _ = h.map_toplevel(&mut other, "test.other", 300, 200),
+                "the empty desktop" => h.click(900.0, 600.0),
+                "the lock screen" => crate::lockview::lock(&mut h.state),
+                _ => h.tap_key(KEY_LEFTMETA),
+            }
+            h.roundtrip(&mut app);
+            assert_eq!(app.side.keyboard_focus, None, "{taker}");
+            copy(&mut h, "test/meanwhile");
+            h.roundtrip(&mut app);
+            assert_eq!(heard(&app), (strs(&["test/before"]), vec![0]), "{taker}");
+            match taker {
+                "the Start menu" => h.tap_key(KEY_ESC),
+                "Start until a middle click" => {
+                    let (x, y) = h.centre(window.id);
+                    h.pointer_to(x, y);
+                    h.button(crate::input::BTN_MIDDLE, true);
+                }
+                "the lock screen" => crate::lockview::unlock(&mut h.state),
+                _ => h.state.focus_window(window.id),
+            }
+            h.roundtrip(&mut app);
+            assert_eq!(heard(&app), (strs(&["test/meanwhile"]), vec![0, 0]), "{taker}");
+            assert_eq!(app.side.buttons.is_empty(), taker != "Start until a middle click");
+        }
+    }
+
+    #[test]
     fn a_recorded_cut_list_offered_again_keeps_its_owners_sandbox_rule() {
         use std::path::PathBuf;
         const THESIS: &str = "/home/u/thesis.odt";

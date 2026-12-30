@@ -50,6 +50,11 @@ use wayland_protocols::{
         zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
     },
     wp::presentation_time::client::{wp_presentation, wp_presentation_feedback},
+    wp::primary_selection::zv1::client::{
+        zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
+        zwp_primary_selection_device_v1::{self, ZwpPrimarySelectionDeviceV1},
+        zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1,
+    },
     wp::text_input::zv3::client::{
         zwp_text_input_manager_v3::ZwpTextInputManagerV3,
         zwp_text_input_v3::{self, ZwpTextInputV3},
@@ -2064,6 +2069,13 @@ impl TestClient {
         device
     }
 
+    /// [`ClientSide::primaries_heard`] follows the primary selections it hears.
+    pub fn hear_primary(&self) {
+        let manager: ZwpPrimarySelectionDeviceManagerV1 =
+            self.bind("zwp_primary_selection_device_manager_v1", 1);
+        manager.get_device(self.seat(), &self.qh(), ());
+    }
+
     /// The types the clipboard selection this client last heard offers.
     pub fn selection_mimes(&self) -> Vec<String> {
         let Some(offer) = &self.side.selection else {
@@ -2628,6 +2640,8 @@ pub struct ClientSide {
     control_offers: Vec<(ExtDataControlOfferV1, Vec<String>)>,
     /// The primary selection's offer a data control device heard last, while there is one.
     pub primary: Option<ExtDataControlOfferV1>,
+    /// How many buttons were heard as each primary selection came, without data control.
+    pub primaries_heard: Vec<usize>,
     /// Whether the data device takes each drag that enters, as `text/plain` copied.
     pub takes_drags: bool,
     /// Whether the data device declines each drag that enters (accepts no type).
@@ -3200,6 +3214,27 @@ heard!(ClientSide, ExtDataControlSourceV1, Answers, |st, _, ev, answers| {
     }
 });
 
+impl wc::Dispatch<ZwpPrimarySelectionDeviceV1, ()> for ClientSide {
+    fn event(
+        st: &mut Self,
+        _: &ZwpPrimarySelectionDeviceV1,
+        ev: zwp_primary_selection_device_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwp_primary_selection_device_v1::Event::Selection { id: Some(_) } = ev {
+            st.primaries_heard.push(st.buttons.len());
+        }
+    }
+
+    wc::event_created_child!(ClientSide, ZwpPrimarySelectionDeviceV1, [
+        zwp_primary_selection_device_v1::EVT_DATA_OFFER_OPCODE => (ZwpPrimarySelectionOfferV1, ()),
+    ]);
+}
+
+wc::delegate_noop!(ClientSide: ignore ZwpPrimarySelectionDeviceManagerV1);
+wc::delegate_noop!(ClientSide: ignore ZwpPrimarySelectionOfferV1);
 wc::delegate_noop!(ClientSide: ignore ExtDataControlManagerV1);
 heard!(ClientSide, ExtDataControlOfferV1, |st, offer, ev| {
     if let ext_data_control_offer_v1::Event::Offer { mime_type } = ev

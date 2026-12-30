@@ -11,6 +11,8 @@ use smithay::input::keyboard::Keycode;
 use smithay::reexports::calloop::{RegistrationToken, timer::TimeoutAction};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
+use smithay::wayland::selection::data_device::set_data_device_focus;
+use smithay::wayland::selection::primary_selection::set_primary_focus;
 
 use crate::compositor::State;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Interaction};
@@ -37,7 +39,7 @@ pub struct Caret {
     blink: reprisekit::anim::CaretBlink,
     /// A popup that takes every key held the keys at the last `follow_client_keyboard`.
     closing: bool,
-    /// [`State::shell_holds_keys`] at the last `follow_frame_keys`.
+    /// [`State::shell_holds_keys`] at the last `keyboard_moved`.
     pub shell_keys: bool,
     /// The X11 window a withhold took the keyboard from, and the keys it heard go down before.
     x11_left: Option<(WlSurface, HashSet<Keycode>)>,
@@ -225,7 +227,7 @@ impl State {
         if closes && crate::popupgrab::open(self) {
             crate::popupgrab::dismiss(self);
         }
-        self.follow_frame_keys();
+        self.keyboard_moved();
     }
 
     /// Whether a shell surface holds the keys the focused window would hear. The window's own menu
@@ -240,9 +242,14 @@ impl State {
             || (keyboard.current_focus()).is_some_and(|f| crate::layer::is_layer_or_popup(self, &f))
     }
 
-    /// Call after every keyboard move: redraws the focused window's frame when what
-    /// [`State::draws_active`] reads changed.
-    pub(crate) fn follow_frame_keys(&mut self) {
+    /// Call after every keyboard move: a client that stopped hearing the keys hears of no more
+    /// copies, and the focused window's frame follows what [`State::draws_active`] reads.
+    pub(crate) fn keyboard_moved(&mut self) {
+        // Smithay tells `focus_changed` of enters only.
+        if self.client_hearing_keys().is_none() {
+            set_data_device_focus(&self.dh, &self.seat, None);
+            set_primary_focus(&self.dh, &self.seat, None);
+        }
         let held = self.shell_holds_keys();
         if std::mem::replace(&mut self.caret.shell_keys, held) != held
             && let Some(w) = self.focused
