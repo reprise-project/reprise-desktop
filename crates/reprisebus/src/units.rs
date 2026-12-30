@@ -298,8 +298,9 @@ fn follow_jobs(back: &mut Restore, publish: &mut dyn FnMut() -> bool) -> zbus::R
 
 const ALREADY_SUBSCRIBED: &str = "org.freedesktop.systemd1.AlreadySubscribed";
 
-/// `GetUnit`'s answer for an inactive unit that nothing loaded names.
-fn unloaded(e: &zbus::Error) -> bool {
+/// `GetUnit`'s answer for an inactive unit that nothing loaded names, and `StopUnit`'s for one that
+/// could not be loaded.
+pub fn unloaded(e: &zbus::Error) -> bool {
     crate::error::name(e).is_some_and(|n| n == "org.freedesktop.systemd1.NoSuchUnit")
 }
 

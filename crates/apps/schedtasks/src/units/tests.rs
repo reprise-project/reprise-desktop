@@ -533,6 +533,12 @@ fn only_a_marked_pair_loaded_from_the_folder_is_ours() {
     let service = dir.join("reprise-task-back-up-photos.service");
     std::fs::write(&service, "[Service]\nExecStart=/bin/true\n").unwrap();
     assert!(!ours(dir, &timer, &fragment), "an unmarked service");
+    std::fs::write(&service, "").unwrap();
+    std::fs::write(dir.join(&timer), "[Timer]\nOnCalendar=daily\n").unwrap();
+    assert!(!ours(dir, &timer, &fragment), "an unmarked timer beside an empty service");
+    std::fs::remove_file(dir.join(&timer)).unwrap();
+    assert!(!ours(dir, &timer, &fragment), "a service without its timer");
+    std::fs::write(dir.join(&timer), format!("{MARKER}\n")).unwrap();
     std::fs::remove_file(&service).unwrap();
     assert!(ours(dir, &timer, &fragment), "a Delete that removed only the service is done again");
     std::os::unix::fs::symlink(dir.join(&timer), &service).unwrap();

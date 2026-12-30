@@ -662,7 +662,11 @@ async fn delete(
     let service = format!("{}.service", timer.strip_suffix(".timer").unwrap_or(timer));
     call(conn, "DisableUnitFiles", &(&[timer][..], false)).await?;
     call(conn, "StopUnit", &(timer, "replace")).await?;
-    call(conn, "StopUnit", &(&service, "replace")).await?;
+    match call(conn, "StopUnit", &(&service, "replace")).await {
+        // The manager never loaded one whose file is damaged or gone.
+        Err(e) if !reprisebus::units::unloaded(&e) => return Err(e),
+        _ => {}
+    }
     forget_runs(conn, &service, false).await;
     forget_missed(conn, timer).await;
     units::remove(dir, timer).map_err(unwritten)?;
