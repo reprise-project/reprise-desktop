@@ -813,7 +813,7 @@ fn text_shows_the_picture_between_its_letters_unless_opaque_background_is_ticked
             p.event(FONTS, alt('o'), &mut ctx);
         }
         drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
-        typed(&mut p, &mut ctx, "Hi");
+        typed(&mut p, &mut ctx, "Hi😀");
         let all = p.doc.img.bounds();
         let preview = p.shown(all, false);
         drag(&mut p, &mut ctx, (180, 90), (180, 90), BTN_LEFT);
@@ -822,6 +822,8 @@ fn text_shows_the_picture_between_its_letters_unless_opaque_background_is_ticked
         let ground = if opaque { WHITE } else { SKY };
         assert_eq!(p.doc.img.get(110, 35), Some(ground), "opaque: {opaque}");
         assert!(p.doc.img.px.contains(&BLACK), "the letters are there");
+        let yellow = |p: &u32| (p >> 16) & 0xFF > 0xC0 && p & 0xFF < 0x60;
+        assert!(p.doc.img.px.iter().any(yellow), "the emoji keeps its colours");
     }
 }
 
@@ -3307,8 +3309,11 @@ fn a_wrapped_box_fits_draws_and_places_its_caret_as_pinned() {
                 carets.push(p.text.caret(fit.width));
             }
         }
-        let whole = p.text.cover(fit.width, fit.height);
-        let cut = p.text.cover(fit.width, fit.height / 2);
+        let cover = |h: i32| -> Vec<u8> {
+            let text = p.text.drawn(fit.width, h, BLACK);
+            text.px.iter().map(|p| (p >> 24) as u8).collect()
+        };
+        let (whole, cut) = (cover(fit.height), cover(fit.height / 2));
         got.extend([
             (format!("{name} fit"), bytes(format!("{fit:?}").as_bytes())),
             (format!("{name} carets"), bytes(format!("{carets:?}").as_bytes())),
@@ -3542,11 +3547,13 @@ fn italic_and_underline_on_the_text_toolbar_slant_and_underline_typed_text() {
         lined >= 10 && lined > bare,
         "an underline runs under the whole word: {lined} against {bare}"
     );
-    let got = [plain, italic, under, both].into_iter().zip([
+    let emoji = typed_with("biu", 24, "Hi👨‍👩‍👧🇭🇺👍🏽 ok");
+    let got = [plain, italic, under, both, emoji].into_iter().zip([
         "plain",
         "italic",
         "underline",
         "bold italic underline",
+        "emoji",
     ]);
     let got: Vec<_> = got.map(|(c, n)| (n.to_string(), fnv(&c))).collect();
     reprisekit::check_pins!("fonts", &got);

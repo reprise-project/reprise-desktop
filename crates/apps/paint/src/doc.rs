@@ -1029,26 +1029,15 @@ impl Doc {
         out
     }
 
-    /// `cover` is one byte per pixel of `r`. In the primary colour, over the secondary one when
-    /// `opaque`, as one step.
-    pub fn ink_text(&mut self, r: Rect, cover: &[u8], opaque: bool) {
+    /// `text` fills `r`, over the secondary colour when `opaque`, as one step.
+    pub fn ink_text(&mut self, r: Rect, text: &Bitmap, opaque: bool) {
         self.begin();
         if opaque {
             self.img.fill_rect(r, self.secondary);
         }
-        blend_cover(&mut self.img, r, cover, self.primary);
+        self.img.lay_over(r.x, r.y, text, |_, _| false);
         self.commit();
         self.text_box = None;
-    }
-}
-
-/// `cover`, one byte per pixel of `r`, is `ink`'s alpha.
-pub fn blend_cover(img: &mut Bitmap, r: Rect, cover: &[u8], ink: u32) {
-    for y in 0..r.height {
-        for x in 0..r.width {
-            let a = u32::from(cover[(y * r.width + x) as usize]);
-            img.blend(r.x + x, r.y + y, a << 24 | ink & 0xFF_FFFF);
-        }
     }
 }
 
