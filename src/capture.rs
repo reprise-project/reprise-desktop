@@ -2148,7 +2148,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::{Instant, Kept, SessionDamage, View, expire};
-    use crate::harness::{Harness, Presented};
+    use crate::harness::{Harness, Presented, descriptors_of};
     use crate::render::{OutputElement, Parts, output_elements};
     use smithay::backend::renderer::{Frame, Renderer};
 
@@ -2590,7 +2590,7 @@ mod tests {
         let mut others = [client.window_session(&mut h), client.cursor_session(&mut h)];
         let view: View = (Size::new(64, 64), 1.0, Transform::Normal);
         for (other, what) in others.iter_mut().zip(["window", "pointer"]) {
-            let buffer = client.argb_buffer();
+            let (buffer, _) = client.argb_buffer();
             super::kept(&session).shown.set(true);
             client.ext_frame_into(&mut h, &mut output, &buffer);
             let Some(super::Waiting::Ext { frame, .. }) = h.state.captures.waiting.first() else {
@@ -3357,7 +3357,7 @@ mod tests {
             let mut s = client.cursor_session(&mut h);
             for scale in [from, to, from] {
                 h.rescale(&out, scale);
-                let buffer = client.argb_buffer();
+                let (buffer, _) = client.argb_buffer();
                 client.ext_frame_into(&mut h, &mut s, &buffer);
                 // `land` counts no capture of the pointer.
                 let end = std::time::Instant::now() + crate::harness::CEILING;
@@ -3372,16 +3372,31 @@ mod tests {
 
     #[test]
     fn a_closed_pointer_session_is_let_go() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 64, 48);
-        let mut client = h.connect_capture((64, 48));
-        let s = client.cursor_session(&mut h);
-        assert_eq!(h.state.image_copy_capture_state.cursor_sessions().len(), 1);
-        client.ext_end(&mut h, s);
-        assert!(
-            h.state.image_copy_capture_state.cursor_sessions().is_empty(),
-            "a destroyed pointer session is let go, with all it keeps"
-        );
+        for client_goes in [false, true] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 64, 48);
+            let mut client = h.connect_capture((64, 64));
+            let mut s = client.cursor_session(&mut h);
+            assert_eq!(h.state.image_copy_capture_state.cursor_sessions().len(), 1);
+            // Made after the session, its frame has a higher id, by which a gone client's objects go.
+            let (buffer, memory) = client.argb_buffer();
+            client.ext_frame_into(&mut h, &mut s, &buffer);
+            let file = memory.metadata().unwrap();
+            drop(memory);
+            assert_eq!(descriptors_of(&file), 1, "the desktop's");
+            if client_goes {
+                drop((client, s, buffer));
+                h.dispatch();
+            } else {
+                buffer.destroy();
+                client.ext_end(&mut h, s);
+            }
+            assert!(
+                h.state.image_copy_capture_state.cursor_sessions().is_empty(),
+                "a destroyed pointer session is let go, with all it keeps"
+            );
+            h.until("the file of its buffer is closed", |_| descriptors_of(&file) == 0);
+        }
     }
 
     #[test]
