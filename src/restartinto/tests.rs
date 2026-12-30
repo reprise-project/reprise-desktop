@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 struct FakeLogind {
     can_entry: &'static str,
     can_firmware: &'static str,
+    can_hibernate: &'static str,
     ids: Vec<String>,
     set: Arc<Mutex<Vec<String>>>,
     held: Arc<Mutex<Held>>,
@@ -30,6 +31,10 @@ impl FakeLogind {
 
     fn can_reboot_to_firmware_setup(&self) -> String {
         self.can_firmware.into()
+    }
+
+    fn can_hibernate(&self) -> String {
+        self.can_hibernate.into()
     }
 
     #[zbus(property)]
@@ -72,7 +77,7 @@ impl FakeLogind {
 
 /// On a bus of its own.
 pub(crate) struct Fake {
-    _bus: reprisebus::testbus::Bus,
+    bus: reprisebus::testbus::Bus,
     _server: zbus::Connection,
     pub client: zbus::Connection,
     pub set: Arc<Mutex<Vec<String>>>,
@@ -87,17 +92,16 @@ impl Fake {
 }
 
 pub(crate) fn logind(can_entry: &'static str, can_firmware: &'static str, ids: &[&str]) -> Fake {
-    serve(can_entry, can_firmware, ids, false)
+    serve([can_entry, can_firmware, "na"], ids, false)
 }
 
 /// A fake logind that sets targets without a password but asks for one to clear them.
 pub(crate) fn logind_asking_to_clear() -> Fake {
-    serve("yes", "yes", &[], true)
+    serve(["yes", "yes", "na"], &[], true)
 }
 
 fn serve(
-    can_entry: &'static str,
-    can_firmware: &'static str,
+    [can_entry, can_firmware, can_hibernate]: [&'static str; 3],
     ids: &[&str],
     clear_asks: bool,
 ) -> Fake {
@@ -107,6 +111,7 @@ fn serve(
     let fake = FakeLogind {
         can_entry,
         can_firmware,
+        can_hibernate,
         ids: ids.iter().map(|s| s.to_string()).collect(),
         set: set.clone(),
         held: held.clone(),
@@ -117,7 +122,7 @@ fn serve(
         let server = service(&address, LOGIN1_NAME, |b| b.serve_at(LOGIN1_PATH, fake)).await;
         (server, connect(&address).await)
     });
-    Fake { _bus: bus, _server: server, client, set, held }
+    Fake { bus, _server: server, client, set, held }
 }
 
 fn entry(id: &str, title: &str) -> BootTarget {
@@ -251,9 +256,10 @@ fn the_turn_off_panel_offers_restart_into_only_with_somewhere_to_go() {
 #[test]
 fn hibernate_is_left_out_where_logind_cannot_do_it() {
     use crate::startmenu::StartRow;
-    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
-    h.output("TEST-1", 1920, 1080);
-    h.state.toggle_start(h.state.bars[0].tree);
+    // Run alone: the system bus is the process's.
+    if !reprisebus::testsession::alone(|_| ()) {
+        return;
+    }
     let logind = "systemctl hibernate";
     for (answer, cmd, offered) in [
         ("yes", logind, true),
@@ -263,17 +269,32 @@ fn hibernate_is_left_out_where_logind_cannot_do_it() {
         ("na", "my-hibernate", true),
         ("yes", " ", false),
     ] {
-        h.state.config.power.hibernate = cmd.into();
-        h.state.no_hibernation = refused(answer);
-        let shifted = h.state.turn_off_dialog().welcome_shift(true);
-        let shown = shifted == crate::dialog::Outcome::Redraw;
-        assert_eq!(shown, offered, "the box: {answer}, {cmd:?}");
-        h.state.open_shutdown_options();
-        let MenuKind::StartPanel { rows } = &h.state.menus.last().unwrap().kind else {
-            panic!("the Shut down options");
-        };
-        let listed = rows.contains(&Some(StartRow::Hibernate));
-        assert_eq!(listed, offered, "the menu: {answer}, {cmd:?}");
+        let row = (answer, cmd);
+        let fake = serve(["na", "na", answer], &[], false);
+        // SAFETY: this process runs no other test.
+        unsafe { std::env::set_var("DBUS_SYSTEM_BUS_ADDRESS", &fake.bus.1) };
+        for look in ["classic", "blue", "glass"] {
+            let toml = format!("[appearance]\ninterface = \"{look}\"\n");
+            let mut h = crate::harness::Harness::with_toml(&toml);
+            h.output("TEST-1", 1920, 1080);
+            h.state.config.power.hibernate = cmd.into();
+            h.state.toggle_start(h.state.bars[0].tree);
+            if look == "glass" {
+                h.state.open_shutdown_options();
+                let MenuKind::StartPanel { rows } = &h.state.menus.last().unwrap().kind else {
+                    panic!("the Shut down options");
+                };
+                let listed = rows.contains(&Some(StartRow::Hibernate));
+                assert_eq!(listed, offered, "the first menu since the log on: {row:?}");
+            }
+            let shifted = h.state.turn_off_dialog().welcome_shift(true);
+            let shown = shifted == crate::dialog::Outcome::Redraw;
+            assert_eq!(shown, offered, "the first box from {look} Start: {row:?}");
+            h.state.no_hibernation = false;
+            h.state.toggle_launcher();
+            let found = h.state.offered_acts().contains(&crate::search::Act::Hibernate);
+            assert_eq!(found, offered, "the launcher: {row:?}");
+        }
     }
 }
 

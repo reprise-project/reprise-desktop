@@ -517,6 +517,7 @@ impl State {
         let Some(output) = self.popup_output(bar) else {
             return;
         };
+        crate::restartinto::refresh(self);
         let entries = self.config.startmenu.clone();
         let scale = self.draw_scale_at(Some(&output));
         let style = MenuStyle::root(&self.config.theme).at_scale(scale);

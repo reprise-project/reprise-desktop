@@ -151,6 +151,7 @@ impl State {
         model.user = user.clone();
         model.text = self.config.theme.text;
         model.power = self.config.startmenu_power;
+        crate::restartinto::refresh(self);
         if model.shape != Shape::Blue {
             crate::offlineupdate::refresh(self);
         }
