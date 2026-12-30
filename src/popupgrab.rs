@@ -196,7 +196,7 @@ pub fn popup_gone(state: &mut State, gone: &WlSurface, root: &WlSurface) {
         }
         state.vk_restore();
         keyboard.set_focus(state, to, SERIAL_COUNTER.next_serial());
-        state.follow_frame_keys();
+        state.keyboard_moved();
     }
 }
 

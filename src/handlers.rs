@@ -493,7 +493,7 @@ impl State {
         self.vk_restore();
         keyboard.set_focus(self, grab.current_grab(), serial);
         keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
-        self.follow_frame_keys();
+        self.keyboard_moved();
         let pointer = self.pointer();
         let parent = grab.previous_serial().unwrap_or_else(|| grab.serial());
         if !crate::popupgrab::pointer_joins(&pointer, serial, parent) {
