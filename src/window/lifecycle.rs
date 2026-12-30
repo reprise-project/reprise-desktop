@@ -1250,19 +1250,21 @@ impl State {
         if keys {
             self.queue_focus(next, Some(w));
         }
-        let question = crate::sessionend::is_question(self, next);
+        let up = keys || crate::sessionend::is_question(self, next);
         let x = self.win_mut(next)?;
-        x.behind &= !question;
+        x.behind &= !up;
         x.mapped_at = Some(std::time::Instant::now());
         Some(next)
     }
 
-    /// Brings `next` ([`State::next_after`]) over a window that has the keyboard in its place.
+    /// Brings `next` ([`State::next_after`]) in front: a question over the window that has the
+    /// keyboard in its place, a whole window only while none has it, as it would hide that one.
     fn show_next(&mut self, next: Option<WindowId>) {
         if let Some(w) = next.filter(|&w| self.focused != Some(w)) {
             match crate::sessionend::is_question(self, w) {
                 true => self.map_on_top_unfocused(w),
-                false => self.raise_over_focus(w),
+                false if self.focused.is_none() => self.raise_over_focus(w),
+                false => {}
             }
         }
     }
