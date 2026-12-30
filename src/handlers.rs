@@ -292,8 +292,9 @@ impl XdgShellHandler for State {
             return;
         }
         self.unconstrain_popup(&surface);
-        if let Err(e) = self.popups.track_popup(PopupKind::Xdg(surface)) {
-            log::warn!("popup: {e}");
+        // Its menu is gone, so it has no place to open at.
+        if self.popups.track_popup(PopupKind::Xdg(surface.clone())).is_err() {
+            surface.send_popup_done();
         }
     }
 
@@ -828,6 +829,17 @@ mod tests {
         assert_eq!(h.protocol_error(&mut c, &upper[0]), None, "two trees of 19 levels");
         nest(&c, &[upper[19].clone(), lower[0].clone()]);
         assert_eq!(h.protocol_error(&mut c, &upper[0]), bad_parent(), "39 levels in one tree");
+    }
+
+    #[test]
+    fn a_submenu_on_a_menu_that_is_gone_is_dismissed() {
+        let (mut h, mut c, t) = Harness::new().screen_and_window("menus", 300, 200);
+        let menu = h.map_popup(&mut c, t, 50, 50);
+        menu.popup.destroy();
+        let submenu = c.popup_on(&menu.xdg);
+        let top = c.side.shells[t.shell].surface.clone();
+        assert_eq!(h.protocol_error(&mut c, &top), None);
+        assert_eq!(c.side.popups_done, [submenu.popup]);
     }
 
     #[test]
