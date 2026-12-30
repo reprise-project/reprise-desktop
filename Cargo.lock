@@ -7703,7 +7703,7 @@ dependencies = [
 [[package]]
 name = "wayland-backend"
 version = "0.3.17"
-source = "git+https://github.com/reprise-project/wayland-rs.git?rev=1b2957a5fad25adaf5f0d554c62dc8a9037f037b#1b2957a5fad25adaf5f0d554c62dc8a9037f037b"
+source = "git+https://github.com/reprise-project/wayland-rs.git?rev=a954a46cdcc59385e1daa03253ae6e44476e6352#a954a46cdcc59385e1daa03253ae6e44476e6352"
 dependencies = [
  "cc",
  "downcast-rs 1.2.1",
@@ -7827,7 +7827,7 @@ dependencies = [
 [[package]]
 name = "wayland-sys"
 version = "0.31.11"
-source = "git+https://github.com/reprise-project/wayland-rs.git?rev=1b2957a5fad25adaf5f0d554c62dc8a9037f037b#1b2957a5fad25adaf5f0d554c62dc8a9037f037b"
+source = "git+https://github.com/reprise-project/wayland-rs.git?rev=a954a46cdcc59385e1daa03253ae6e44476e6352#a954a46cdcc59385e1daa03253ae6e44476e6352"
 dependencies = [
  "pkg-config",
 ]

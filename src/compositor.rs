@@ -1532,8 +1532,7 @@ mod tests {
             dh.create_global::<Flood, WlOutput, ()>(4, ());
             let _ = dh.flush_clients();
         }
-        // The backend closes a dropped client's socket on the next dispatch
-        // that has a request to read.
+        // The backend closes a dropped client's socket on the next dispatch.
         request(0, 3);
         client.set_nonblocking(true).unwrap();
         let mut buf = [0; 4096];
