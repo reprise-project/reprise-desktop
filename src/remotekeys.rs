@@ -319,6 +319,8 @@ impl State {
     /// The key that stands for the sign `sym`, where the one that types it goes by its place first
     /// (`Layouts::before_sign`) and Reprise or a program has a shortcut on the sign with `mods`.
     pub(crate) fn shortcut_key_for_sym(&mut self, sym: u32, mods: u32) -> Option<u32> {
+        // For `key_for_sym` too: `handle_key` reads the key under the seat's keymap.
+        self.vk_restore();
         let bound = (self.config.keybinds.iter()).any(|b| b.on_key(mods, sym))
             || (self.global_binds().iter()).any(|g| (g.mods, g.keysym) == (mods, sym));
         if !bound || mods & (keys::MOD_CTRL | keys::MOD_ALT | keys::MOD_LOGO) == 0 {
@@ -439,6 +441,23 @@ mod tests {
             (keys::KEY_Greek_alpha, None),
         ] {
             assert_eq!(key_in(&km, 0, keysym), key, "{keysym:#x}");
+        }
+    }
+
+    #[test]
+    fn a_letter_comes_from_the_layouts_key_while_a_keymap_made_for_text_is_on() {
+        let (mut h, _c, _) = Harness::new().screen_and_window("test.app", 300, 200);
+        let mut v = h.connect();
+        let vk = v.virtual_keyboard_on("fr");
+        let looks: [fn(&mut State) -> Option<u32>; 2] = [
+            |s| s.key_for_sym(keys::KEY_a, 0).map(|(code, _)| code),
+            |s| s.eis_key_giving(keys::KEY_a),
+        ];
+        for look in looks {
+            v.vk_key(vk, KEY_B, true);
+            v.vk_key(vk, KEY_B, false);
+            h.roundtrip(&mut v);
+            assert_eq!(look(&mut h.state), Some(KEY_A));
         }
     }
 
