@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Bluetooth
+Name[hu]=Bluetooth
 Exec=reprise-bluetooth --tray
 OnlyShowIn=reprise;
 NoDisplay=true

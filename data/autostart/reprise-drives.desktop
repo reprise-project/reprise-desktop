@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Safely Remove Hardware
+Name[hu]=Hardver biztonságos eltávolítása
 Exec=reprise-drives
 OnlyShowIn=reprise;
 NoDisplay=true

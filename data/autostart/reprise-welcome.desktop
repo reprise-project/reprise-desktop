@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Welcome
+Name[hu]=Üdvözlés
 Exec=reprise-welcome --first-login
 OnlyShowIn=reprise;
 NoDisplay=true

@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Network
+Name[hu]=Hálózat
 Exec=reprise-network --tray
 OnlyShowIn=reprise;
 NoDisplay=true

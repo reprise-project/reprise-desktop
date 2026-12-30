@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Power
+Name[hu]=Energiagazdálkodás
 Exec=reprise-power --tray
 OnlyShowIn=reprise;
 NoDisplay=true

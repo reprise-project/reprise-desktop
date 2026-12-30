@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Phone
+Name[hu]=Telefon
 Exec=reprise-phone
 TryExec=kdeconnectd
 OnlyShowIn=reprise;
