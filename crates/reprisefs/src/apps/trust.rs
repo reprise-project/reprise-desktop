@@ -149,46 +149,37 @@ pub fn read_trusted_cached(path: &Path) -> Result<Option<String>, NoKey> {
     Ok(read_trusted_with(&cached_key().ok_or(NoKey)?, path))
 }
 
-/// A key another process lands first wins: the new one is written beside it and hard-linked in.
+/// A damaged key is replaced too, so what was marked under it asks again.
 fn load_or_create_key(path: &Path) -> io::Result<Key> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    match read_key(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        r => return r,
+    let read = || match read_key(path) {
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidData) => {
+            Ok(None)
+        }
+        r => r.map(Some),
+    };
+    if let Some(k) = read()? {
+        return Ok(k);
     }
-    let dir = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir)?;
-    let mut k = [0u8; KEY_LEN];
-    // SAFETY: `k` is writable for its length.
-    let n = unsafe { libc::getrandom(k.as_mut_ptr().cast(), k.len(), 0) };
-    if n != KEY_LEN as isize {
-        return Err(io::Error::last_os_error());
-    }
-    // Threads of one process may make a key at once, so the name holds this one's own bytes too.
-    let tag = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
-    let tmp = dir.join(format!(".trust.key.{}.{tag:08x}", std::process::id()));
-    let _ = std::fs::remove_file(&tmp);
-    let made = (|| {
-        let mut f =
-            std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
-        f.write_all(&k)?;
-        f.sync_all()?;
-        std::fs::hard_link(&tmp, path)
-    })();
-    let _ = std::fs::remove_file(&tmp);
-    match made {
-        Ok(()) => Ok(k),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => read_key(path),
-        Err(e) => Err(e),
-    }
+    crate::ops::locked_with(path, || {
+        if let Some(k) = read()? {
+            return Ok(k);
+        }
+        let mut k = [0u8; KEY_LEN];
+        // SAFETY: `k` is writable for its length.
+        let n = unsafe { libc::getrandom(k.as_mut_ptr().cast(), k.len(), 0) };
+        if n != KEY_LEN as isize {
+            return Err(io::Error::last_os_error());
+        }
+        crate::ops::write_private(path, &k)?;
+        Ok(k)
+    })?
 }
 
+/// All zeros, as a power cut can leave a file, is no key: anyone could make its markers.
 fn read_key(path: &Path) -> io::Result<Key> {
-    let bytes = std::fs::read(path)?;
-    bytes
-        .try_into()
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "trust.key is not 32 bytes"))
+    let key: Option<Key> = std::fs::read(path)?.try_into().ok();
+    key.filter(|k| *k != [0; KEY_LEN])
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "trust.key holds no key"))
 }
 
 #[cfg(test)]
@@ -513,13 +504,20 @@ mod tests {
     }
 
     #[test]
-    fn the_key_is_made_once_private_and_then_read_back() {
+    fn the_key_is_made_once_private_and_a_damaged_one_replaced() {
         let t = tempfile::tempdir().unwrap();
         let path = t.path().join("reprise/trust.key");
         let first = load_or_create_key(&path).unwrap();
         assert_eq!(load_or_create_key(&path).unwrap(), first);
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
-        assert_eq!(std::fs::read_dir(t.path().join("reprise")).unwrap().count(), 1);
+        let mut keys = vec![first];
+        for damaged in [&[][..], &first[..KEY_LEN / 2], &[0; KEY_LEN], &[7; 4096]] {
+            std::fs::write(&path, damaged).unwrap();
+            let new = load_or_create_key(&path).unwrap();
+            assert!(!keys.contains(&new) && new != [0; KEY_LEN], "{} bytes", damaged.len());
+            assert_eq!(load_or_create_key(&path).unwrap(), new);
+            keys.push(new);
+        }
     }
 }
