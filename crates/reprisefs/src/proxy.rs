@@ -226,13 +226,14 @@ fn server_url(p: Protocol, s: &Server) -> Result<Option<String>, String> {
     Ok(Some(format!("{scheme}{host}:{port}")))
 }
 
-/// `KEY=VALUE` lines of the file's own variables ([`NAMES`]); comments and others are skipped.
+/// `KEY=VALUE` lines of the file's own variables ([`NAMES`]); comments and others are skipped, and
+/// a value with a control character: no program starts with a NUL in its environment.
 pub fn parse(text: &str) -> Vec<(String, String)> {
     text.lines()
         .map(str::trim)
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| l.split_once('='))
-        .filter(|(k, _)| NAMES.contains(&k.trim()))
+        .filter(|(k, v)| NAMES.contains(&k.trim()) && !v.trim().contains(char::is_control))
         .map(|(k, v)| (k.trim().into(), v.trim().into()))
         .collect()
 }
@@ -447,7 +448,7 @@ mod tests {
         assert!(!path.exists());
         write(&path, &[]).unwrap();
         assert_eq!(
-            parse("# c\nPATH=/bin\n no_proxy = a,b \n"),
+            parse("# c\nPATH=/bin\n no_proxy = a,b \nhttp_proxy=http://a:1\0\0"),
             vec![("no_proxy".into(), "a,b".into())]
         );
     }
