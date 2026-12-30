@@ -445,7 +445,7 @@ fn the_first_executable_on_the_path_wins() {
 #[test]
 fn locale_conf_gives_lang_and_lc_variables() {
     let conf = "# set by localectl\nLANG='de_DE.UTF-8'\nLANGUAGE=de:en\n\
-                LC_TIME=\"en_GB.UTF-8\"\nKEYMAP=de\n\n";
+                LC_TIME=\"en_GB.UTF-8\"\nKEYMAP=de\n\nLC_PAPER=de\0\0";
     let want = [("LANG", "de_DE.UTF-8"), ("LANGUAGE", "de:en"), ("LC_TIME", "en_GB.UTF-8")];
     assert_eq!(locale_env(conf), pairs(&want));
 }
