@@ -1063,21 +1063,30 @@ impl State {
         let Some(own) = self.carry_own(w, &from, &to) else {
             return;
         };
+        let (snap, name) = (&mut self.wm.snap, to.name());
+        let zone = zone.and_then(|(layout, zone)| {
+            let explicit = layout != ActiveLayout::default_for(tw).layout;
+            let corner = snap.by_corner(&from.name(), &live) && !snap.holds(&name, &layout, &live);
+            let zones = snap.apply(w, &name, layout, explicit, true, tw, zone, live)?;
+            if corner {
+                snap.set_by_corner(&name, true);
+            }
+            Some(zones[zone])
+        });
+        if zone.is_none() {
+            snap.leave_group(w);
+        }
         let Some(win) = self.win(w) else {
             return;
         };
         if win.maximized || win.fullscreen {
             // The frame under it: a snapped window's is its zone.
             let under = match zone {
-                Some((l, z)) => {
-                    win.with_shadow(self.wm.snap.landing(&to.name(), &l, true, tw, &live).1[z])
-                }
+                Some(zone) => win.with_shadow(zone),
                 None if win.snapped.is_some() => self.carried_rect(win, win.normal_frame(), sw, tw),
                 None => own,
             };
             let at = if win.fullscreen { self.layout_box(Some(&to)) } else { tw };
-            // The group stays behind.
-            self.wm.snap.leave_group(w);
             if let Some(win) = self.win_mut(w) {
                 match win.maximized {
                     true => win.saved = Some(under),
@@ -1095,19 +1104,9 @@ impl State {
             Some(_) => self.carried_rect(win, r, sw, tw),
             None => own,
         };
-        if let Some((layout, zone)) = zone {
-            let (snap, name) = (&mut self.wm.snap, to.name());
-            let explicit = layout != ActiveLayout::default_for(tw).layout;
-            let corner = snap.by_corner(&from.name(), &live) && !snap.holds(&name, &layout, &live);
-            if let Some(zones) = snap.apply(w, &name, layout, explicit, true, tw, zone, live) {
-                if corner {
-                    snap.set_by_corner(&name, true);
-                }
-                self.snap_to_zone(w, zones[zone]);
-                return;
-            }
+        if let Some(zone) = zone {
+            return self.snap_to_zone(w, zone);
         }
-        self.wm.snap.leave_group(w);
         if (n.width, n.height) == (r.width, r.height) {
             return self.move_to(w, n.x, n.y);
         }

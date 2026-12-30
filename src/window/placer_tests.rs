@@ -1208,7 +1208,7 @@ fn a_window_snapped_by_keys_carried_maximized_and_restored_stays_when_the_screen
     h.roundtrip(&mut c);
     h.state.key_snap(crate::snap::Dir::Down);
     h.roundtrip(&mut c);
-    assert_eq!(h.state.wm.snap.group_of(t.id), None);
+    assert_eq!(h.state.wm.snap.group_output(t.id), Some("V-2"));
     let before = frame(&h, t);
     assert!(centred_on(&h, t, "V-2"), "on V-2: {before:?}");
     let scaled =
@@ -1236,7 +1236,7 @@ fn a_window_snapped_by_keys_carried_full_screen_and_restored_stays_when_the_scre
     h.roundtrip(&mut c);
     h.state.set_fullscreen(t.id, false);
     h.roundtrip(&mut c);
-    assert_eq!(h.state.wm.snap.group_of(t.id), None);
+    assert_eq!(h.state.wm.snap.group_output(t.id), Some("V-2"));
     let before = frame(&h, t);
     assert!(centred_on(&h, t, "V-2"), "on V-2: {before:?}");
     let scaled =
