@@ -1784,6 +1784,8 @@ mod tests {
 
     use crate::harness::{LEFT, x11};
     use reprisekit::classic::frame::FrameGeometry;
+    use std::io::Read as _;
+    use std::os::fd::AsRawFd as _;
     use std::os::linux::net::SocketAddrExt;
     use x11rb::connection::Connection as _;
     use x11rb::protocol::Event;
@@ -3126,8 +3128,13 @@ mod tests {
         assert!(got == copied, "the {} bytes read are the copy", got.len());
     }
 
-    /// An X11 client that owns the clipboard and answers every read of UTF8_STRING with `bytes`
-    /// in one property, until `done`.
+    /// A copy larger than this goes out in chunks, and `SENT_WHOLE` is set on the root window once
+    /// the empty last one is deleted.
+    const IN_CHUNKS: usize = 2 << 20;
+    const SENT_WHOLE: &str = "SENT_WHOLE";
+
+    /// An X11 client that owns the clipboard and answers every read of UTF8_STRING with `bytes`,
+    /// until `done`.
     fn x11_owner(
         h: &mut crate::harness::Harness,
         bytes: Vec<u8>,
@@ -3145,7 +3152,8 @@ mod tests {
     ) -> std::thread::JoinHandle<()> {
         use x11rb::connection::RequestConnection as _;
         use x11rb::protocol::xproto::{
-            AtomEnum, CreateWindowAux, EventMask, PropMode, SelectionNotifyEvent, WindowClass,
+            AtomEnum, ChangeWindowAttributesAux, CreateWindowAux, EventMask, PropMode, Property,
+            SelectionNotifyEvent, WindowClass,
         };
         use x11rb::wrapper::ConnectionExt as _;
 
@@ -3156,17 +3164,20 @@ mod tests {
                 connect(display, cookie).map_err(|e| e.to_string()).expect("an owner X connection");
             conn.prefetch_maximum_request_bytes();
             assert!(
-                conn.maximum_request_bytes() > bytes.len() + 64,
+                conn.maximum_request_bytes() > bytes.len().min(IN_CHUNKS) + 64,
                 "the server takes the selection in one request"
             );
             let (clipboard, utf8, targets) =
                 (atom(&conn, b"CLIPBOARD"), atom(&conn, b"UTF8_STRING"), atom(&conn, b"TARGETS"));
+            let (incr, whole) = (atom(&conn, b"INCR"), atom(&conn, SENT_WHOLE.as_bytes()));
+            let mut unsent = std::collections::HashMap::new();
             let silent = silent.map(|name| atom(&conn, name));
+            let root = conn.setup().roots[0].root;
             let window = conn.generate_id().expect("an X id");
             conn.create_window(
                 x11rb::COPY_DEPTH_FROM_PARENT,
                 window,
-                conn.setup().roots[0].root,
+                root,
                 0,
                 0,
                 10,
@@ -3185,6 +3196,25 @@ mod tests {
                 let Ok(event) = conn.poll_for_event() else {
                     return;
                 };
+                if let Some(Event::PropertyNotify(p)) = &event
+                    && p.state == Property::DELETE
+                    && let Some(chunks) = unsent.get_mut(&p.window)
+                {
+                    let _ = match Iterator::next(chunks) {
+                        Some(c) => {
+                            conn.change_property8(PropMode::REPLACE, p.window, p.atom, utf8, c)
+                        }
+                        None => conn.change_property32(
+                            PropMode::REPLACE,
+                            root,
+                            whole,
+                            AtomEnum::CARDINAL,
+                            &[1],
+                        ),
+                    };
+                    let _ = conn.flush();
+                    continue;
+                }
                 let Some(Event::SelectionRequest(r)) = event else {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
@@ -3203,6 +3233,14 @@ mod tests {
                         &offered,
                     )
                     .is_ok()
+                } else if r.target == utf8 && bytes.len() > IN_CHUNKS {
+                    let deletes =
+                        ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+                    let _ = conn.change_window_attributes(r.requestor, &deletes);
+                    let end = std::iter::once(&[][..]);
+                    unsent.insert(r.requestor, bytes.chunks(64 << 10).chain(end));
+                    conn.change_property32(PropMode::REPLACE, r.requestor, r.property, incr, &[0])
+                        .is_ok()
                 } else if r.target == utf8 {
                     conn.change_property8(PropMode::REPLACE, r.requestor, r.property, utf8, &bytes)
                         .is_ok()
@@ -3295,8 +3333,6 @@ mod tests {
 
     #[test]
     fn a_read_the_owner_has_not_answered_ends_as_another_takes_the_clipboard() {
-        use std::io::Read as _;
-
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let x = h.connect_x11();
@@ -3436,9 +3472,54 @@ mod tests {
     }
 
     #[test]
-    fn a_large_x11_selection_read_cut_off_by_the_x_server_leaving_does_not_panic() {
-        use std::os::fd::AsRawFd as _;
+    fn a_long_x11_copy_comes_whole_and_goes_when_its_reader_left() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.config.clipboard.history = false;
+        let x = h.connect_x11();
+        let window = h.map_x11(&x, "test.owner", 300, 200);
+        h.state.focus_window(window);
+        let root = x.root();
+        let windows = move |c: &x11rb::rust_connection::RustConnection| {
+            c.query_tree(root).unwrap().reply().expect("the windows").children.len()
+        };
+        let idle = x11::x_once(&mut h, &x, windows) + 1;
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let copied: Vec<u8> = (0..2 * IN_CHUNKS).map(|i| (i % 251) as u8).collect();
+        let owner = x11_owner(&mut h, copied.clone(), done.clone());
+        h.until("the copy is on the seat", |s| s.clip.offered.iter().any(|m| m == HELD_AS));
 
+        let (mut read, write) = std::io::pipe().expect("pipe");
+        h.state.x11_send_selection(SelectionTarget::Clipboard, HELD_AS.into(), write.into());
+        let sent = x11::x_answer(&mut h, &x, &vec![1], |c| x11::x_prop32(c, root, SENT_WHOLE));
+        assert_eq!(sent, [1], "the owner waits for no reader");
+        let reading = std::thread::spawn(move || {
+            let mut got = Vec::new();
+            read.read_to_end(&mut got).map(|_| got)
+        });
+        h.until("the copy ends", |_| reading.is_finished());
+        let got = reading.join().expect("the reader").expect("the copy");
+        assert!(got == copied, "{} bytes of {}", got.len(), copied.len());
+        assert_eq!(x11::x_answer(&mut h, &x, &idle, windows), idle, "the owner's window alone");
+
+        let (read, write) = std::io::pipe().expect("pipe");
+        h.state.x11_send_selection(SelectionTarget::Clipboard, HELD_AS.into(), write.into());
+        h.until("the copy begins", |_| {
+            let mut queued: libc::c_int = 0;
+            // SAFETY: FIONREAD writes one c_int.
+            unsafe { libc::ioctl(read.as_raw_fd(), libc::FIONREAD, &mut queued) };
+            queued > 0
+        });
+        assert_eq!(x11::x_once(&mut h, &x, windows), idle + 1);
+        drop(read);
+        assert_eq!(x11::x_answer(&mut h, &x, &idle, windows), idle, "the reader left");
+
+        done.store(true, std::sync::atomic::Ordering::Release);
+        owner.join().expect("the X11 owner");
+    }
+
+    #[test]
+    fn a_large_x11_selection_read_cut_off_by_the_x_server_leaving_does_not_panic() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let x = h.connect_x11();
