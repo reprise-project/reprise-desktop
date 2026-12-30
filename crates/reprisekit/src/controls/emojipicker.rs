@@ -13,7 +13,7 @@ use crate::classic::widgets::{
     BarHit, ROW_H as FIELD_H, ScrollParts, access_edit, bar_hit, scrollbar_parts,
 };
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::scrollbar::RowBar;
+use crate::controls::scrollbar::{HeldBar, RowBar};
 use crate::controls::searchfield::{self, SearchField};
 use crate::emoji::{Emoji, EmojiFont};
 use crate::flyout;
@@ -328,8 +328,7 @@ impl EmojiPicker {
         }
     }
 
-    /// A cell picks its emoji; the thumb or an arrow stays held for [`EmojiPicker::drag`] and
-    /// [`EmojiPicker::tick`].
+    /// A cell picks its emoji; the thumb or an arrow stays held for [`HeldBar`].
     pub fn click(&mut self, hit: Hit) -> Event {
         match hit {
             Hit::Cell(i) if i < self.shown.len() => {
@@ -354,10 +353,10 @@ impl EmojiPicker {
         let (top, rows) = (self.top, self.rows());
         scrollbar_parts(lay.scrollbar, 1, top, ROWS, rows, false, lay.thumb_min)
     }
+}
 
-    /// A held thumb follows the pointer anywhere; a held arrow repeats only under it. True when the
-    /// grid moved.
-    pub fn drag(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool {
+impl HeldBar for EmojiPicker {
+    fn drag(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool {
         let lay = layout(cm);
         let p = self.bar_parts(&lay);
         let on = lay.scrollbar.contains(x, y).then(|| bar_hit(&p, x, y, false));
@@ -371,18 +370,15 @@ impl EmojiPicker {
         }
     }
 
-    /// Whether the thumb or an arrow is held: the host sends motion, ticks and the release.
-    pub fn holding(&self) -> bool {
+    fn holding(&self) -> bool {
         self.bar.holding()
     }
 
-    /// True when the bar was held.
-    pub fn release(&mut self) -> bool {
+    fn release(&mut self) -> bool {
         self.bar.release()
     }
 
-    /// A held arrow steps once it repeats. True when the grid moved.
-    pub fn tick(&mut self, now: Instant) -> bool {
+    fn tick(&mut self, now: Instant) -> bool {
         let (top, rows) = (self.top, self.bar.tick(now));
         self.scroll(rows);
         self.top != top

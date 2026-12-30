@@ -3,6 +3,7 @@ use std::time::Instant;
 use smithay::utils::{Logical, Point};
 
 use reprisekit::classic::frame::{CaptionButton, Edges, FrameGeometry};
+use reprisekit::controls::{cliphistory::ClipHistory, emojipicker::EmojiPicker};
 use reprisekit::fluid::Source;
 
 use crate::{
@@ -316,8 +317,8 @@ impl State {
             Interaction::PreviewPress => crate::taskpreview::media_release(self),
             Interaction::DisplaysSlide => crate::displaysview::release(self),
             Interaction::PanelBar => {
-                self.clipview_release();
-                self.emoji_release();
+                self.release_picker_bar::<ClipHistory>();
+                self.release_picker_bar::<EmojiPicker>();
                 self.launcher_release();
             }
             was @ (Interaction::MiniMove { .. } | Interaction::MiniResize { .. }) => {
@@ -394,8 +395,8 @@ impl State {
             Interaction::PreviewPress => crate::taskpreview::media_cancel(self),
             Interaction::DisplaysSlide => crate::displaysview::release(self),
             Interaction::PanelBar => {
-                self.clipview_release();
-                self.emoji_release();
+                self.release_picker_bar::<ClipHistory>();
+                self.release_picker_bar::<EmojiPicker>();
                 self.launcher_release();
             }
             Interaction::FieldDrag { .. } => {}

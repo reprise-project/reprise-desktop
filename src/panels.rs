@@ -1,20 +1,32 @@
 use std::time::{Duration, Instant};
 
+use reprisekit::access::{Tree, accesskit::Role};
+use reprisekit::controls::cliphistory::ClipHistory;
+use reprisekit::controls::emojipicker::EmojiPicker;
+use reprisekit::controls::metrics::ControlMetrics;
+use reprisekit::controls::scrollbar::HeldBar;
+use reprisekit::text::TextRenderer;
+use reprisekit::textedit::Preedit;
+use reprisekit::theme::Theme;
+use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::TimeoutAction;
 
-use crate::compositor::State;
-use crate::raster::Rect;
+use crate::caret::Editor;
+use crate::compositor::{SceneOwner, State};
+use crate::glass::{self, Backdrop};
+use crate::input::Interaction;
+use crate::raster::{Canvas, Rect, Target};
 use crate::window::WindowId;
 
 #[derive(Default)]
 pub struct Panels {
     /// Kept across opens.
     pub emoji: crate::emojiview::Emoji,
-    pub emojiview: Option<crate::emojiview::EmojiView>,
+    pub emojiview: Option<Flyout<EmojiPicker>>,
     pub history: crate::cliphistory::Recorder,
-    pub clipview: Option<crate::clipview::ClipView>,
+    pub clipview: Option<Flyout<ClipHistory>>,
     pub region: Option<crate::regionview::RegionView>,
     pub colorpick: Option<crate::colorpickview::ColorPickView>,
     /// A picker's bind waits for the focused client's caret report ([`State::open_at_caret`]).
@@ -33,6 +45,42 @@ const CARET_WAIT: Duration = Duration::from_millis(100);
 pub enum Picker {
     Emoji,
     Clip,
+}
+
+/// The open panel of a [`Picker`], on the menu layer.
+pub struct Flyout<M> {
+    pub model: M,
+    /// Layout coordinates.
+    pub origin: (i32, i32),
+    /// What it last drew for, at the scale it opened at.
+    pub target: Target,
+    pub output: Option<Output>,
+    pub tree: TreeId,
+    glass_tree: TreeId,
+    glass: Backdrop,
+    pub buffer: BufferId,
+}
+
+/// What a [`Picker`]'s model gives its [`Flyout`].
+pub trait PickerModel: HeldBar + Sized + 'static {
+    const PICKER: Picker;
+    const EDITOR: Editor;
+    const OWNER: SceneOwner;
+    fn flyout(panels: &mut Panels) -> &mut Option<Flyout<Self>>;
+    fn size(&self, cm: &ControlMetrics) -> (i32, i32);
+    fn draw(&self, s: &State, theme: &Theme, text: &TextRenderer, p: Option<&Preedit>) -> Canvas;
+}
+
+impl<M: PickerModel> Flyout<M> {
+    /// Layout (`x`, `y`) in the panel.
+    pub fn local(&self, x: f64, y: f64) -> (i32, i32) {
+        (x.floor() as i32 - self.origin.0, y.floor() as i32 - self.origin.1)
+    }
+
+    pub fn access_root(&self, title: &str, cm: &ControlMetrics) -> Tree {
+        let ((x, y), (w, h)) = (self.origin, self.model.size(cm));
+        crate::access::root(Role::Window, title, Rect::new(x, y, w, h))
+    }
 }
 
 impl Panels {
@@ -149,6 +197,113 @@ impl State {
         true
     }
 
+    pub(crate) fn show_picker<M: PickerModel>(
+        &mut self,
+        model: M,
+        anchor: Option<Rect>,
+        output: Option<Output>,
+    ) {
+        let target = self.target_at(output.as_ref());
+        let size = model.size(&self.config.theme.controls());
+        let origin = self.picker_origin(anchor, size, output.as_ref());
+        let tree = self.scene.tree_create(self.layers.menu);
+        glass::leave_out(&mut self.scene, tree);
+        if let Some(o) = &output {
+            crate::output::keep_on(&mut self.scene, tree, o);
+        }
+        self.scene.set_data(tree, Some(M::OWNER));
+        self.scene.set_position(tree, origin.0, origin.1);
+        // Before the buffer, so it lies beneath it.
+        let glass_tree = self.scene.tree_create(tree);
+        let buffer = self.scene.buffer_create(tree);
+        let glass = Backdrop::new();
+        *M::flyout(&mut self.panels) =
+            Some(Flyout { model, origin, target, output, tree, glass_tree, glass, buffer });
+        self.panels.wheel = Default::default();
+        self.restart_caret();
+        self.redraw_picker::<M>();
+    }
+
+    pub fn close_picker<M: PickerModel>(&mut self) {
+        if self.end_caret_wait(M::PICKER) {
+            return;
+        }
+        let Some(v) = M::flyout(&mut self.panels).take() else {
+            return;
+        };
+        self.destroy_redrawn(v.tree);
+        self.end_panel_caret();
+        crate::access::touch(self);
+    }
+
+    /// After a press: the pointer keeps the bar it took hold of.
+    pub(crate) fn hold_picker_bar<M: PickerModel>(&mut self) {
+        let v = M::flyout(&mut self.panels).as_ref();
+        if v.is_some_and(|v| v.model.holding()) {
+            self.interaction = Interaction::PanelBar;
+            self.repeat_panel_bar(|state, now| {
+                let Some(v) = M::flyout(&mut state.panels) else {
+                    return false;
+                };
+                let (moved, held) = (v.model.tick(now), v.model.holding());
+                if moved {
+                    state.redraw_picker::<M>();
+                }
+                held
+            });
+        }
+    }
+
+    pub fn drag_picker_bar<M: PickerModel>(&mut self, lx: f64, ly: f64) {
+        let cm = self.config.theme.controls();
+        let Some(v) = M::flyout(&mut self.panels) else {
+            return;
+        };
+        let (x, y) = v.local(lx, ly);
+        if v.model.drag(x, y, &cm) {
+            self.redraw_picker::<M>();
+        }
+    }
+
+    pub fn release_picker_bar<M: PickerModel>(&mut self) {
+        if let Some(v) = M::flyout(&mut self.panels) {
+            v.model.release();
+        }
+    }
+
+    /// The output's text target moved under the open panel, as after a turn.
+    pub fn retarget_picker<M: PickerModel>(&mut self) {
+        let shown = M::flyout(&mut self.panels).as_ref().map(|v| (v.output.clone(), v.target));
+        if shown.is_some_and(|(o, was)| self.target_keeping(o.as_ref(), was) != was) {
+            self.redraw_picker::<M>();
+        }
+    }
+
+    /// The caret blink lands here too.
+    pub fn redraw_picker<M: PickerModel>(&mut self) {
+        // Read before the panel is taken out: only an open one is the editor.
+        let preedit = self.ime_field_preedit(M::EDITOR);
+        let Some(mut v) = M::flyout(&mut self.panels).take() else {
+            return;
+        };
+        let was = self.scene.outputs_of(v.tree);
+        v.target = self.target_keeping(v.output.as_ref(), v.target);
+        let (scale, theme) = (v.target.scale(), &self.config.theme);
+        let text = self.text.for_target(v.target);
+        let mut canvas = v.model.draw(self, &theme.scaled(scale), text, preedit.as_ref());
+        let size = v.model.size(&theme.controls());
+        let pane = glass::flyout_glass(&self.config, size);
+        crate::output::upload_scaled(&mut self.scene, v.buffer, &canvas, scale);
+        glass::place_flyout(&mut self.scene, v.buffer, theme, size);
+        v.glass.set(&mut self.scene, &self.glass, v.glass_tree, pane);
+        let m = reprisekit::flyout::margin(theme);
+        let (tree, origin) = (v.tree, (v.origin.0 - m.left, v.origin.1 - m.top));
+        *M::flyout(&mut self.panels) = Some(v);
+        self.ime_field_drawn(M::EDITOR, canvas.take_spot(), origin, scale);
+        self.redraw_nodes(was, &[tree.into()]);
+        crate::access::touch(self);
+    }
+
     /// A field under the closed panel (a dialog's) gets the blink back.
     pub fn end_panel_caret(&mut self) {
         if self.editor().is_some() {
@@ -171,8 +326,8 @@ impl State {
     }
 
     pub fn close_panels(&mut self) {
-        self.close_emoji();
-        self.close_clipview();
+        self.close_picker::<EmojiPicker>();
+        self.close_picker::<ClipHistory>();
         self.close_region();
         self.cancel_color_pick();
     }

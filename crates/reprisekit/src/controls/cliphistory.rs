@@ -7,7 +7,7 @@ use std::time::Instant;
 use crate::classic::widgets::{BarHit, ROW_H as FIELD_H};
 use crate::controls::listbox::{self, ListBox};
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::scrollbar::RowBar;
+use crate::controls::scrollbar::{HeldBar, RowBar};
 use crate::controls::searchfield::{self, SearchField};
 use crate::flyout;
 use crate::keys::Key;
@@ -245,10 +245,10 @@ impl ClipHistory {
     pub fn reveal(&mut self, i: usize) -> bool {
         self.list.reveal(i, VISIBLE)
     }
+}
 
-    /// A held thumb follows the pointer anywhere; a held arrow repeats only under it. True when the
-    /// list moved.
-    pub fn drag(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool {
+impl HeldBar for ClipHistory {
+    fn drag(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool {
         let ll = listbox::layout(&self.list, layout(self, cm).list, cm);
         self.bar.hover(listbox::hit(&self.list, &ll, x, y).and_then(listbox::Hit::bar));
         let Some(grab) = self.bar.grab() else {
@@ -260,18 +260,15 @@ impl ClipHistory {
         moved
     }
 
-    /// Whether the thumb or an arrow is held: the host sends motion, ticks and the release.
-    pub fn holding(&self) -> bool {
+    fn holding(&self) -> bool {
         self.bar.holding()
     }
 
-    /// True when the bar was held.
-    pub fn release(&mut self) -> bool {
+    fn release(&mut self) -> bool {
         self.bar.release()
     }
 
-    /// A held arrow steps once it repeats. True when the list moved.
-    pub fn tick(&mut self, now: Instant) -> bool {
+    fn tick(&mut self, now: Instant) -> bool {
         let rows = self.bar.tick(now) as i32;
         rows != 0 && self.list.scroll(rows, VISIBLE)
     }

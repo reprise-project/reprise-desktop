@@ -1,6 +1,7 @@
 //! Reprise's own popups: what a press off one closes, what a motion off one
 //! unhovers, which go with their output, and which are up while input is routed.
 
+use reprisekit::controls::{cliphistory::ClipHistory, emojipicker::EmojiPicker};
 use smithay::output::Output;
 
 use crate::{compositor::State, input::Hit, taskbar::TaskbarHit};
@@ -88,8 +89,8 @@ impl Popup {
             Popup::Menu => state.menus.first().map(|m| m.output.clone()),
             Popup::Launcher => crate::launcherview::open_on(state),
             Popup::StartPanel => crate::startpanelview::open_on(state),
-            Popup::ClipView => crate::clipview::open_on(state),
-            Popup::EmojiView => crate::emojiview::open_on(state),
+            Popup::ClipView => state.panels.clipview.as_ref().and_then(|v| v.output.clone()),
+            Popup::EmojiView => state.panels.emojiview.as_ref().and_then(|v| v.output.clone()),
             Popup::Switcher => state.switcher.open_on(),
             Popup::Overview => None,
             Popup::Security => crate::securityview::open_on(state),
@@ -195,8 +196,8 @@ impl Popup {
             Popup::Menu => state.close_menu(),
             Popup::Launcher => state.close_launcher(),
             Popup::StartPanel => state.close_start_panel(),
-            Popup::ClipView => state.close_clipview(),
-            Popup::EmojiView => state.close_emoji(),
+            Popup::ClipView => state.close_picker::<ClipHistory>(),
+            Popup::EmojiView => state.close_picker::<EmojiPicker>(),
             Popup::Switcher => state.switcher_cancel(),
             Popup::Overview => state.close_overview(),
             Popup::Security => crate::securityview::hide(state),

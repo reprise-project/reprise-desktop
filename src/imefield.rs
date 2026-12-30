@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use reprisekit::controls::{cliphistory::ClipHistory, emojipicker::EmojiPicker};
 use reprisekit::imeclient::{ImeClient, Request};
 use reprisekit::textedit::{EditKey, Preedit, TextSpot};
 use smithay::{
@@ -493,8 +494,8 @@ impl State {
             Editor::Dialog => self.redraw_top_dialog(),
             Editor::Rename => self.relayout_desktop(),
             Editor::StartRename => self.redraw_start_rename(),
-            Editor::ClipView => self.redraw_clipview(),
-            Editor::EmojiView => self.redraw_emoji(),
+            Editor::ClipView => self.redraw_picker::<ClipHistory>(),
+            Editor::EmojiView => self.redraw_picker::<EmojiPicker>(),
             Editor::NotifyReply => crate::notifyview::blink(self),
         }
     }

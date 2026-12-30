@@ -6,6 +6,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use inotify::WatchMask;
+use reprisekit::controls::{cliphistory::ClipHistory, emojipicker::EmojiPicker};
 use reprisekit::interface::Interface;
 use reprisekit::theme::FontConfig;
 use reprisekit::tr;
@@ -460,7 +461,7 @@ pub fn reload(state: &mut State, cfg: Config) {
         state.switcher_cancel();
     }
     if !state.config.clipboard.history {
-        state.close_clipview();
+        state.close_picker::<ClipHistory>();
         state.clear_history();
     }
     let new_fonts = font_keys(&old) != font_keys(&state.config);
@@ -613,8 +614,8 @@ pub(crate) fn redraw_panels(state: &mut State) {
     crate::displaysview::refresh(state);
     crate::projectorview::redraw(state);
     crate::taskpreview::refont(state);
-    state.redraw_clipview();
-    state.redraw_emoji();
+    state.redraw_picker::<ClipHistory>();
+    state.redraw_picker::<EmojiPicker>();
     state.redraw_overview();
     state.redraw_osd();
     crate::promptnotice::redraw(state);
