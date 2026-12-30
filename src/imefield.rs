@@ -817,7 +817,8 @@ mod harness_tests {
             h.roundtrip(&mut c);
             let open = h.state.panels.clipview.is_some() || h.state.panels.emojiview.is_some();
             assert!(!open, "clip {clip}: Enter picked");
-            let want = if clip { [(47, true), (47, false)] } else { [(1, true), (1, false)] };
+            let want =
+                if clip { [(47, true), (47, false)] } else { [(KEY_Q, true), (KEY_Q, false)] };
             assert_eq!(c.side.keys, want, "clip {clip}: the window hears the pick");
             assert!(c.side.text_input_entered[ti], "clip {clip}");
             m.side.ims[0].events.clear();

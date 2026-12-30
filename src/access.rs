@@ -1798,7 +1798,7 @@ mod tests {
         tap(&mut h, KEY_ENTER);
         h.roundtrip(&mut c);
         assert!(window_hears_keys(&h));
-        assert_eq!(c.side.keys, [(1, true), (1, false)], "the pick is typed");
+        assert_eq!(c.side.keys, [(KEY_Q, true), (KEY_Q, false)], "the pick is typed");
         let mods = (c.side.key_log.iter().rev()).find_map(|k| match *k {
             crate::harness::KeyHeard::Mods(m) => Some(m),
             crate::harness::KeyHeard::Key(..) => None,

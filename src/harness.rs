@@ -2234,6 +2234,11 @@ impl TestClient {
         let text = xkb::Keymap::new_from_names(&ctx, "evdev", "pc105", layout, "", None, 0)
             .expect("the layout")
             .get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
+        self.virtual_keyboard_with(&text)
+    }
+
+    /// A virtual keyboard under the keymap `text`; its index in `vks`.
+    pub fn virtual_keyboard_with(&mut self, text: &str) -> usize {
         let qh = self.qh();
         let vk = (self.side.vk_manager.as_ref())
             .expect("zwp_virtual_keyboard_manager_v1")

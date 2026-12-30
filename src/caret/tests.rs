@@ -1,6 +1,5 @@
 use super::BLINK;
 use crate::harness::keys::*;
-use crate::harness::x11::{x_answer, x_once};
 use crate::harness::{Harness, KeyHeard, LEFT, TestClient};
 use crate::popups::Popup;
 
@@ -121,7 +120,7 @@ fn a_click_beside_the_switcher_hides_alts_release_from_its_window_alone() {
 fn an_x11_window_back_from_the_switcher_learns_that_alt_is_up_and_hears_no_tap() {
     use x11rb::connection::Connection as _;
     use x11rb::protocol::Event;
-    use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask};
+    use x11rb::protocol::xproto::EventMask;
     const X_ALT: u8 = KEY_LEFTALT as u8 + 8;
     let back = [(KEY_LEFTSHIFT, true), (KEY_TAB, true), (KEY_TAB, false), (KEY_LEFTSHIFT, false)];
     for (name, ends, closed) in [
@@ -130,21 +129,11 @@ fn an_x11_window_back_from_the_switcher_learns_that_alt_is_up_and_hears_no_tap()
     ] {
         let (mut h, _c, _) = Harness::new().screen_and_window("test.a", 300, 200);
         let x = h.connect_x11();
-        let w = h.map_x11(&x, "editor", 400, 300);
-        h.state.focus_window(w);
-        let xid = h.x11_id(w);
-        let has_focus = |c: &x11rb::rust_connection::RustConnection| {
-            c.get_input_focus().unwrap().reply().unwrap().focus == xid
-        };
-        assert!(x_answer(&mut h, &x, &true, has_focus), "{name}");
         let mask = EventMask::KEY_PRESS
             | EventMask::KEY_RELEASE
             | EventMask::FOCUS_CHANGE
             | EventMask::KEYMAP_STATE;
-        x_once(&mut h, &x, |c| {
-            let events = ChangeWindowAttributesAux::new().event_mask(mask);
-            c.change_window_attributes(xid, &events).unwrap().check().unwrap();
-        });
+        let w = h.focus_x11(&x, mask);
 
         keys(&mut h, &[(KEY_LEFTALT, true), (KEY_TAB, true), (KEY_TAB, false)]);
         let mut heard = Vec::new();
@@ -215,7 +204,7 @@ fn picked_reaches_the_window(open: fn(&mut Harness), want: [(u32, bool); 2]) {
 
 #[test]
 fn an_emoji_picked_over_a_window_reaches_it() {
-    picked_reaches_the_window(|h| h.state.toggle_emoji(), [(1, true), (1, false)]);
+    picked_reaches_the_window(|h| h.state.toggle_emoji(), [(KEY_Q, true), (KEY_Q, false)]);
 }
 
 #[test]

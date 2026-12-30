@@ -73,7 +73,7 @@ pub struct Xwayland {
     /// windows; offered to Xwayland alone.
     shell: XWaylandShellState,
     /// The window manager, from Xwayland's ready signal until its connection drops.
-    wm: Option<X11Wm>,
+    pub wm: Option<X11Wm>,
     /// The focus and icon connection, while the window manager runs.
     helper: Option<helper::Helper>,
     /// The running server's Wayland client, whose client scale `scale` sets.

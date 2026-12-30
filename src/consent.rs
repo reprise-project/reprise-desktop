@@ -1274,11 +1274,10 @@ pub(crate) mod tests {
 
     #[test]
     fn the_keyring_prompt_a_grant_focused_ignores_typing_right_after_it_opens() {
-        const FIRST_OF_A_MADE_KEYMAP: u32 = 1;
         type Way = fn(&mut Harness);
         let ways: [(&str, u32, Way); 3] = [
             ("a key", KEY_A, |h| tap(h, InputSource::Physical, KEY_A)),
-            ("text", FIRST_OF_A_MADE_KEYMAP, |h| h.state.type_text("é")),
+            ("text", KEY_Q, |h| h.state.type_text("é")),
             ("a clipboard history paste", KEY_V, |h| h.state.send_paste()),
         ];
         for (what, key, enter) in ways {
