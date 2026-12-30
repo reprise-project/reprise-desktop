@@ -84,7 +84,8 @@ fn render(i: Interface, themes: &[Theme], n: i32) -> Canvas {
                     .map(|&a| Some(interfaces::tray_art(i, a, px).into()))
                     .collect(),
                 clock: "3:45 PM".into(),
-                ..bare_state()
+                orb_glow: 100,
+                ..TaskbarState::default()
             };
             let mut bar = Canvas::new(l.width as u32, l.height as u32);
             look::draw_taskbar(&mut bar, &theme, &text, &text, &l, &state);
@@ -93,10 +94,6 @@ fn render(i: Interface, themes: &[Theme], n: i32) -> Canvas {
         }
     }
     c
-}
-
-fn bare_state() -> TaskbarState {
-    TaskbarState { orb_glow: 100, clock: String::new(), ..TaskbarState::default() }
 }
 
 /// The pictures, a bar's worth each: network, then sound, devices and power, then updates
