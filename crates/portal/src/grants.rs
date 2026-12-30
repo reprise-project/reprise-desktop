@@ -23,9 +23,9 @@ const STORE: &str = "org.freedesktop.impl.portal.PermissionStore";
 const STORE_PATH: &str = "/org/freedesktop/impl/portal/PermissionStore";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Grant {
-    kind: Kind,
-    app: String,
+pub(crate) struct Grant {
+    pub(crate) kind: Kind,
+    pub(crate) app: String,
     id: String,
     /// The persist mode the frontend keeps its token under, [`STORED`] or in its memory; 0 until
     /// a start was answered.
@@ -55,8 +55,11 @@ struct Book {
 
 const LEFT: &str = "left";
 
+/// The list's name, beside the one of stopped apps.
+pub(crate) const FILE: &str = "remembered";
+
 /// What `file` lists; a missing one lists nothing. Blocking.
-fn read_list(file: &Path) -> std::io::Result<Vec<Grant>> {
+pub(crate) fn read_list(file: &Path) -> std::io::Result<Vec<Grant>> {
     let text = match std::fs::read(file) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         read => read?,
@@ -297,7 +300,7 @@ pub(crate) struct Keeper {
 impl Grants {
     pub(crate) fn kept() -> (Grants, Keeper) {
         let dir = reprisexdg::state_home().unwrap_or_default();
-        Grants::kept_in(dir.join("reprise-portal/remembered"))
+        Grants::kept_in(dir.join("reprise-portal").join(FILE))
     }
 
     fn kept_in(file: PathBuf) -> (Grants, Keeper) {

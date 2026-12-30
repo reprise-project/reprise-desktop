@@ -55,20 +55,35 @@ struct Book {
 
 type Asking = BTreeMap<(Kind, String), Option<String>>;
 
-/// What `file` lists; a missing one lists nothing. Blocking.
+/// The file's last line: without it the list was cut short.
+const END: &str = "end\n";
+
+/// What `file` lists; a missing one lists nothing. A damaged one may have listed any app with a
+/// remembered permission, so it lists them all beside what still reads. Blocking.
 fn read_state(file: &Path) -> std::io::Result<Asking> {
     let text = match std::fs::read(file) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Asking::new()),
         read => read?,
     };
     let entry = |l: &str| {
         let mut parts = l.splitn(3, '\t');
         let (word, app) = (parts.next()?, parts.next()?);
         let kind = Kind::named(word)?;
-        Some(((kind, app.to_string()), parts.next().map(String::from)))
+        let odd = app.contains(|c: char| c.is_control() || c == char::REPLACEMENT_CHARACTER);
+        (!odd).then(|| ((kind, app.to_string()), parts.next().map(String::from)))
     };
     let text = String::from_utf8_lossy(&text);
-    Ok(text.lines().filter_map(entry).collect())
+    let listed = text.strip_suffix(END);
+    let read: Vec<_> = listed.unwrap_or(&text).lines().map(entry).collect();
+    let whole = listed.is_some() && read.iter().all(Option::is_some);
+    let mut asking: Asking = read.into_iter().flatten().collect();
+    if !whole {
+        log::warn!("{}: damaged; every remembered share asks once", file.display());
+        for g in crate::grants::read_list(&file.with_file_name(crate::grants::FILE))? {
+            asking.entry((g.kind, g.app)).or_default();
+        }
+    }
+    Ok(asking)
 }
 
 impl Stops {
@@ -183,7 +198,7 @@ impl Stops {
                     let grant = grant.as_ref().map_or(String::new(), |g| format!("\t{g}"));
                     format!("{}\t{app}{grant}\n", kind.name())
                 };
-                (b.file.clone(), b.asking.iter().map(line).collect::<String>())
+                (b.file.clone(), b.asking.iter().map(line).collect::<String>() + END)
             };
             if let Some(file) = file {
                 let unsaved = !write_state(&file, &text);
@@ -237,15 +252,38 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_line_leaves_the_others_asking() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("shares-stopped");
-        let text = b"screen\t\xff\xfe\nnonsense\ncontrol\torg.example.A\tremote-desktop:3\n";
-        std::fs::write(&file, text).unwrap();
-        let s = Stops::kept_in(file);
-        assert!(s.asks(Kind::Control, APP) && !s.asks(Kind::Screen, APP));
-        let held = s.held(Kind::Control, APP);
-        assert_eq!(held.as_deref(), Some("remote-desktop:3"));
+    fn a_damaged_list_makes_every_remembered_app_ask_until_it_is_allowed_again() {
+        const B: &str = "org.example.B";
+        let whole = format!("screen\t{APP}\ncontrol\t{B}\tremote-desktop:3\n{END}");
+        let bad =
+            |line: &[u8]| [line, b"\ncontrol\torg.example.B\tremote-desktop:3\nend\n"].concat();
+        let rows = [
+            ("whole", whole.clone().into_bytes(), false, true),
+            ("empty", Vec::new(), true, false),
+            ("zeros", vec![0; whole.len()], true, false),
+            ("cut after a line", format!("screen\t{B}\n").into_bytes(), true, false),
+            ("cut in a line", whole.as_bytes()[..20].to_vec(), true, false),
+            ("a line without an app", bad(b"nonsense"), true, true),
+            ("an app of zeros", bad(b"screen\torg.\0\0\0"), true, true),
+            ("an app of other bytes", bad(b"screen\torg.\xff\xfe"), true, true),
+        ];
+        for (name, text, damaged, held) in rows {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("shares-stopped");
+            let remembered = format!("screen\t{APP}\tid1\ncontrol\t{APP}\tid2\n");
+            std::fs::write(dir.path().join(crate::grants::FILE), remembered).unwrap();
+            std::fs::write(&file, &text).unwrap();
+            let s = Stops::kept_in(file.clone());
+            assert!(s.asks(Kind::Screen, APP), "{name}");
+            assert_eq!(s.asks(Kind::Control, APP), damaged, "{name}");
+            assert_eq!(s.held(Kind::Control, B).is_some(), held, "{name}");
+            assert!(!s.asks(Kind::Screen, "org.example.C"), "{name}: never remembered");
+            assert!(s.begin(Kind::Screen, APP, s.count(APP), true));
+            until("saved", || Arc::strong_count(&s.0) == 1);
+            let again = Stops::kept_in(file);
+            assert!(!again.asks(Kind::Screen, APP), "{name}: allowed again");
+            assert_eq!(again.asks(Kind::Control, APP), damaged, "{name}");
+        }
     }
 
     #[test]
@@ -263,7 +301,7 @@ mod tests {
 
         let mended = dir.path().join("mended");
         let listed = "screen\torg.example.A\toutput:DP-2\nscreen\torg.example.B\n\
-                      control\torg.example.A\tremote-desktop:3\n";
+                      control\torg.example.A\tremote-desktop:3\nend\n";
         std::fs::write(&mended, listed).unwrap();
         std::fs::rename(&mended, &file).unwrap();
         s.stop(APP);
@@ -302,7 +340,7 @@ mod tests {
         // A save under way holds the book; a late one would write over what the next `Stops` saves.
         let kept = |s: &Stops, want: &str| {
             until("saved", || Arc::strong_count(&s.0) == 1);
-            assert_eq!(std::fs::read_to_string(&file).unwrap(), want);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{want}{END}"));
         };
         let s = Stops::kept_in(file.clone());
         s.stop(APP);
