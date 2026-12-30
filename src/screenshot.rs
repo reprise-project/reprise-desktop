@@ -120,7 +120,7 @@ impl State {
 
     fn screenshot(&mut self, window: bool) {
         let area = if window {
-            let Some(r) = self.shot_window().and_then(|w| self.win(w)).map(|w| w.frame_rect())
+            let Some(r) = self.shot_window().and_then(|w| self.win(w)).map(|w| w.visible_frame())
             else {
                 return;
             };
@@ -227,7 +227,7 @@ impl State {
         let Some(win) = self.win(w).filter(|x| x.mapped) else {
             return self.not_taken(&tr!("screenshot-window-closed"));
         };
-        let (tree, frame) = (win.tree, win.shown_frame(win.frame_rect()));
+        let (tree, frame) = (win.tree, win.visible_frame());
         let shadow = win.shadow.map(NodeId::from);
         let under = self.solid_under(w);
         let Some((frame, scale, output)) = self.alone_place(frame) else {

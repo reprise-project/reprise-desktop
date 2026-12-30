@@ -119,7 +119,7 @@ impl State {
             .filter_map(|&t| self.windows.iter().find(|w| w.tree.node() == t))
             .filter(|w| w.mapped && self.scene.enabled(w.tree))
             .filter(|w| self.on_current_desktop(w.id) && !self.minimized_along_chain(w.id))
-            .map(|w| (w.id, w.frame_rect()));
+            .map(|w| (w.id, w.visible_frame()));
         for (w, r) in frames {
             let seen = r.intersect(&area);
             if !seen.is_empty() && !logical(seen).subtract_rects(above.iter().copied()).is_empty() {
@@ -616,7 +616,9 @@ mod tests {
         h.head("TEST-1", 1024, 768);
         let (mut c, low) = h.client("low.app", 300, 200);
         let top = h.map_titled(&mut c, "top.app", "Notes", (200, 100));
-        let frame = |h: &Harness, id| h.state.win(id).expect("mapped").frame_rect();
+        h.state.win_mut(top.id).expect("mapped").client_shadow =
+            crate::raster::Insets::new(10, 10, 5, 15);
+        let frame = |h: &Harness, id| h.state.win(id).expect("mapped").visible_frame();
         let (low, top) = (frame(&h, low.id), frame(&h, top.id));
         h.state.open_region(false);
         h.tap_key(KEY_TAB);

@@ -229,7 +229,7 @@ fn current_edges(state: &State) -> Vec<Edge> {
         let shows = !state.window_locked(w)
             && !state.minimized_along_chain(w)
             && state.on_current_desktop(w);
-        let f = win.frame_rect();
+        let f = win.visible_frame();
         shows.then(|| Rectangle::new((f.x, f.y).into(), (f.width, f.height).into()))
     })
 }
@@ -409,7 +409,8 @@ mod tests {
         let t = h.map_toplevel(&mut c, "test.app", 200, 100).id;
         let mut viewer = h.connect_app_capture((640, 480), "test.viewer");
         let _cast = viewer.window_session(&mut h);
-        let f = h.state.win(t).unwrap().frame_rect();
+        h.state.win_mut(t).unwrap().client_shadow = crate::raster::Insets::new(10, 10, 5, 15);
+        let f = h.state.win(t).unwrap().visible_frame();
         let border = Edge { rect: rect(f.x, f.y, f.width, f.height), outside: true };
         assert_eq!(current_edges(&h.state), [border]);
         h.state.set_minimized(t, true);
