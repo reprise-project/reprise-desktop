@@ -395,7 +395,7 @@ impl State {
                 std::sync::Arc::make_mut(ic).fade(1, 2);
             }
             let (theme, text) = (&themes[&scale], self.text.for_target(target));
-            let (label, icon) = (&e.label, icon.as_deref());
+            let (label, icon) = (&e.cell_label(text, theme), icon.as_deref());
             let mark = desktop::CellMark { mark, origin: (cell.x, cell.y) };
             let (mut canvas, (dx, dy)) = match editing {
                 Some(rename) => desktop::draw_cell_in(

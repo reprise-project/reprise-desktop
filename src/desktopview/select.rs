@@ -82,7 +82,7 @@ impl State {
         let e = view.entries.get(i)?;
         let parts = desktop::hit_rects(
             text,
-            &e.label,
+            &e.cell_label(text, theme),
             theme.fonts.size_px,
             grid,
             theme.text,
@@ -231,8 +231,8 @@ impl State {
     /// Past `desktop::DRAG_PX` the band selects every icon whose picture or label it touches,
     /// toggled against the press-time set with Ctrl.
     pub fn drag_marquee(&mut self, lx: f64, ly: f64) {
-        let (grid, u, px) =
-            (self.desktop_grid(), self.config.theme.text, self.config.theme.fonts.size_px);
+        let (grid, theme) = (self.desktop_grid(), &self.config.theme);
+        let (px, u) = (theme.fonts.size_px, theme.text);
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
@@ -258,7 +258,9 @@ impl State {
         let touched = (view.entries.iter().zip(&view.cells).enumerate())
             .filter(|(_, (_, cell))| touches(cell))
             .filter(|(_, (e, cell))| {
-                desktop::hit_rects(text, &e.label, px, grid, u, **cell).iter().any(touches)
+                desktop::hit_rects(text, &e.cell_label(text, theme), px, grid, u, **cell)
+                    .iter()
+                    .any(touches)
             })
             .map(|(i, _)| i)
             .collect();
