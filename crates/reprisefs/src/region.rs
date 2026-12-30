@@ -82,11 +82,12 @@ pub fn normalize(name: &str) -> String {
     }
 }
 
-/// The `LANG` and `LC_*` assignments of locale.conf `text`, quotes taken off.
+/// The `LANG` and `LC_*` assignments of locale.conf `text`, quotes taken off. One with a control
+/// character is left out: a NUL in an environment ends the program that sets it.
 pub fn parse(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|l| l.trim().split_once('='))
-        .filter(|(k, _)| VARS.contains(k))
+        .filter(|(k, v)| VARS.contains(k) && !v.contains(char::is_control))
         .map(|(k, v)| (k.to_string(), unquote(v.trim()).to_string()))
         .collect()
 }
@@ -118,12 +119,11 @@ pub fn user_conf() -> PathBuf {
 
 /// Write `choice` into the locale.conf at `path`, keeping its other lines.
 pub fn save(path: &Path, choice: &Choice) -> std::io::Result<()> {
-    let old = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e),
+    let old = match std::fs::read(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        read => read?,
     };
-    crate::ops::write_atomic(path, rewrite(&old, choice).as_bytes())
+    crate::ops::write_atomic(path, rewrite(&String::from_utf8_lossy(&old), choice).as_bytes())
 }
 
 /// Each of [`VARS`] with its value, or None to remove it. A file that sets nothing changes nothing;
@@ -388,9 +388,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cfg/locale.conf");
         let c = Choice { language: "hu_HU.UTF-8".into(), formats: Some("en_US.UTF-8".into()) };
-        save(&path, &c).unwrap();
-        let back = Choice::of(&parse(&std::fs::read_to_string(&path).unwrap()));
-        assert_eq!(back, Some(c));
+        for damaged in [None, Some(b"LANG=C\n\xff")] {
+            if let Some(bytes) = damaged {
+                std::fs::write(&path, bytes).unwrap();
+            }
+            save(&path, &c).unwrap();
+            let back = Choice::of(&parse(&std::fs::read_to_string(&path).unwrap()));
+            assert_eq!(back.as_ref(), Some(&c), "{damaged:?}");
+        }
     }
 
     #[test]
@@ -421,6 +426,8 @@ mod tests {
         let time_only = session_env("LC_TIME=en_GB.UTF-8\n");
         assert!(!time_only.iter().any(|(k, _)| *k == "LANG"), "the inherited LANG stays");
         assert!(session_env("# nothing\n").is_empty());
+        let damaged = session_env("LANG=de_DE.UTF-8\nLC_TIME=en\0\0");
+        assert!(damaged.contains(&("LC_TIME", None)), "no environment takes a NUL: {damaged:?}");
     }
 
     #[test]
