@@ -212,7 +212,7 @@ pub fn spawn(
     node: u32,
     modifiers: &[u64],
     max_rate: u32,
-    app: &'static str,
+    app: &str,
     gone: impl Fn() + Send + 'static,
 ) -> Result<(Stream, UnboundedReceiver<Frame>), String> {
     let offered = Offered { modifiers: modifiers.to_vec(), rate: max_rate.clamp(1, MAX_RATE) };
@@ -220,11 +220,12 @@ pub fn spawn(
     let (frames_tx, frames) = unbounded_channel();
     let (control, control_rx) = pipewire::channel::channel();
     let back = control.clone();
+    let app = app.to_string();
     std::thread::Builder::new()
         .name("reprise-video-stream".into())
         .spawn(move || {
             let out = Out { frames: frames_tx, control: back };
-            if let Err(e) = run(fd, node, offered, app, out, control_rx, gone) {
+            if let Err(e) = run(fd, node, offered, &app, out, control_rx, gone) {
                 log::warn!("screen stream: {e}");
             }
         })

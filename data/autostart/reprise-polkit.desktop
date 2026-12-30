@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Password Prompt
+Name[hu]=Jelszókérés
 Exec=reprise-polkit
 OnlyShowIn=reprise;
 NoDisplay=true

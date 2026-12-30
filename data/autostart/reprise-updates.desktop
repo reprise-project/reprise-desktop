@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Software Updates
+Name[hu]=Szoftverfrissítések
 Exec=reprise-updates --tray
 OnlyShowIn=reprise;
 NoDisplay=true

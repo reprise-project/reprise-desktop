@@ -1,5 +1,8 @@
 # Screen recorder: the reasons a recording failed or stopped, shown in the notice.
 
+# What the sharing icon and other sound programs call it.
+program-name = Képernyőfelvevő
+
 ## Start
 share-failed = A képernyőt nem sikerült megosztani: { $error }
 no-portal = Az xdg-desktop-portal nincs telepítve. Telepítse az xdg-desktop-portal csomagot, majd próbálja újra.

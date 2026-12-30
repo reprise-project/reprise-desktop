@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Volume
+Name[hu]=Hangerő
 Exec=reprise-sound --tray
 OnlyShowIn=reprise;
 NoDisplay=true

@@ -1,5 +1,8 @@
 # Screen recorder: the reasons a recording failed or stopped, shown in the notice.
 
+# What the sharing icon and other sound programs call it.
+program-name = Screen Recorder
+
 ## Start
 share-failed = The screen could not be shared: { $error }
 no-portal = xdg-desktop-portal is not installed. Install the xdg-desktop-portal package, then try again.

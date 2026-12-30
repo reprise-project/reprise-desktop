@@ -47,9 +47,6 @@ use zbus::connection::Builder;
 
 reprisekit::strings!("record");
 
-/// What PipeWire's streams name the program.
-const APP: &str = "Screen Recorder";
-
 fn main() -> ExitCode {
     if std::env::var_os("SVT_LOG").is_none() {
         // SAFETY: no other thread runs yet. SVT-AV1 prints its settings and warnings otherwise.
@@ -184,7 +181,7 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
     let making = making(&settings, args.refresh, sound);
     let fd = cast.pipewire().map_err(unshared)?;
     let (stream, mut frames) =
-        stream::spawn(fd, screen.node, modifiers, making.stream_rate, APP, || {})?;
+        stream::spawn(fd, screen.node, modifiers, making.stream_rate, &tr!("program-name"), || {})?;
     let video_tx = tx.clone();
     std::thread::Builder::new()
         .name("reprise-record-frames".into())
@@ -403,8 +400,14 @@ fn capture_sound(tx: mpsc::Sender<Event>, source: Source) -> Result<Capture, Str
         let samples = Box::new(move |pcm: &[u8], at| {
             let _ = sound_tx.send(Event::Sound(source, pcm.to_vec(), at));
         });
-        let captured =
-            reprisevideo::monitor::capture(tap, APP, name, sound::RATE, samples, stopped);
+        let captured = reprisevideo::monitor::capture(
+            tap,
+            &tr!("program-name"),
+            name,
+            sound::RATE,
+            samples,
+            stopped,
+        );
         // After a stop from the recorder nothing reads this, or `File::run` passes it over.
         let why = capture_why(source, captured);
         let _ = tx.send(match source {

@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Network Passwords
+Name[hu]=Hálózati jelszavak
 Exec=reprise-netagent
 OnlyShowIn=reprise;
 NoDisplay=true

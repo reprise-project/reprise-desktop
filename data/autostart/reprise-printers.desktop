@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Printers
+Name[hu]=Nyomtatók
 Exec=reprise-printers --tray
 OnlyShowIn=reprise;
 NoDisplay=true

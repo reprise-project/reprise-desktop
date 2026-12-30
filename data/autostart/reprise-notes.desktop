@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Sticky Notes
+Name[hu]=Cetlik
 Exec=reprise-notes --restore
 OnlyShowIn=reprise;
 NoDisplay=true
