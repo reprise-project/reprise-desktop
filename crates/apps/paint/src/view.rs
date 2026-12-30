@@ -670,8 +670,8 @@ impl Paint {
             if self.text.font.opaque {
                 out.fill_rect(moved, self.doc.secondary);
             }
-            let cover = self.text.cover(b.width, b.height);
-            doc::blend_cover(&mut out, moved, &cover, self.doc.primary);
+            let text = self.text.drawn(b.width, b.height, self.doc.primary);
+            out.lay_over(moved.x, moved.y, &text, |_, _| false);
             for p in self.text.picked(b.width) {
                 let p = Rect::new(moved.x + p.x, moved.y + p.y, p.width, p.height);
                 out.invert_rect(p.intersect(&moved));

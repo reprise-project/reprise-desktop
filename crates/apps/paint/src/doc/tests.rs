@@ -381,11 +381,11 @@ fn escape_takes_back_a_shape_in_progress() {
 }
 
 #[test]
-fn text_coverage_blends_into_the_primary_colour() {
+fn text_blends_into_the_picture_as_one_step() {
     let mut d = doc(3, 1);
     d.text_box = Some(Rect::new(0, 0, 3, 1));
-    d.ink_text(Rect::new(0, 0, 3, 1), &[255, 0, 128], false);
-    assert_eq!(d.img.px, [BLACK, WHITE, 0xFF7F_7F7F]);
+    d.ink_text(Rect::new(0, 0, 3, 1), &mixed_float(), false);
+    assert_eq!(d.img.px, [0xFF7F_7F7F, WHITE, WHITE]);
     assert!(d.text_box.is_none());
     assert_eq!(d.hist.depth(), 1);
 }
@@ -442,11 +442,11 @@ fn a_transparent_selection_also_leaves_out_the_secondary_colour() {
 #[test]
 fn text_over_clear_pixels_keeps_its_coverage_as_alpha() {
     let mut d = Doc::new(Bitmap::new(3, 1, TRANSPARENT));
-    d.ink_text(Rect::new(0, 0, 3, 1), &[0x80, 0xFF, 0], false);
-    assert_eq!(d.img.px, [0x8000_0000, BLACK, TRANSPARENT]);
+    d.ink_text(Rect::new(0, 0, 3, 1), &mixed_float(), false);
+    assert_eq!(d.img.px, [0x8000_0000, TRANSPARENT, WHITE]);
 
     let mut d = Doc::new(Bitmap::new(1, 1, RED));
-    d.ink_text(Rect::new(0, 0, 1, 1), &[0x80], false);
+    d.ink_text(Rect::new(0, 0, 1, 1), &Bitmap::new(1, 1, 0x8000_0000), false);
     assert_eq!(d.img.px, [0xFF7F_0000], "over an opaque pixel it mixes as before");
 }
 

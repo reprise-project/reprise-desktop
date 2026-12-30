@@ -32,7 +32,7 @@ pub fn over(p: u32, under: u32) -> u32 {
 }
 
 /// `p` with one value for every fully transparent pixel.
-fn normal(p: u32) -> u32 {
+pub fn normal(p: u32) -> u32 {
     if p >> 24 == 0 { TRANSPARENT } else { p }
 }
 
@@ -117,7 +117,7 @@ impl Bitmap {
     }
 
     /// With [`over`].
-    pub fn blend(&mut self, x: i32, y: i32, c: u32) {
+    fn blend(&mut self, x: i32, y: i32, c: u32) {
         if let Some(d) = self.get(x, y) {
             self.set(x, y, over(c, d));
         }

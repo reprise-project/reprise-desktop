@@ -360,8 +360,8 @@ impl Paint {
         if self.text.is_empty() || b.is_empty() {
             self.doc.text_box = None;
         } else {
-            let cover = self.text.cover(b.width, b.height);
-            self.doc.ink_text(b, &cover, self.text.font.opaque);
+            let text = self.text.drawn(b.width, b.height, self.doc.primary);
+            self.doc.ink_text(b, &text, self.text.font.opaque);
         }
         self.text.clear();
     }

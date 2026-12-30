@@ -2,6 +2,7 @@
 //! down as rows are added; a box a click opened also widens with its widest line, up to the
 //! picture's right edge.
 
+use crate::bitmap::{Bitmap, normal};
 use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, MultiKey, Pos, View};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
@@ -247,11 +248,11 @@ impl TextBox {
         ink.max().unwrap_or(0)
     }
 
-    /// One byte of coverage per pixel of a `w`x`h` box, read from the red channel of white ink. An
-    /// underline runs one px under the baseline, as wide as the row's text; text being composed has
-    /// its own.
-    pub fn cover(&self, w: i32, h: i32) -> Vec<u8> {
-        let mut c = Canvas::new(w.max(1) as u32, h.max(1) as u32);
+    /// A `w`x`h` box's text in `primary`, an emoji in its own colours. An underline runs one px
+    /// under the baseline, as wide as the row's text; text being composed has its own.
+    pub fn drawn(&self, w: i32, h: i32, primary: u32) -> Bitmap {
+        let blank = || Canvas::new(w.max(1) as u32, h.max(1) as u32);
+        let (mut c, mut colour) = (blank(), None);
         let lh = self.line_h();
         let (px, bold) = (self.font.px, self.font.bold);
         let (edit, m) = (self.shown(), self.metrics());
@@ -266,7 +267,11 @@ impl TextBox {
                 let rect = Rect::new(0, i as i32 * lh, w, lh);
                 let text = &lines[line][start..end];
                 let r = multiedit::line_text(r, &lines[line]);
-                r.draw(&mut c, rect, text, bold, ink, Align::Left, px);
+                r.without_colour().draw(&mut c, rect, text, bold, ink, Align::Left, px);
+                if r.has_colour(text, bold, px) {
+                    let c = colour.get_or_insert_with(blank);
+                    r.colour_only().draw(c, rect, text, bold, ink, Align::Left, px);
+                }
                 if self.font.underline
                     && let Some(base) = r.baseline(rect, bold, px)
                 {
@@ -289,7 +294,13 @@ impl TextBox {
                 }
             }
         });
-        c.pixels.iter().map(|&p| (p >> 16) as u8).collect()
+        let inked = |&p: &u32| normal(p & 0xFF00_0000 | primary & 0xFF_FFFF);
+        let px = c.pixels.iter().map(inked).collect();
+        let mut out = Bitmap { w: c.width as i32, h: c.height as i32, px };
+        if let Some(colour) = colour {
+            out.lay_over(0, 0, &Bitmap::from_canvas(&colour), |_, _| false);
+        }
+        out
     }
 
     /// One px wide and a line tall. At a soft break it starts the next row.
