@@ -299,24 +299,28 @@ mod tests {
     fn a_stop_is_kept_over_a_restart_also_for_a_program_without_an_app_id() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("deep/shares-stopped");
-        let wait =
-            |want: &str| until(want, || std::fs::read_to_string(&file).is_ok_and(|t| t == want));
+        // A save under way holds the book; a late one would write over what the next `Stops` saves.
+        let kept = |s: &Stops, want: &str| {
+            until("saved", || Arc::strong_count(&s.0) == 1);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), want);
+        };
         let s = Stops::kept_in(file.clone());
         s.stop(APP);
         s.stop("");
-        wait("screen\t\nscreen\torg.example.A\ncontrol\t\ncontrol\torg.example.A\n");
+        kept(&s, "screen\t\nscreen\torg.example.A\ncontrol\t\ncontrol\torg.example.A\n");
         let s = Stops::kept_in(file.clone());
         assert!(s.asks(Kind::Screen, APP) && s.asks(Kind::Control, ""));
         assert!(s.begin(Kind::Screen, APP, s.count(APP), true));
         s.hold(Kind::Control, APP, Some("remote-desktop:3".into()));
         s.hold(Kind::Screen, APP, Some("output:DP-1".into()));
-        wait("screen\t\ncontrol\t\ncontrol\torg.example.A\tremote-desktop:3\n");
+        kept(&s, "screen\t\ncontrol\t\ncontrol\torg.example.A\tremote-desktop:3\n");
         let s = Stops::kept_in(file.clone());
         assert!(!s.asks(Kind::Screen, APP), "a grant is held only while it asks");
         s.stop(APP);
         let held = s.held(Kind::Control, APP);
         assert_eq!(held.as_deref(), Some("remote-desktop:3"), "past another Stop");
-        wait(
+        kept(
+            &s,
             "screen\t\nscreen\torg.example.A\ncontrol\t\ncontrol\torg.example.A\tremote-desktop:3\n",
         );
     }
