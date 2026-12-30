@@ -561,6 +561,21 @@ mod tests {
     }
 
     #[test]
+    fn a_snap_group_with_a_layout_no_zone_can_be_cut_from_is_not_restored() {
+        let path = scratch("bands").join("state.toml");
+        let snaps = |bands: &str| {
+            let head = "[[session_snaps]]\nmonitor = \"A\"\ndesktop = 0\ncolumns = true\n";
+            std::fs::write(&path, format!("{head}bands = {bands}\n")).unwrap();
+            load_from(&path).session_snaps.len()
+        };
+        assert_eq!(snaps("[[1.0, 1], [2.0, 6]]"), 1);
+        for bad in ["[]", "[[1.0, 0]]", "[[1.0, 7]]", "[[0.0, 1]]", "[[nan, 1]]", "[[inf, 1]]"] {
+            assert_eq!(snaps(bad), 0, "{bad}");
+        }
+        assert_eq!(snaps(&format!("[{}]", "[1.0, 1], ".repeat(7))), 0);
+    }
+
+    #[test]
     fn a_state_file_that_is_not_toml_is_told_without_its_text() {
         let e = parse_lenient("auto_arrange = true\ntitle = \"secret page\n").unwrap_err();
         assert!(e.starts_with("line 2, column "), "{e}");
