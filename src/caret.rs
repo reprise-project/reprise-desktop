@@ -38,7 +38,7 @@ pub struct Caret {
     /// A popup that takes every key held the keys at the last `follow_client_keyboard`.
     closing: bool,
     /// [`State::shell_holds_keys`] at the last `follow_frame_keys`.
-    shell_keys: bool,
+    pub shell_keys: bool,
     /// The X11 window a withhold took the keyboard from, and the keys it heard go down before.
     x11_left: Option<(WlSurface, HashSet<Keycode>)>,
 }
@@ -225,7 +225,7 @@ impl State {
 
     /// Whether a shell surface holds the keys the focused window would hear. The window's own menu
     /// and its keyboard move or size do not count.
-    pub(crate) fn shell_holds_keys(&self) -> bool {
+    fn shell_holds_keys(&self) -> bool {
         let keyboard = self.keyboard();
         let own = self.focused.is_some_and(|w| {
             self.menu_root() == Some(crate::menuview::MenuRoot::Window(w))

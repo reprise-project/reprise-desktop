@@ -422,6 +422,16 @@ fn a_windows_own_window_menu_leaves_its_caption_active() {
             assert!(!h.state.key_modes().up(Popup::Menu), "{at}: the window menu closed");
             assert!(h.state.draws_active(t.id), "{at}: active after the menu closed");
             assert_eq!(caption(&h, t.id), active, "{at}: drawn active after the menu closed");
+
+            // Roll Up, then Roll Down.
+            for (pick, rolled) in [(22, true), (17, false)] {
+                h.state.open_window_menu(t.id, (100, 100), from_taskbar);
+                settle(&mut h, &mut c);
+                keys(&mut h, &[(pick, true), (pick, false)]);
+                settle(&mut h, &mut c);
+                assert_eq!(h.state.win(t.id).unwrap().shaded, rolled, "{at}");
+            }
+            assert_eq!(caption(&h, t.id), active, "{at}: drawn active after a row redrew it");
         }
     }
 }

@@ -273,7 +273,7 @@ impl State {
     }
 
     pub(crate) fn draws_active(&self, w: WindowId) -> bool {
-        self.focused == Some(w) && !self.shell_holds_keys()
+        self.focused == Some(w) && !self.caret.shell_keys
     }
 
     pub fn redraw_caption(&mut self, w: WindowId) {
