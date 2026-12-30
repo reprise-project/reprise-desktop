@@ -2700,7 +2700,7 @@ fn an_emptied_document_leaves_no_recovery_file() {
 fn a_recovered_document_emptied_and_left_unsaved_removes_its_recovery_file() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("recovery");
-    let kept = write_recovery(&dir, 42, "Untitled", &["unsaved"], Format::default()).unwrap();
+    let kept = write_recovery(&dir, 42, "", &["unsaved"], Format::default()).unwrap();
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir.clone());
     np.offer_recovered();
@@ -2719,8 +2719,8 @@ fn a_recovery_file_without_text_is_not_offered_and_goes() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("recovery");
     let utf16 = Format { encoding: Encoding::Utf16Le, bom: true, ..Format::default() };
-    let empty = write_recovery(&dir, 42, "Untitled", &[""], Format::default()).unwrap();
-    let bom = write_recovery(&dir, 43, "Untitled", &[""], utf16).unwrap();
+    let empty = write_recovery(&dir, 42, "", &[""], Format::default()).unwrap();
+    let bom = write_recovery(&dir, 43, "", &[""], utf16).unwrap();
     assert_eq!(std::fs::metadata(&empty).unwrap().len(), 0);
     assert_eq!(std::fs::metadata(&bom).unwrap().len(), 2, "a byte-order mark");
     let mut np = Notepad::new(None);
@@ -3067,8 +3067,7 @@ fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_nex
     let trash = tmp.path().join("Trash");
     let first = write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
     let second = write_recovery(&dir, 2, "b", &["b"], Format::default()).expect("write");
-    let untitled =
-        write_recovery(&dir, 3, &tr!("untitled"), &["c"], Format::default()).expect("write");
+    let untitled = write_recovery(&dir, 3, "", &["c"], Format::default()).expect("write");
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir.clone());
     np.offer_recovered();
@@ -3277,17 +3276,16 @@ fn the_too_large_box_states_the_open_limit() {
 fn each_recovery_prompt_names_its_document_and_counts_them() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().to_path_buf();
-    let untitled = tr!("untitled");
     write_recovery(&dir, 1, "notes", &["milk"], Format::default()).expect("write");
     write_recovery(
         &dir,
         2,
-        &untitled,
+        "",
         &["", "  Dear Sam, thanks for the books you lent me last week  ", "x"],
         Format::default(),
     )
     .expect("write");
-    write_recovery(&dir, 3, &untitled, &["", " "], Format::default()).expect("write");
+    write_recovery(&dir, 3, "", &["", " "], Format::default()).expect("write");
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir.clone());
     np.offer_recovered();
@@ -4457,9 +4455,7 @@ fn no_on_untitled_recovered_text_names_it_without_a_read_on_the_loop() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let _bin = reprisefs::trash::TempBin::at(tmp.path());
     let dir = tmp.path().join("recovery");
-    let untitled = tr!("untitled");
-    let kept =
-        write_recovery(&dir, 1, &untitled, &["dear diary"], Format::default()).expect("write");
+    let kept = write_recovery(&dir, 1, "", &["dear diary"], Format::default()).expect("write");
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir);
     np.offer_recovered();
