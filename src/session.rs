@@ -347,12 +347,14 @@ pub struct SavedTabs {
     pub shown: usize,
     /// The virtual desktop the group was on, from 0.
     pub desktop: usize,
+    /// The snap group with this index, and the zone in it.
+    pub zone: Option<(usize, usize)>,
     /// The group's frame, on the output it was on.
     pub frame: Option<Remembered>,
 }
 
-/// The groups of `tabs` with two or more windows in `saved` and those of `snaps` with one, which
-/// the windows' places then name.
+/// The groups of `tabs` with two or more windows in `saved` and those of `snaps` with one or a tab
+/// group, which the windows' places then name.
 fn pick_groups(
     saved: &mut [SavedApp],
     tabs: Vec<SavedTabs>,
@@ -383,7 +385,12 @@ fn pick_groups(
         }
     }
     for (g, s) in snaps.into_iter().enumerate() {
-        if renumber(Place::Zone, g, kept_snaps.len(), 1).is_some() {
+        let to = kept_snaps.len();
+        let tabbed = (kept_tabs.iter_mut().filter_map(|t| t.zone.as_mut()))
+            .filter(|z| z.0 == g)
+            .map(|z| z.0 = to)
+            .count();
+        if renumber(Place::Zone, g, to, usize::from(tabbed == 0)).is_some() {
             kept_snaps.push(s);
         }
     }
@@ -891,19 +898,32 @@ impl Pending {
         }
     }
 
-    /// The zone `w` goes back into, when it was in a snap group.
+    /// The snap group and zone of `place`, its own or its tab group's.
+    fn zone_of(&self, place: Place) -> Option<(usize, usize)> {
+        match place {
+            Place::Zone(g, zone) => Some((g, zone)),
+            Place::Tab(g, _) => self.tabs[g].zone,
+            Place::Loose => None,
+        }
+    }
+
+    /// The zone `w` goes back into, when it was in a snap group, alone or with its tab group.
     pub fn resnap(&self, w: WindowId) -> Option<Resnap> {
         let a = &self.windows[self.held(w)?];
-        let Place::Zone(g, zone) = a.saved.place else {
-            return None;
-        };
-        let snap = &self.snaps[g];
+        let (g, zone) = self.zone_of(a.saved.place)?;
+        let snap = self.snaps.get(g)?;
+        let with = (self.windows.iter())
+            .filter(|b| self.zone_of(b.saved.place).is_some_and(|z| z.0 == g))
+            .filter_map(|b| b.holder.as_ref().map(|h| h.id))
+            .filter(|&m| m != w)
+            .collect();
         Some(Resnap {
             monitor: snap.monitor.clone(),
             desktop: snap.desktop,
             layout: snap.layout(),
+            splits: snap.splits.clone(),
             zone,
-            with: self.group_back(w).into_iter().map(|(_, m)| m).find(|&m| m != w),
+            with,
             guessed: a.holder.as_ref().is_some_and(|h| h.guessed.is_some()),
         })
     }
@@ -1168,6 +1188,12 @@ pub fn save(state: &mut State) {
             let place = restoring.place_of(w)?;
             out.iter().any(|(_, o)| o.place.shares(place)).then_some(place)
         };
+        let zone_held = |w: WindowId| {
+            let zone = restoring.zone_of(restoring.place_of(w)?)?;
+            let shares =
+                |o: &SavedWindow| restoring.zone_of(o.place).is_some_and(|z| z.0 == zone.0);
+            out.iter().any(|(_, o)| shares(o)).then_some(zone)
+        };
         let (mut tabs, mut snaps) = (restoring.tabs.clone(), restoring.snaps.clone());
         let mut places: HashMap<WindowId, Place> = HashMap::new();
         for g in state.tabs.groups.iter() {
@@ -1178,13 +1204,18 @@ pub fn save(state: &mut State) {
             let tab = |(i, &m): (usize, &WindowId)| (m, Place::Tab(tabs.len(), i));
             places.extend(g.members.iter().enumerate().map(tab));
             let frame = state.frame_of(g.shown());
-            tabs.push(SavedTabs { shown: g.shown, desktop: shown.desktop, frame });
+            tabs.push(SavedTabs { shown: g.shown, desktop: shown.desktop, zone: None, frame });
         }
         for (snap, members) in state.snap_arrangements() {
             for (zone, m) in members {
                 // One back that the user unsnapped since stays out.
-                let back = held(m).filter(|p| matches!(p, Place::Zone(..)));
-                places.insert(m, back.unwrap_or(Place::Zone(snaps.len(), zone)));
+                let (g, zone) = zone_held(m).unwrap_or((snaps.len(), zone));
+                match places.get(&m) {
+                    Some(&Place::Tab(t, _)) => tabs[t].zone = Some((g, zone)),
+                    _ => {
+                        places.insert(m, Place::Zone(g, zone));
+                    }
+                }
             }
             snaps.push(snap);
         }
@@ -1692,15 +1723,15 @@ impl State {
     /// The restored windows that changed places among each other, each to its own.
     pub(crate) fn place_moved(&mut self) {
         let moved = self.session.restoring.moved();
-        let zoned = |was: Place| matches!(was, Place::Zone(..));
-        for &(w, _) in moved.iter().filter(|(_, was)| zoned(*was)) {
-            self.wm.snap.leave_group(w);
+        let zoned = |s: &State, was: Place| s.session.restoring.zone_of(was).is_some();
+        // The other tabs of a tab group keep its zone.
+        for &(w, was) in &moved {
+            if zoned(self, was) && self.tabs.groups.group_of(w).is_none() {
+                self.wm.snap.leave_group(w);
+            }
         }
         for (w, was) in moved {
             log::info!("{w:?} changes its place for another window's");
-            if zoned(was) && self.session.restoring.resnap(w).is_none() {
-                self.unsnap(w);
-            }
             if !self.rejoin_tabs(w, matches!(was, Place::Tab(..)))
                 && self.tabs.groups.group_of(w).is_none()
             {
@@ -1708,9 +1739,14 @@ impl State {
                 match self.session.restoring.resnap(w) {
                     Some(r) => {
                         self.move_to_desktop(&[w], r.desktop);
-                        self.snap_back(w, &app, &r);
+                        self.snap_back(w, &app, r);
                     }
-                    None => self.place_again(w),
+                    None => {
+                        if zoned(self, was) {
+                            self.unsnap(w);
+                        }
+                        self.place_again(w);
+                    }
                 }
             }
             self.restored_stands(w);
@@ -2464,7 +2500,7 @@ mod tests {
         }
     }
     fn tabs(shown: usize, desktop: usize) -> SavedTabs {
-        SavedTabs { shown, desktop, frame: None }
+        SavedTabs { shown, desktop, zone: None, frame: None }
     }
 
     fn snap(desktop: usize) -> SavedSnap {
@@ -2473,6 +2509,7 @@ mod tests {
             desktop,
             columns: true,
             bands: vec![(1.0, 1), (1.0, 1)],
+            splits: None,
         }
     }
 
@@ -2498,6 +2535,7 @@ mod tests {
             windows: places.iter().map(|&p| at(p)).collect(),
             ..saved(id, "x.desktop", 0)
         };
+        let in_zone = |t: SavedTabs, g: usize| SavedTabs { zone: Some((g, 0)), ..t };
         // The first tab of group 1 and the one that showed in group 2 are of no saved app.
         let mut apps = [
             app("foot", &[Place::Tab(0, 1), Place::Tab(1, 1), Place::Tab(2, 3), Place::Zone(1, 1)]),
@@ -2505,10 +2543,10 @@ mod tests {
         ];
         let got = pick_groups(
             &mut apps,
-            vec![tabs(0, 0), tabs(2, 1), tabs(0, 2)],
-            vec![snap(0), snap(1)],
+            vec![in_zone(tabs(0, 0), 0), tabs(2, 1), in_zone(tabs(0, 2), 2)],
+            vec![snap(0), snap(1), snap(2)],
         );
-        assert_eq!(got, (vec![tabs(2, 1), tabs(1, 2)], vec![snap(1)]));
+        assert_eq!(got, (vec![tabs(2, 1), in_zone(tabs(1, 2), 1)], vec![snap(1), snap(2)]));
         let places = apps.map(|a| a.windows.iter().map(|w| w.place).collect::<Vec<_>>());
         assert_eq!(
             places,
@@ -2798,8 +2836,8 @@ mod tests {
             p.took(w, "foot", &shown(None, title), t);
             p.resnap(w).map(|r| (r.zone, r.with, r.guessed))
         };
-        assert_eq!(zone(&mut p, "right", right), Some((1, None, false)));
-        assert_eq!(zone(&mut p, "", left), Some((0, Some(right), true)));
+        assert_eq!(zone(&mut p, "right", right), Some((1, vec![], false)));
+        assert_eq!(zone(&mut p, "", left), Some((0, vec![right], true)));
         assert_eq!(zone(&mut p, "", other), None, "both zones are taken");
     }
     #[test]

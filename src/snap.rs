@@ -429,7 +429,7 @@ impl ActiveLayout {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Splits {
     work: Rect,
     zones: Vec<Rect>,
