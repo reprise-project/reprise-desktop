@@ -490,6 +490,7 @@ impl State {
             return;
         }
         self.flush_motion();
+        self.vk_restore();
         keyboard.set_focus(self, grab.current_grab(), serial);
         keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
         self.follow_frame_keys();

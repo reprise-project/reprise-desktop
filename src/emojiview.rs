@@ -418,8 +418,7 @@ mod tests {
             });
             assert_eq!(read, typed.into_iter().map(|k| (k, 0)).collect::<Vec<_>>(), "{what}");
             h.roundtrip(&mut c);
-            let heard_of_it = c.side.keymap_text() != own;
-            assert_eq!(heard_of_it, what == "an on-screen keyboard", "{what}: a Wayland client");
+            assert_eq!(c.side.keymap_text(), own, "{what}: a Wayland client");
         }
     }
 
