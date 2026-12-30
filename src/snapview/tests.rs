@@ -1646,6 +1646,10 @@ fn a_snapped_window_carried_maximized_or_fullscreen_goes_back_to_the_same_zone_t
             Rect::new(bw.x + bw.width / 2, bw.y, bw.width / 2, bw.height),
             "maximized: {maximized}, fullscreen: {fullscreen}, X11: {x11}"
         );
+        let other = h.map_toplevel(&mut c, "other.app", 300, 200).id;
+        h.state.move_to_output(other, &big);
+        super_arrow(&mut h, &mut c, KEY_LEFT);
+        assert!(h.state.wm.snap.shares_group(w, other), "one border with a window snapped beside");
     }
 }
 
@@ -1690,10 +1694,6 @@ fn a_window_of_a_picked_or_corner_layout_keeps_its_zone_on_the_other_output_and_
             to_restore(&mut h, false);
             h.roundtrip(&mut c);
             assert_eq!(frame(&h), zone_on(&h, &big), "there, {row}");
-            // Its group stayed behind, so a further carry knows no layout of its own.
-            if over.is_some() {
-                continue;
-            }
             if corner && !held {
                 let other = h.map_toplevel(&mut c, "other.app", 300, 200).id;
                 h.state.move_to_output(other, &big);
