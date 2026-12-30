@@ -442,15 +442,15 @@ impl State {
     }
 
     /// A single grid over the first of `zones`, offering the desktop's other snappable windows
-    /// outside `leader`'s group, as many as its panel holds.
+    /// outside `leader`'s group or covered in it, as many as its panel holds.
     fn snap_assist_at(&mut self, leader: WindowId, zones: Vec<(usize, Rect)>) {
         let Some(&(_, area)) = zones.first() else {
             return;
         };
+        let (snap, live) = (&self.wm.snap, self.snap_live());
         let mut windows: Vec<WindowId> = (self.overview_windows().into_iter())
-            .filter(|&w| {
-                !self.wm.snap.shares_group(leader, w) && self.win(w).is_some_and(|x| x.snappable())
-            })
+            .filter(|&w| !snap.shares_group(leader, w) || snap.is_covered(w, &live))
+            .filter(|&w| self.win(w).is_some_and(|x| x.snappable()))
             .collect();
         if windows.is_empty() || area.width <= 0 || area.height <= 0 {
             return;

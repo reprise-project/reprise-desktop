@@ -387,13 +387,14 @@ impl State {
         let Some(g) = self.wm.snap.group_of(w) else {
             return;
         };
+        let live = self.snap_live();
         let mut others: Vec<(WindowId, Rect)> = Vec::new();
         for win in &self.windows {
             let free = win.mapped && !win.hidden() && !win.maximized && !win.fullscreen;
             if win.id == w || !free || self.wm.snap.group_of(win.id) != Some(g) {
                 continue;
             }
-            if !self.on_current_desktop(win.id) {
+            if !self.on_current_desktop(win.id) || self.wm.snap.is_covered(win.id, &live) {
                 continue;
             }
             others.push((win.id, win.frame_rect()));
@@ -525,6 +526,16 @@ impl State {
             if let Some(out) = self.output_for_frame(end.start) {
                 let work = self.usable_area(Some(&out));
                 self.wm.snap.move_splits(end.window, work, &end.moves);
+                // A member that did not follow, covered or minimized, takes its zone once.
+                let rest: Vec<(WindowId, Rect)> = (self.windows.iter())
+                    .filter(|x| x.mapped && !x.maximized && !x.fullscreen)
+                    .filter(|x| x.id != end.window && !followers.contains(&x.id))
+                    .filter(|x| self.wm.snap.shares_group(end.window, x.id))
+                    .filter_map(|x| Some((x.id, self.wm.snap.member_rect(x.id, work)?)))
+                    .collect();
+                for (m, r) in rest {
+                    self.snap_place(m, r);
+                }
             }
             if end.off_zone {
                 self.wm.snap.leave_group(end.window);
@@ -852,8 +863,9 @@ impl State {
             .collect()
     }
 
+    /// The windows on screen, the lowest first.
     pub(crate) fn snap_live(&self) -> Vec<WindowId> {
-        (self.windows.iter())
+        crate::window::stacked(&self.scene, &self.windows)
             .filter(|x| x.mapped && !x.hidden() && self.on_current_desktop(x.id))
             .map(|x| x.id)
             .collect()
@@ -1187,8 +1199,7 @@ impl State {
     fn key_into_zone(&mut self, out: &Output, w: WindowId, zone: usize, maximized: bool) -> bool {
         let work = self.usable_area(Some(out));
         let live = self.snap_live();
-        let landing =
-            (self.wm.snap).key_zone(w, &out.name(), work, zone, maximized, |m| live.contains(&m));
+        let landing = (self.wm.snap).key_zone(w, &out.name(), work, zone, maximized, &live);
         let Some(l) = landing else {
             return false;
         };

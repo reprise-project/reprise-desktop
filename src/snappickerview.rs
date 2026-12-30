@@ -151,8 +151,12 @@ pub(crate) fn cells_for(
     work: Rect,
     bar: bool,
 ) -> (Vec<PickCell>, Vec<CellSpec>) {
-    let open = |m: WindowId| state.win(m).is_some_and(|x| x.mapped) && state.on_current_desktop(m);
-    let suggestions = state.wm.snap.recents.suggestions(&out.name(), w, open);
+    let mut open: Vec<_> = crate::window::stacked(&state.scene, &state.windows)
+        .filter(|x| x.mapped && state.on_current_desktop(x.id))
+        .collect();
+    open.sort_by_key(|x| !x.minimized);
+    let open: Vec<WindowId> = open.iter().map(|x| x.id).collect();
+    let suggestions = state.wm.snap.recents.suggestions(&out.name(), w, &open);
     let builtin = || {
         if bar { crate::snap::bar_layouts(work) } else { crate::snap::picker_layouts(work) }
     };
