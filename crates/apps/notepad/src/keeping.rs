@@ -140,7 +140,7 @@ impl Notepad {
     ) -> impl FnOnce() -> std::io::Result<Claim> + Send + 'static {
         let stem = (self.path.as_ref())
             .and_then(|p| p.file_stem())
-            .map_or_else(|| tr!("untitled"), |n| n.to_string_lossy().into_owned());
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         let format = self.format;
         // The next Notepad may start in another folder.
         let path = (self.path.as_ref()).and_then(|p| std::path::absolute(p).ok());

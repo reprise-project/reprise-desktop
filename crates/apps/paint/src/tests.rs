@@ -1603,7 +1603,7 @@ fn no_on_the_recovered_question_sends_the_picture_to_the_recycle_bin_and_offers_
     let mut ctx = test_ctx();
     let picture = edited_picture(&dir, &mut ctx);
     picture.keep_for_recovery(&dir, 1, "cat");
-    picture.keep_for_recovery(&dir, 2, "Untitled");
+    picture.keep_for_recovery(&dir, 2, "");
     let kept = recovery_files(&dir);
     assert_eq!(kept.len(), 2);
 
@@ -1671,12 +1671,12 @@ fn each_recovered_question_names_its_picture_and_counts_them() {
     let mut ctx = test_ctx();
     let picture = edited_picture(&dir, &mut ctx);
     picture.keep_for_recovery(&dir, 1, "cat");
-    picture.keep_for_recovery(&dir, 2, "Untitled");
+    picture.keep_for_recovery(&dir, 2, "");
     let mut next = Paint::new(None);
     next.rescue_dir = Some(dir.clone());
     next.offer_recovered();
     let texts: Vec<String> = (next.prompt.iter()).map(|(b, _)| b.fields.text.clone()).collect();
-    let when = reprisefs::recovery::kept_at(&dir.join("recovery-2-Untitled.png"));
+    let when = reprisefs::recovery::kept_at(&dir.join("recovery-2-.png"));
     assert_eq!(
         texts,
         [

@@ -855,17 +855,13 @@ pub(crate) fn recovered_argv(file: &Path) -> Vec<std::ffi::OsString> {
 /// [`Notepad::home`] call it.
 fn recovered_name(file: &Path) -> String {
     const LINE_CHARS: usize = 40;
-    let untitled = tr!("untitled");
-    let stem = reprisefs::recovery::stem(file).unwrap_or(&untitled);
-    if stem != untitled {
-        return stem.to_string();
+    if reprisefs::recovery::stem(file).is_some_and(|stem| !stem.is_empty()) {
+        return unread_name(file);
     }
-    let Ok((text, _)) = read_recovered(file, document::MAX_OPEN_BYTES) else {
-        return untitled;
-    };
-    match first_words(text.lines(), LINE_CHARS) {
+    let text = read_recovered(file, document::MAX_OPEN_BYTES).map(|(text, _)| text);
+    match first_words(text.unwrap_or_default().lines(), LINE_CHARS) {
         Some(line) => tr!("recovered-untitled", line = line),
-        None => untitled,
+        None => tr!("untitled"),
     }
 }
 
@@ -882,8 +878,8 @@ pub(crate) fn first_words(
 
 /// [`recovered_name`] without a read.
 fn unread_name(file: &Path) -> String {
-    let untitled = tr!("untitled");
-    reprisefs::recovery::stem(file).unwrap_or(&untitled).to_string()
+    let stem = reprisefs::recovery::stem(file).filter(|stem| !stem.is_empty());
+    stem.map_or_else(|| tr!("untitled"), String::from)
 }
 
 fn recycle_failed(name: &str, e: &std::io::Error) -> String {

@@ -569,7 +569,7 @@ impl Paint {
         let stem = (self.path.as_deref())
             .and_then(Path::file_stem)
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| tr!("untitled"));
+            .unwrap_or_default();
         let said = Said::of(&self.doc);
         let coded = file::encode_with(&self.doc.img, &RECOVERY, &said, file::encode);
         let held = (self.rescued.as_deref())
@@ -867,9 +867,8 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
 
 /// Its name, and for an Untitled one when it was kept.
 fn recovered_name(file: &Path) -> String {
-    let untitled = tr!("untitled");
     match reprisefs::recovery::stem(file) {
-        Some(stem) if stem != untitled => stem.to_string(),
+        Some(stem) if !stem.is_empty() => stem.to_string(),
         _ => tr!("recovered-untitled", when = reprisefs::recovery::kept_at(file)),
     }
 }

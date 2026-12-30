@@ -182,7 +182,8 @@ fn named(dir: &Path, number: &str, stem: &str, ext: &str) -> PathBuf {
     dir.join(format!("{PREFIX}{number}-{stem}.{ext}"))
 }
 
-/// The stem a recovery file was written under: `notes` for `recovery-42-notes.txt`.
+/// The stem a recovery file was written under: `notes` for `recovery-42-notes.txt`, empty for work
+/// of no file, as the next start may name that in another language.
 pub fn stem(path: &Path) -> Option<&str> {
     let rest = path.file_name()?.to_str()?.strip_prefix(PREFIX)?;
     let (pid, rest) = rest.split_once('-')?;
@@ -348,7 +349,7 @@ pub fn kept_at(file: &Path) -> String {
 /// and when its work was kept ([`kept_at`]).
 pub fn binned_name(file: &Path, untitled: &str) -> String {
     match stem(file) {
-        Some(stem) if stem != untitled => stem.to_string(),
+        Some(stem) if !stem.is_empty() => stem.to_string(),
         _ => format!("{untitled} {}", kept_at(file)),
     }
 }
@@ -725,7 +726,7 @@ mod tests {
     #[test]
     fn an_untitled_file_is_binned_with_the_time_it_was_kept() {
         let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.file("recovery-42-Untitled.png", b"picture");
+        let file = tmp.file("recovery-42-.png", b"picture");
         let named = tmp.file("recovery-43-cat.png", b"picture");
         assert_eq!(binned_name(&file, "Untitled"), format!("Untitled {}", kept_at(&file)));
         assert_eq!(kept_at(&file).len(), "2026-11-26 14.05".len());
@@ -737,7 +738,7 @@ mod tests {
         let stem =
             |name: &str| stem(Path::new("/state/notepad").join(name).as_path()).map(String::from);
         assert_eq!(stem("recovery-42-my-notes.v2.txt").as_deref(), Some("my-notes.v2"));
-        assert_eq!(stem("recovery-42-Untitled.png").as_deref(), Some("Untitled"));
+        assert_eq!(stem("recovery-42-.png").as_deref(), Some(""));
         assert_eq!(stem("recovery-x-notes.txt"), None);
         assert_eq!(stem("notes.txt"), None);
     }
