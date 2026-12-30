@@ -353,7 +353,7 @@ impl State {
         let Some(win) = self.win(w) else {
             return;
         };
-        let (surface, input) = (win.surface, win.surface_input(tiled));
+        let (surface, input) = (win.surface, win.surface_input(tiled, self.x11_drag_running()));
         let (grip, client) = (win.grip, win.geom.client);
         let on = tiled != Edges::NONE && !win.has_frame();
         self.scene.set_input(surface, input);

@@ -785,10 +785,12 @@ impl Window {
 
     /// An xdg toplevel's surface takes the pointer only inside its window geometry on its `tiled`
     /// sides, subsurfaces included, so a shadow margin there leaves a neighbour's border alone.
-    /// The picture of an X11 program's drag takes none: it lies under the pointer, over the target.
-    pub(crate) fn surface_input(&self, tiled: Edges) -> reprisescene::Input {
-        let kind = (self.x11().filter(|_| self.override_redirect)).and_then(|x| x.window_type());
-        if kind == Some(WmWindowType::Dnd) {
+    pub(crate) fn surface_input(&self, tiled: Edges, x11_drag: bool) -> reprisescene::Input {
+        // The picture of an X11 program's drag lies under the pointer, over the target. GTK 4 gives
+        // it no type, so an untyped window counts while such a drag runs.
+        if let Some(x) = self.x11().filter(|_| self.override_redirect)
+            && x.window_type().map_or(x11_drag, |kind| kind == WmWindowType::Dnd)
+        {
             return reprisescene::Input::Passthrough;
         }
         if tiled == Edges::NONE || self.xdg().is_none() {
