@@ -659,6 +659,32 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_pen_near_a_second_tablet_moves_to_it() {
+        let (done, took) = std::sync::mpsc::channel();
+        // On a thread of its own: a lock taken twice there never returns.
+        std::thread::spawn(move || {
+            let mut h = crate::harness::Harness::new();
+            let handle = h.state.tool_handle(&pen());
+            let tablets = h.state.seat.tablet_seat();
+            let mut last = None;
+            for name in ["one", "two"] {
+                let id = TabletDescriptor { name: name.into(), usb_id: None, syspath: None };
+                let tablet = tablets.add_wp_tablet(&h.state.dh.clone(), &id);
+                last = Some(tablet.clone());
+                let near = ProximityInEvent {
+                    location: (5.0, 5.0).into(),
+                    axis: None,
+                    serial: SERIAL_COUNTER.next_serial(),
+                    time: InputTime::now(),
+                };
+                handle.proximity_in(&mut h.state, None, tablet, &near);
+            }
+            done.send(handle.current_tablet() == last).unwrap();
+        });
+        assert_eq!(took.recv_timeout(crate::harness::CEILING), Ok(true));
+    }
+
+    #[test]
     fn a_side_button_goes_past_the_program_under_the_pen_where_the_tip_does() {
         type Opens = fn(&mut crate::harness::Harness);
         let cases: [(&str, Opens, bool, bool); 3] = [
