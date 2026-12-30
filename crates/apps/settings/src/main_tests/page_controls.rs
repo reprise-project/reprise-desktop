@@ -154,6 +154,18 @@ fn answer_question(a: &mut SettingsApp, ctx: &mut Ctx, sym: u32) {
 }
 
 #[test]
+fn new_folder_on_the_start_menu_page_asks_for_its_name() {
+    let (mut a, mut ctx) = (app("new-folder"), test_ctx());
+    let page = Page::StartMenu.index();
+    a.sheet_event(propsheet::Event::Page(page, form::Event::Pressed(menupage::FOLDER)));
+    for (sym, typed) in [('b' as u32, Some("b")), (keysym::RETURN, None)] {
+        a.event(RENAME_WIN, Event::Key(key_input(sym, Mods::default(), typed)), &mut ctx);
+    }
+    let named = menupage::selected_label(&a.sheet.pages[page], &a.want.startmenu);
+    assert_eq!(named.as_deref(), Some("b"));
+}
+
+#[test]
 fn saved_layouts_and_a_quick_launch_button_go_only_after_the_question() {
     let (mut a, mut ctx) = (app("asks-first"), test_ctx());
     let dir = tmp("asks-first-files");
