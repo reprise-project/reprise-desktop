@@ -32,9 +32,10 @@ use reprisekit::theme::Theme;
 pub use startmenu::*;
 
 /// Stands for a config.toml that cannot be read. A person may have turned these off, and their
-/// defaults end programs or keep a trace of what is opened and copied.
+/// defaults end programs, give away the location, or keep or show what is opened, copied or played.
 pub const UNREAD: &str = "session.end_processes = false\nprivacy.recent_files = false\n\
-    clipboard.history = false\nthumbnail_cache.enabled = false\n";
+    privacy.location = false\nclipboard.history = false\nthumbnail_cache.enabled = false\n\
+    lock.media = \"off\"\n";
 
 /// `config.toml` validated, every key the file leaves out at its default.
 #[derive(Clone, Debug, PartialEq)]
