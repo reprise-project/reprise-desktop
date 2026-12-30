@@ -349,9 +349,9 @@ endsession-title-restart = Számítógép újraindítása
 endsession-intro-log-off = A kijelentkezéshez be kell zárni ezeket a programokat. Mentse a munkáját, és zárja be őket.
 endsession-intro-turn-off = A számítógép kikapcsolásához be kell zárni ezeket a programokat. Mentse a munkáját, és zárja be őket.
 endsession-intro-restart = A számítógép újraindításához be kell zárni ezeket a programokat. Mentse a munkáját, és zárja be őket.
-endsession-outro = A programok azonnali leállításához kattintson a Leállítás most gombra. A nem mentett munka elvész, hacsak a lista nem jelzi, hogy megmarad. A Mégse gomb visszavisz a programokhoz.
+endsession-outro = A programok azonnali bezárásához kattintson a Bezárás most gombra. A nem mentett munka elvész, hacsak a lista nem jelzi, hogy megmarad. A Mégse gomb visszavisz a programokhoz.
 # The same once programs have closed. $back is "yes" when Cancel starts them again, "no" when it does not.
-endsession-outro-closed = A programok azonnali leállításához kattintson a Leállítás most gombra. A nem mentett munka elvész, hacsak a lista nem jelzi, hogy megmarad. A Mégse gomb visszavisz a programokhoz. { $back ->
+endsession-outro-closed = A programok azonnali bezárásához kattintson a Bezárás most gombra. A nem mentett munka elvész, hacsak a lista nem jelzi, hogy megmarad. A Mégse gomb visszavisz a programokhoz. { $back ->
         [yes] Ekkor a már bezárt programok újraindulnak, egyesek a dokumentumaik nélkül, néhány pedig zárva marad.
        *[no] A már bezárt programok zárva maradnak.
     }
@@ -361,10 +361,10 @@ endsession-intro-unchecked = A Reprise nem tudta ellenőrizni, hogy ezekben a pr
         [restart] a számítógép újraindul.
        *[turn-off] a számítógép kikapcsol.
     }
-endsession-outro-unchecked = A programok bezárásához kattintson a Leállítás most gombra: a Reprise megkéri őket, hogy záródjanak be, és mindegyik rákérdezhet előbb a mentésre. A Mégse gomb visszavisz a programokhoz.
+endsession-outro-unchecked = A programok bezárásához kattintson a Bezárás most gombra: a Reprise megkéri őket, hogy záródjanak be, és mindegyik rákérdezhet előbb a mentésre. A Mégse gomb visszavisz a programokhoz.
 # The session-end box once a critical battery takes over: there is no Cancel.
-endsession-outro-critical = Az akkumulátor kritikusan lemerült, ezért a Reprise néhány másodpercen belül leállítja ezeket a programokat. A nem mentett munka elvész, hacsak a lista nem jelzi, hogy megmarad.
-endsession-end-now = Leállítás m&ost
+endsession-outro-critical = Az akkumulátor kritikusan lemerült, ezért a Reprise néhány másodpercen belül bezárja ezeket a programokat. A nem mentett munka elvész, hacsak a lista nem jelzi, hogy megmarad.
+endsession-end-now = Bezárás m&ost
 
 ## The Log Off and Turn Off Computer panels
 powerpanel-switch-user = Más &fiók

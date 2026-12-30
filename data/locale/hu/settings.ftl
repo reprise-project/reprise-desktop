@@ -88,7 +88,7 @@ choices-modes-hours = Megadott órákban sötét
 choices-glass-materials-frosted = Matt üveg
 choices-glass-materials-smoked = Füstüveg
 choices-glass-materials-molten = Olvadt üveg
-choices-glass-notify-styles-lozenge = Pasztilla
+choices-glass-notify-styles-lozenge = Lekerekített
 choices-glass-notify-styles-halo = Fénykör
 choices-glass-notify-styles-droplet = Csepp
 choices-glass-frames-rounded = Lekerekített
@@ -1411,7 +1411,7 @@ label-sound-bell = &Hang lejátszása, ha egy program jelez
 label-sound-sound_events = Ha&ng lejátszása az asztal eseményeinél
 label-sound-allow_boost = 100% &fölötti hangerő engedélyezése
 
-label-screen-capture-screenshot_save = Me&ntés ide: Képek/Screenshots
+label-screen-capture-screenshot_save = Me&ntés a Screenshots mappába
 label-screen-capture-screenshot_delay = A képernyőkép időzítője
 label-screen-capture-screenshot_screen = &Csak az a képernyő, amelyen a mutató van
 label-screen-capture-screenshot_format = &Formátum:
