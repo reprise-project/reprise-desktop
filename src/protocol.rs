@@ -65,7 +65,9 @@ pub(crate) use no_requests;
 
 #[cfg(test)]
 mod tests {
-    use wayland_client::{Proxy, backend::WaylandError, protocol::wl_display};
+    use wayland_client::protocol::{wl_display, wl_registry};
+    use wayland_client::{Proxy, backend::WaylandError};
+    use wayland_protocols::xdg::shell::client::xdg_toplevel;
 
     use crate::focusproto::proto::reprise_focus_v1 as focus;
     use crate::harness::{Harness, focus_client::reprise_focus_v1::RepriseFocusV1};
@@ -108,5 +110,28 @@ mod tests {
         }
         let win = h.state.win(theirs.id).expect("the window");
         assert!(!win.on_top && !win.bare_caption);
+    }
+
+    #[test]
+    fn a_program_that_leaves_out_a_text_is_cut_off() {
+        let mut h = Harness::new();
+        for (what, opcode, args) in [
+            ("wl_registry", wl_registry::REQ_BIND_OPCODE, &[1, 0, 1, 99][..]),
+            ("xdg_toplevel", xdg_toplevel::REQ_SET_TITLE_OPCODE, &[0]),
+        ] {
+            let (c, t) = h.client("test.app", 300, 200);
+            let object = match what {
+                "wl_registry" => c.side.registry.as_ref().expect("wl_registry").id(),
+                _ => c.side.shells[t.shell].toplevel.id(),
+            };
+            c.send_raw(object.protocol_id(), opcode, args);
+            h.dispatch();
+            let end = c.queue.prepare_read().expect("nothing is unread").read();
+            assert!(
+                matches!(&end, Err(WaylandError::Protocol(e))
+                    if e.code == wl_display::Error::InvalidMethod as u32),
+                "{what}: {end:?}"
+            );
+        }
     }
 }

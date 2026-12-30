@@ -2488,7 +2488,7 @@ struct Listed {
 
 #[derive(Default)]
 pub struct ClientSide {
-    registry: Option<wl_registry::WlRegistry>,
+    pub registry: Option<wl_registry::WlRegistry>,
     /// What wlr-output-management told ([`TestClient::manage_outputs`]).
     pub output_mgmt: outputs::Seen,
     globals: Vec<(u32, String, u32)>,
