@@ -9,6 +9,7 @@
 use std::cell::Cell;
 
 use reprisekit::controls::arrange;
+use reprisekit::controls::{cliphistory::ClipHistory, emojipicker::EmojiPicker};
 use reprisekit::raster::{Order, Subpixel as SubpixelSetting, Target, Turn, draw_scale, published};
 use reprisekit::style::Part;
 use reprisescene::{BufferId, TreeId};
@@ -876,8 +877,8 @@ impl State {
         self.sync_bars();
         crate::notifyview::reposition(self);
         crate::notifycenter::retarget(self);
-        self.retarget_clipview();
-        self.retarget_emoji();
+        self.retarget_picker::<ClipHistory>();
+        self.retarget_picker::<EmojiPicker>();
         self.refit_menus();
         for depth in 0..self.menus.len() {
             self.redraw_menu(depth);

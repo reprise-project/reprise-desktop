@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::classic::widgets::{
     BarHit, LINE_H, ScrollParts, axis_lit, bar_hit, scrollbar_parts, scrollbar_pos_at,
 };
+use crate::controls::metrics::ControlMetrics;
 use crate::pointer::{Axis, Interaction, Lit, Pointer, ScrollHit};
 use crate::raster::Rect;
 
@@ -147,6 +148,19 @@ impl ThumbDrag {
         let at = if horizontal { x } else { y };
         Some(scrollbar_pos_at(parts, at - grab, visible, total, horizontal))
     }
+}
+
+/// A model with a [`RowBar`], as its host drives it once a press took hold of the bar.
+pub trait HeldBar {
+    /// A held thumb follows the pointer anywhere; a held arrow repeats only under it. True when the
+    /// rows moved.
+    fn drag(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool;
+    /// Whether the thumb or an arrow is held: the host sends motion, ticks and the release.
+    fn holding(&self) -> bool;
+    /// True when the bar was held.
+    fn release(&mut self) -> bool;
+    /// A held arrow steps once it repeats. True when the rows moved.
+    fn tick(&mut self, now: Instant) -> bool;
 }
 
 /// The pointer's hold on a view's only bar, and the part of it that lights.

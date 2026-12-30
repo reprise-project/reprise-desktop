@@ -9,6 +9,7 @@ use smithay::{
 
 use reprisekit::classic::frame::{Edges, FrameHit};
 use reprisekit::controls::form::CONSENT_ARM;
+use reprisekit::controls::{cliphistory::ClipHistory, emojipicker::EmojiPicker};
 use reprisekit::fluid::Source;
 
 use crate::{
@@ -559,8 +560,8 @@ impl State {
             Interaction::PreviewPress => crate::taskpreview::media_drag(self),
             Interaction::DisplaysSlide => crate::displaysview::drag(self, pos.x),
             Interaction::PanelBar => {
-                self.clipview_drag(pos.x, pos.y);
-                self.emoji_drag(pos.x, pos.y);
+                self.drag_picker_bar::<ClipHistory>(pos.x, pos.y);
+                self.drag_picker_bar::<EmojiPicker>(pos.x, pos.y);
                 self.launcher_drag(pos.x, pos.y);
             }
             Interaction::Idle => {}

@@ -1,24 +1,23 @@
 //! The emoji picker as a panel on the menu layer. A pick is typed through a keymap with one key per
 //! code point, then the seat's own keymap and modifiers come back; the clipboard is left alone.
 
+use reprisekit::access::ROOT;
 use reprisekit::controls::emojipicker::{self, EmojiPicker, Event, Hit, RECENT};
+use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::emoji::{self, EmojiFont};
 use reprisekit::keys::Key;
-use reprisekit::textedit::EditKey;
+use reprisekit::text::TextRenderer;
+use reprisekit::textedit::{EditKey, Preedit};
+use reprisekit::theme::Theme;
 use reprisekit::tr;
-use reprisescene::{BufferId, TreeId};
-use smithay::output::Output;
 use std::rc::Rc;
 
 use crate::caret::Editor;
 use crate::compositor::{SceneOwner, State};
 use crate::dialogview::DialogKey;
-use crate::glass::{self, Backdrop};
-use crate::input::Interaction;
 use crate::keyroute::KeyRoute;
-use crate::output::upload_scaled;
-use crate::panels::Picker;
-use crate::raster::{Rect, Target};
+use crate::panels::{Flyout, Panels, Picker, PickerModel};
+use crate::raster::{Canvas, Rect};
 
 #[derive(Default)]
 pub struct Emoji {
@@ -50,20 +49,22 @@ impl Emoji {
     }
 }
 
-pub struct EmojiView {
-    pub model: EmojiPicker,
-    /// Layout coordinates.
-    pub origin: (i32, i32),
-    pub target: Target,
-    output: Option<Output>,
-    pub(crate) tree: TreeId,
-    glass_tree: TreeId,
-    glass: Backdrop,
-    buffer: BufferId,
-}
+impl PickerModel for EmojiPicker {
+    const PICKER: Picker = Picker::Emoji;
+    const EDITOR: Editor = Editor::EmojiView;
+    const OWNER: SceneOwner = SceneOwner::EmojiView;
 
-pub fn open_on(state: &State) -> Option<Output> {
-    state.panels.emojiview.as_ref()?.output.clone()
+    fn flyout(panels: &mut Panels) -> &mut Option<Flyout<Self>> {
+        &mut panels.emojiview
+    }
+
+    fn size(&self, cm: &ControlMetrics) -> (i32, i32) {
+        (emojipicker::width(cm), emojipicker::layout(cm).height)
+    }
+
+    fn draw(&self, s: &State, theme: &Theme, text: &TextRenderer, p: Option<&Preedit>) -> Canvas {
+        emojipicker::draw(theme, text, s.panels.emoji.font(), self, s.caret.on, p)
+    }
 }
 
 /// None for a key the picker does not use.
@@ -108,7 +109,7 @@ pub fn keys_for(text: &str) -> (Vec<char>, Vec<u32>) {
 impl State {
     pub fn toggle_emoji(&mut self) {
         if self.panels.emojiview.is_some() || self.panels.waits_for(Picker::Emoji) {
-            self.close_emoji();
+            self.close_picker::<EmojiPicker>();
             return;
         }
         if !self.desktop_locked() {
@@ -121,49 +122,10 @@ impl State {
             return;
         }
         self.panels.emoji.load();
-        let out = self.picker_output(anchor);
-        let target = self.target_at(out.as_ref());
         let emoji = &self.panels.emoji;
         let recent = emoji.recent.iter().filter_map(|e| emoji::get(e)).collect();
         let model = EmojiPicker::new(recent, emoji.catalog.clone());
-        let cm = self.config.theme.controls();
-        let size = (emojipicker::width(&cm), emojipicker::layout(&cm).height);
-        let origin = self.picker_origin(anchor, size, out.as_ref());
-        let tree = self.scene.tree_create(self.layers.menu);
-        crate::glass::leave_out(&mut self.scene, tree);
-        if let Some(o) = &out {
-            crate::output::keep_on(&mut self.scene, tree, o);
-        }
-        self.scene.set_data(tree, Some(SceneOwner::EmojiView));
-        self.scene.set_position(tree, origin.0, origin.1);
-        // Before the buffer, so it lies beneath it.
-        let glass_tree = self.scene.tree_create(tree);
-        let buffer = self.scene.buffer_create(tree);
-        self.panels.emojiview = Some(EmojiView {
-            model,
-            origin,
-            target,
-            output: out,
-            tree,
-            glass_tree,
-            glass: Backdrop::new(),
-            buffer,
-        });
-        self.panels.wheel = Default::default();
-        self.restart_caret();
-        self.redraw_emoji();
-    }
-
-    pub fn close_emoji(&mut self) {
-        if self.end_caret_wait(Picker::Emoji) {
-            return;
-        }
-        let Some(v) = self.panels.emojiview.take() else {
-            return;
-        };
-        self.destroy_redrawn(v.tree);
-        self.end_panel_caret();
-        crate::access::touch(self);
+        self.show_picker(model, anchor, self.picker_output(anchor));
     }
 
     pub fn emoji_key(&mut self, k: &DialogKey) {
@@ -184,18 +146,14 @@ impl State {
     pub fn emoji_paste(&mut self, text: &str) {
         if let Some(v) = self.panels.emojiview.as_mut() {
             v.model.paste(text);
-            self.redraw_emoji();
+            self.redraw_picker::<EmojiPicker>();
         }
     }
 
     pub fn emoji_hit(&self, lx: f64, ly: f64) -> Hit {
         self.panels.emojiview.as_ref().map_or(Hit::Panel, |v| {
-            emojipicker::hit(
-                &v.model,
-                lx.floor() as i32 - v.origin.0,
-                ly.floor() as i32 - v.origin.1,
-                &self.config.theme.controls(),
-            )
+            let (x, y) = v.local(lx, ly);
+            emojipicker::hit(&v.model, x, y, &self.config.theme.controls())
         })
     }
 
@@ -204,38 +162,9 @@ impl State {
             return;
         };
         let event = v.model.click(hit);
-        if v.model.holding() {
-            self.interaction = Interaction::PanelBar;
-            self.repeat_panel_bar(|state, now| {
-                let Some(v) = state.panels.emojiview.as_mut() else {
-                    return false;
-                };
-                if v.model.tick(now) {
-                    state.redraw_emoji();
-                }
-                state.panels.emojiview.as_ref().is_some_and(|v| v.model.holding())
-            });
-        }
+        self.hold_picker_bar::<EmojiPicker>();
         self.restart_caret();
         self.apply_emoji(event);
-    }
-
-    /// With the scrollbar held; layout coordinates.
-    pub fn emoji_drag(&mut self, lx: f64, ly: f64) {
-        let cm = self.config.theme.controls();
-        let Some(v) = self.panels.emojiview.as_mut() else {
-            return;
-        };
-        let (x, y) = (lx.floor() as i32 - v.origin.0, ly.floor() as i32 - v.origin.1);
-        if v.model.drag(x, y, &cm) {
-            self.redraw_emoji();
-        }
-    }
-
-    pub fn emoji_release(&mut self) {
-        if let Some(v) = self.panels.emojiview.as_mut() {
-            v.model.release();
-        }
     }
 
     /// `discrete` in 120ths of a notch, down positive; `continuous` from a source without notches.
@@ -246,21 +175,21 @@ impl State {
         }
         if let Some(v) = self.panels.emojiview.as_mut() {
             v.model.scroll(i64::from(notches));
-            self.redraw_emoji();
+            self.redraw_picker::<EmojiPicker>();
         }
     }
 
     fn apply_emoji(&mut self, event: Event) {
         match event {
-            Event::None => self.redraw_emoji(),
+            Event::None => self.redraw_picker::<EmojiPicker>(),
             Event::Pick(emoji) => {
-                self.close_emoji();
+                self.close_picker::<EmojiPicker>();
                 self.panels.emoji.used(emoji);
                 if !self.pick_into_own_field(EditKey::Insert(emoji.into())) {
                     self.type_text(emoji);
                 }
             }
-            Event::Close => self.close_emoji(),
+            Event::Close => self.close_picker::<EmojiPicker>(),
         }
     }
 
@@ -309,69 +238,10 @@ impl State {
         self.set_xkb_mask(mask);
     }
 
-    pub fn retarget_emoji(&mut self) {
-        if (self.panels.emojiview.as_ref())
-            .is_some_and(|v| self.target_keeping(v.output.as_ref(), v.target) != v.target)
-        {
-            self.redraw_emoji();
-        }
-    }
-
-    /// The caret blink lands here too.
-    pub fn redraw_emoji(&mut self) {
-        let was = (self.panels.emojiview.as_ref())
-            .map(|v| self.scene.outputs_of(v.tree))
-            .unwrap_or_default();
-        let Some(target) = (self.panels.emojiview.as_ref())
-            .map(|v| self.target_keeping(v.output.as_ref(), v.target))
-        else {
-            return;
-        };
-        let preedit = self.ime_field_preedit(crate::caret::Editor::EmojiView);
-        let State { panels, config, scene, text, caret, glass: glass_ctx, .. } = self;
-        let Some(v) = panels.emojiview.as_mut() else {
-            return;
-        };
-        v.target = target;
-        let theme = config.theme.scaled(v.target.scale());
-        let font = panels.emoji.font();
-        let mut canvas = emojipicker::draw(
-            &theme,
-            text.for_target(v.target),
-            font,
-            &v.model,
-            caret.on,
-            preedit.as_ref(),
-        );
-        let cm = config.theme.controls();
-        let size = (emojipicker::width(&cm), emojipicker::layout(&cm).height);
-        let pane = glass::flyout_glass(config, size);
-        upload_scaled(scene, v.buffer, &canvas, v.target.scale());
-        glass::place_flyout(scene, v.buffer, &config.theme, size);
-        v.glass.set(scene, glass_ctx, v.glass_tree, pane);
-        let m = reprisekit::flyout::margin(&config.theme);
-        let (origin, scale) = ((v.origin.0 - m.left, v.origin.1 - m.top), v.target.scale());
-        let spot = canvas.take_spot();
-        self.ime_field_drawn(crate::caret::Editor::EmojiView, spot, origin, scale);
-        if let Some(tree) = self.panels.emojiview.as_ref().map(|v| v.tree) {
-            self.redraw_nodes(was, &[tree.into()]);
-        }
-        crate::access::touch(self);
-    }
-
     pub fn emoji_access(&self) -> Option<reprisekit::access::Tree> {
-        use reprisekit::access::{ROOT, accesskit::Role};
         let v = self.panels.emojiview.as_ref()?;
-        let (x, y) = v.origin;
-        let cm = self.config.theme.controls();
-        let rect = crate::raster::Rect::new(
-            x,
-            y,
-            emojipicker::width(&cm),
-            emojipicker::layout(&cm).height,
-        );
-        let mut tree = crate::access::root(Role::Window, &tr!("dlg-emoji-title"), rect);
-        let px = self.config.theme.fonts.size_px;
+        let (px, cm) = (self.config.theme.fonts.size_px, self.config.theme.controls());
+        let mut tree = v.access_root(&tr!("dlg-emoji-title"), &cm);
         let focus = emojipicker::access(&v.model, &self.text, px, &mut tree, ROOT, &cm);
         tree.set_focus(focus);
         Some(tree)

@@ -782,6 +782,7 @@ mod tests {
     use super::*;
     use crate::harness::keys::*;
     use reprisefs::dropdata::{FILE_TRANSFER, GNOME_FILES, URI_LIST};
+    use reprisekit::controls::{cliphistory::ClipHistory, emojipicker::EmojiPicker};
 
     fn strs(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -1241,7 +1242,7 @@ mod tests {
                 "clipboard history",
                 |s| s.toggle_clipview(),
                 |s| {
-                    s.close_clipview();
+                    s.close_picker::<ClipHistory>();
                     s.toggle_clipview();
                 },
                 |s| (s.panels.clipview.as_ref()).map(|v| v.model.edit().text().to_string()),
@@ -1250,7 +1251,7 @@ mod tests {
                 "emoji picker",
                 |s| s.toggle_emoji(),
                 |s| {
-                    s.close_emoji();
+                    s.close_picker::<EmojiPicker>();
                     s.toggle_emoji();
                 },
                 |s| (s.panels.emojiview.as_ref()).map(|v| v.model.edit().text().to_string()),

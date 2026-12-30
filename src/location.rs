@@ -704,7 +704,7 @@ pub(crate) mod tests {
         };
         h.state.run_action(&crate::config::Action::Run, 0);
         assert!(super_period(&mut h));
-        h.state.close_emoji();
+        h.state.close_picker::<reprisekit::controls::emojipicker::EmojiPicker>();
         h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
         let _rx = ask_about(&mut h, "maps-app");
         assert!(!super_period(&mut h), "over the question");

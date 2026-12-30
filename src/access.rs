@@ -12,6 +12,7 @@
 use reprisebus::a11y::{KeyEcho, KeyNote};
 use reprisekit::access::accesskit::{self, Affine, Role, TreeUpdate};
 use reprisekit::access::{Act, Gesture, Published, ROOT, Request, Reveal, Route, Tree};
+use reprisekit::controls::{cliphistory::ClipHistory, emojipicker::EmojiPicker};
 use reprisekit::textedit::EditKey;
 use reprisescene::TreeId;
 use smithay::input::keyboard::Keycode;
@@ -672,13 +673,13 @@ fn select(state: &mut State, hit: &Hit) -> bool {
         Hit::ClipView { hit: reprisekit::controls::cliphistory::Hit::Row(i) } => {
             if let Some(v) = state.panels.clipview.as_mut() {
                 v.model.light(i);
-                state.redraw_clipview();
+                state.redraw_picker::<ClipHistory>();
             }
         }
         Hit::EmojiView { hit: reprisekit::controls::emojipicker::Hit::Cell(i) } => {
             if let Some(v) = state.panels.emojiview.as_mut() {
                 v.model.light(i);
-                state.redraw_emoji();
+                state.redraw_picker::<EmojiPicker>();
             }
         }
         Hit::Projector { tile: Some(i) } => crate::projectorview::light(state, i),
@@ -738,12 +739,12 @@ fn reveal(state: &mut State, surface: Surface, r: Reveal) {
         Hit::ClipView { .. }
             if (state.panels.clipview.as_mut()).is_some_and(|v| v.model.reveal(r.row)) =>
         {
-            state.redraw_clipview();
+            state.redraw_picker::<ClipHistory>();
         }
         Hit::EmojiView { .. }
             if (state.panels.emojiview.as_mut()).is_some_and(|v| v.model.reveal(r.row)) =>
         {
-            state.redraw_emoji();
+            state.redraw_picker::<EmojiPicker>();
         }
         _ => {}
     }
@@ -1042,7 +1043,7 @@ mod tests {
         let v = h.state.panels.clipview.as_ref().expect("the history stays up");
         assert!(v.model.selected().is_some_and(|id| Some(id) != newer), "the older row is lit");
         assert_eq!(h.state.clip_live_entry(), newer);
-        h.state.close_clipview();
+        h.state.close_picker::<ClipHistory>();
 
         h.state.toggle_emoji();
         let cell =

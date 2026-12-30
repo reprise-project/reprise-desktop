@@ -11,6 +11,7 @@
 //! delay and rate.
 
 use reprisekit::classic::frame::{Edges, FrameGeometry};
+use reprisekit::controls::{cliphistory::ClipHistory, emojipicker::EmojiPicker};
 use smithay::{
     backend::input::{Event, InputBackend, InputTime, KeyState, KeyboardKeyEvent},
     input::keyboard::{FilterResult, KeyboardSource, Keycode, xkb},
@@ -969,8 +970,8 @@ impl State {
                 self.close_menu();
                 self.close_start_panel();
                 self.close_launcher();
-                self.close_clipview();
-                self.close_emoji();
+                self.close_picker::<ClipHistory>();
+                self.close_picker::<EmojiPicker>();
                 self.close_overview();
                 crate::snappickerview::hide(self);
                 let backwards = crate::keyroute::shift_reverses(bind_mods, &self.config.keybinds);
