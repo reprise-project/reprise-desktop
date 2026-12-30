@@ -21,7 +21,7 @@ Open a terminal and type or paste the commands for your system.
 
 ### Check a Nightly download
 
-This step is optional and needs a GitHub account. The packages are unsigned, but GitHub keeps a record of the build that made each one. With the [GitHub CLI](https://cli.github.com) logged in (`gh auth login`), this command checks a file against it before you install it as root. For Ubuntu, give the name of the `.deb`:
+This step is optional and needs a GitHub account. The packages are unsigned, but GitHub keeps a record of the build that made each one. With the [GitHub CLI](https://cli.github.com) logged in (`gh auth login`), this command checks a file against it before you install it as root. It needs version 2.49 or later, and Ubuntu's own `gh` package is older, so install the one from [cli.github.com](https://cli.github.com) there. For Ubuntu, give the name of the `.deb`:
 
     gh attestation verify ./reprise-nightly-x86_64.pkg.tar.zst \
         --repo reprise-project/reprise-desktop \
