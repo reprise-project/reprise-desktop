@@ -47,4 +47,5 @@ unknown-git = "deny"
 allow-git = [
     "https://github.com/reprise-project/IronRDP",
     "https://github.com/reprise-project/smithay",
+    "https://github.com/reprise-project/wayland-rs",
 ]

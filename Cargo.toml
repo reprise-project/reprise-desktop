@@ -289,3 +289,8 @@ codegen-units = 256
 
 [profile.vm.package."*"]
 opt-level = 3
+
+# Our fork's `patches` branch: the released wayland-backend 0.3.17 plus the commits listed in
+# `git log 72f7fe0d..patches` there. Its wayland-sys comes along as a path dependency.
+[patch.crates-io]
+wayland-backend = { git = "https://github.com/reprise-project/wayland-rs.git", rev = "1b2957a5fad25adaf5f0d554c62dc8a9037f037b" }
