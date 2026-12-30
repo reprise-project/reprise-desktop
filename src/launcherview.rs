@@ -116,6 +116,7 @@ impl State {
             picked_waits: false,
         });
         self.refresh_recent();
+        crate::restartinto::refresh(self);
         self.restart_caret();
         self.redraw_launcher();
     }

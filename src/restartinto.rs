@@ -172,8 +172,8 @@ fn pretty(id: &str) -> String {
     }
 }
 
-/// Off the loop. An open Turn Off Computer panel shows or drops Restart Into... with the answer; a
-/// call that fails keeps what was known.
+/// Off the loop, as Start opens: whether logind can hibernate follows the memory in use. An open
+/// Turn Off Computer panel shows or drops Restart Into...; a call that fails keeps what was known.
 pub fn refresh(state: &mut State) {
     state.spawn_job(|| {
         let (targets, hibernation) = zbus::block_on(async {

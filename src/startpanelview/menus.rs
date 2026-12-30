@@ -160,7 +160,6 @@ impl State {
             PowerButton::ShutDown => menu,
             _ => crate::startmenu::with_shut_down(menu),
         });
-        crate::restartinto::refresh(self);
         let kind = crate::menuview::MenuKind::StartPanel { rows };
         let at = (arrow.right(), arrow.y);
         let place = |_, size, usable| shutdown_options_at(edge, arrow, size, usable);
