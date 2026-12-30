@@ -3,6 +3,7 @@
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-alpm-package">
     <comment>Arch Linux package</comment>
+    <comment xml:lang="hu">Arch Linux-csomag</comment>
     <sub-class-of type="application/x-zstd-compressed-tar"/>
     <generic-icon name="package-x-generic"/>
     <glob pattern="*.pkg.tar.zst"/>

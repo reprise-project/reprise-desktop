@@ -91,8 +91,8 @@ logout-unsaved = A szövegben nem mentett változások vannak
 # The same, where the file's folder or the first words tell the text from another. $kept is "yes" when
 # Notepad has the text in its recovery file, and offers it again at its next start.
 logout-in-folder = { $kept ->
-        [yes] Megmaradnak a változások itt: { $folder }
-       *[no] Nem mentett változások itt: { $folder }
+        [yes] Megmarad ({ $folder })
+       *[no] Nincs mentve ({ $folder })
     }
 logout-words = { $kept ->
         [yes] Megmarad: „{ $words }”
