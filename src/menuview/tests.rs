@@ -1031,21 +1031,12 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let st = WindowMenuState {
-        maximized: false,
-        minimized: false,
-        snapped: false,
         from_taskbar: true,
-        can_minimize: true,
-        resizable: true,
-        on_top: false,
         open_here: OpenHereState::Off,
-        mini: false,
-        mini_view: true,
         desktops: 2,
-        screens: 1,
-        sticky: false,
         tabs: Some(TabRows { targets: true, grouped: false }),
         shade: Some(false),
+        ..crate::winmenu::tests::PLAIN
     };
     let (items, rows) = split(crate::winmenu::with_recent(crate::winmenu::window_menu(st, None)));
     let window = WindowId::next();
