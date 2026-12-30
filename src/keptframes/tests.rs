@@ -285,6 +285,9 @@ fn an_x11_window_maximized_before_its_shadow_is_known_restores_to_the_frame_it_s
     shadow_comes(&mut h, &x, t);
     let win = h.state.win(t).unwrap();
     assert_eq!(win.shown_frame(win.normal_frame()), crate::raster::Rect::new(400, 300, 600, 500));
+    let f = win.frame_rect();
+    let pictured = crate::capture::window_size(&h.state, t, true);
+    assert_eq!(pictured, Some((f.width, f.height).into()), "a share holds all of it");
     h.state.set_maximized(t, false);
     let asked = h.state.win(t).unwrap().x11().unwrap().last_configure();
     assert_eq!(

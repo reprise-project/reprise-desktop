@@ -1027,18 +1027,12 @@ fn window_scale(state: &State, w: WindowId) -> f64 {
     window_output(state, w).map_or(1.0, |o| o.current_scale().fractional_scale())
 }
 
-/// What a framed capture pictures, in layout coordinates: no shadow the client draws inside its
-/// frame.
-fn frame_shown(win: &crate::window::Window) -> crate::raster::Rect {
-    win.shown_frame(win.frame_rect())
-}
-
-/// The client area's size, or with `framed` that of its [`frame_shown`].
+/// The client area's size, or with `framed` that of its [`crate::window::Window::visible_frame`].
 pub fn window_size(state: &State, w: WindowId, framed: bool) -> Option<Size<i32, Physical>> {
     let win = state.win(w).filter(|w| w.mapped)?;
     let (cw, ch) = match framed {
         true => {
-            let f = frame_shown(win);
+            let f = win.visible_frame();
             (f.width, f.height)
         }
         false => win.client_size(),
@@ -1093,14 +1087,14 @@ fn render_window(
     draw_stream(renderer, readbacks, at, drawing, target, stream)
 }
 
-/// `w`'s scene tree over its [`frame_shown`] as the screen draws it alone, with opaque glass and no
-/// shadow. None under its side's lock.
+/// `w`'s scene tree over its [`crate::window::Window::visible_frame`] as the screen draws it alone,
+/// with opaque glass and no shadow. None under its side's lock.
 fn framed_elements(state: &mut State, w: WindowId) -> Result<Vec<OutputElement>, String> {
     let scale = window_scale(state, w);
     let locked = state.window_locked(w);
     let output = window_output(state, w).or_else(|| state.scene.outputs().first().cloned());
     let win = state.win(w).ok_or("the window is gone")?;
-    let (tree, frame) = (win.tree, frame_shown(win));
+    let (tree, frame) = (win.tree, win.visible_frame());
     let shadow = win.shadow.map(reprisescene::NodeId::from);
     let State { backend, captures, scene, glass, config, .. } = state;
     let (renderer, _) = capture_renderer(backend, captures)?;
@@ -1156,7 +1150,8 @@ fn render_recorded(
 ) -> Result<Option<Drawn>, String> {
     let own = window_size(state, w, true).ok_or("the window is not mapped")?;
     let scale = window_scale(state, w);
-    let frame = state.win(w).map(frame_shown).ok_or("the window is gone")?;
+    let frame =
+        state.win(w).map(crate::window::Window::visible_frame).ok_or("the window is gone")?;
     let locked = state.window_locked(w);
     let under = state.glass_under(w).filter(|_| !locked);
     let pointer = state.pointer_location();
@@ -3628,7 +3623,7 @@ mod tests {
         let mut portal = h.connect_portal_capture((framed.w, framed.h));
         assert!(portal.offers_framed());
         let s = portal.framed_session(&mut h);
-        let f = super::frame_shown(h.state.win(t.id).expect("mapped"));
+        let f = h.state.win(t.id).expect("mapped").visible_frame();
         assert_eq!(portal.buffer_sizes(), [(f.width as u32, f.height as u32)]);
         portal.ext_end(&mut h, s);
     }
@@ -3642,7 +3637,7 @@ mod tests {
         h.draw_self(&mut c, t, 0xff20_4060);
         let size = super::window_size(&h.state, t.id, true).expect("mapped");
         let win = h.state.win(t.id).expect("mapped");
-        let (f, (cx, cy)) = (super::frame_shown(win), win.client_origin());
+        let (f, (cx, cy)) = (win.visible_frame(), win.client_origin());
         let mut client = h.connect_portal_capture((size.w, size.h));
         let mut s = client.framed_session(&mut h);
         let (buffer, memory) = client.filled_buffer(UNWRITTEN);

@@ -124,14 +124,7 @@ impl State {
         press: (f64, f64),
     ) -> Option<(f64, f64)> {
         let win = self.win(w)?;
-        let cur = win.frame_rect();
-        // An X11 client drawing its own shadow drops it maximized or full screen: the grab uses the
-        // frame it shows.
-        let shadow = win.client_shadow;
-        let shown = match win.maximized || win.fullscreen {
-            true => cur,
-            false => win.shown_frame(cur),
-        };
+        let (shadow, shown) = (win.client_shadow, win.visible_frame());
         let r = if win.maximized || win.fullscreen {
             let own = win.own_frame();
             // Leaving either state cancels the move; it goes on from the new offset.

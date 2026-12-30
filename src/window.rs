@@ -530,6 +530,12 @@ impl Window {
         )
     }
 
+    /// Its frame as it shows now: maximized or full screen, an X11 client draws no shadow in it.
+    pub fn visible_frame(&self) -> Rect {
+        let r = self.frame_rect();
+        if self.maximized || self.fullscreen { r } else { self.shown_frame(r) }
+    }
+
     /// `r` with this window's [`Window::client_shadow`] around it: the room its frame needs to
     /// show inside `r`.
     pub fn with_shadow(&self, r: Rect) -> Rect {
