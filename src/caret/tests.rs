@@ -483,10 +483,7 @@ fn a_keyboard_move_or_size_ending_over_a_caption_button_draws_the_caption_active
                 format!("[appearance]\ninterface = \"{look}\"\n[effects]\nhover_fade = false\n");
             let (mut h, mut c, t) =
                 Harness::with_toml(&toml).screen_and_window("test.app", 300, 200);
-            let w = h.state.win(t.id).unwrap();
-            let b = w.geom.button_rect(CaptionButton::Close);
-            let (x, y) = (w.x + b.x + b.width / 2, w.y + b.y + b.height / 2);
-            let close = (f64::from(x), f64::from(y));
+            let close = h.close_button(t.id);
             h.pointer_to(close.0, close.1);
             settle(&mut h, &mut c);
             let active = caption(&h, t.id);

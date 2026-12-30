@@ -2639,13 +2639,8 @@ fn a_progress_box_beside_a_modal_box_takes_clicks_and_its_close_box() {
     assert_eq!(h.state.focused, Some(progress.id));
     assert!(above(&h, progress.id, failed.id));
     assert!(above(&h, failed.id, folder.id));
-    let close = {
-        let win = h.state.win(progress.id).expect("the progress box");
-        let (frame, r) =
-            (win.frame_rect(), win.geom.button_rect(reprisekit::frame::CaptionButton::Close));
-        (frame.x + r.x + r.width / 2, frame.y + r.y + r.height / 2)
-    };
-    h.click(f64::from(close.0), f64::from(close.1));
+    let (x, y) = h.close_button(progress.id);
+    h.click(x, y);
     h.roundtrip(&mut c);
     assert_eq!(c.side.closes, [progress.shell]);
 

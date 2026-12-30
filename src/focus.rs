@@ -165,11 +165,12 @@ impl State {
     }
 
     /// Box `w` answered the marks up its owner chain: they go, so its owners' later boxes do not
-    /// bring them up again.
+    /// bring them up again and Log Off may ask them once more.
     pub(crate) fn close_answered_by(&mut self, w: WindowId) {
         for p in self.owner_chain(w) {
             if let Some(win) = self.win_mut(p) {
                 win.close_asked = None;
+                win.may_ask_inside = false;
             }
         }
     }

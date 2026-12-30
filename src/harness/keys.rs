@@ -35,6 +35,7 @@ pub const KEY_LEFTALT: u32 = 56;
 pub const KEY_SPACE: u32 = 57;
 pub const KEY_CAPSLOCK: u32 = 58;
 pub const KEY_F2: u32 = 60;
+pub const KEY_F4: u32 = 62;
 pub const KEY_F10: u32 = 68;
 pub const KEY_NUMLOCK: u32 = 69;
 pub const KEY_PRINT: u32 = 99;
