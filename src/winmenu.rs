@@ -233,12 +233,12 @@ pub fn tabs_of_menu(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::menuview::split;
 
     /// A resizable window, its menu from the caption.
-    const PLAIN: WindowMenuState = WindowMenuState {
+    pub(crate) const PLAIN: WindowMenuState = WindowMenuState {
         maximized: false,
         minimized: false,
         snapped: false,
