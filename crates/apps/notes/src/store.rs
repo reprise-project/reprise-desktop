@@ -54,7 +54,10 @@ pub fn load(dir: &Path) -> Vec<Saved> {
             if !is_text(&path) {
                 return None;
             }
-            let text = std::fs::read_to_string(&path).ok()?;
+            let text = (std::fs::read(&path))
+                .inspect_err(|e| log::warn!("note {id} is not shown: {e}"))
+                .ok()?;
+            let text = String::from_utf8_lossy(&text).into_owned();
             let (colour, size) = match read_meta(&path.with_extension("note")) {
                 Ok((colour, size)) => (Some(colour), size),
                 Err(e) => {
@@ -230,11 +233,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("1.txt"), "hello").unwrap();
         std::fs::write(dir.path().join("2.note"), "colour = blue\n").unwrap();
-        std::fs::write(dir.path().join("3.txt"), "x").unwrap();
+        std::fs::write(dir.path().join("3.txt"), b"x\xffy").unwrap();
         std::fs::write(dir.path().join("3.note"), "colour = teal\nwidth = -4\n").unwrap();
         let got = load(dir.path());
         assert_eq!(got.len(), 2);
         assert_eq!((got[0].colour, got[0].size), (Some(Colour::Yellow), None));
+        assert_eq!(got[1].text, "x\u{fffd}y", "a damaged byte costs only itself");
         assert_eq!(
             (got[1].colour, got[1].size),
             (Some(Colour::Yellow), None),
