@@ -612,7 +612,12 @@ fn after_five_cancelled_starts_within_a_minute_those_that_wait_and_the_next_fail
         }
         let start = || desk.share(asks(&None));
         let three = futures_lite::future::zip(start(), futures_lite::future::zip(start(), start()));
-        let (a, (b, c)) = three.await;
+        let turn = blocking::unblock(|| picker::turn(&AtomicBool::new(false))).await;
+        let answer = async {
+            until_async("two wait for the fifth answer", || desk.waiting() == 2).await;
+            drop(turn);
+        };
+        let ((a, (b, c)), ()) = futures_lite::future::zip(three, answer).await;
         let mut codes = [a.code, b.code, c.code];
         codes.sort();
         assert_eq!(codes, [RESPONSE_CANCELLED, RESPONSE_OTHER, RESPONSE_OTHER]);
