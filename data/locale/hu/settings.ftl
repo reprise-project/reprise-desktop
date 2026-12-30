@@ -202,13 +202,13 @@ pages-appearance-programs = Programok
 pages-appearance-qt-and-gtk4-programs-take-a = A Qt- és a GTK4-programok a következő indításukkor veszik át az új stílust.
 pages-appearance-color-temperature = Színhőmérséklet
 pages-appearance-screen-color-at-night = A képernyő &színe éjszaka:
-pages-appearance-warmer = Melegebb
-pages-appearance-cooler = Hidegebb
+pages-appearance-warmer = Meleg
+pages-appearance-cooler = Hideg
 pages-appearance-schedule = Ütemezés
 pages-appearance-sunset-and-sunrise-are-worked-out = A Reprise a napnyugtát és a napkeltét az időzóna városára számítja ki, vagy a config.toml fájlban megadott szélességre és hosszúságra. A színváltás fokozatos, 30 percig tart. A tálcán lévő ikonnal reggelig szüneteltethető.
 pages-appearance-animation = Animáció
 pages-appearance-menus = Menük
-pages-appearance-text-size-note = Minden szöveg nagyítása: Betűméret ({ $page } oldal).
+pages-appearance-text-size-note = Minden szöveg nagyítása: { $page } oldal.
 
 pages-bind-no-key-switches-them = A kiosztások váltásához nincs billentyű.
 pages-bind-ms = { $n } ms
@@ -218,7 +218,7 @@ pages-bind-key-switches-them = Váltás közöttük: { $keys }
 pages-bind-no-latin = Ha a jelszavában latin betűk vannak, vegyen fel egy latin betűs kiosztást is.
 # $layouts: one or more keyboard layouts, as "Hungarian and German"
 pages-bind-compose-key-differs = A Compose billentyű itt mást tesz: { $layouts }. Válasszon másik billentyűt.
-pages-bind-system-default = { $name } (a rendszer alapértéke)
+pages-bind-system-default = { $name } (rendszer szerint)
 percent = { $n }%
 # A pointer speed slider's position: $step counts from 1 at Slow to $steps at Fast.
 pages-bind-speed = { $step } / { $steps }
@@ -255,7 +255,7 @@ pages-desktop-flip-note = Billentyűje: { $keys }; csak a Glass felületen.
 pages-desktop-overview-keys = { $keys } egymás mellett mutatja az asztal ablakait.
 
 pages-input-keyboard = Billentyűzet
-pages-input-model-default = (Alapértelmezett)
+pages-input-model-default = (Alap)
 # A keyboard model whose description another model shares, told apart by its xkb code: "Logitech Internet 350 (logii350)".
 pages-input-model-with-code = { $model } ({ $code })
 # Under Options. ctrl:nocaps is typed as it is.
@@ -293,8 +293,8 @@ pages-input-slowkeys = Lassú billentyűk
 pages-input-a-key-counts-only-once-it = Egy billentyű csak akkor számít, ha elég hosszan tartják nyomva.
 pages-input-bouncekeys = Billentyűpergés-szűrés
 pages-input-key-aid-shortcuts = { $shift } ötször: Beragadó billentyűk. Jobb { $shift } 8 másodpercig: Lassú billentyűk. Bal { $alt }+bal { $shift }+{ $num_lock }: Egérvezérlés billentyűkkel.
-pages-input-shorter = Rövidebb
-pages-input-longer = Hosszabb
+pages-input-shorter = Rövid
+pages-input-longer = Hosszú
 pages-input-mousekeys = Egérvezérlés billentyűkkel
 pages-input-speed = &Sebesség:
 pages-input-acceleration = &Gyorsulás:
@@ -358,7 +358,7 @@ pages-system-gpu-copy-needs-linux = Linux { $version } vagy újabb kell hozzá.
 pages-system-gpu-copy-needs-udmabuf = Olvasási és írási jogosultság kell hozzá: /dev/udmabuf
 pages-system-more-options = További beállítások: config.toml.
 pages-system-app-permissions = Programok engedélyei
-pages-system-a-ticked-program-can-read-and = A bejelölt programok a háttérben is elolvashatják és lecserélhetik a vágólapra másolt elemeket. A módosítás a program újraindításakor lép érvénybe.
+pages-system-a-ticked-program-can-read-and = A bejelölt programok a háttérben is olvashatják és cserélhetik a vágólapot. A módosítás a program újraindítása után érvényes.
 pages-system-history = Előzmények
 pages-system-screen-sharing = Képernyőmegosztás
 pages-system-export-saves-these-in-one-file = Az Exportálás egy fájlba menti, az Importálás visszatölti ezeket:
@@ -748,7 +748,7 @@ saverpage-battery-lock = { $n ->
        *[other] Akkumulátorról a számítógép { $n } perc után zárolja magát (config.toml).
     }
 
-providerpage-needs-find-files-by-their-contents = (kell hozzá: Keresés a fájlok tartalmában)
+providerpage-needs-find-files-by-their-contents = (kell: Keresés a fájlok tartalmában)
 providerpage-no-installed-program-offers-search-results = Egyik telepített program sem ad találatokat.
 
 tabletpage-config-key = Beállítógomb:
@@ -1192,7 +1192,7 @@ thunderbolthost-authorize-failed =
 
 units-px = px
 units-ms = ms
-units-seconds = másodperc
+units-seconds = mp
 units-minutes = perc
 units-kbit-s = kbit/s
 
@@ -1205,7 +1205,7 @@ label-appearance-glass_frame = &Keret:
 label-appearance-glass_style = Stíl&us:
 label-appearance-glass_transparency = Áttetszősé&g
 label-appearance-glass_fast_drag = Gyorsabb üveghatás &húzás közben
-label-appearance-glass_blur_frames = Az üveg &mögött a keretek is látszanak
+label-appearance-glass_blur_frames = Keretek az üveg &mögött
 label-appearance-glass_opaque_max = Teljes méretnél a keret és a tál&ca nem átlátszó
 label-appearance-glass_streaks = &Tükröződések
 label-appearance-glass_intensity = Szín&erősség:
@@ -1246,7 +1246,7 @@ label-screen-saver-and-lock-lock_after = Zárolás ennyi &idő után:
 label-screen-saver-and-lock-lock_fade = Elsö&tétülés előtte:
 label-screen-saver-and-lock-lock_on_sleep = &Zárolás, amikor a számítógép alvó állapotba lép
 label-screen-saver-and-lock-away_device = Zárolás, ha ez a Bluetooth-eszköz &nincs a közelben:
-label-screen-saver-and-lock-away_after_s = Ennyi idő &után:
+label-screen-saver-and-lock-away_after_s = I&dő:
 label-screen-saver-and-lock-lock_media = Zene közben lát&szik:
 
 label-fonts-and-icons-font_family = Betűtípus (több is lehet, vesszővel &elválasztva):
@@ -1556,7 +1556,7 @@ label-remote-desktop-lock_grace = &Várakozás a zárolásig, ha a képernyő v�
 label-remote-desktop-remote_border = Piros keret, amíg távoli &számítógép van kapcsolódva
 label-remote-desktop-remote_screen_show = Lá&tható
 label-remote-desktop-remote_screen_lock = Zárolva van, és a távoli ablakhoz &igazodik
-label-remote-desktop-second_client_join = &Mindkettő
+label-remote-desktop-second_client_join = E&gyütt
 label-remote-desktop-second_client_replace = &Csak az új
 
 label-startup-add = &Hozzáadás...
@@ -1600,7 +1600,7 @@ label-login-manager-login_interface = &Felület:
 label-login-manager-login_scheme = &Színséma:
 label-login-manager-login_show_users = Felhas&ználók listája
 label-login-manager-login_animation = A képer&nyő animálása
-label-login-manager-login_autologin = Automatikus &bejelentkezés:
+label-login-manager-login_autologin = Automatikus &belépés:
 label-login-manager-login_background = &Háttér:
 label-login-manager-login_browse = &Tallózás...
 label-login-manager-login_use_displays = Saját &kijelzőbeállítások átvétele
