@@ -694,6 +694,7 @@ mod tests {
                     mark: mark("a b.txt"),
                     desktop: 2,
                     frame: Some(frame.clone()),
+                    before: Some(frame.clone()),
                     place: crate::session::Place::Zone(0, 2),
                     task: 1,
                     stack: 1,
@@ -704,6 +705,7 @@ mod tests {
                     mark: mark("~/notes"),
                     desktop: 1,
                     frame: None,
+                    before: None,
                     place: crate::session::Place::Tab(0, 1),
                     ..Default::default()
                 },

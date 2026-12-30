@@ -201,6 +201,7 @@ fn the_focused_tab_a_new_title_moves_to_its_own_group_stays_in_front() {
 fn a_left_right_snap_pair_comes_back_into_its_zones_in_one_group() {
     let (s, zones) = snapped_pair();
     assert_eq!(s.0.snaps.len(), 1);
+    let before = s.0.apps[0].windows[0].before.clone().unwrap();
     let (mut h, mut c) = restoring(s);
     let right = foot(&mut h, &mut c, "right");
     h.roundtrip(&mut c);
@@ -211,6 +212,10 @@ fn a_left_right_snap_pair_comes_back_into_its_zones_in_one_group() {
     assert!(h.state.wm.snap.shares_group(left, right), "one group again");
     assert_eq!(frame(&h, left), zones[0], "the left zone");
     assert_eq!(frame(&h, right), zones[1], "the right zone");
+    h.state.unsnap(left);
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.win(left).unwrap().client_size(), (500, 400), "as before the snap");
+    assert_eq!((frame(&h, left).x, frame(&h, left).y), (before.x, before.y));
 }
 
 /// A session with windows of `apps` titled "a" and "b" in tabs in the left half, "right" beside
@@ -254,6 +259,9 @@ fn a_tab_group_in_a_half_comes_back_there_and_shares_the_border_with_its_neighbo
         let now = [frame(&h, left), frame(&h, right)];
         assert_eq!(now[0].right(), zones[0].right() - 300, "{order:?}");
         assert_eq!(now[1].x, now[0].right(), "{order:?}");
+        h.state.unsnap(left);
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.win(left).unwrap().client_size(), (500, 400), "{order:?}");
     }
 }
 
@@ -893,22 +901,36 @@ fn an_x11_window_drawing_its_own_shadow_is_saved_at_the_frame_it_shows_and_comes
 
 #[test]
 fn a_native_window_saved_at_the_work_areas_corner_comes_back_under_x11_with_its_shadow_outside() {
-    let (mut h, mut c) = desk();
-    install(&mut h, "Gtk3-demo", true);
-    let native = h.map_toplevel(&mut c, "Gtk3-demo", 800, 600).id;
-    let area = h.state.usable_area(None);
-    h.state.move_to(native, area.x, area.y);
-    h.roundtrip(&mut c);
-    let at = frame(&h, native);
-    let s = saved(&mut h);
-    let (mut h, _c) = restoring(s);
-    let x = h.connect_x11();
-    let back = h.map_x11_csd(&x, "Gtk3-demo", (500, 400), [26, 26, 23, 29]);
-    h.until("the X11 window takes its saved size", |s| {
-        s.win(back).unwrap().frame_rect().width == at.width + 52
-    });
-    let win = h.state.win(back).unwrap();
-    assert_eq!(win.shown_frame(win.frame_rect()), at);
+    for snapped in [false, true] {
+        let (mut h, mut c) = desk();
+        install(&mut h, "Gtk3-demo", true);
+        let native = h.map_toplevel(&mut c, "Gtk3-demo", 800, 600).id;
+        let area = h.state.usable_area(None);
+        h.state.move_to(native, area.x, area.y);
+        h.roundtrip(&mut c);
+        let mut want = frame(&h, native);
+        if snapped {
+            let out = h.state.scene.outputs()[0].clone();
+            h.state.apply_layout(&out, halves(), false, native, 0);
+            h.roundtrip(&mut c);
+        }
+        let at = frame(&h, native);
+        let mut s = saved(&mut h);
+        if let Some(before) = &mut s.0.apps[0].windows[0].before {
+            // From a higher screen.
+            before.height = area.height + 200;
+            want.height = area.height;
+        }
+        let (mut h, _c) = restoring(s);
+        let x = h.connect_x11();
+        let back = h.map_x11_csd(&x, "Gtk3-demo", (500, 400), [26, 26, 23, 29]);
+        for frame in [at, want] {
+            h.x11_settle(back);
+            let win = h.state.win(back).unwrap();
+            assert_eq!(win.shown_frame(win.frame_rect()), frame, "snapped {snapped}");
+            h.state.unsnap(back);
+        }
+    }
 }
 
 /// A session holding two "Gtk3-demo" windows, as an X11 program saves them, titled "a" and "b",

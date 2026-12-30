@@ -1329,5 +1329,12 @@ impl State {
             if r.guessed { ", by order alone" } else { "" }
         );
         self.snap_commit(w, zone);
+        let before = r.before.and_then(|f| self.restored_rect(w, &f));
+        if before.is_some()
+            && let Some(win) = self.win_mut(w)
+        {
+            win.snapped = before;
+            win.restore_ways[2] = None;
+        }
     }
 }

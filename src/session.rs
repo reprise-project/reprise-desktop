@@ -137,6 +137,9 @@ pub struct SavedWindow {
     /// Its frame on the output it was on, and whether it was maximized.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<Remembered>,
+    /// Its frame from before it was snapped; a tab's is that of the one that showed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<Remembered>,
     #[serde(default, skip_serializing_if = "Place::is_loose")]
     pub place: Place,
     /// Its task button's rank in the row among the saved windows, from 0.
@@ -923,6 +926,7 @@ impl Pending {
             layout: snap.layout(),
             splits: snap.splits.clone(),
             zone,
+            before: a.saved.before.clone(),
             with,
             guessed: a.holder.as_ref().is_some_and(|h| h.guessed.is_some()),
         })
@@ -1229,6 +1233,7 @@ pub fn save(state: &mut State) {
                 mark: state.session.mark(&w.title()),
                 desktop: w.desktop,
                 frame: state.frame_of(w.id),
+                before: state.frame_before_snap(state.tabs.groups.shown_of(w.id)),
                 place: place(w.id),
                 task: rank(&row, w.id),
                 stack: rank(&pile, state.tabs.groups.shown_of(w.id)),
