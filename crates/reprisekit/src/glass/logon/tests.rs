@@ -760,7 +760,7 @@ fn the_note_under_a_name_reads_on_a_pale_wallpaper() {
     let r = Rect::new(0, 0, 120, 16);
     let mut c = Canvas::new(120, 16);
     c.fill_rect(r, sand);
-    let words = UserNote::Locked.text();
+    let words = format!("{} 😀", UserNote::Locked.text());
     label(&mut c, &text, r, &words, ui_px(&theme), Ink::haloed(NOTE_INK), 1);
     let darkest = (0..r.height)
         .flat_map(|y| (0..r.width).map(move |x| (x, y)))
@@ -771,6 +771,8 @@ fn the_note_under_a_name_reads_on_a_pale_wallpaper() {
         darkest * 3 < u32::from(sand.g),
         "the halo darkens the wallpaper beside the note to under a third, got {darkest}"
     );
+    let yellow = |p: &u32| (p >> 16) & 0xFF > 0xC0 && p & 0xFF < 0x60;
+    assert!(c.pixels.iter().any(yellow), "the emoji keeps its colours");
 }
 
 #[test]

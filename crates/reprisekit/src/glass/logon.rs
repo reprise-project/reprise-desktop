@@ -1419,19 +1419,35 @@ fn inked(
         return;
     }
     let local = Rect::new(0, 0, area.width, area.height);
-    let cov = Canvas::new(area.width as u32, area.height as u32).ink_coverage(|cc, white| {
-        let text = text.inked();
-        if marked {
-            let line = Rect::new(m, m, area.width - m, r.height);
-            text.draw_marked(cc, line, words, false, white, Align::Left, px, s);
-        } else {
-            text.draw_run(cc, m, baseline - area.y, local, words, false, white, px);
-        }
-    });
-    halo_and_ink(c, area, &cov, ink, text.contrast(), s);
+    let mask = |text: &TextRenderer| {
+        Canvas::new(area.width as u32, area.height as u32).ink_coverage(|cc, white| {
+            if marked {
+                let line = Rect::new(m, m, area.width - m, r.height);
+                text.draw_marked(cc, line, words, false, white, Align::Left, px, s);
+            } else {
+                text.draw_run(cc, m, baseline - area.y, local, words, false, white, px);
+            }
+        })
+    };
+    let cov = mask(text.inked());
+    let colour = text.has_colour(words, false, px);
+    let letters = colour.then(|| mask(text.without_colour()));
+    halo_and_ink(c, area, &cov, letters.as_ref().unwrap_or(&cov), ink, text.contrast(), s);
+    if colour {
+        text.colour_only().draw_run(c, pen, baseline, area, words, false, ink.color, px);
+    }
 }
 
-fn halo_and_ink(c: &mut Canvas, area: Rect, cov: &[u8], ink: Ink, level: Contrast, s: i32) {
+/// The halo lies around `cov`, the ink fills `letters`: `cov` without its colour glyphs.
+fn halo_and_ink(
+    c: &mut Canvas,
+    area: Rect,
+    cov: &[u8],
+    letters: &[u8],
+    ink: Ink,
+    level: Contrast,
+    s: i32,
+) {
     let (w, h) = (area.width as usize, area.height as usize);
     let all = c.bounds();
     if ink.halo {
@@ -1442,7 +1458,7 @@ fn halo_and_ink(c: &mut Canvas, area: Rect, cov: &[u8], ink: Ink, level: Contras
             .collect();
         c.blit_mask(area.x, area.y, w, h, &halo, HALO_INK, true, all);
     }
-    crate::text::contrast::ink_mask(c, area.x, area.y, w, h, cov, ink.color, level, all);
+    crate::text::contrast::ink_mask(c, area.x, area.y, w, h, letters, ink.color, level, all);
 }
 
 fn blur(src: &[u8], w: usize, h: usize, reach: usize) -> Vec<u8> {
@@ -1483,7 +1499,7 @@ fn wordmark(c: &mut Canvas, text: &TextRenderer, r: Rect, px: u32, flat: Option<
             cov[at..at + line.len()].copy_from_slice(line);
         }
         let ink = flat.map_or(Ink::haloed(INK), Ink::flat);
-        halo_and_ink(c, area, &cov, ink, Contrast::Off, s);
+        halo_and_ink(c, area, &cov, &cov, ink, Contrast::Off, s);
     }
     let word = Rect::new(x + mark + MARK_GAP * s, r.y, w, r.height);
     match flat {
