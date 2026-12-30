@@ -9,6 +9,7 @@ use crate::undo::ItemId;
 use reprisekit::controls::filesheet::Fixed;
 pub use reprisekit::i18n::{short_size, short_size_floor};
 use reprisekit::tr;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, OsStr};
 use std::os::fd::AsFd;
@@ -1280,8 +1281,8 @@ pub fn set_totals_unless(paths: &[PathBuf], stop: &AtomicBool) -> Option<FolderT
     })
 }
 
-/// shared-mime-info's untranslated `<comment>`, from the first of `dirs` that has it; a broken
-/// mount is the error when none has. A zip is a compressed folder.
+/// shared-mime-info's `<comment>` in the UI language, from the first of `dirs` that has the type; a
+/// broken mount is the error when none has. A zip is a compressed folder.
 pub(crate) fn mime_description_in(mime: &str, dirs: &[PathBuf]) -> std::io::Result<Option<String>> {
     if mime == "application/zip" {
         return Ok(Some(tr!("compressed-folder")));
@@ -1292,7 +1293,7 @@ pub(crate) fn mime_description_in(mime: &str, dirs: &[PathBuf]) -> std::io::Resu
     for dir in dirs {
         match std::fs::read_to_string(dir.join(&file)) {
             Ok(text) => {
-                if let Some(c) = comment_of(&text) {
+                if let Some(c) = comment_of(&text, reprisekit::i18n::ui_locales()) {
                     return Ok(Some(c));
                 }
             }
@@ -1311,13 +1312,28 @@ fn is_mount_failure(e: &std::io::Error) -> bool {
     matches!(e.kind(), NotConnected | TimedOut) || e.raw_os_error().is_some_and(lost)
 }
 
-pub fn comment_of(xml: &str) -> Option<String> {
-    xml.lines().find_map(|l| {
-        let l = l.trim();
-        let rest = l.strip_prefix("<comment>")?;
-        let (c, _) = rest.split_once("</comment>")?;
-        Some(c.to_string())
-    })
+/// The `<comment>` that [`crate::apps::localized`] picks, their languages taken as locales.
+fn comment_of(xml: &str, locales: &[String]) -> Option<String> {
+    let comments: Vec<(String, &str)> = (xml.lines())
+        .filter_map(|l| {
+            l.trim().strip_prefix("<comment")?.split_once("</comment>")?.0.split_once('>')
+        })
+        .map(|(lang, text)| {
+            let tag = lang.trim().strip_prefix("xml:lang=\"").and_then(|t| t.strip_suffix('"'));
+            (tag.map_or("Comment".into(), |t| format!("Comment[{}]", locale_of(t))), text)
+        })
+        .collect();
+    let kv = comments.iter().map(|(key, text)| (key.as_str(), Cow::Borrowed(*text))).collect();
+    crate::apps::localized(&kv, "Comment", locales).map(str::to_string)
+}
+
+/// `zh-Hant-TW` as `zh_TW` and `sr-Latn` as `sr@latin`: a locale names no other script.
+fn locale_of(tag: &str) -> String {
+    let tag = tag.replace("-Latn", "@latin");
+    ["-Cyrl", "-Hans", "-Hant"]
+        .iter()
+        .fold(tag, |t, script| t.replace(script, ""))
+        .replace('-', "_")
 }
 
 pub fn generic_type_name(path: &Path) -> String {
