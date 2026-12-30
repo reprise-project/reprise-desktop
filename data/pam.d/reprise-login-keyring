@@ -1,0 +1,5 @@
+#%PAM-1.0
+# After a forced password change: hands the new password to the keyring daemon of the session that
+# just opened. It lets nobody in. A password that pam_unix refuses never reaches the daemon.
+auth      requisite pam_unix.so nodelay
+-auth     optional  pam_gnome_keyring.so

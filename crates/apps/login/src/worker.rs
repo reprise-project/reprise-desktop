@@ -1,7 +1,7 @@
 //! The per-login worker, `reprise-login --worker <mode>`: one process and one PAM handle from
 //! `pam_authenticate` to `pam_close_session`, talking to the daemon over fd 3.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{CString, c_char, c_int};
 use std::fmt;
 use std::fs::File;
@@ -185,6 +185,8 @@ pub struct SocketConverse {
     may_leave: Rc<Cell<bool>>,
     /// The questions PAM asked so far.
     asked: Rc<Cell<usize>>,
+    /// `Some` while an expired password is changed: the last hidden answer, in the end the new one.
+    changed_to: Rc<RefCell<Option<Zeroizing<String>>>>,
     leave: fn(),
 }
 
@@ -196,6 +198,7 @@ impl SocketConverse {
             stop,
             may_leave: Rc::new(Cell::new(true)),
             asked: Rc::default(),
+            changed_to: Rc::default(),
             leave,
         }
     }
@@ -236,7 +239,13 @@ impl Converse for SocketConverse {
                 if self.may_leave.replace(false) && answer.is_none() {
                     (self.leave)();
                 }
-                answer.flatten()
+                let answer = answer.flatten();
+                if let Some(last) = self.changed_to.borrow_mut().as_mut()
+                    && let (AuthKind::Secret, Some(answer)) = (kind, &answer)
+                {
+                    last.clone_from(answer);
+                }
+                answer
             }
             AuthKind::Info => None,
             // A try that failed without a question, such as a finger that did not match.
@@ -273,6 +282,15 @@ impl Converse for Unattended {
     }
 }
 
+/// Answers one hidden question.
+struct OneAnswer(Option<Zeroizing<String>>);
+
+impl Converse for OneAnswer {
+    fn prompt(&mut self, kind: AuthKind, _: &str) -> Option<Zeroizing<String>> {
+        (kind == AuthKind::Secret).then(|| self.0.take())?
+    }
+}
+
 /// The worker's log stream, the daemon's stderr. Its stdout and stderr are `/dev/null`, which
 /// is what a helper a PAM module starts inherits.
 pub const LOG_FD: c_int = 4;
@@ -281,6 +299,8 @@ const SESSION_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/bin";
 const LOCALE_CONF: &str = "/etc/locale.conf";
 /// The folder of the user's keyring daemon, for pam_gnome_keyring.
 const KEYRING_CONTROL: &str = "GNOME_KEYRING_CONTROL";
+/// Its answer lets nobody in.
+const KEYRING_SERVICE: &str = "reprise-login-keyring";
 const JOURNAL_STDOUT: &str = "/run/systemd/journal/stdout";
 const JOURNAL_IDENTIFIER: &str = "reprise-session";
 /// The worker socket's read timeout: the longest a stop waits on a read it raced into.
@@ -422,7 +442,7 @@ fn login<P: LoginPam, V: Vts>(
     mode: Mode,
     sock: &mut UnixStream,
     stop: &'static AtomicBool,
-    start: impl FnOnce(&str, &str, Box<dyn Converse>) -> Result<P, PamError>,
+    start_pam: impl Fn(&str, &str, Box<dyn Converse>) -> Result<P, PamError>,
     lookup: impl Fn(&str) -> io::Result<Option<PasswdEntry>>,
     vts: &mut V,
 ) -> Login<P, V::Held> {
@@ -443,6 +463,7 @@ fn login<P: LoginPam, V: Vts>(
     let mut ended = None;
     let mut may_leave = Rc::default();
     let mut asked = Rc::default();
+    let mut changed_to = Rc::<RefCell<_>>::default();
     let refused = Rc::new(Cell::new(false));
     let conv: Box<dyn Converse> = if mode.relays_prompts() {
         let Ok(clone) = sock.try_clone() else {
@@ -453,19 +474,21 @@ fn login<P: LoginPam, V: Vts>(
         ended = Some(c.ended());
         may_leave = c.may_leave.clone();
         asked = c.asked.clone();
+        changed_to = c.changed_to.clone();
         Box::new(c)
     } else {
         Box::new(Unattended { refused: refused.clone() })
     };
     let cancelled = || stopped() || ended.as_ref().is_some_and(|e| e.get());
 
-    let mut pam = match start(mode.service(), &user, conv) {
+    let mut pam = match start_pam(mode.service(), &user, conv) {
         Ok(pam) => pam,
         Err(e) => return Login::Done(fail(sock, ErrorKind::Failed, &e.to_string())),
     };
     let mut changing = |user| {
         // A daemon that is gone ends the change at its first question.
         let _ = write_msg(sock, &FromWorker::Changing);
+        changed_to.replace(Some(Zeroizing::default()));
         account_of(user, &lookup).ok().map(|account| account.uid)
     };
     let change = mode.changes_expired().then_some(&mut changing as Change);
@@ -507,10 +530,38 @@ fn login<P: LoginPam, V: Vts>(
         _ => return Login::Done(1),
     };
     match open(&mut pam, vts, mode, &account, start, &stopped) {
-        Ok((tty, groups)) => Login::Opened(Opened { pam, account, greeter_socket, tty, groups }),
+        Ok((tty, groups)) => {
+            if let Some(password) = changed_to.take()
+                && !stopped()
+            {
+                hand_to_keyring(start_pam, &account, password);
+            }
+            Login::Opened(Opened { pam, account, greeter_socket, tty, groups })
+        }
         Err(_) if stopped() => Login::Done(1),
         Err(text) => Login::Done(fail(sock, ErrorKind::Failed, &text)),
     }
+}
+
+/// For a keyring that did not change along: its daemon holds the password typed first, and a
+/// former password that opens the keyring gets replaced by the one the daemon was handed last.
+fn hand_to_keyring<P: LoginPam>(
+    start_pam: impl Fn(&str, &str, Box<dyn Converse>) -> Result<P, PamError>,
+    account: &PasswdEntry,
+    password: Zeroizing<String>,
+) {
+    let conv = Box::new(OneAnswer(Some(password)));
+    let handed = start_pam(KEYRING_SERVICE, &account.name, conv).and_then(|mut pam| {
+        pam.putenv(KEYRING_CONTROL, Some(&keyring_folder(account.uid)))?;
+        pam.authenticate()
+    });
+    if let Err(e) = handed {
+        log::warn!("the keyring was not handed the new password: {e}");
+    }
+}
+
+fn keyring_folder(uid: u32) -> String {
+    format!("/run/user/{uid}/keyring")
 }
 
 /// Bounds the worker's reads, so a stop is seen, and its writes, so a stuck daemon ends it.
@@ -786,8 +837,7 @@ trait LoginPam {
                 // pam_gnome_keyring starts a daemon to change the keyring's password only when it
                 // is told a folder, and no session names one yet. A failure leaves the keyring be.
                 if let Some(uid) = change(self.user()) {
-                    let control = format!("/run/user/{uid}/keyring");
-                    let _ = self.putenv(KEYRING_CONTROL, Some(&control));
+                    let _ = self.putenv(KEYRING_CONTROL, Some(&keyring_folder(uid)));
                 }
                 // pam_unix: the new password was retyped wrong. Another call asks for the current
                 // password once more, a new login would ask for it twice.
