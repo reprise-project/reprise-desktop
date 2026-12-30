@@ -29,39 +29,9 @@ fn clear_start_logo() -> std::sync::Arc<Canvas> {
 
 fn state_with_tasks(titles: &[&str]) -> TaskbarState {
     TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
         orb_glow: 100,
-        quick_icons: vec![],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
         tasks: titles.iter().map(|t| TaskEntry::titled(t)).collect(),
-        tray_icons: vec![],
-        meter: None,
-        clock: String::new(),
+        ..Default::default()
     }
 }
 

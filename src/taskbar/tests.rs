@@ -1114,49 +1114,15 @@ fn a_dialogs_button_draws_as_a_task_button() {
     assert_eq!(l.tasks[0], Rect::new(59, 4, 160, 22));
     let r = l.tasks[1];
     assert_eq!(r, Rect::new(222, 4, 160, 22));
-    let window = || TaskEntry {
-        title: "Hang".into(),
-        active: false,
-        attention: reprisekit::taskbar::Attention::None,
-        icon: None,
-        glow: None,
-        keep: 0,
-    };
     let draw = |active: bool| {
         let state = TaskbarState {
-            start_pressed: false,
-            start_focus: false,
-            focus: None,
-            start_hot: false,
-            start_icon: None,
             orb_glow: 100,
-            quick_icons: vec![],
-            quick_hot: None,
-            quick_pressed: None,
-            quick_drop: None,
-            tray_drag: None,
-            quick_more: Default::default(),
-            pager: vec![],
-            pager_hot: None,
-            pager_drop: None,
-            pager_mark: Default::default(),
-            task_hot: None,
-            task_pressed: None,
-            task_hot_x: None,
-            task_spot_fade: None,
-            task_shift: Vec::new(),
-            task_fade: Vec::new(),
-            task_ghosts: Vec::new(),
-            task_float: None,
-            task_progress: Vec::new(),
-            task_badge: Vec::new(),
-            show_desktop_hot: false,
-            more: Default::default(),
-            chevron: Default::default(),
-            tasks: vec![window(), dialog_entry("End Program - signal-desktop", active, None)],
-            tray_icons: vec![],
-            meter: None,
+            tasks: vec![
+                TaskEntry::titled("Hang"),
+                dialog_entry("End Program - signal-desktop", active, None),
+            ],
             clock: "00:00".into(),
+            ..Default::default()
         };
         let mut c = Canvas::new(800, 28);
         reprisekit::look::draw_taskbar(&mut c, &theme, &text, &text, &l, &state);
