@@ -602,6 +602,8 @@ external_thumbnailers = false
         let broken = read("[fonts");
         assert_eq!(broken.terminal, d.terminal, "not TOML: defaults");
         assert!(!broken.recent_files && !broken.thumbnail_cache.enabled, "but no traces");
+        assert!(!broken.location, "and no place given");
+        assert_eq!(broken.lock.media, config::LockMedia::Off);
     }
 
     #[test]
