@@ -8,7 +8,6 @@ use reprisekit::controls::colordlg::{CUSTOM, EMPTY};
 use reprisekit::theme::Color;
 use reprisexdg::worker::{WAIT, Worker};
 use serde::{Deserialize, Serialize};
-use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use toml_edit::{Array, DocumentMut, Item, value};
 
@@ -56,16 +55,14 @@ fn colors_in(doc: &DocumentMut) -> Custom {
 /// Writes the slots of `colors` that differ from `base`, what this window last read or wrote, so
 /// two windows keep each other's colours, and the file's other keys.
 pub fn save_custom_colors(path: &Path, base: &Custom, colors: &Custom) {
-    let written = repriseconf::edit_or_reset(path, |text| {
-        let mut doc = text.parse::<DocumentMut>().unwrap_or_default();
-        let mut kept = colors_in(&doc);
+    let written = statefile::edit_document(path, |doc| {
+        let mut kept = colors_in(doc);
         for (slot, (was, now)) in kept.iter_mut().zip(base.iter().zip(colors)) {
             if now != was {
                 *slot = *now;
             }
         }
         doc["custom_colors"] = value(kept.iter().map(|c| c.hex()).collect::<Array>());
-        Ok::<_, Infallible>(doc.to_string())
     });
     if let Err(e) = written {
         log::warn!("paint state: could not write {}: {e}", path.display());
@@ -161,6 +158,11 @@ pub(crate) mod tests {
         save_custom_colors(&path, &read, &colors);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("other = 1"), "other keys are kept: {text}");
+        let damaged = &text[..text.len() / 2];
+        std::fs::write(&path, damaged).unwrap();
+        save_custom_colors(&path, &[EMPTY; CUSTOM], &colors);
+        assert_eq!(custom_colors(&path), colors);
+        assert_eq!(std::fs::read_to_string(path.with_extension("toml.bad")).unwrap(), damaged);
     }
 
     #[test]

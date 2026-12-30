@@ -132,17 +132,13 @@ pub fn put(path: &Path, edit: impl FnOnce(&mut Edits)) -> std::io::Result<()> {
     write(path, &e)
 }
 
-/// Keeps whatever else the file holds. A file that is there but does not read is left as it is.
+/// Keeps whatever else the file holds.
 pub fn write(path: &Path, edits: &Edits) -> std::io::Result<()> {
-    let mut doc = match std::fs::read_to_string(path) {
-        Ok(text) => text.parse().unwrap_or_default(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => DocumentMut::new(),
-        Err(e) => return Err(e),
-    };
-    for (key, item) in &edits.0 {
-        doc[*key] = item.clone();
-    }
-    repriseconf::write_atomic(path, &doc.to_string())
+    repriseconf::statefile::edit_document(path, |doc| {
+        for (key, item) in &edits.0 {
+            doc[*key] = item.clone();
+        }
+    })
 }
 
 #[cfg(test)]
@@ -170,6 +166,11 @@ mod tests {
         assert_eq!(saved.kept.size, (900, 700));
         assert_eq!(saved.custom_colors, colors, "kept beside the window size");
         assert_eq!(saved.slideshow, "~/Pictures/Trips");
+        let damaged = b"slideshow = \"~/Pictures/Trips\"\n\xff";
+        std::fs::write(&path, damaged).unwrap();
+        put(&path, |e| e.window((900, 700), 100)).unwrap();
+        assert_eq!(load(&path, min, 100), (900, 700));
+        assert_eq!(std::fs::read(path.with_extension("toml.bad")).unwrap(), damaged);
     }
 
     #[test]

@@ -50,20 +50,15 @@ pub fn forget_in(path: &Path, desktop_id: &str) -> std::io::Result<()> {
     })
 }
 
-/// Edits `[apps]` under the file's lock; a file that does not parse starts over empty.
 fn change(path: &Path, f: impl FnOnce(&mut Table)) -> std::io::Result<()> {
-    let edited = crate::edit(path, |text| {
-        let mut doc = text.parse::<DocumentMut>().unwrap_or_default();
+    crate::statefile::edit_document(path, |doc| {
         if !doc.get("apps").is_some_and(Item::is_table) {
             doc.insert("apps", Item::Table(Table::new()));
         }
         if let Some(apps) = doc.get_mut("apps").and_then(Item::as_table_mut) {
             f(apps);
         }
-        Ok::<_, std::convert::Infallible>(doc.to_string())
-    })?;
-    let Ok(_) = edited;
-    Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -88,8 +83,14 @@ mod tests {
         remember_in(&p, "org.gnome.Maps", false).unwrap();
         forget_in(&p, "org.example.Weather").unwrap();
         let left = load_from(&p);
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(left, BTreeMap::from([("org.gnome.Maps".to_string(), false)]));
+        let damaged = b"[apps]\n\"org.gnome.Maps\" = false\n\xff";
+        std::fs::write(&p, damaged).unwrap();
+        remember_in(&p, "org.example.Weather", true).unwrap();
+        assert_eq!(load_from(&p).len(), 1);
+        let copy = std::fs::read(p.with_extension("toml.bad")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(copy, damaged);
     }
 
     #[test]
