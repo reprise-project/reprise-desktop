@@ -577,6 +577,33 @@ mod tests {
     }
 
     #[test]
+    fn an_x11_title_and_class_that_count_their_nul_in_are_listed_without_it() {
+        use x11rb::{
+            protocol::xproto::{AtomEnum, PropMode},
+            wrapper::ConnectionExt as _,
+        };
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let x = h.connect_x11();
+        let w = h.map_x11(&x, "app", 200, 100);
+        let id = h.x11_id(w);
+        let names: [(_, &[u8]); 2] =
+            [(AtomEnum::WM_CLASS, b"app\0test.app\0\0"), (AtomEnum::WM_NAME, b"Title\0")];
+        for (name, text) in names {
+            (x.conn().change_property8(PropMode::REPLACE, id, name, AtomEnum::STRING, text))
+                .expect("a property");
+        }
+        x11rb::connection::Connection::flush(x.conn()).expect("X flush");
+        let title = |s: &State| s.win(w).map(|w| w.title());
+        h.until("the title comes", |s| title(s).is_some_and(|t| t.starts_with("Title")));
+        let mut dock = h.connect();
+        let _manager = dock.watch_toplevels();
+        h.roundtrip(&mut dock);
+        dock.listed("test.app");
+        assert_eq!(title(&h.state).as_deref(), Some("Title"));
+    }
+
+    #[test]
     fn once_the_last_manager_goes_a_change_refreshes_nothing() {
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
