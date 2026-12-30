@@ -62,7 +62,7 @@ fn written(
         Err(Unread::File(why)) => return Err(why),
     };
     let kept = match keep {
-        true => repriseconf::keep_bad(path).map(drop),
+        true => reprisefs::ops::keep_bad(path).map(drop),
         false => Ok(()),
     };
     kept.and_then(|()| settings::save(path, &settings)).map_err(|e| ioerr::why(&e))?;

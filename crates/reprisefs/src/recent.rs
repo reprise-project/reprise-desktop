@@ -247,22 +247,28 @@ fn absolute(path: &Path) -> Option<PathBuf> {
     Some(folder.join(joined.file_name()?))
 }
 
-/// [`record`] into the xbel file at `xbel`, stamped `now()` once the lock is held.
+/// [`record`] into the xbel file at `xbel`, stamped `now()` once the lock is held. A damaged one
+/// is kept beside it and starts over.
 pub fn record_in(
     xbel: &Path,
     opened: &[Opening],
     now: impl FnOnce() -> std::time::SystemTime,
 ) -> io::Result<()> {
     make(xbel)?;
-    edit_xbel(xbel, |old| {
+    edit_xbel(xbel, true, |old| {
         let stamp = iso8601(now());
-        let mut new = old.to_string();
-        for &(path, app, mime) in opened {
+        let add = |new: String, &(path, app, mime): &Opening| {
             let app = app.map(|e| (e.name.as_str(), format!("'{}'", e.exec_line)));
             let app = app.as_ref().map(|(n, e)| (*n, e.as_str()));
-            new = recorded(&new, path, app, mime, &stamp)?;
+            recorded(&new, path, app, mime, &stamp)
+        };
+        let on = |old: &str| opened.iter().try_fold(old.to_string(), add);
+        let new = on(old);
+        // One that is not UTF-8 comes as no text.
+        if new.is_none() || old.is_empty() && std::fs::metadata(xbel)?.len() > 0 {
+            crate::ops::keep_bad(xbel)?;
         }
-        Some(new)
+        new.or_else(|| on("")).ok_or_else(unreadable)
     })
 }
 
@@ -318,20 +324,27 @@ fn cut(old: &str, el: &Node) -> Edit {
     (before.strip_suffix('\n').unwrap_or(before).len()..el.range().end, String::new())
 }
 
-/// Replaces `xbel` with what `edit` makes of it under its lock; None is no readable xbel. GLib's
-/// writers take no lock, so a bookmark one writes meanwhile is lost.
-fn edit_xbel(xbel: &Path, edit: impl FnOnce(&str) -> Option<String>) -> io::Result<()> {
-    let unreadable = || io::Error::new(io::ErrorKind::InvalidData, "unreadable recently-used.xbel");
+fn unreadable() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "unreadable recently-used.xbel")
+}
+
+/// Replaces `xbel` with what `edit` makes of it under its lock; with `reset` one that is not UTF-8
+/// comes as no text. GLib's writers take no lock, so a bookmark one writes meanwhile is lost.
+fn edit_xbel(
+    xbel: &Path,
+    reset: bool,
+    edit: impl FnOnce(&str) -> io::Result<String>,
+) -> io::Result<()> {
     let now = std::fs::metadata(xbel)?;
     if !now.is_file() || now.len() > MAX_XBEL_BYTES {
         return Err(unreadable());
     }
-    crate::ops::locked_edit(xbel, false, |old| edit(old).ok_or_else(unreadable))?.map(drop)
+    crate::ops::locked_edit(xbel, reset, edit)?.map(drop)
 }
 
-/// [`edit_xbel`], with nothing to take from no xbel.
+/// [`edit_xbel`], with nothing to take from no xbel; None from `edit` is no readable one.
 fn edit_present(xbel: &Path, edit: impl FnOnce(&str) -> Option<String>) -> io::Result<()> {
-    match edit_xbel(xbel, edit) {
+    match edit_xbel(xbel, false, |old| edit(old).ok_or_else(unreadable)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         edited => edited,
     }
@@ -764,6 +777,33 @@ mod tests {
         assert!(marks.iter().all(|b| b.path != Path::new("/f/5")), "the oldest go");
         assert!(marks.iter().any(|b| b.path == Path::new("/f/6")));
         assert!(recorded("<xbel><bookmark href=\"x\">", a, None, None, "t").is_none());
+    }
+
+    #[test]
+    fn a_damaged_list_starts_over_and_stays_as_a_copy() {
+        let t = tempfile::tempdir().unwrap();
+        let a = t.file("a.txt", "");
+        let xbel = t.path().join("recently-used.xbel");
+        record_at(&xbel, &[(&a, None, None)]).unwrap();
+        let whole = std::fs::read(&xbel).unwrap();
+        let half = &whole[..whole.len() / 2];
+        for (bad, copy) in [
+            (half, Some("bad")),
+            (&[0; 9], Some("bad-2")),
+            (&[half, b"\xff"].concat(), Some("bad-3")),
+            (b"", None),
+        ] {
+            std::fs::write(&xbel, bad).unwrap();
+            record_at(&xbel, &[(&a, None, None)]).unwrap();
+            assert_eq!(
+                RecentFiles::at(Some(xbel.clone())).current(10),
+                std::slice::from_ref(&a),
+                "{copy:?}"
+            );
+            let copy = xbel.with_extension(format!("xbel.{}", copy.unwrap_or("bad-4")));
+            assert_eq!(std::fs::read(copy).unwrap_or_default(), bad);
+        }
+        assert!(!xbel.with_extension("xbel.bad-4").exists());
     }
 
     #[test]

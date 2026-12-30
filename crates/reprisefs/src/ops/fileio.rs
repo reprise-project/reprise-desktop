@@ -534,6 +534,49 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     replace(path, bytes, true)
 }
 
+fn bad_copy(path: &Path, n: usize) -> PathBuf {
+    let mut copy = path.as_os_str().to_owned();
+    copy.push(match n {
+        1 => ".bad".to_owned(),
+        n => format!(".bad-{n}"),
+    });
+    copy.into()
+}
+
+/// Deletes the copies that [`keep_bad`] made of `path`.
+pub fn delete_bad(path: &Path) -> io::Result<()> {
+    for n in 1.. {
+        match std::fs::remove_file(bad_copy(path, n)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+            deleted => deleted?,
+        }
+    }
+    Ok(())
+}
+
+/// Copies the file at `path` to `PATH.bad`, before a write over what did not read.
+/// An older copy stays, and the next is `PATH.bad-2`.
+pub fn keep_bad(path: &Path) -> io::Result<PathBuf> {
+    let bytes = std::fs::read(path)?;
+    let mut n = 1;
+    loop {
+        let copy = bad_copy(path, n);
+        match std::fs::read(&copy) {
+            Ok(kept) if kept == bytes => return Ok(copy),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                write_private(&copy, &bytes)?;
+                return Ok(copy);
+            }
+            Ok(_) => n += 1,
+            // Only a copy that is there is passed over: on a drive that is gone each name fails.
+            Err(_) => {
+                std::fs::symlink_metadata(&copy)?;
+                n += 1;
+            }
+        }
+    }
+}
+
 fn replace(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;

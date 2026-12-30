@@ -12,7 +12,7 @@ pub const DOCVIEW: &str = "docview";
 const PLACES: &str = "doc";
 
 /// Clear Recent Items: empties the list `xbel` and Document Viewer's places, and deletes the
-/// copies of a places file that did not read.
+/// copies of either that did not read.
 pub fn clear_recent(xbel: &Path) -> std::io::Result<()> {
     clear_recent_at(xbel, &path(DOCVIEW))
 }
@@ -26,7 +26,8 @@ fn clear_recent_at(xbel: &Path, places: &Path) -> std::io::Result<()> {
         state.remove(PLACES);
         toml::to_string(&state)
     });
-    listed.and(kept.map(drop)).and(crate::delete_bad(places))
+    let copies = [xbel, places].map(reprisefs::ops::delete_bad);
+    listed.and(kept.map(drop)).and(copies.into_iter().collect())
 }
 
 /// Takes the top-level key `name` out of `path`. A file that is not TOML stays as it is.
@@ -59,12 +60,12 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> std::io::Result<T> {
 }
 
 /// `text`, which [`crate::edit_or_reset`] took from `path`. None when it does not read, once
-/// [`crate::keep_bad`] has kept it.
+/// [`reprisefs::ops::keep_bad`] has kept it.
 pub fn read_or_keep<T: DeserializeOwned>(path: &Path, text: &str) -> std::io::Result<Option<T>> {
     let read = toml::from_str(text).ok().filter(|_| !text.is_empty());
     // A file that is not UTF-8 comes as no text.
     if read.is_none() && std::fs::metadata(path).is_ok_and(|m| m.len() > 0) {
-        crate::keep_bad(path)?;
+        reprisefs::ops::keep_bad(path)?;
     }
     Ok(read)
 }
@@ -189,8 +190,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("repriseconf-clear-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let file = dir.join("reprise").join("docview.toml");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("list.xbel.bad"), "/a.txt").unwrap();
         clear_recent_at(&dir.join("list.xbel"), &file).unwrap();
-        assert!(!file.exists());
+        assert!(!file.exists() && !dir.join("list.xbel.bad").exists());
         let view = "[view]\nstatus_bar = false\n";
         std::fs::write(&file, format!("{view}\n[[doc]]\npath = \"/a.pdf\"\n")).unwrap();
         for copy in ["docview.toml.bad", "docview.toml.bad-2"] {
