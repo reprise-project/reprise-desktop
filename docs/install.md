@@ -246,7 +246,7 @@ To turn remote logins off, clear the check box or set `enabled = false` and relo
 ### To run
 
 - **Linux** 6.6 or later, **systemd** 257 or later and **libseat** (from seatd).
-- **Login manager:** PAM files `reprise-login`, `reprise-login-greeter`, `reprise-login-autologin`, and `reprise-login-check`, plus user `reprise-greeter` (`/var/lib/reprise-greeter`).
+- **Login manager:** PAM files `reprise-login`, `reprise-login-greeter`, `reprise-login-autologin`, `reprise-login-check` and `reprise-login-keyring`, plus user `reprise-greeter` (`/var/lib/reprise-greeter`).
 - **Remote logins:** PAM files `reprise-login-remote` and `reprise-login-remote-nla`, user `reprise-login-rdp`, group `reprise-remote`, Linux 6.14 or later, and the `tls` module (`CONFIG_TLS`). Landlock (`CONFIG_SECURITY_LANDLOCK`) is optional and blocks outbound TCP from the front.
 - **Graphics and input:** libudev, libinput 1.26 or later, libdrm, Mesa (GBM, EGL, OpenGL ES), libglvnd, libdisplay-info, libxkbcommon, and xkeyboard-config.
 - **Core libraries:** freetype2, fontconfig, PAM, libxcrypt, dbus, PipeWire 1.4 or later, GLib 2.56 or later, zlib, and FFmpeg 8 or later (with libx264 and libopus). libx265 and libsvtav1 add CPU H.265 and AV1 recording.
@@ -317,7 +317,7 @@ Missing packages disable only their feature.
 
 **Security**
 
-- **gnome-keyring** (or another Secret Service): Saved passwords for programs, shares and networks. A login with a password unlocks it, and so does the lock screen. A password that you change at Reprise's login screen or in User Accounts changes the keyring's too. Under autologin, create the keyring once with `gnome-keyring-daemon --unlock` (type a password, press Ctrl+D) or by one login with a password.
+- **gnome-keyring** (or another Secret Service): Saved passwords for programs, shares and networks. A login with a password unlocks it, and so does the lock screen. A password that you change at Reprise's login screen or in User Accounts changes the keyring's too. After an administrator reset your password, the keyring asks for the former one and then takes the new one. Under autologin, create the keyring once with `gnome-keyring-daemon --unlock` (type a password, press Ctrl+D) or by one login with a password.
 - **kwallet-pam:** KWallet unlock at login. Name the wallet `kdewallet`, and use the login password and Blowfish encryption. The wallet keeps its password when you change the login password: change it in KWalletManager too.
 - **fprintd:** Fingerprints for the lock screen (User Accounts > Fingerprints). For admin prompts too, make `auth sufficient pam_fprintd.so` the first `auth` line of `/etc/pam.d/polkit-1`. If that file is missing, copy `/usr/lib/pam.d/polkit-1` there first: a file with that line alone accepts no password. After a prompt you cancelled, the reader can wait up to 20 minutes until you type a password.
 - **geoclue** (`geoclue-2.0` on Ubuntu): Location for programs, and the automatic time zone. `/etc/geoclue/conf.d/90-reprise.conf` registers Reprise as its agent.

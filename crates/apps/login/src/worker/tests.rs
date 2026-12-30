@@ -627,6 +627,8 @@ type Calls = Rc<std::cell::RefCell<Vec<String>>>;
 
 struct FakePam {
     calls: Calls,
+    /// The services started, the hidden answers and the keyring's folder at `authenticate`.
+    heard: Calls,
     conv: Box<dyn Converse>,
     prompt: Option<(AuthKind, &'static str)>,
     session_prompt: Option<(AuthKind, &'static str)>,
@@ -653,6 +655,7 @@ impl FakePam {
     fn new() -> FakePam {
         FakePam {
             calls: Calls::default(),
+            heard: Calls::default(),
             conv: Box::new(Unattended { refused: Rc::default() }),
             prompt: None,
             session_prompt: None,
@@ -671,10 +674,11 @@ impl FakePam {
     }
 
     fn ask(&mut self, prompt: Option<(AuthKind, &str)>) -> Result<(), PamError> {
-        if let Some((kind, text)) = prompt
-            && self.conv.prompt(kind, text).is_none()
-        {
-            return status(ffi::PAM_CONV_ERR);
+        if let Some((kind, text)) = prompt {
+            let Some(answer) = self.conv.prompt(kind, text) else {
+                return status(ffi::PAM_CONV_ERR);
+            };
+            self.heard.borrow_mut().push(answer.to_string());
         }
         Ok(())
     }
@@ -687,6 +691,8 @@ impl LoginPam for FakePam {
 
     fn authenticate(&mut self) -> Result<(), PamError> {
         self.call("authenticate")?;
+        let folder = self.env.iter().find(|(k, _)| k == KEYRING_CONTROL);
+        self.heard.borrow_mut().extend(folder.map(|(_, folder)| folder.clone()));
         self.ask(self.prompt)
     }
 
@@ -792,6 +798,7 @@ struct Ran {
     /// The exit status, or `None` when a session was opened.
     status: Option<i32>,
     pam: Vec<String>,
+    heard: Vec<String>,
     vts: Vec<String>,
     env: Vec<(String, String)>,
     sent: Vec<FromWorker>,
@@ -824,8 +831,12 @@ fn run_login_as(
     }
     daemon.shutdown(std::net::Shutdown::Write).unwrap();
     let calls = Calls::default();
-    let start = |_: &str, _: &str, conv: Box<dyn Converse>| {
-        Ok(FakePam { calls: calls.clone(), conv, prompt, account, ..FakePam::new() })
+    let heard = Calls::default();
+    let start = |service: &str, _: &str, conv: Box<dyn Converse>| {
+        heard.borrow_mut().push(service.into());
+        let (calls, heard) = (calls.clone(), heard.clone());
+        let chauthtok = vec![(3, ffi::PAM_SUCCESS)].into_iter();
+        Ok(FakePam { calls, heard, conv, prompt, account, chauthtok, ..FakePam::new() })
     };
     let mut vts = FakeVts { calls: calls.clone(), own_fails, ..FakeVts::default() };
     let lookup = |_: &str| Ok(Some(anna()));
@@ -838,8 +849,8 @@ fn run_login_as(
     while let Ok(m) = read_msg::<FromWorker>(&mut daemon) {
         sent.push(m);
     }
-    let pam = calls.borrow().clone();
-    Ran { status, pam, vts: vts.vts, env, sent }
+    let (pam, heard) = (calls.take(), heard.take());
+    Ran { status, pam, heard, vts: vts.vts, env, sent }
 }
 
 fn begin(rhost: Option<&str>) -> ToWorker {
@@ -1111,10 +1122,16 @@ fn only_a_new_login_changes_an_expired_password_and_any_other_check_reports_it()
         assert!(!ran.sent.contains(&FromWorker::Changing), "{mode:?}");
     }
     let start = ToWorker::Start { vt: 7, background: false, interface: None };
-    let queued = vec![begin(None), answer("pw"), start];
+    let answers = ["pw", "pw", "new", "new"].map(answer);
+    let queued = [begin(None)].into_iter().chain(answers).chain([start]).collect();
     let ran = run_login_as(Mode::Login, queued, PASSWORD, false, ffi::PAM_NEW_AUTHTOK_REQD);
-    assert_eq!(ran.pam[1..3], ["acct_mgmt", "chauthtok"]);
-    assert_eq!(ran.sent[ran.sent.len() - 2..], [FromWorker::Changing, authed(false)]);
+    let login = ["reprise-login", "pw", "pw", "new", "new"];
+    let keyring = ["reprise-login-keyring", "/run/user/1000/keyring", "new"];
+    assert_eq!(ran.heard, [&login[..], &keyring].concat());
+    let pam = ["authenticate", "acct_mgmt", "chauthtok", "setcred", "open_session"];
+    assert_eq!(ran.pam, [&pam[..], &["own", "authenticate"]].concat());
+    let told = ran.sent.into_iter().filter(|m| !matches!(m, FromWorker::Prompt { .. }));
+    assert_eq!(told.collect::<Vec<_>>(), [FromWorker::Changing, authed(false)]);
     assert!(!ran.env.iter().any(|(k, _)| k == KEYRING_CONTROL), "{:?}", ran.env);
 }
 
