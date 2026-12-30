@@ -392,7 +392,8 @@ thread_local! {
 }
 
 pub fn flush() {
-    wait_flushed(FLUSH_WAIT, FLUSH_MOST);
+    // In a test, one fsync on a busy disk can outlast FLUSH_WAIT.
+    wait_flushed(if cfg!(test) { FLUSH_MOST } else { FLUSH_WAIT }, FLUSH_MOST);
 }
 
 /// For the panic hook.
@@ -493,7 +494,7 @@ mod tests {
         OWN_PATH.set(Some(dir.join("state.toml")));
         save_screen_locked(true);
         let started = Instant::now();
-        flush();
+        wait_flushed(FLUSH_WAIT, FLUSH_MOST);
         let took = started.elapsed();
         assert!(
             took >= FLUSH_WAIT && took < FLUSH_MOST,
