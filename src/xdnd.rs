@@ -429,7 +429,7 @@ mod tests {
         keys::KEY_ESC,
         x11::{X11Client, await_x, x_answer, x_once},
     };
-    use crate::window::WindowId;
+    use crate::{input::BTN_RIGHT, window::WindowId};
     use x11rb::connection::Connection as _;
     use x11rb::protocol::{Event, xproto::ConnectionExt as _};
 
@@ -462,7 +462,9 @@ mod tests {
         let xid = h.x11_id(source);
         let (sx, sy) = h.centre(source);
         let (tx, ty) = h.centre(target.id);
-        for (from, drags) in [(target.id, false), (source, true)] {
+        for (from, button, drags) in
+            [(target.id, LEFT, false), (source, LEFT, true), (source, BTN_RIGHT, true)]
+        {
             if drags {
                 // Escape over an X11 window ends a drag that the program never hears of.
                 h.pointer_to(sx, sy);
@@ -477,16 +479,18 @@ mod tests {
             }
             let (px, py) = h.centre(from);
             h.pointer_to(px, py);
-            h.button(LEFT, true);
+            h.button(button, true);
             x.drag_text(xid);
-            h.x11_handled(&x, source, if drags { "second" } else { "first" });
+            h.x11_handled(&x, source, &format!("{button} {drags}"));
             h.pointer_to(tx - 20.0, ty);
             h.pointer_to(tx - 40.0, ty);
-            assert_eq!(h.state.x11_drag_running(), drags, "pressed in {from:?}");
+            let with = h.state.drag_button();
+            assert_eq!(with, drags.then_some(button), "{button} pressed in {from:?}");
             h.roundtrip(&mut c);
-            h.button(LEFT, false);
+            h.button(button, false);
             h.roundtrip(&mut c);
-            assert_eq!(c.side.drops, u32::from(drags), "pressed in {from:?}");
+            let drops = std::mem::take(&mut c.side.drops);
+            assert_eq!(drops, u32::from(drags), "{button} pressed in {from:?}");
         }
     }
 

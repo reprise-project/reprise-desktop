@@ -708,7 +708,9 @@ impl State {
     /// is asked for from an idle.
     pub(crate) fn x11_drag_started(&mut self, source: DragSource) -> DragSource {
         let finger = self.dnd.x11_finger;
-        self.begin_drag(source.clone(), None, BTN_LEFT, finger);
+        // A finger holds no button of the seat.
+        let button = self.seat_buttons.first().copied().unwrap_or(BTN_LEFT);
+        self.begin_drag(source.clone(), None, button, finger);
         self.key_input.chord.spoil();
         crate::tooltip::hide(self);
         self.handle.insert_idle(|state| state.set_drag_action());
