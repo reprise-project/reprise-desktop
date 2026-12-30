@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use toml_edit::DocumentMut;
 
 pub const DOCVIEW: &str = "docview";
 /// The key of [`DOCVIEW`]'s file that Clear Recent Items drops.
@@ -68,6 +69,17 @@ pub fn read_or_keep<T: DeserializeOwned>(path: &Path, text: &str) -> std::io::Re
     Ok(read)
 }
 
+/// Edits the document at `path`. One that does not read is kept beside it and starts over.
+pub fn edit_document(path: &Path, edit: impl FnOnce(&mut DocumentMut)) -> std::io::Result<()> {
+    crate::edit_or_reset(path, |text| {
+        read_or_keep::<IgnoredAny>(path, text)?;
+        let mut doc = text.parse().unwrap_or_default();
+        edit(&mut doc);
+        Ok(doc.to_string())
+    })?
+    .map(drop)
+}
+
 /// For `#[serde(deserialize_with = "...")]` on a state field: a value this build can't read (a
 /// variant from a newer build, a hand edit) reads as the default, so it costs only itself.
 pub fn or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
@@ -96,7 +108,7 @@ where
     enum Keys {
         Table(BTreeMap<String, bool>),
         Listed(Vec<String>),
-        Other(serde::de::IgnoredAny),
+        Other(IgnoredAny),
     }
     Ok(match Keys::deserialize(d)? {
         Keys::Table(keys) => (keys.into_iter()).filter_map(|(k, on)| on.then_some(k)).collect(),
