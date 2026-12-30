@@ -25,6 +25,7 @@ use reprisekit::raster::Rect;
 use smithay::reexports::calloop::RegistrationToken;
 
 use crate::compositor::{SceneOwner, State};
+use crate::focus::Keys;
 use crate::input::Interaction;
 use crate::session::Claim;
 use crate::tabs::Groups;
@@ -393,10 +394,8 @@ impl State {
         }
     }
 
-    /// Give `m` `lead`'s frame outside fullscreen: its place and size, maximized and snapped state,
-    /// the rect a restore goes back to, the places a layout change keeps for these (`Window::way`)
-    /// when `m` shows, its desktop, and, when `lead` is hidden now, its minimized state. Returns
-    /// the place and size. The client is asked for the size at once; the frame follows its commit.
+    /// `lead`'s place, size and states outside fullscreen go to `m`, the minimized state only in a
+    /// switch from tab `lead` to `m`. Returns the frame, which follows the client's commit.
     fn adopt_frame(&mut self, m: WindowId, lead: WindowId) -> Option<Rect> {
         let lead_hidden = self.tabs.groups.is_hidden(lead);
         // Lock-mode carries pass hidden tabs by, so a copy would go stale before `m` shows.
@@ -434,7 +433,7 @@ impl State {
         win.way = way;
         [win.restore_ways[0], win.restore_ways[2]] = restore_ways;
         win.resize_anchor = None;
-        if lead_hidden {
+        if lead_hidden && win.tab_hidden {
             win.minimized = minimized;
             win.minimized_at = minimized_at;
         }
@@ -520,17 +519,13 @@ impl State {
     /// show it there: with `whole`, `w`'s own group comes along; otherwise
     /// `w` leaves it alone. Either must be [`State::tabbable`].
     pub fn join_tabs(&mut self, w: WindowId, target: WindowId, slot: usize, whole: bool) {
-        if self.join_tabs_quiet(w, target, slot, whole) {
-            self.focus_family(w);
+        if self.join_group(w, target, slot, whole, true) {
+            self.bring_up_with(w, Keys::LastHolder);
         }
     }
 
-    /// `join_tabs` without the focus. Returns whether `w` joined.
-    fn join_tabs_quiet(&mut self, w: WindowId, target: WindowId, slot: usize, whole: bool) -> bool {
-        self.join_group(w, target, slot, whole, true)
-    }
-
-    /// `join_tabs_quiet` that shows `w` only when `front`, else the tab that showed stays.
+    /// `join_tabs` without the focus, showing `w` only when `front`, else the tab that showed
+    /// stays. Returns whether `w` joined.
     fn join_group(
         &mut self,
         w: WindowId,
@@ -554,6 +549,9 @@ impl State {
             self.leave_tabs_quiet(w);
         }
         let desktop = self.desktop_of(w);
+        if let Some((d, sticky)) = self.win(lead).map(|l| (l.desktop, l.sticky)) {
+            self.put_chain(w, d, sticky);
+        }
         if front {
             self.tabs.groups.join_at(w, target, slot);
         } else {
@@ -594,7 +592,7 @@ impl State {
         let lead = self.tabs.groups.shown_of(target);
         let members = self.tabs.groups.members_of(target);
         let slot = before.and_then(|b| members.iter().position(|&m| m == b)).unwrap_or(usize::MAX);
-        if self.join_tabs_quiet(w, target, slot, false) {
+        if self.join_group(w, target, slot, false, false) {
             self.select_tab(show.unwrap_or(lead));
         }
     }
@@ -723,7 +721,7 @@ impl State {
         }
         self.pulled_out(w);
         self.step_off_group(w);
-        self.focus_family(w);
+        self.bring_up_with(w, Keys::LastHolder);
     }
 
     /// `[windows] tabs` turned off: every group comes apart, each window
@@ -1323,10 +1321,12 @@ mod tests {
         let tabs = b.bind_tabs();
         let b2 = h.map_toplevel(&mut b, "app", 300, 200);
         assert_eq!(h.state.focused, Some(t), "b2 opened behind");
+        h.state.move_to_desktop(&[b2.id], 1);
         let shells = &b.side.shells;
         tabs.join(&shells[b2.shell].toplevel, &shells[b1.shell].toplevel);
         h.roundtrip(&mut b);
         assert_eq!(h.state.tabs.groups.members_of(t), vec![t, b1.id, b2.id]);
+        assert_eq!(h.state.desktop_of(b2.id), h.state.desktop_of(t));
         assert_eq!(h.state.tabs.groups.shown_of(t), t);
         assert_eq!(h.state.focused, Some(t));
     }
@@ -1375,6 +1375,26 @@ mod tests {
                 assert!(!win.shaded, "{rolled}");
                 assert_eq!(win.frame_rect().height, height, "{rolled}");
             }
+        }
+    }
+
+    #[test]
+    fn a_tab_command_on_a_minimized_window_brings_its_group_up() {
+        for minimized in [0, 1] {
+            let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
+            let [one, two] = ["one", "two"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+            let up = |h: &crate::harness::Harness, w| {
+                let win = h.state.win(w).unwrap();
+                !win.minimized && h.state.scene.enabled(win.tree) && h.state.focused == Some(w)
+            };
+            h.state.set_minimized([one, two][minimized], true);
+            h.state.join_tabs(two, one, usize::MAX, false);
+            assert!(up(&h, two), "joined, {minimized}");
+            h.state.step_tab(false);
+            assert!(up(&h, one), "stepped, {minimized}");
+            h.state.set_minimized(one, true);
+            h.state.leave_tabs(one);
+            assert!(up(&h, one), "left, {minimized}");
         }
     }
 
