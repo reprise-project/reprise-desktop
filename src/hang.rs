@@ -973,9 +973,7 @@ fn same_x11_process(w: Option<i32>, owner: Option<Option<i32>>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisebus::mutex::lock;
     use reprisebus::tray::WindowAct;
-    use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
 
     fn at(t0: Instant, ms: u64) -> Instant {
         t0 + Duration::from_millis(ms)
@@ -1841,14 +1839,7 @@ mod tests {
         assert_eq!(ignored(&mut h), [false; 3], "awake, it may ask inside its own window");
         assert!(h.state.task_window(main.id.raw(), WindowAct::EndTask, None));
         h.map_toplevel_after(&mut other, "portal", 100, 80, |h, _, chooser| {
-            let surface = |id| match &h.state.win(id).expect("a window").kind {
-                Kind::Xdg(t) => t.wl_surface().clone(),
-                Kind::X11(_) => unreachable!(),
-            };
-            smithay::wayland::compositor::with_states(&surface(chooser.id), |s| {
-                let role = s.data_map.get::<XdgToplevelSurfaceData>().expect("a toplevel");
-                lock(role).parent = Some(surface(main.id));
-            });
+            h.import_parent(chooser, main);
         });
         assert_eq!(ignored(&mut h), [false; 4], "a portal's file chooser over it answered");
     }

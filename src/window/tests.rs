@@ -3055,13 +3055,7 @@ fn map_consent_over(
         let wm: XdgWmDialogV1 = p.bind("xdg_wm_dialog_v1", 1);
         wm.get_xdg_dialog(&toplevel, &p.qh(), ()).set_modal();
         hs.roundtrip(p);
-        let owner = hs.state.win(parent.id).expect("parent").wl_surface().clone();
-        let child = hs.state.win(t.id).expect("prompt").wl_surface().clone();
-        smithay::wayland::compositor::with_states(&child, |states| {
-            let data = states.data_map.get::<XdgToplevelSurfaceData>();
-            reprisebus::mutex::lock(data.expect("toplevel role")).parent = Some(owner);
-        });
-        hs.state.on_parent_changed(t.id);
+        hs.import_parent(t, parent);
     })
 }
 
@@ -3125,13 +3119,7 @@ fn a_file_dialog_keeps_the_keyboard_from_a_consent_prompt_of_the_same_app() {
     let (_c, app) = h.client("test.app", 400, 300);
     let mut p1 = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
     let chooser = h.map_modal_of(&mut p1, "test.app", None, (300, 200));
-    let owner = h.state.win(app.id).unwrap().wl_surface().clone();
-    let child = h.state.win(chooser.id).unwrap().wl_surface().clone();
-    smithay::wayland::compositor::with_states(&child, |states| {
-        let data = states.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>();
-        reprisebus::mutex::lock(data.expect("toplevel role")).parent = Some(owner);
-    });
-    h.state.on_parent_changed(chooser.id);
+    h.import_parent(chooser, app);
     let mut p2 = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
     let prompt = map_consent_over(&mut h, &mut p2, app);
     for w in [chooser, app] {
