@@ -1,5 +1,5 @@
-//! The emoji picker as a panel on the menu layer. A pick is typed through a keymap with one key per
-//! code point, then the seat's own keymap and modifiers come back; the clipboard is left alone.
+//! The emoji picker as a panel on the menu layer. A pick is typed with a key made for each code
+//! point; the clipboard is left alone.
 
 use reprisekit::access::ROOT;
 use reprisekit::controls::emojipicker::{self, EmojiPicker, Event, Hit, RECENT};
@@ -10,11 +10,13 @@ use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{EditKey, Preedit};
 use reprisekit::theme::Theme;
 use reprisekit::tr;
+use smithay::input::keyboard::xkb;
 use std::rc::Rc;
 
 use crate::caret::Editor;
 use crate::compositor::{SceneOwner, State};
 use crate::dialogview::DialogKey;
+use crate::keyboard::XkbMask;
 use crate::keyroute::KeyRoute;
 use crate::panels::{Flyout, Panels, Picker, PickerModel};
 use crate::raster::{Canvas, Rect};
@@ -72,39 +74,30 @@ fn key_of(k: &DialogKey) -> Option<Key> {
     k.panel_key(|k| !matches!(k, Key::Home | Key::End | Key::Space | Key::Menu))
 }
 
-/// Key `i` (xkb keycode `i + 9`, evdev `i + 1`) types `chars[i]`.
-pub fn keymap_source(chars: &[char]) -> String {
+/// The xkb codes from Q to the bracket keys. Chromium tells a page which key gave a character, and
+/// code 9 is Escape.
+const ROW: std::ops::Range<u32> = 24..36;
+
+/// A key of [`ROW`] types each of `chars`.
+fn keymap_source(chars: &[char]) -> String {
     use std::fmt::Write;
     let mut s = String::from("xkb_keymap {\nxkb_keycodes \"reprise-emoji\" {\n");
-    let _ = writeln!(s, "minimum = 8;\nmaximum = {};", chars.len() + 9);
-    for i in 0..chars.len() {
-        let _ = writeln!(s, "<K{i}> = {};", i + 9);
+    let _ = writeln!(s, "minimum = 8;\nmaximum = {};", ROW.end);
+    for (code, _) in ROW.zip(chars) {
+        let _ = writeln!(s, "<K{code}> = {code};");
     }
     s.push_str("};\nxkb_types \"reprise-emoji\" { include \"complete\" };\n");
     s.push_str("xkb_compatibility \"reprise-emoji\" { include \"complete\" };\n");
     s.push_str("xkb_symbols \"reprise-emoji\" {\n");
-    for (i, c) in chars.iter().enumerate() {
-        let _ = writeln!(s, "key <K{i}> {{ [ U{:04X} ] }};", u32::from(*c));
+    for (code, c) in ROW.zip(chars) {
+        let _ = writeln!(s, "key <K{code}> {{ [ U{:04X} ] }};", u32::from(*c));
     }
     s.push_str("};\n};\n");
     s
 }
 
-/// `text`'s distinct chars, and the evdev code of each char of `text` on their [`keymap_source`].
-pub fn keys_for(text: &str) -> (Vec<char>, Vec<u32>) {
-    let mut chars: Vec<char> = Vec::new();
-    let codes = text
-        .chars()
-        .map(|c| {
-            let i = chars.iter().position(|&k| k == c).unwrap_or_else(|| {
-                chars.push(c);
-                chars.len() - 1
-            });
-            i as u32 + 1
-        })
-        .collect();
-    (chars, codes)
-}
+/// The xkb codes past the main keys that every layout leaves empty.
+pub const X11_CODES: [u8; 9] = [120, 149, 154, 168, 178, 183, 184, 222, 230];
 
 impl State {
     pub fn toggle_emoji(&mut self) {
@@ -213,27 +206,61 @@ impl State {
         shows && !self.dialog_is_modal() && !self.consent_form_has_keyboard()
     }
 
-    /// Through a keymap made for `text`; nothing is sent to a keyring prompt whose arm is shut.
+    /// With keys made for `text`; nothing is sent to a keyring prompt whose arm is shut.
     pub(crate) fn type_text(&mut self, text: &str) {
         // Before the keyring check and the keymap: the enter may rearm the keyring prompt.
         self.follow_client_keyboard();
         let keyboard = self.keyboard();
-        if self.client_hearing_keys().is_none() || self.keyring_refuses_text() {
+        let Some(client) = self.client_hearing_keys().filter(|_| !self.keyring_refuses_text())
+        else {
             return;
+        };
+        let chars: Vec<char> = text.chars().collect();
+        if self.is_x11(&client) {
+            return self.type_to_x11(&chars);
         }
         let (mask, _) = self.xkb_mask();
         let own = self.keymap_text();
-        let (chars, codes) = keys_for(text);
-        if let Err(e) = keyboard.set_keymap_from_string(self, keymap_source(&chars)) {
-            log::warn!(
-                "emoji picker: could not compile a keymap for {} characters: {e:?}",
-                chars.len()
-            );
-            return;
+        for part in chars.chunks(ROW.len()) {
+            if let Err(e) = keyboard.set_keymap_from_string(self, keymap_source(part)) {
+                log::warn!("could not compile a keymap for {} characters: {e:?}", part.len());
+                break;
+            }
+            self.tap_past_ime(ROW.take(part.len()));
         }
-        self.tap_past_ime(codes.into_iter().map(|c| c + 8));
         if let Err(e) = keyboard.set_keymap_from_string(self, own) {
             log::warn!("emoji picker: could not restore the keymap: {e:?}");
+        }
+        self.set_xkb_mask(mask);
+    }
+
+    /// Through the X server's own mapping, where the keys stay: an X11 program looks a key up as it
+    /// reads the press, when a keymap for `chars` would be gone again.
+    fn type_to_x11(&mut self, chars: &[char]) {
+        self.vk_restore();
+        let (mask, _) = self.xkb_mask();
+        // Without Caps Lock or a held Shift or Ctrl.
+        self.set_xkb_mask(XkbMask { depressed: 0, latched: 0, locked: 0, ..mask });
+        for part in chars.chunks(X11_CODES.len()) {
+            let made = &mut self.key_input.x11_keys;
+            let keys = part.iter().map(|&c| {
+                let at = made.iter().position(|k| k.1 == c).unwrap_or(0);
+                made[at..].rotate_left(1);
+                let key = &mut made[X11_CODES.len() - 1];
+                key.1 = c;
+                (key.0, xkb::utf32_to_keysym(c.into()).raw())
+            });
+            let keys: Vec<(u8, u32)> = keys.collect();
+            // A keymap that Xwayland has not read yet would take the keys away again.
+            let _ = self.dh.flush_clients();
+            let Some(wm) = &self.xwayland.wm else {
+                break;
+            };
+            if let Err(e) = wm.map_keys(&keys) {
+                log::warn!("could not give the X server {} characters: {e}", keys.len());
+                break;
+            }
+            self.tap_past_ime(keys.iter().map(|k| k.0.into()));
         }
         self.set_xkb_mask(mask);
     }
@@ -251,16 +278,12 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::Harness;
+    use crate::harness::keys::{KEY_LEFTSHIFT, KEY_Q};
+    use crate::harness::x11::{await_x, x_once};
     use crate::keys;
     use reprisekit::textedit::EditKey;
-    use smithay::input::keyboard::{Keycode, xkb};
-
-    #[test]
-    fn each_char_gets_one_key_and_repeats_reuse_it() {
-        let (chars, codes) = keys_for("👨\u{200d}👩\u{200d}👧");
-        assert_eq!(chars, ['👨', '\u{200d}', '👩', '👧']);
-        assert_eq!(codes, [1, 2, 3, 2, 4]);
-    }
+    use smithay::input::keyboard::Keycode;
 
     #[test]
     fn the_keymap_maps_each_key_to_its_unicode_keysym_and_compiles() {
@@ -273,7 +296,7 @@ mod tests {
             xkb::KEYMAP_COMPILE_NO_FLAGS,
         )
         .expect("the keymap compiles");
-        for (code, c) in [(9, '😀'), (10, '\u{fe0f}')] {
+        for (code, c) in [(24, '😀'), (25, '\u{fe0f}')] {
             let syms = km.key_get_syms_by_level(Keycode::new(code), 0, 0);
             let typed: Vec<u32> = syms.iter().map(|&s| xkb::keysym_to_utf32(s)).collect();
             assert_eq!(typed, [c as u32], "key {code}");
@@ -290,7 +313,7 @@ mod tests {
         h.state.type_text("😀");
         h.roundtrip(&mut c);
         h.roundtrip(&mut m);
-        assert_eq!(c.side.keys, [(1, true), (1, false)]);
+        assert_eq!(c.side.keys, [(KEY_Q, true), (KEY_Q, false)]);
         let im = &m.side.ims[0];
         assert!(im.grab_keys.is_empty(), "the grab heard {:?}", im.grab_keys);
     }
@@ -301,9 +324,74 @@ mod tests {
         let seat = h.state.keymap_text();
         h.state.type_text("😀");
         h.roundtrip(&mut c);
-        assert_eq!(c.side.keys, [(1, true), (1, false)]);
+        assert_eq!(c.side.keys, [(KEY_Q, true), (KEY_Q, false)]);
         assert_eq!(c.side.keymap_text(), seat);
         assert_eq!(h.layout_heard(&mut c), (1, 1, 1), "de, and the client hears it");
+    }
+
+    #[test]
+    fn an_x11_program_reads_what_was_typed_long_after_it() {
+        use x11rb::protocol::{
+            Event,
+            xproto::{ConnectionExt as _, EventMask},
+        };
+        type Way = fn(&mut Harness);
+        // As squeekboard and wtype make theirs: only the keys used, from the first code on.
+        const NO_MODIFIERS: &str = "xkb_keymap {
+            xkb_keycodes { <A> = 9; <B> = 10; };
+            xkb_types { include \"complete\" };
+            xkb_compat { include \"complete\" };
+            xkb_symbols { key <A> { [ BackSpace ] }; key <B> { [ a ] }; };
+        };";
+        fn on_screen(h: &mut Harness) {
+            let mut v = h.connect();
+            let vk = v.virtual_keyboard_with(NO_MODIFIERS);
+            for code in [1, 2] {
+                v.vk_key(vk, code, true);
+                v.vk_key(vk, code, false);
+            }
+            h.roundtrip(&mut v);
+        }
+        fn picks(h: &mut Harness) {
+            h.key(KEY_LEFTSHIFT, true);
+            h.state.type_text("☀\u{fe0f}");
+            (0..X11_CODES.len()).for_each(|_| h.state.type_text("é"));
+        }
+        fn both(h: &mut Harness) {
+            on_screen(h);
+            h.state.type_text("☀");
+        }
+        let mut picked = vec![keys::KEY_Shift_L, 0x0100_2600, 0x0100_fe0f];
+        picked.resize(3 + X11_CODES.len(), 0xe9);
+        // After the pick the layout's keymap is back, and the first codes are Escape and 1 in it.
+        let after = vec![keys::KEY_Escape, keys::KEY_1, 0x0100_2600];
+        let ways: [(&str, Vec<u32>, Way); 3] = [
+            ("an on-screen keyboard", vec![keys::KEY_BackSpace, keys::KEY_a], on_screen),
+            ("a pick right after it", after, both),
+            ("picks with Shift held", picked, picks),
+        ];
+        for (what, typed, enter) in ways {
+            let (mut h, mut c, _) = Harness::new().screen_and_window("test.app", 300, 200);
+            let own = c.side.keymap_text();
+            let x = h.connect_x11();
+            h.focus_x11(&x, EventMask::KEY_PRESS);
+            enter(&mut h);
+            let n = typed.len();
+            let read = x_once(&mut h, &x, move |c| {
+                let press = |e: &Event| match e {
+                    Event::KeyPress(k) => Some((k.detail, u16::from(k.state))),
+                    _ => None,
+                };
+                let presses: Vec<_> = (0..n).map(|_| await_x(c, press)).collect();
+                let sym =
+                    |code| c.get_keyboard_mapping(code, 1).unwrap().reply().unwrap().keysyms[0];
+                presses.into_iter().map(|(code, mods)| (sym(code), mods)).collect::<Vec<_>>()
+            });
+            assert_eq!(read, typed.into_iter().map(|k| (k, 0)).collect::<Vec<_>>(), "{what}");
+            h.roundtrip(&mut c);
+            let heard_of_it = c.side.keymap_text() != own;
+            assert_eq!(heard_of_it, what == "an on-screen keyboard", "{what}: a Wayland client");
+        }
     }
 
     #[test]

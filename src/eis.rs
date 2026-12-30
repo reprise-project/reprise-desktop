@@ -1474,11 +1474,10 @@ mod tests {
 
     #[test]
     fn a_text_keysym_taps_the_key_that_gives_it_and_else_is_typed_as_text() {
-        const FIRST_OF_A_MADE_KEYMAP: u32 = 1;
         for (what, caps_lock, keysym, key) in [
             ("an a", false, 'a' as u32, 30),
-            ("an emoji", false, 0x0101_F600, FIRST_OF_A_MADE_KEYMAP),
-            ("an a under Caps Lock", true, 'a' as u32, FIRST_OF_A_MADE_KEYMAP),
+            ("an emoji", false, 0x0101_F600, KEY_Q),
+            ("an a under Caps Lock", true, 'a' as u32, KEY_Q),
         ] {
             let (mut h, mut c, _) =
                 crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
@@ -1543,7 +1542,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(
             c.side.keys,
-            [(1, true), (1, false)],
+            [(KEY_Q, true), (KEY_Q, false)],
             "the first key of a keymap made for the emoji"
         );
     }

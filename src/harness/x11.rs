@@ -7,8 +7,8 @@ use x11rb::{
     connection::Connection,
     properties::{WmHints, WmHintsState, WmSizeHints},
     protocol::xproto::{
-        AtomEnum, ClientMessageEvent, ConnectionExt, CreateWindowAux, EventMask, PropMode,
-        WindowClass,
+        AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt, CreateWindowAux,
+        EventMask, PropMode, WindowClass,
     },
     rust_connection::RustConnection,
     wrapper::ConnectionExt as _,
@@ -245,6 +245,21 @@ impl Harness {
         let props: [(&str, &[u32]); 2] =
             [("_MOTIF_WM_HINTS", &[2, 0, 0, 0, 0]), ("_GTK_FRAME_EXTENTS", &shadow)];
         self.map_x11_with(x, class, (w, h), None, &props, None)
+    }
+
+    /// A window that has the keyboard, its program hearing `events`.
+    pub fn focus_x11(&mut self, x: &X11Client, events: EventMask) -> WindowId {
+        let w = self.map_x11(x, "editor", 400, 300);
+        self.state.focus_window(w);
+        let xid = self.x11_id(w);
+        let has_focus =
+            |c: &RustConnection| c.get_input_focus().unwrap().reply().unwrap().focus == xid;
+        assert!(x_answer(self, x, &true, has_focus), "the X11 window has the keyboard");
+        x_once(self, x, |c| {
+            let events = ChangeWindowAttributesAux::new().event_mask(events);
+            c.change_window_attributes(xid, &events).unwrap().check().unwrap();
+        });
+        w
     }
 
     /// [`Harness::map_x11`] for a window whose program sets its 32-bit property `name` to `value`

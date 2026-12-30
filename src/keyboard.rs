@@ -64,6 +64,9 @@ pub struct KeyInput {
     pub mouse_keys: crate::mousekeys::MouseKeysHost,
     /// The keyboard layouts.
     pub layouts: crate::kblayout::Layouts,
+    /// [`crate::emojiview::X11_CODES`], each with what it types in the X server's own mapping, the
+    /// longest unused first.
+    pub x11_keys: [(u8, char); 9],
     /// What an empty `[keyboard] layout` means.
     pub system: crate::systemlayout::SystemLayout,
     /// Clients inhibiting the compositor's shortcuts.
@@ -106,6 +109,7 @@ impl KeyInput {
             ctrl_tap: Default::default(),
             mouse_keys: Default::default(),
             layouts: Default::default(),
+            x11_keys: crate::emojiview::X11_CODES.map(|code| (code, '\0')),
             system: Default::default(),
             inhibit: crate::shortcutinhibit::Inhibit::new(dh),
             media: Default::default(),
