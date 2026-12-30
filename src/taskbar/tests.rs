@@ -793,9 +793,10 @@ fn a_row_that_refits_or_only_reorders_does_not_move() {
         "buttons shrinking to fit snap"
     );
     let swapped = [win(&[2]), win(&[1])];
+    let still = RowChange { slides: vec![], wrapped: vec![], added: vec![], removed: vec![] };
     assert_eq!(
         row_change((&old, &along(&[160; 2])), (&swapped, &along(&[160; 2]))),
-        None,
+        Some(still),
         "a drag slides its own buttons"
     );
 }

@@ -723,10 +723,10 @@ impl Canvas {
             .map(|&(c, level)| (c, (level.clamp(0.0, 1.0) * 255.0).round() as u32))
             .filter(|&(_, l)| l > 0)
             .collect();
-        if levels.is_empty() {
+        let r = r.intersect(&self.bounds());
+        if levels.is_empty() || r.is_empty() {
             return;
         }
-        let r = r.intersect(&self.bounds());
         let s = self.scale;
         let dw = (self.width as i32 * s) as usize;
         let (x0, x1) = (r.x * s, (r.x + r.width) * s);
