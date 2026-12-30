@@ -1660,11 +1660,23 @@ fn a_narrowing_keeps_the_item_whose_name_is_being_edited() {
 #[test]
 fn a_folder_with_only_hidden_items_says_how_many() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
     let mut ctx = test_ctx();
     let place = Place::Folder(dir.path().to_path_buf());
-    let ex = test_explorer(place.clone(), &mut ctx);
     let note = |ex: &Explorer| ex.sv.note.as_ref().map(|n| n.text.clone());
+    let stat = std::fs::read_to_string("/proc/self/stat").expect("our own stat");
+    let start = stat.rsplit(") ").next().and_then(|s| s.split(' ').nth(19)).expect("a start time");
+    let part = |start: &str| format!(".reprise-{}-{start}.part", std::process::id());
+    dir.file(part(start), "half");
+    let ex = test_explorer(place.clone(), &mut ctx);
+    assert_eq!(note(&ex).as_deref(), Some("This folder is empty."), "a copy under way");
+    std::fs::rename(dir.path().join(part(start)), dir.path().join(part("1"))).unwrap();
+    let ex = test_explorer(place.clone(), &mut ctx);
+    let left = "what a crash left";
+    assert_eq!(note(&ex).as_deref(), Some("This folder holds only 1 hidden item."), "{left}");
+    std::fs::remove_file(dir.path().join(part("1"))).unwrap();
+
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    let ex = test_explorer(place.clone(), &mut ctx);
     assert_eq!(note(&ex).as_deref(), Some("This folder holds only 1 hidden item."));
     dir.file(".env", "");
     let ex = test_explorer(place, &mut ctx);

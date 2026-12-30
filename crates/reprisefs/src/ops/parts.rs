@@ -975,6 +975,12 @@ pub(super) fn is_part(name: &CStr) -> bool {
     owner(OsStr::from_bytes(name.to_bytes())).is_some()
 }
 
+/// Whether `name` is that of a part whose program still runs: a file that is being written, not one
+/// that a crash left.
+pub fn is_written_now(name: &str) -> bool {
+    owner(OsStr::new(name)).is_some_and(|(pid, start)| alive(pid, start))
+}
+
 /// Whether the program that made a part may still be building it. A process `/proc` will not
 /// show for another reason than being gone counts as alive.
 fn alive(pid: u32, start: u64) -> bool {
