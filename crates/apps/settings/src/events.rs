@@ -6,7 +6,7 @@ use crate::{
     ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, PROMPTS_WIN, RENAME_WIN,
     RULE_WIN, SAVER_WIN, SHORTCUT_WIN, SettingsApp, additem, appearancepage, backgroundpage,
     defaultspage, displayhost, displaypage, filepick::Pick, fonthost, layoutdlg, magnifierpage,
-    menupage, notifypage, pages, quickpage, regionpage, renamedlg, rulespage, saverdlg, saverpage,
+    menupage, notifypage, pages, quickpage, regionpage, rulespage, saverdlg, saverpage,
 };
 use repriseapp::keys::{dialog_key, form_clipboard, sheet_fed};
 use repriseapp::{BTN_LEFT, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
@@ -260,16 +260,7 @@ impl SettingsApp {
                 }
                 quickpage::REMOVE => self.ask_remove_quick(),
                 quickpage::UP | quickpage::DOWN => self.move_quick(id == quickpage::UP),
-                menupage::RENAME => {
-                    let page = &self.sheet.pages[Page::StartMenu.index()];
-                    match menupage::selected_label(page, &self.want.startmenu) {
-                        Some(l) => {
-                            self.rename = Some(renamedlg::NameBox::new(&l));
-                            Reply::redraw_all()
-                        }
-                        None => Reply::none(),
-                    }
-                }
+                menupage::RENAME => self.ask_name(),
                 menupage::FOLDER | menupage::REMOVE | menupage::UP | menupage::DOWN => {
                     self.menu_button(id)
                 }

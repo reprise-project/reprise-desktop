@@ -46,13 +46,28 @@ impl SettingsApp {
             &self.controls,
         );
         let done = match id {
-            menupage::FOLDER => menupage::new_folder(page, menu, cm),
+            menupage::FOLDER if menupage::new_folder(page, menu, cm) => {
+                self.ask_name();
+                true
+            }
             menupage::REMOVE => menupage::remove(page, menu, cm),
             menupage::UP => menupage::shift(page, menu, -1, cm),
             menupage::DOWN => menupage::shift(page, menu, 1, cm),
             _ => false,
         };
         self.menu_changed(done)
+    }
+
+    /// Opens the Rename box on the picked row.
+    pub(crate) fn ask_name(&mut self) -> Reply {
+        let page = &self.sheet.pages[Page::StartMenu.index()];
+        match menupage::selected_label(page, &self.want.startmenu) {
+            Some(l) => {
+                self.rename = Some(renamedlg::NameBox::new(&l));
+                Reply::redraw_all()
+            }
+            None => Reply::none(),
+        }
     }
 
     fn menu_changed(&mut self, done: bool) -> Reply {
