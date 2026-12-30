@@ -368,11 +368,13 @@ pub fn session_argv(user: &PasswdEntry, mode: Mode, greeter_socket: bool) -> (&s
     }
 }
 
-/// `LANG`, `LANGUAGE` and `LC_*` assignments from locale.conf text.
+/// `LANG`, `LANGUAGE` and `LC_*` assignments from locale.conf text, but for a value with a control
+/// character: PAM refuses a NUL, and with it the login.
 pub fn locale_env(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|line| line.trim().split_once('='))
         .filter(|(k, _)| matches!(*k, "LANG" | "LANGUAGE") || k.starts_with("LC_"))
+        .filter(|(_, v)| !v.contains(char::is_control))
         .map(|(k, v)| {
             let bare = ['"', '\''].iter().find_map(|&q| v.strip_prefix(q)?.strip_suffix(q));
             (k.to_owned(), bare.unwrap_or(v).to_owned())
