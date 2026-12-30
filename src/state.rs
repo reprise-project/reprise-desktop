@@ -709,12 +709,19 @@ mod tests {
                 },
             ],
         }];
-        let tabs = vec![crate::session::SavedTabs { shown: 1, desktop: 1, frame: Some(frame) }];
+        let work = crate::raster::Rect::new(0, 0, 1920, 1040);
+        let tabs = vec![crate::session::SavedTabs {
+            shown: 1,
+            desktop: 1,
+            zone: Some((0, 1)),
+            frame: Some(frame),
+        }];
         let snaps = vec![crate::sessionsnap::SavedSnap {
             monitor: "Dell|U2720Q|1".into(),
             desktop: 1,
             columns: true,
             bands: vec![(2.0, 1), (1.0, 2)],
+            splits: Some(crate::snap::Splits::new(&crate::snap::quarters(), work)),
         }];
         let lists = crate::session::Lists { apps, tabs, snaps };
         let back =

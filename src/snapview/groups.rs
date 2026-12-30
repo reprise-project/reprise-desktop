@@ -68,21 +68,20 @@ impl Snapping {
         id
     }
 
-    /// Puts `w` back into a restored group: `with`'s when it has that layout there, else a new one,
+    /// Puts `w` into the first group of `r.with` that has the layout there, else into a new one,
     /// which sets the active layout unless one is set. Returns the group's zones over `work`.
-    #[allow(clippy::too_many_arguments)]
     pub fn rejoin(
         &mut self,
         w: WindowId,
         output: &str,
         desktop: usize,
-        layout: &ZoneLayout,
         work: Rect,
-        zone: usize,
-        with: Option<WindowId>,
+        r: &crate::sessionsnap::Resnap,
     ) -> Vec<Rect> {
+        let (layout, zone) = (&r.layout, r.zone);
         let same = |g: &Group| g.output == output && g.desktop == desktop && g.layout == *layout;
-        let joined = with.and_then(|m| self.group_index(m)).filter(|&i| same(&self.groups[i]));
+        let mut with = r.with.iter().filter_map(|&m| self.group_index(m));
+        let joined = with.find(|&i| same(&self.groups[i]));
         match joined {
             Some(i) => {
                 let leader = self.groups[i].members[0].1;
@@ -94,17 +93,19 @@ impl Snapping {
                 }
                 self.next_group += 1;
                 let id = self.next_group;
+                let splits = r.splits.clone().unwrap_or_else(|| Splits::new(layout, work));
                 self.groups.push(Group {
                     id,
                     output: output.to_string(),
                     desktop,
                     layout: layout.clone(),
-                    splits: Splits::new(layout, work),
+                    splits: splits.clone(),
                     members: vec![(zone, w)],
                 });
                 let explicit = ActiveLayout::default_for(work).layout != *layout;
-                (self.active.entry((output.to_string(), desktop)))
-                    .or_insert_with(|| ActiveLayout::new(layout.clone(), explicit, work));
+                (self.active.entry((output.to_string(), desktop))).or_insert_with(|| {
+                    ActiveLayout { splits, ..ActiveLayout::new(layout.clone(), explicit, work) }
+                });
                 self.record(id);
             }
         }
@@ -112,13 +113,6 @@ impl Snapping {
             return Vec::new();
         };
         self.groups[i].splits.zones(work).to_vec()
-    }
-
-    /// As (output, desktop, layout, (zone, window) members).
-    pub fn arrangements(
-        &self,
-    ) -> impl Iterator<Item = (&str, usize, &ZoneLayout, &[(usize, WindowId)])> {
-        (self.groups.iter()).map(|g| (g.output.as_str(), g.desktop, &g.layout, &g.members[..]))
     }
 
     /// Leaves any other group.

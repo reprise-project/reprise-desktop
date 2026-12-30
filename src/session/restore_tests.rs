@@ -1,5 +1,7 @@
 use std::time::Instant;
 
+use reprisekit::classic::frame::Edges;
+
 use crate::harness::{Harness, TestClient, Toplevel};
 use crate::mapfocus::NOTE_APP_ID;
 use crate::raster::Rect;
@@ -53,8 +55,27 @@ fn frame(h: &Harness, w: WindowId) -> Rect {
     h.state.win(w).unwrap().frame_rect()
 }
 
-/// A session with foot windows "left" and "right" snapped side by side, and one titled `loose`
-/// outside them when given.
+/// Snaps `left` and `right` side by side and drags the border between them by `by` px.
+fn pair_up(h: &mut Harness, c: &mut TestClient, left: WindowId, right: WindowId, by: i32) {
+    let out = h.state.scene.outputs()[0].clone();
+    h.state.apply_layout(&out, halves(), false, left, 0);
+    h.state.apply_layout(&out, halves(), false, right, 1);
+    h.roundtrip(c);
+    drag_border(h, c, left, by);
+}
+
+fn drag_border(h: &mut Harness, c: &mut TestClient, left: WindowId, by: i32) {
+    let x = f64::from(frame(h, left).right() - 1);
+    h.pointer_to(x, 300.0);
+    h.state.begin_resize(left, Edges::RIGHT);
+    h.pointer_to(x + f64::from(by), 300.0);
+    h.roundtrip(c);
+    h.state.end_interaction();
+    h.roundtrip(c);
+}
+
+/// A session with foot windows "left" and "right" snapped side by side, the border between them
+/// moved, and one titled `loose` outside them when given.
 fn snapped_pair_and(loose: Option<&str>) -> (Saved, [Rect; 2]) {
     let (mut h, mut c) = desk();
     if let Some(t) = loose {
@@ -62,12 +83,10 @@ fn snapped_pair_and(loose: Option<&str>) -> (Saved, [Rect; 2]) {
     }
     let left = foot(&mut h, &mut c, "left");
     let right = foot(&mut h, &mut c, "right");
-    let out = h.state.scene.outputs()[0].clone();
-    h.state.apply_layout(&out, halves(), false, left, 0);
-    h.state.apply_layout(&out, halves(), false, right, 1);
-    h.roundtrip(&mut c);
+    pair_up(&mut h, &mut c, left, right, 150);
     assert!(h.state.wm.snap.shares_group(left, right));
     let zones = [frame(&h, left), frame(&h, right)];
+    assert_eq!(zones[0].width, zones[1].width + 300);
     (saved(&mut h), zones)
 }
 
@@ -192,6 +211,76 @@ fn a_left_right_snap_pair_comes_back_into_its_zones_in_one_group() {
     assert!(h.state.wm.snap.shares_group(left, right), "one group again");
     assert_eq!(frame(&h, left), zones[0], "the left zone");
     assert_eq!(frame(&h, right), zones[1], "the right zone");
+}
+
+/// A session with windows of `apps` titled "a" and "b" in tabs in the left half, "right" beside
+/// them at a moved border and "notes" loose.
+fn tabs_in_a_half(apps: [&str; 4]) -> (Saved, [Rect; 2]) {
+    let (mut h, mut c) = desk();
+    index(&mut h, &apps);
+    let titles = ["a", "b", "right", "notes"];
+    let [a, b, right, _] =
+        [0, 1, 2, 3].map(|i| h.map_titled(&mut c, apps[i], titles[i], (500, 400)).id);
+    h.state.join_tabs(b, a, usize::MAX, false);
+    pair_up(&mut h, &mut c, b, right, 150);
+    let zones = [frame(&h, b), frame(&h, right)];
+    (saved(&mut h), zones)
+}
+
+#[test]
+fn a_tab_group_in_a_half_comes_back_there_and_shares_the_border_with_its_neighbour() {
+    let apps = ["a", "b", "right", "notes"];
+    let (s, zones) = tabs_in_a_half(apps);
+    for (first, order) in [
+        (&[][..], ["a", "b", "right"]),
+        (&["b"], ["b", "right", "a"]),
+        (&["right"], ["right", "b", "a"]),
+        (&["a", "b"], ["b", "a", "right"]),
+    ] {
+        // Logged off again before the rest was back.
+        let (mut h, mut c) = restoring(s.clone());
+        index(&mut h, &apps);
+        for app in first {
+            back(&mut h, &mut c, app);
+        }
+        let (mut h, mut c) = restoring(saved(&mut h));
+        let [one, two, three] = order.map(|app| back(&mut h, &mut c, app));
+        h.roundtrip(&mut c);
+        let at = |app| [one, two, three][order.iter().position(|&o| o == app).unwrap()];
+        let (left, right) = (at("b"), at("right"));
+        assert_eq!(h.state.tabs.groups.members_of(left), [at("a"), left], "{order:?}");
+        assert_eq!([frame(&h, left), frame(&h, right)], zones, "{order:?}");
+        drag_border(&mut h, &mut c, left, -300);
+        let now = [frame(&h, left), frame(&h, right)];
+        assert_eq!(now[0].right(), zones[0].right() - 300, "{order:?}");
+        assert_eq!(now[1].x, now[0].right(), "{order:?}");
+    }
+}
+
+#[test]
+fn a_window_guessed_into_a_tab_group_in_a_half_leaves_it_for_the_place_its_title_names() {
+    let (s, zones) = tabs_in_a_half(["foot"; 4]);
+    for (title, tabbed) in [("notes", false), ("notes", true), ("right", true)] {
+        let loose = title == "notes";
+        let (mut h, mut c) = restoring(s.clone());
+        let guess = h.map_titled(&mut c, "foot", "~", (500, 400));
+        h.roundtrip(&mut c);
+        assert_eq!(frame(&h, guess.id), zones[0], "the first tab's place");
+        let b = tabbed.then(|| foot(&mut h, &mut c, "b"));
+        if !loose {
+            foot(&mut h, &mut c, "guessed into the right half");
+        }
+        h.state.select_tab(guess.id);
+        c.side.shells[guess.shell].toplevel.set_title(title.into());
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.wm.snap.group_of(guess.id).is_none(), loose);
+        assert_eq!(h.state.win(guess.id).unwrap().snapped.is_none(), loose);
+        let b = b.unwrap_or_else(|| foot(&mut h, &mut c, "b"));
+        let right = if loose { foot(&mut h, &mut c, "right") } else { guess.id };
+        h.roundtrip(&mut c);
+        assert!(h.state.wm.snap.shares_group(b, right), "{title} tabbed {tabbed}");
+        assert_eq!([frame(&h, b), frame(&h, right)], zones, "{title} tabbed {tabbed}");
+    }
 }
 
 #[test]
