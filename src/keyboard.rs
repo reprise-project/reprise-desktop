@@ -1034,8 +1034,7 @@ impl State {
             Action::Tab(backwards) => self.step_tab(*backwards),
             Action::Center => {
                 if let Some(w) = self.focused {
-                    let out = self.pointer_output();
-                    self.centre_window(w, out.as_ref());
+                    self.centre_window(w);
                 }
             }
             Action::ToggleFrame => {
@@ -1565,6 +1564,24 @@ mod tests {
         }];
         h.state.run_action(&Action::Browser, 0);
         assert_eq!(crate::spawn::recorded().last().unwrap(), "fox");
+    }
+
+    #[test]
+    fn centring_keeps_a_window_on_its_screen_with_the_pointer_on_another() {
+        let mut h = crate::harness::Harness::new();
+        let one = h.output("TEST-1", 1024, 768);
+        h.output("TEST-2", 800, 600);
+        let (mut c, t) = h.client("test.app", 300, 200);
+        h.pointer_to(1424.0, 300.0);
+        let area = h.state.usable_area(Some(&one));
+        for (w, height) in [(300, 200), (1000, 900)] {
+            h.resize_self(&mut c, t, w, height);
+            h.state.move_to(t.id, area.x, area.y);
+            h.state.run_action(&Action::Center, 0);
+            let r = h.state.win(t.id).unwrap().frame_rect();
+            let (x, y) = ((area.width - r.width) / 2, (area.height - r.height) / 2);
+            assert_eq!((r.x, r.y), (area.x + x, area.y + y.max(0)), "{w}x{height}");
+        }
     }
 
     #[test]

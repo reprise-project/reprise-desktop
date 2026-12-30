@@ -5059,7 +5059,7 @@ mod tests {
         h.roundtrip(&mut slow);
         assert_eq!(h.state.focused, None);
         assert!(above(&h, letter.id, text.id), "after one that closed by itself");
-        h.state.centre_window(letter.id, None);
+        h.state.centre_window(letter.id);
         feed(&mut h.state, Event::Deadline);
         let i = prompt_index(&h.state).unwrap();
         let place = |h: &crate::harness::Harness| {

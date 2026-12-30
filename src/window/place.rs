@@ -220,16 +220,17 @@ impl State {
         self.target_at(sharper.or(middle.as_ref()))
     }
 
-    pub fn centre_window(&mut self, w: WindowId, output: Option<&smithay::output::Output>) {
+    pub fn centre_window(&mut self, w: WindowId) {
+        let output = self.fit_output(w);
         let Some(win) = self.win(w) else {
             return;
         };
-        if win.maximized || win.fullscreen || self.layout_box(output).width <= 0 {
+        if win.maximized || win.fullscreen || self.layout_box(output.as_ref()).width <= 0 {
             return;
         }
         self.cancel_interaction_for(w);
         self.wm.snap.leave_group(w);
-        let area = self.usable_area(output);
+        let area = self.usable_area(output.as_ref());
         let Some(win) = self.win_mut(w) else {
             return;
         };
