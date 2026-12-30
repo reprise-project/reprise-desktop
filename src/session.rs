@@ -11,6 +11,7 @@
 //! ([`offer_skipped`]). A restore waits `RESTORE_HOLD` for the app index and the state file.
 
 use crate::compositor::State;
+use crate::mapfocus::NOTE_APP_ID;
 use crate::sessionsnap::{Resnap, SavedSnap};
 use crate::window::WindowId;
 use crate::windowrules::Remembered;
@@ -461,7 +462,7 @@ pub struct Pending {
 struct Awaited {
     app: String,
     saved: SavedWindow,
-    /// Its app's own autostart brings it back. Outside a group it gives back only its task button.
+    /// Its app's own autostart brings it back.
     own: bool,
     holder: Option<Holder>,
     /// Its holder closed: it waits for no other.
@@ -710,7 +711,7 @@ impl Pending {
             .map(|(i, _)| i)
     }
 
-    /// None for a loose window of an app that places its own.
+    /// None for a loose window, not a sticky note, of an app its own autostart brings back.
     fn placed_as<'a>(&'a self, a: &'a Awaited, sure: bool) -> Option<Placed<'a>> {
         let s = &a.saved;
         let own = Placed {
@@ -729,6 +730,8 @@ impl Pending {
                 let z = &self.snaps[g];
                 Some(Placed { desktop: z.desktop, monitor: Some(&z.monitor), ..own })
             }
+            // Its frame is remembered under its own tag, one for each set of screens.
+            Place::Loose if a.app == NOTE_APP_ID => Some(Placed { frame: None, ..own }),
             Place::Loose => (!a.own).then_some(own),
         }
     }
@@ -2207,32 +2210,37 @@ mod tests {
     }
 
     #[test]
-    fn an_app_its_autostart_brings_back_places_only_its_windows_in_a_group() {
+    fn an_app_its_autostart_brings_back_places_its_windows_in_a_group_and_its_notes() {
         let window = |task: usize, place: Place| SavedWindow {
             task,
             place,
             frame: Some(frame("DP-1", 10, false)),
             ..window(None, 3)
         };
-        let ed = SavedApp {
-            windows: vec![
-                window(4, Place::Loose),
-                window(1, Place::Zone(0, 1)),
-                window(2, Place::Tab(0, 0)),
-            ],
-            ..saved("ed", "ed.desktop", 0)
-        };
-        let t = Instant::now();
-        let mut p = Pending::new(&[], &[ed], &[tabs(0, 2)], &[snap(1)], t);
-        let later = t + DESKTOP_WINDOW;
-        for want in [Some(2), Some(1), None] {
-            assert_eq!(p.place("ed", &shown(None, ""), true, later).map(|p| p.desktop), want);
-            let [w] = ids();
-            let back = p.took(w, "ed", &shown(None, ""), later).expect("a saved window");
-            assert_eq!(back.task, want.unwrap_or(4), "its button's rank");
-            assert_eq!(p.placed(w).map(|p| p.desktop), want);
+        for (app, loose) in [("ed", None), (NOTE_APP_ID, Some(3))] {
+            let saved = SavedApp {
+                windows: vec![
+                    window(4, Place::Loose),
+                    window(1, Place::Zone(0, 1)),
+                    window(2, Place::Tab(0, 0)),
+                ],
+                ..saved(app, "ed.desktop", 0)
+            };
+            let t = Instant::now();
+            let mut p = Pending::new(&[], &[saved], &[tabs(0, 2)], &[snap(1)], t);
+            let later = t + DESKTOP_WINDOW;
+            for (want, rank) in [(Some(2), 2), (Some(1), 1), (loose, 4)] {
+                let at = p.place(app, &shown(None, ""), true, later);
+                assert_eq!(at.map(|p| p.desktop), want, "{app}");
+                let own_frame = rank == 4 && at.is_some_and(|p| p.frame.is_some());
+                assert!(!own_frame, "{app}: a note keeps the frame of its tag");
+                let [w] = ids();
+                let back = p.took(w, app, &shown(None, ""), later).expect("a saved window");
+                assert_eq!(back.task, rank, "{app}: its button's rank");
+                assert_eq!(p.placed(w).map(|p| p.desktop), want, "{app}");
+            }
+            assert_eq!(p.out(t).count(), 0, "{app}: a save meanwhile waits for none of them");
         }
-        assert_eq!(p.out(t).count(), 0, "a save meanwhile waits for none of them");
     }
     #[test]
     fn a_window_matched_by_order_takes_a_saved_window_maximized_as_its_client_asks_and_is_unsure() {
