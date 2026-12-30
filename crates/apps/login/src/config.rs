@@ -6,7 +6,7 @@ use repriselogin::machine::{BACKGROUND_PICTURE, Background, MachineConfig};
 use crate::machinewrite::{MAX_STORED, stored_size};
 
 /// Reads the machine settings at `path`, logging each warning. A missing file gives the defaults,
-/// and so does one that can't be read or isn't TOML.
+/// and so does one that can't be read or isn't TOML, but for `show_users`, which it may have off.
 pub fn load(path: &Path) -> MachineConfig {
     load_with(path, Path::new(BACKGROUND_PICTURE))
 }
@@ -21,8 +21,10 @@ pub fn reload(path: &Path, last: &MachineConfig) -> Option<MachineConfig> {
 
 fn load_with(path: &Path, picture: &Path) -> MachineConfig {
     read_with(path, picture, None).unwrap_or_else(|e| {
-        log::warn!("{}: {e}; every setting keeps its default", path.display());
-        MachineConfig::default()
+        log::warn!("{}: {e}; no user is listed, the rest keeps its default", path.display());
+        let mut config = MachineConfig::default();
+        config.login.show_users = false;
+        config
     })
 }
 
@@ -85,6 +87,8 @@ fn shown(picture: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use repriselogin::machine::LoginConfig;
+
     use super::*;
 
     #[test]
@@ -94,7 +98,10 @@ mod tests {
         std::fs::write(&path, "[remote_desktop]\nenabled = true\nmax_sessions = \"3\n").unwrap();
         let none = MachineConfig::default();
         assert_eq!(reload(&path, &none), None, "not TOML");
-        assert_eq!(load(&path), none, "start-up takes the defaults");
+        let hidden = LoginConfig { show_users: false, ..LoginConfig::default() };
+        let closed = MachineConfig { login: hidden, ..MachineConfig::default() };
+        assert_eq!(load(&path), closed, "start-up takes the defaults and lists no one");
+        assert_eq!(load(dir.path()), closed, "unreadable");
         assert_eq!(reload(dir.path(), &none), None, "unreadable");
         std::fs::write(&path, "[remote_desktop]\nenabled = true\n").unwrap();
         let on = reload(&path, &none).expect("TOML");
