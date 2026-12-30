@@ -8,11 +8,17 @@ use reprisefs::{icons, names, places};
 pub use reprisekit::controls::iconview::*;
 use reprisekit::controls::shellview;
 use reprisekit::names::natural_key;
+use reprisekit::text::TextRenderer;
+use reprisekit::theme::Theme;
 use reprisekit::tr;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 pub const DRAG_PX: i32 = 4;
+
+/// Where a translation lets a place's name break under its icon.
+const SOFT_HYPHEN: char = '\u{ad}';
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -56,6 +62,10 @@ reprisexdg::names! {
 
 impl Place {
     pub fn label(self) -> String {
+        self.marked_label().replace(SOFT_HYPHEN, "")
+    }
+
+    fn marked_label(self) -> String {
         match self {
             Place::Documents => tr!("desk-place-documents"),
             Place::Computer => tr!("desk-place-computer"),
@@ -310,8 +320,23 @@ impl DesktopEntry {
     }
 
     /// The key of its saved grid cell: its file name, or a system icon's [`Kind::system_key`].
-    pub fn cell_key(&self) -> std::borrow::Cow<'_, str> {
+    pub fn cell_key(&self) -> Cow<'_, str> {
         (self.kind.system_key()).map_or(self.name.as_str().into(), Into::into)
+    }
+
+    /// `label` as its cell draws it: a place's own name that breaks inside the word does so at the
+    /// translation's [`SOFT_HYPHEN`], with a hyphen, as [`wrap_label`] breaks after one.
+    pub fn cell_label(&self, text: &TextRenderer, theme: &Theme) -> Cow<'_, str> {
+        let label = Cow::Borrowed(self.label.as_str());
+        let Kind::Place(place) = self.kind else { return label };
+        let marked = place.marked_label();
+        if !marked.contains(SOFT_HYPHEN) || place.label() != self.label {
+            return label;
+        }
+        let (px, u) = (theme.fonts.size_px, theme.text);
+        let lines = label_layout(text, &label, px, theme.scale, Cell::grown(u), u).lines;
+        let broken = lines.len() > 1 && lines.iter().map(|l| &*l.text).collect::<String>() == label;
+        if broken { marked.replace(SOFT_HYPHEN, "-").into() } else { label }
     }
 
     pub fn id(&self) -> IconId {
@@ -909,6 +934,27 @@ pub(crate) mod tests {
         assert_eq!(Place::Documents.name(), "documents");
         assert_eq!(Place::named("my-documents"), None, "mapped at parse");
         assert!(place_shown("my-music", &names).is_none());
+    }
+
+    #[test]
+    fn only_the_cell_sees_where_a_places_name_may_break() {
+        let german = r#"desk-place-computer = Rechen{ "\u00AD" }maschinenraum
+desk-place-documents = Tex{ "\u00AD" }te"#;
+        if !reprisebus::testsession::alone_in_german(&[("reprise", german)]) {
+            return;
+        }
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let wide = "Rechenmaschinenraum 2".to_string();
+        let names = [("computer".to_string(), wide.clone())].into();
+        for (entry, label, drawn) in [
+            (place("computer"), "Rechenmaschinenraum", "Rechen-maschinenraum"),
+            (place("documents"), "Texte", "Texte"),
+            (place_shown("computer", &names), &wide, &wide),
+        ] {
+            let e = entry.unwrap();
+            assert_eq!((&*e.label, &*e.cell_label(&text, &theme)), (label, drawn));
+        }
     }
 
     #[test]

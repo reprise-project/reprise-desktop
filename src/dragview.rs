@@ -613,7 +613,10 @@ impl State {
                         .zip(index)
                         .and_then(|(v, i)| v.cells.get(i).copied())
                         .unwrap_or(around);
-                    let label = entry.map(|e| e.label.clone()).unwrap_or_else(|| name.clone());
+                    let label = entry.map_or_else(
+                        || name.clone(),
+                        |e| e.cell_label(self.text.for_output(scale), &theme).into_owned(),
+                    );
                     cells.push(Dragged { label, icon, picture, shortcut, cell });
                 }
                 DragSource::App { entry, .. } => cells.push(Dragged {

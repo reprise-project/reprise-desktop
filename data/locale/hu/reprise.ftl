@@ -135,7 +135,7 @@ desk-background-failed =
 desk-icons = Asztal
 # What a screen reader says a desktop icon is, after its name.
 desk-kind-system-folder = Rendszermappa
-desk-place-documents = Dokumentumok
+desk-place-documents = Dokumen{ "\u00AD" }tumok
 desk-place-computer = Számítógép
 desk-recycle-bin = Lomtár
 desk-tip-documents = Levelek, jelentések, más dokumentumok és fájlok.
