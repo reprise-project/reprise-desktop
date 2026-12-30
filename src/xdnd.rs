@@ -482,7 +482,9 @@ mod tests {
             h.button(button, true);
             x.drag_text(xid);
             h.x11_handled(&x, source, &format!("{button} {drags}"));
+            h.pointer_to(px + 20.0, py);
             h.pointer_to(tx - 20.0, ty);
+            assert_eq!(x_answer(&mut h, &x, &drags, drop_window_shown), drags, "one motion out");
             h.pointer_to(tx - 40.0, ty);
             let with = h.state.drag_button();
             assert_eq!(with, drags.then_some(button), "{button} pressed in {from:?}");
