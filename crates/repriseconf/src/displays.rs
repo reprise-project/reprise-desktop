@@ -4,7 +4,7 @@
 //! The file carries the `[[outputs]]` fingerprint it was saved under: another one (an edit while
 //! Reprise was not running) hides every layout, and the next save drops them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use reprisekit::tr;
 use serde::{Deserialize, Serialize};
@@ -286,10 +286,24 @@ impl Layouts {
     /// The file's text read; a layout with a monitor that does not parse is left out, and text
     /// that is not TOML reads as empty.
     pub fn parse(text: &str) -> Layouts {
-        let file: FileLayouts = toml::from_str(text).unwrap_or_else(|e| {
+        Layouts::of(toml::from_str(text).unwrap_or_else(|e| {
             log::warn!("displays.toml: {e}; no saved layouts");
             FileLayouts::default()
-        });
+        }))
+    }
+
+    /// Edits the file at `path`. One that does not read is kept beside it and starts over.
+    pub fn edit(path: &Path, change: impl FnOnce(&mut Layouts)) -> std::io::Result<()> {
+        crate::edit_or_reset(path, |text| {
+            let read = crate::statefile::read_or_keep(path, text)?;
+            let mut layouts = Layouts::of(read.unwrap_or_default());
+            change(&mut layouts);
+            Ok(layouts.render())
+        })?
+        .map(drop)
+    }
+
+    fn of(file: FileLayouts) -> Layouts {
         let list = file
             .layout
             .into_iter()
