@@ -280,20 +280,21 @@ appearancepage-blue-scheme = { $variant ->
 }
 "#;
     let conf = "startmenu-programs = &Programme\n";
-    in_locale(&[("settings", settings), ("repriseconf", conf)], || {
-        for (interface, id, shown, kept) in [
-            ("classic", appearancepage::CLASSIC_SCHEME, "Ziegel", "Brick"),
-            ("blue", appearancepage::BLUE_SCHEME, "Olivgrün", "Olive Green"),
-        ] {
-            let (mut s, mut got) = (under(interface), Settings::default());
-            let (names, _) = rows(&s, Page::Appearance, id);
-            let at = names.iter().position(|n| n == shown).expect(shown);
-            pick(&mut s, &mut got, Page::Appearance, id, at);
-            assert_eq!(got.color_scheme, kept);
-        }
-        let start = repriseconf::config::default_startmenu_entries();
-        assert_eq!(start[0].label.as_deref(), Some("&Programme"));
-    });
+    if !reprisebus::testsession::alone_in_german(&[("settings", settings), ("repriseconf", conf)]) {
+        return;
+    }
+    for (interface, id, shown, kept) in [
+        ("classic", appearancepage::CLASSIC_SCHEME, "Ziegel", "Brick"),
+        ("blue", appearancepage::BLUE_SCHEME, "Olivgrün", "Olive Green"),
+    ] {
+        let (mut s, mut got) = (under(interface), Settings::default());
+        let (names, _) = rows(&s, Page::Appearance, id);
+        let at = names.iter().position(|n| n == shown).expect(shown);
+        pick(&mut s, &mut got, Page::Appearance, id, at);
+        assert_eq!(got.color_scheme, kept);
+    }
+    let start = repriseconf::config::default_startmenu_entries();
+    assert_eq!(start[0].label.as_deref(), Some("&Programme"));
 }
 
 #[test]

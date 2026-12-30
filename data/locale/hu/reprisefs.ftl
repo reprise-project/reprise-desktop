@@ -1124,6 +1124,11 @@ item-menu-properties = T&ulajdonságok
 send-to-desktop = Asztal (parancsikon létrehozása)
 send-to-mail = E-mail címzettje
 
+## The buttons that Quick Launch starts with
+quicklaunch-browser = Webböngésző indítása
+quicklaunch-showdesktop = Asztal megjelenítése
+quicklaunch-terminal = Terminál
+
 ## Files sent to a phone
 # Who the balloon is from.
 send-phone-app = Telefon

@@ -1175,6 +1175,11 @@ item-menu-properties = P&roperties
 send-to-desktop = Desktop (create shortcut)
 send-to-mail = Mail Recipient
 
+## The buttons that Quick Launch starts with
+quicklaunch-browser = Launch Web Browser
+quicklaunch-showdesktop = Show Desktop
+quicklaunch-terminal = Terminal
+
 ## Files sent to a phone
 # Who the balloon is from.
 send-phone-app = Phone

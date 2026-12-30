@@ -1,5 +1,4 @@
 use super::Action;
-use reprisekit::tr;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuickLaunchEntry {
@@ -11,15 +10,15 @@ pub struct QuickLaunchEntry {
 pub use reprisefs::quicklaunch::SEEDED_SHOW_DESKTOP;
 
 pub(crate) fn default_quicklaunch() -> Vec<QuickLaunchEntry> {
-    let entry = |label: String, icon: &str, action: Action| QuickLaunchEntry {
-        label,
+    let entry = |icon: &str, action: Action| QuickLaunchEntry {
+        label: (action.name()).and_then(reprisefs::quicklaunch::seeded_name).unwrap_or_default(),
         icon: Some(icon.into()),
         action,
     };
     vec![
-        entry(tr!("misc-quicklaunch-browser"), "web-browser", Action::Browser),
-        entry(tr!("misc-quicklaunch-show-desktop"), SEEDED_SHOW_DESKTOP, Action::ShowDesktop),
-        entry(tr!("misc-quicklaunch-terminal"), "utilities-terminal", Action::Terminal),
+        entry("web-browser", Action::Browser),
+        entry(SEEDED_SHOW_DESKTOP, Action::ShowDesktop),
+        entry("utilities-terminal", Action::Terminal),
     ]
 }
 

@@ -453,24 +453,6 @@ fn under(interface: &str) -> PropSheet {
     })
 }
 
-/// `check` under German, whose messages are `files` (domain and text). In a process of its own: a
-/// domain is read once.
-fn in_locale(files: &[(&str, &str)], check: impl FnOnce()) {
-    let root = tempfile::tempdir().unwrap();
-    let german = |c: &mut std::process::Command| {
-        let german = root.path().join("de");
-        std::fs::create_dir(&german).unwrap();
-        for (domain, text) in files {
-            std::fs::write(german.join(format!("{domain}.ftl")), text).unwrap();
-        }
-        c.env("REPRISE_LOCALE_DIR", root.path()).env("REPRISE_TEST_LOCALE", "1");
-        c.env("LC_ALL", "de_XX").env_remove("LANGUAGE");
-    };
-    if reprisebus::testsession::alone(german) {
-        check();
-    }
-}
-
 fn control<'a>(form: &'a mut Form, id: &str) -> &'a mut Control {
     &mut form.item_mut(id).unwrap_or_else(|| panic!("no control {id}")).control
 }

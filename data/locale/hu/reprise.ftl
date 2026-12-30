@@ -874,9 +874,6 @@ misc-config-dropped-mixed = A Reprise ezt figyelmen kívül hagyta a config.toml
 # The line under a misc-config-dropped message that names one key; $why is the config reader's own text
 misc-config-mistake = A hiba: { $why }
 misc-config-open = A fájl megnyitásához kattintson ide.
-misc-quicklaunch-browser = Webböngésző indítása
-misc-quicklaunch-show-desktop = Asztal megjelenítése
-misc-quicklaunch-terminal = Terminál
 
 ## X11
 

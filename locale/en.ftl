@@ -886,9 +886,6 @@ misc-config-dropped-mixed = Reprise ignored { $keys } in config.toml and kept th
 # The line under a misc-config-dropped message that names one key; $why is the config reader's own text
 misc-config-mistake = The mistake: { $why }
 misc-config-open = Click here to open the file.
-misc-quicklaunch-browser = Launch Web Browser
-misc-quicklaunch-show-desktop = Show Desktop
-misc-quicklaunch-terminal = Terminal
 
 ## X11
 
