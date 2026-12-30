@@ -126,9 +126,10 @@ impl SnapBar {
         Rect::new(r.x, self.y.value(now).round() as i32, r.width, r.height)
     }
 
-    /// The strip above an expanded panel is left out: a drop at the top edge maximizes.
-    pub fn no_drop(&self, now: Instant) -> Rect {
-        self.rect(now).intersect(&self.work)
+    /// None until a tile can be picked: the panel sliding down over the pointer takes no drop from
+    /// the top edge.
+    pub fn no_drop(&self, now: Instant) -> Option<Rect> {
+        self.live(now).then(|| self.rect(now))
     }
 
     pub fn settled(&self, now: Instant) -> bool {
@@ -200,18 +201,20 @@ mod tests {
     }
 
     #[test]
-    fn only_the_bar_as_drawn_drops_nothing() {
+    fn only_the_panel_come_to_rest_drops_nothing() {
         let t0 = Instant::now();
         let mut b = SnapBar::new(WORK, SIZE, t0);
         b.motion(900, 300, t0);
         let t1 = t0 + Duration::from_millis(500);
-        assert_eq!(b.no_drop(t1), Rect::new(513, 0, 894, 11), "the peek");
         b.motion(900, 3, t1);
-        let t2 = t1 + Duration::from_millis(500);
-        assert_eq!(b.no_drop(t2), Rect::new(513, 24, 894, 90), "the panel, not the strip above it");
+        for ms in [0, 60, 199] {
+            assert_eq!(b.no_drop(t1 + Duration::from_millis(ms)), None, "sliding down, {ms} ms");
+        }
+        let t2 = t1 + Duration::from_millis(200);
+        let panel = Rect::new(513, 24, 894, 90);
+        assert_eq!(b.no_drop(t2), Some(panel), "the panel, not the strip above it");
         b.end(t2);
-        let t3 = t2 + Duration::from_millis(500);
-        assert!(b.no_drop(t3).is_empty(), "slid out");
+        assert_eq!(b.no_drop(t2), None, "sliding out");
     }
 
     #[test]

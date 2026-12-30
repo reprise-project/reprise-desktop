@@ -1248,8 +1248,8 @@ fn the_snap_bar_asks_for_frames_only_on_its_output() {
     let (x, y) = (f64::from(r.x + 60), f64::from(r.y + 10));
     h.pointer_to(x, y);
     h.button(LEFT, true);
-    for (dx, y) in [(40.0, 40.0), (50.0, 30.0)] {
-        h.pointer_to(x + dx, y);
+    for (x, y) in [(512.0, 40.0), (512.0, 5.0)] {
+        h.pointer_to(x, y);
         h.roundtrip(&mut c);
         h.state.settle_moves();
     }

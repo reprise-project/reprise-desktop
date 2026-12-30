@@ -116,8 +116,7 @@ pub fn thumb_shown(state: &State) -> bool {
 /// Where a release does not drop, for `snap::target_at`.
 pub fn bar_rect(state: &State, out: &Output) -> Option<Rect> {
     let b = state.snap_bar.shown.as_ref().filter(|b| b.output == *out)?;
-    let r = b.model.no_drop(Instant::now());
-    (!r.is_empty()).then_some(r)
+    b.model.no_drop(Instant::now())
 }
 
 /// There the bar wins over a caption under it.
