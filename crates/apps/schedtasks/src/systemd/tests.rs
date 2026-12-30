@@ -69,6 +69,12 @@ fn path(name: &str) -> OwnedObjectPath {
     OwnedObjectPath::try_from(object(name)).unwrap()
 }
 
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "org.freedesktop.systemd1")]
+enum ManagerError {
+    NoSuchUnit(String),
+}
+
 #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
 impl Manager {
     fn list_units_by_patterns(&self, _states: Vec<String>, patterns: Vec<String>) -> Vec<Listed> {
@@ -119,9 +125,18 @@ impl Manager {
         Ok(path("job"))
     }
 
-    fn stop_unit(&self, name: String, mode: String) -> OwnedObjectPath {
+    /// Refuses the service of a timer in a real folder that is not there or runs nothing.
+    fn stop_unit(&self, name: String, mode: String) -> Result<OwnedObjectPath, ManagerError> {
         self.note(format!("StopUnit {name} {mode}"));
-        path("job")
+        let timer = name.replace(".service", ".timer");
+        let real = |s: &Spec| name != timer && !s.fragment.is_empty();
+        let of = self.units.iter().find(|(n, s)| *n == timer && real(s));
+        let service = of.map(|(_, s)| std::path::Path::new(&s.fragment).with_file_name(&name));
+        let runs = |p| std::fs::read_to_string(p).is_ok_and(|t| t.contains("ExecStart="));
+        match service.is_none_or(runs) {
+            true => Ok(path("job")),
+            false => Err(ManagerError::NoSuchUnit(format!("Unit {name} not loaded."))),
+        }
     }
 
     fn enable_unit_files(
@@ -812,10 +827,18 @@ fn delete_removes_only_a_pair_new_task_wrote() {
             ["backup.service", "backup.timer"],
             "the service named by the unit, not the timer's Unit="
         );
-        units::write(&folders, &new_task(), &[], None).unwrap();
-        std::fs::remove_file(dir.join(&service)).unwrap();
-        delete(&conn, Some(&folders), &timer).await.unwrap();
-        assert!(!dir.join(&timer).exists(), "a half-done Delete is done again");
+        let whole = units::texts(&new_task(), None).unwrap().0;
+        let cut = whole.split("ExecStart").next().unwrap();
+        // Gone is a half-done Delete, the others are damaged.
+        for now in [None, Some(""), Some("\0\0\0"), Some(cut)] {
+            units::write(&folders, &new_task(), &[], None).unwrap();
+            std::fs::remove_file(dir.join(&service)).unwrap();
+            if let Some(text) = now {
+                std::fs::write(dir.join(&service), text).unwrap();
+            }
+            delete(&conn, Some(&folders), &timer).await.unwrap();
+            assert!(!dir.join(&timer).exists() && !dir.join(&service).exists(), "{now:?}");
+        }
     });
 }
 

@@ -713,17 +713,19 @@ fn gone(r: io::Result<()>) -> io::Result<()> {
 }
 
 /// The name is one [`free_stem`] makes, the manager loaded the timer from `fragment` there, and
-/// both files open with [`MARKER`]. A service already gone passes, as [`remove`] takes it first.
+/// both open with [`MARKER`]. A service that a stopped [`remove`] took, or that is blank, passes.
 pub fn ours(dir: &Path, timer: &str, fragment: &str) -> bool {
     let Some(stem) = timer.strip_suffix(".timer").filter(|s| is_our_stem(s)) else {
         return false;
     };
     let [service, timer] = [dir.join(format!("{stem}.service")), dir.join(format!("{stem}.timer"))];
+    let file = |p: &Path| p.symlink_metadata().is_ok_and(|m| m.file_type().is_file());
     let marked = |p: &Path| {
-        p.symlink_metadata().is_ok_and(|m| m.file_type().is_file())
-            && std::fs::read_to_string(p).is_ok_and(|t| t.lines().next() == Some(MARKER))
+        file(p) && std::fs::read_to_string(p).is_ok_and(|t| t.lines().next() == Some(MARKER))
     };
+    let blank = |p: &Path| file(p) && std::fs::read(p).is_ok_and(|b| b.iter().all(|b| *b == 0));
     let service_ok = marked(&service)
+        || blank(&service)
         || service.symlink_metadata().is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
     Path::new(fragment) == timer && marked(&timer) && service_ok
 }
