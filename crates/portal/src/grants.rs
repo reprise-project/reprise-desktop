@@ -53,12 +53,11 @@ struct Book {
     stale: Vec<(Kind, String, String)>,
 }
 
-const LEFT: &str = "left";
-
 /// The list's name, beside the one of stopped apps.
 pub(crate) const FILE: &str = "remembered";
 
-/// What `file` lists; a missing one lists nothing. Blocking.
+/// What `file` lists; a missing one lists nothing, nor does a last line that was cut, whose `left`
+/// may be gone. Blocking.
 pub(crate) fn read_list(file: &Path) -> std::io::Result<Vec<Grant>> {
     let text = match std::fs::read(file) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -71,11 +70,12 @@ pub(crate) fn read_list(file: &Path) -> std::io::Result<Vec<Grant>> {
             app: parts.next()?,
             id: parts.next().filter(|id| !id.is_empty())?,
             persist: STORED,
-            left: parts.next().is_some_and(|p| p == LEFT),
+            left: parts.next().is_some(),
         })
     };
     let text = String::from_utf8_lossy(&text);
-    Ok(text.lines().filter_map(grant).collect())
+    let whole = text.split_inclusive('\n').filter_map(|l| l.strip_suffix('\n'));
+    Ok(whole.filter_map(grant).collect())
 }
 
 /// What the store's `Changed` carries: the table, the entry's id, whether it went, its data and
@@ -925,14 +925,20 @@ pub(crate) mod tests {
             portal.grants.ready().await;
             desk.write(kind, "org.example.B", "other", what).await;
             let file = desk.dir.path().join("deep/remembered");
-            let line = format!("{}\t{APP}\t{id}\tleft\n", kind.name());
-            assert_eq!(std::fs::read_to_string(&file).unwrap(), line);
-            desk.rows.lock().unwrap().clear();
-            let (key, back) = row(kind, TOKEN, APP, &id, what);
-            desk.rows.lock().unwrap().insert(key, back);
-            let again = desk.start();
-            assert!(!again.grants.claim(kind, APP, &id).await, "{kind:?}");
-            desk.emptied().await;
+            let grant = format!("{}\t{APP}\t{id}", kind.name());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{grant}\tleft\n"));
+            // Alive, they would save the whole line over the damaged one.
+            drop((portal, again));
+            // The last three are cut short.
+            for rest in ["\tleft\n", "\tlefu\n", "\tle", "\t", ""] {
+                std::fs::write(&file, format!("{grant}{rest}")).unwrap();
+                desk.rows.lock().unwrap().clear();
+                let (key, back) = row(kind, TOKEN, APP, &id, what);
+                desk.rows.lock().unwrap().insert(key, back);
+                let again = desk.start();
+                assert!(!again.grants.claim(kind, APP, &id).await, "{kind:?} {rest:?}");
+                desk.emptied().await;
+            }
         });
     }
 
