@@ -6741,3 +6741,18 @@ fn exfat_replaces_a_file_for_good_that_got_a_new_number_since_the_question() {
         assert_eq!(b.read("dest/a.txt"), "new", "{op:?}");
     }
 }
+
+#[test]
+fn each_broken_version_of_a_file_is_kept_once() {
+    let t = tempfile::tempdir().unwrap();
+    t.folder("a.toml.bad-3");
+    for (text, copy) in
+        [("x", "a.toml.bad"), ("x", "a.toml.bad"), ("y", "a.toml.bad-2"), ("z", "a.toml.bad-4")]
+    {
+        let path = t.file("a.toml", text);
+        assert_eq!(keep_bad(&path).unwrap(), t.path().join(copy));
+    }
+    assert_eq!(fs::read_to_string(t.path().join("a.toml.bad")).unwrap(), "x");
+    let long = t.file("a".repeat(252), "x");
+    assert!(keep_bad(&long).is_err(), "no copy's name is taken");
+}
