@@ -1839,7 +1839,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod spring_tests {
+pub(crate) mod spring_tests {
     use super::*;
     use crate::harness::{
         Harness, TestClient, Toplevel, TouchHeard,
@@ -2106,7 +2106,7 @@ mod spring_tests {
     }
 
     /// The messages of the `tracing` warnings raised on this thread while `f` runs.
-    fn tracing_warnings(f: impl FnOnce()) -> Vec<String> {
+    pub(crate) fn tracing_warnings(f: impl FnOnce()) -> Vec<String> {
         use tracing::field::{Field, Visit};
         use tracing::span::{Attributes, Id, Record};
         use tracing::subscriber::Interest;
