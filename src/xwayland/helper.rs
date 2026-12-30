@@ -627,11 +627,8 @@ impl FocusKeeper<'_> {
     /// Gives `f` the focus again when it is not held; how it was.
     fn keep(&self, f: Focus, pick: Pick) -> Result<Held, ConnectionError> {
         let now = self.now()?;
-        if self.now_focused.load(Ordering::SeqCst) != f.window {
-            return Ok(Held::Yes);
-        }
         let held = self.held(f, pick);
-        if held == Held::No {
+        if held == Held::No && self.now_focused.load(Ordering::SeqCst) == f.window {
             self.give(f, now)?;
         }
         self.conn.flush()?;
