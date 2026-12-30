@@ -71,6 +71,7 @@ fn main() -> ExitCode {
     if let Some(status) = reprisebus::cmdline::answered("reprise-rdp", version, &modes, &args) {
         return status.into();
     }
+    reprisefs::malloc::pin_mmap_threshold();
     logger(journal::PROGRAM_FILTER, journal::on_stream()).init();
     journal::log_panics();
     ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Error);
