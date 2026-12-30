@@ -194,6 +194,19 @@ pub fn alone(set: impl FnOnce(&mut Command)) -> bool {
     run_again(&[], set)
 }
 
+/// [`alone`] under German, whose messages are `files` (domain and text): a domain is read once.
+#[track_caller]
+pub fn alone_in_german(files: &[(&str, &str)]) -> bool {
+    alone(|c| {
+        let root = dir().join(std::thread::current().name().expect("a test's own thread"));
+        for (domain, text) in files {
+            root.file(format!("de/{domain}.ftl"), text);
+        }
+        c.env("REPRISE_LOCALE_DIR", root).env("REPRISE_TEST_LOCALE", "1");
+        c.env("LC_ALL", "de_XX").env_remove("LANGUAGE");
+    })
+}
+
 /// [`alone`] as root of a user and mount namespace of its own, for a [`StoppedMount`]; false, as
 /// [`no_mounts`] reports, where the host allows no namespace or no FUSE mount.
 #[track_caller]

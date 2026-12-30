@@ -101,6 +101,11 @@ impl Strings {
         self.catalog().tr_args(id, args)
     }
 
+    /// `id`'s English, for a name that a file keeps; None without one.
+    pub fn english(&self, id: &str) -> Option<String> {
+        self.catalog().languages.last()?.format(id, None).map(|(text, _)| text)
+    }
+
     /// [`Catalog::words_in`].
     pub fn words_in(&self, id: &str, locale: &str) -> bool {
         self.catalog().words_in(id, locale)

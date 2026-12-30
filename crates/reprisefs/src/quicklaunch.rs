@@ -1,6 +1,7 @@
 //! The Quick Launch folder, `$XDG_CONFIG_HOME/reprise/quicklaunch/`: one `.desktop` file per
 //! taskbar button, and [`ORDER`]. A file it does not list comes after the listed ones, by name.
 
+use crate::i18n::STRINGS;
 use std::path::{Path, PathBuf};
 
 /// The order file's name; hidden, and no `.desktop`, so no scan takes it for a button.
@@ -13,6 +14,12 @@ pub const SEEDED_SHOW_DESKTOP: &str = "user-desktop";
 
 /// The [`ACTION_KEY`] value of Show Desktop's button, the compositor's name for the action.
 pub const SHOW_DESKTOP_ACTION: &str = "showdesktop";
+
+/// The name a first start writes for `action`'s button: English, which [`button`] shows translated
+/// as long as nobody renames it. None for an action no first start pins.
+pub fn seeded_name(action: &str) -> Option<String> {
+    STRINGS.english(&format!("quicklaunch-{action}"))
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Button {
@@ -50,8 +57,14 @@ fn button_in(
         }
         _ => icon.map(|v| v.to_string()),
     };
+    let name = crate::apps::localized(&kv, "Name", locales)?;
     Some(Button::Action {
-        name: crate::apps::localized(&kv, "Name", locales)?.to_string(),
+        name: match seeded_name(action) {
+            Some(seeded) if seeded == name => {
+                STRINGS.tr(&format!("quicklaunch-{}", action.as_ref()))
+            }
+            _ => name.to_string(),
+        },
         icon,
         action: action.to_string(),
     })
@@ -138,6 +151,23 @@ mod tests {
             panic!("a program button");
         };
         assert_eq!(app.name, "Bearbeiter");
+    }
+
+    #[test]
+    fn a_first_buttons_name_is_translated_until_it_is_renamed() {
+        let german = "quicklaunch-showdesktop = Desktop anzeigen\n";
+        if !reprisebus::testsession::alone_in_german(&[("reprisefs", german)]) {
+            return;
+        }
+        let shown = |name: &str| {
+            let text = format!("[Desktop Entry]\nName={name}\nX-Reprise-Action=showdesktop\n");
+            match button(&text, &"a.desktop".parse().unwrap(), |_| true) {
+                Some(Button::Action { name, .. }) => name,
+                other => panic!("no action button: {other:?}"),
+            }
+        };
+        assert_eq!(shown(&seeded_name(SHOW_DESKTOP_ACTION).unwrap()), "Desktop anzeigen");
+        assert_eq!(shown("Clear the desk"), "Clear the desk");
     }
 
     #[test]
