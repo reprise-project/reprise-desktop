@@ -150,9 +150,10 @@ struct Open {
     app_id: String,
     sandboxed: bool,
     cancel: Arc<AtomicBool>,
-    /// It has a box open or may open one; false for a start that restores a share, until
-    /// [`Held::opens_box`].
+    /// It has a box open or may open one; false for a screencast start until [`Held::opens_box`].
     boxed: bool,
+    /// Dropped by [`Ledger::let_in`] to end the wait for a box.
+    waits: Option<async_channel::Sender<()>>,
     /// The program that asked left the bus and the box stays up without it ([`OnLeave::Stay`]).
     left: bool,
     /// It asks whether the app may go on without a window.
@@ -170,6 +171,8 @@ enum Ending {
 }
 
 impl Ending {
+    const BOTH: &[Ending] = &[Ending::Closed, Ending::Refused];
+
     /// How many within how long hold the app off, which is also its first wait.
     fn limit(self) -> (usize, Duration) {
         match self {
@@ -200,14 +203,48 @@ impl Ledger {
         Some(&mut self.open[i])
     }
 
+    /// The requests `app_id` has open, with a box or without, but the box it left up.
+    fn of_app(&self, app_id: &str, boxed: bool) -> usize {
+        let of_app = |o: &&Open| o.boxed == boxed && o.app_id == app_id && !o.left;
+        self.open.iter().filter(of_app).count()
+    }
+
     /// Whether one more request of `app_id` may come in, with a box or without.
     fn has_room(&self, app_id: &str, boxed: bool) -> bool {
-        let alike = || self.open.iter().filter(|o| o.boxed == boxed);
-        let of_app = alike().filter(|o| o.app_id == app_id && !o.left).count();
+        let of_app = self.of_app(app_id, boxed);
+        let boxes = || self.open.iter().filter(|o| o.boxed).count();
         match boxed {
-            true => alike().count() < REQUESTS && (app_id.is_empty() || of_app < REQUESTS_PER_APP),
+            true => boxes() < REQUESTS && (app_id.is_empty() || of_app < REQUESTS_PER_APP),
             false => of_app < UNBOXED_PER_APP,
         }
+    }
+
+    /// Gives the starts that wait the boxes there is room for, in the order they came, and ends the
+    /// wait of those that were closed or whose app is held off.
+    fn let_in(&mut self) {
+        for i in 0..self.open.len() {
+            let o = &self.open[i];
+            if o.waits.is_none() {
+                continue;
+            }
+            let (app, closed) = (o.app_id.clone(), o.cancel.load(Ordering::SeqCst));
+            let endings = if o.sandboxed { Ending::BOTH } else { &[] };
+            let held_off = endings.iter().any(|e| self.held_off(&app, *e, Instant::now()));
+            let boxes = self.of_app(&app, true);
+            // The answer to a box still open may be the no that holds the app off.
+            let settled = endings.iter().all(|e| self.ended(&app, *e) + boxes < e.limit().0);
+            if held_off {
+                log::warn!("refusing the box of a start of {app:?}: held off");
+            }
+            if closed || held_off || settled && self.has_room(&app, true) {
+                self.open[i].boxed = !closed && !held_off;
+                self.open[i].waits = None;
+            }
+        }
+    }
+
+    fn ended(&self, app: &str, ending: Ending) -> usize {
+        self.ended.iter().filter(|(a, e, _)| a == app && *e == ending).count()
     }
 
     /// Wakes the listener of [`Frontend::changes`].
@@ -229,7 +266,7 @@ impl Ledger {
             return true;
         }
         let (most, window) = ending.limit();
-        if (self.ended.iter()).filter(|(a, e, _)| a == app && *e == ending).count() < most {
+        if self.ended(app, ending) < most {
             return false;
         }
         let wait = last.map_or(window, |(_, w)| (w * 2).min(HOLD_OFF_MAX));
@@ -244,8 +281,8 @@ type Requests = Arc<Mutex<Ledger>>;
 /// app with no id and the one box an app left up ([`Frontend::leave`]) count toward the total only.
 const REQUESTS_PER_APP: usize = 2;
 const REQUESTS: usize = 8;
-/// The most starts without a box one app id may have under way; each can hold a thread of the
-/// blocking pool while it waits for [`CAST_TURN`].
+/// The most starts one app id may have under way that wait for a box or need none; each of the
+/// latter can hold a thread of the blocking pool while it waits for [`CAST_TURN`].
 const UNBOXED_PER_APP: usize = 32;
 const QUIET: Duration = Duration::from_secs(60);
 const HOLD_OFF_MAX: Duration = Duration::from_secs(300);
@@ -307,6 +344,7 @@ impl Caller {
             sandboxed,
             cancel: cancel.clone(),
             boxed,
+            waits: None,
             left: false,
             background: false,
         });
@@ -328,19 +366,20 @@ pub(crate) struct Held {
 }
 
 impl Held {
-    /// Whether the request may open its box, which counts from here on.
-    fn opens_box(&self) -> bool {
-        let mut ledger = lock(&self.requests);
-        let Some(i) = ledger.at(&self.cancel) else {
-            return false;
-        };
-        let app_id = &ledger.open[i].app_id;
-        let room = ledger.open[i].boxed || ledger.has_room(app_id, true);
-        if !room {
-            log::warn!("refusing the box of a start of {app_id:?}: too many open");
+    /// Waits until the request may open its box, which counts from there on; false when it was
+    /// closed or its app is held off.
+    async fn opens_box(&self) -> bool {
+        let (waits, turn) = async_channel::bounded::<()>(1);
+        {
+            let mut ledger = lock(&self.requests);
+            match ledger.request(&self.cancel) {
+                Some(o) if !o.boxed => o.waits = Some(waits),
+                o => return o.is_some(),
+            }
+            ledger.let_in();
         }
-        ledger.open[i].boxed = room;
-        room
+        let _ = turn.recv().await;
+        lock(&self.requests).request(&self.cancel).is_some_and(|o| o.boxed)
     }
 }
 
@@ -353,13 +392,14 @@ impl Drop for Held {
         let o = ledger.open.remove(i);
         ledger.tell();
         let ending = match (o.cancel.load(Ordering::SeqCst), self.refused.load(Ordering::SeqCst)) {
-            (true, _) => Ending::Closed,
-            (false, true) => Ending::Refused,
-            (false, false) => return,
+            (true, _) => Some(Ending::Closed),
+            (false, true) => Some(Ending::Refused),
+            (false, false) => None,
         };
-        if o.sandboxed {
-            ledger.ended.push((o.app_id, ending, Instant::now()));
+        if let Some(e) = ending.filter(|_| o.sandboxed && o.boxed) {
+            ledger.ended.push((o.app_id, e, Instant::now()));
         }
+        ledger.let_in();
     }
 }
 
@@ -371,9 +411,11 @@ impl Frontend {
     /// Cancel every request `name` made, or that follows it, that still has a dialog up.
     fn cancel_requests_of(&self, name: &str) {
         let ours = |o: &&Open| o.name == name || o.follows.as_deref() == Some(name);
-        for o in lock(&self.requests).open.iter().filter(ours) {
+        let mut ledger = lock(&self.requests);
+        for o in ledger.open.iter().filter(ours) {
             o.cancel.store(true, Ordering::SeqCst);
         }
+        ledger.let_in();
     }
 
     /// Close the box of `cancel`'s request `handle` once the program that asked leaves the bus: the
@@ -654,8 +696,8 @@ impl<'a> Served<'a> {
         Self::start(server, handle, asker, app_id, true).await
     }
 
-    /// [`Served::new`] for a start that restores a share: with `boxed` false it counts as one
-    /// without a box, and asks [`Held::opens_box`] before it opens one.
+    /// [`Served::new`], but with `boxed` false it counts as one without a box, and awaits
+    /// [`Held::opens_box`] before it opens one.
     async fn start(
         server: &'a zbus::ObjectServer,
         handle: &ObjectPath<'a>,
@@ -663,9 +705,8 @@ impl<'a> Served<'a> {
         app_id: &str,
         boxed: bool,
     ) -> zbus::fdo::Result<Served<'a>> {
-        let endings = &[Ending::Closed, Ending::Refused];
-        let close = OnLeave::Close;
-        Self::serve(REQUEST_PREFIX, server, handle, asker, app_id, close, endings, boxed).await
+        let (close, both) = (OnLeave::Close, Ending::BOTH);
+        Self::serve(REQUEST_PREFIX, server, handle, asker, app_id, close, both, boxed).await
     }
 
     pub(crate) fn handle(&self) -> &str {
@@ -1104,10 +1145,7 @@ impl ScreenCast {
     ) -> zbus::fdo::Result<(u32, StartResults)> {
         let asker = self.frontend.check(&hdr).await?;
         let key = session_handle.to_string();
-        let restores = (self.sessions.lock().unwrap().get(&key))
-            .and_then(SessionData::screencast)
-            .is_some_and(|s| s.restore.is_some());
-        let request = Served::start(server, &handle, &asker, &app_id, !restores).await?;
+        let request = Served::start(server, &handle, &asker, &app_id, false).await?;
         let caller = trusted::session_caller(conn, &key).await;
         let granted = match caller {
             Some(pid) => recorder_granted(pid, &self.link).await,
@@ -1370,7 +1408,8 @@ pub(crate) async fn pick_and_cast(
         }
         held => (restore, held),
     };
-    if needs_dialog(&pick, restore.as_ref(), &listed.0, &listed.1) && !request.held.opens_box() {
+    let asks = needs_dialog(&pick, restore.as_ref(), &listed.0, &listed.1);
+    if asks && !request.held.opens_box().await {
         return Err(RESPONSE_OTHER);
     }
     let parent = picker_parent((sessions, key), &pick, restore.as_ref(), &listed, parent).await?;
@@ -2125,6 +2164,7 @@ impl Request {
             return Ok(());
         }
         self.cancel.store(true, Ordering::SeqCst);
+        lock(&self.frontend.requests).let_in();
         Ok(())
     }
 }
@@ -3246,22 +3286,26 @@ mod tests {
         let _second = hold("org.example.Flood").unwrap();
         assert!(matches!(hold("org.example.Flood"), Err(zbus::fdo::Error::LimitsExceeded(_))));
         drop(first);
-        let _third = hold("org.example.Flood").expect("a slot came free");
+        let third = hold("org.example.Flood").expect("a slot came free");
         let no_id: Vec<_> = (0..REQUESTS - 2).map(|_| hold("").unwrap()).collect();
         assert!(hold("org.example.Other").is_err(), "all eight are open");
         let start = || {
             let cancel = Arc::new(AtomicBool::new(false));
             asker.hold(&cancel, "org.example.Flood", true, &[], false)
         };
-        let _starts: Vec<_> = (0..UNBOXED_PER_APP).map(|_| start().unwrap()).collect();
+        let starts: Vec<_> = (0..UNBOXED_PER_APP).map(|_| start().unwrap()).collect();
         assert!(start().is_err());
         drop(no_id);
         assert!(hold("org.example.Other").is_ok());
+        let mut waits: Vec<_> = starts.iter().take(2).map(|s| Box::pin(s.opens_box())).collect();
+        let mut opens = |i: usize| zbus::block_on(futures_lite::future::poll_once(&mut waits[i]));
+        assert_eq!([opens(1), opens(0)], [None, None]);
+        drop(third);
+        assert_eq!([opens(1), opens(0)], [None, Some(true)], "the one that came first");
     }
 
     #[test]
     fn a_sandboxed_app_closed_or_refused_too_often_waits_and_no_other_app_does() {
-        const BOTH: &[Ending] = &[Ending::Closed, Ending::Refused];
         for (ending, most, wait) in [(Ending::Closed, 3, 10), (Ending::Refused, 5, 60)] {
             let frontend = Frontend::default();
             frontend.set(Some(":1.5".into()));
@@ -3272,7 +3316,7 @@ mod tests {
                 asker.hold_at(&cancel, app, sandboxed, endings, true, at)
             };
             let end = |app: &str, sandboxed: bool| {
-                let held = open(app, sandboxed, BOTH, now)?;
+                let held = open(app, sandboxed, Ending::BOTH, now)?;
                 match ending {
                     Ending::Closed => held.cancel.store(true, Ordering::SeqCst),
                     Ending::Refused => held.refused.store(true, Ordering::SeqCst),
@@ -3289,13 +3333,13 @@ mod tests {
             end("org.example.Churn", false).expect("a host program with the id");
             for _ in 0..=most {
                 end("org.example.Shared", false).expect("a host program never waits");
-                drop(open("org.example.Calm", true, BOTH, now).expect("allowed each time"));
+                drop(open("org.example.Calm", true, Ending::BOTH, now).expect("allowed each time"));
             }
             end("org.example.Shared", true).expect("the host program's ends are not the app's");
             let soon = Instant::now() + Duration::from_secs(wait - 1);
-            assert!(open("org.example.Churn", true, BOTH, soon).is_err(), "{ending:?}");
+            assert!(open("org.example.Churn", true, Ending::BOTH, soon).is_err(), "{ending:?}");
             let later = Instant::now() + Duration::from_secs(wait);
-            assert!(open("org.example.Churn", true, BOTH, later).is_ok(), "{ending:?}");
+            assert!(open("org.example.Churn", true, Ending::BOTH, later).is_ok(), "{ending:?}");
         }
     }
 

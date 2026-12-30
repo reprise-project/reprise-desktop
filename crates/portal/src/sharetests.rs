@@ -23,8 +23,8 @@ struct FakeScreens {
     questions: Mutex<u32>,
     /// The last question's [`Offer::kept`].
     kept: Mutex<Option<Target>>,
-    /// The person cancels the next question.
-    cancels: Mutex<bool>,
+    /// How many of the next questions the person cancels.
+    cancels: Mutex<u32>,
     /// Runs once the next cast has started.
     on_cast: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Each cast's own end, by node.
@@ -62,8 +62,12 @@ impl Screens for FakeScreens {
         *self.questions.lock().unwrap() += 1;
         *self.kept.lock().unwrap() = offer.kept;
         assert!(entries.iter().any(|e| e.target == self.share));
-        let cancels = std::mem::take(&mut *self.cancels.lock().unwrap());
-        (!cancels).then(|| (self.share.clone(), self.remember))
+        let mut cancels = self.cancels.lock().unwrap();
+        if *cancels > 0 {
+            *cancels -= 1;
+            return None;
+        }
+        Some((self.share.clone(), self.remember))
     }
 
     fn cast(
@@ -104,10 +108,13 @@ struct Asks<'a> {
     cursor: u32,
     persist: u32,
     token: Token,
+    /// The Start's own handle.
+    request: Option<String>,
 }
 
 fn asks(token: &Token) -> Asks<'static> {
-    Asks { app: APP, sender: "1_42", cursor: CURSOR_EMBEDDED, persist: 2, token: token.clone() }
+    let (cursor, token) = (CURSOR_EMBEDDED, token.clone());
+    Asks { app: APP, sender: "1_42", cursor, persist: 2, token, request: None }
 }
 
 struct Went {
@@ -209,6 +216,7 @@ impl Desk {
         }
         let body = (&handle, &session, asks.app, &sources);
         assert_eq!(self.call("SelectSources", &body).await?.0, RESPONSE_OK);
+        let handle = asks.request.map_or(handle, |r| ObjectPath::try_from(r).unwrap());
         let start = (&handle, &session, asks.app, "", &none);
         let (code, mut results) = self.call("Start", &start).await?;
         Ok(Went {
@@ -222,6 +230,11 @@ impl Desk {
     /// Starts under way, those with a box or those without.
     fn under_way(&self, boxed: bool) -> usize {
         lock(&self.frontend.requests).open.iter().filter(|o| o.boxed == boxed).count()
+    }
+
+    /// Starts that wait for a box.
+    fn waiting(&self) -> usize {
+        lock(&self.frontend.requests).open.iter().filter(|o| o.waits.is_some()).count()
     }
 
     /// The program closes the session, as the frontend passes it on.
@@ -480,7 +493,7 @@ fn a_stop_makes_the_next_remembered_start_ask_and_an_allow_brings_the_permission
         assert_eq!(kept_of(&first.token), "toplevel:w1");
         assert_eq!(*desk.screens.kept.lock().unwrap(), None);
         desk.stop(APP);
-        *desk.screens.cancels.lock().unwrap() = true;
+        *desk.screens.cancels.lock().unwrap() = 1;
         let quick = desk.share(asks(&first.token)).await;
         assert_eq!((quick.code, quick.persist), (RESPONSE_CANCELLED, 0));
         assert_eq!(desk.questions(), 2);
@@ -590,38 +603,43 @@ fn a_remembered_start_already_casting_when_its_app_is_stopped_is_cancelled() {
 }
 
 #[test]
-fn the_sixth_start_after_five_cancelled_ones_within_a_minute_fails_unasked() {
+fn after_five_cancelled_starts_within_a_minute_those_that_wait_and_the_next_fail_unasked() {
     zbus::block_on(async {
         let desk = Desk::screen().await;
-        for _ in 0..5 {
-            *desk.screens.cancels.lock().unwrap() = true;
+        *desk.screens.cancels.lock().unwrap() = 7;
+        for _ in 0..4 {
             assert_eq!(desk.share(asks(&None)).await.code, RESPONSE_CANCELLED);
         }
-        let path = |prefix: &str| ObjectPath::try_from(format!("{prefix}1_43/sixth")).unwrap();
+        let start = || desk.share(asks(&None));
+        let three = futures_lite::future::zip(start(), futures_lite::future::zip(start(), start()));
+        let (a, (b, c)) = three.await;
+        let mut codes = [a.code, b.code, c.code];
+        codes.sort();
+        assert_eq!(codes, [RESPONSE_CANCELLED, RESPONSE_OTHER, RESPONSE_OTHER]);
+        let path = |prefix: &str| ObjectPath::try_from(format!("{prefix}1_43/next")).unwrap();
         let none: HashMap<&str, Variant<'_>> = HashMap::new();
         let body = (path(REQUEST_PREFIX), path(SESSION_PREFIX), APP, "", none);
-        let sixth =
+        let next =
             crate::tests::call_portal(&desk.client, &desk.portal, "ScreenCast", "Start", &body);
-        let failed = sixth.await.unwrap_err().to_string();
+        let failed = next.await.unwrap_err().to_string();
         assert!(failed.contains("LimitsExceeded"), "from another connection: {failed}");
         assert_eq!(desk.questions(), 5);
     });
 }
 
 #[test]
-fn starts_that_show_no_box_go_live_beside_an_apps_two_boxes_and_a_third_box_never_opens() {
+fn starts_that_show_no_box_go_live_beside_an_apps_two_boxes_and_further_boxes_wait_for_them() {
     on_desk!(desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS), {
         let id = grants::tests::ID;
         desk.grants.list(stops::Kind::Screen, APP, id).await;
         let remembered = Some(kept_data(APP, id, "output:DP-1"));
         let unplugged = Some(kept_data(APP, id, "output:DP-9"));
         let turn = blocking::unblock(|| picker::turn(&AtomicBool::new(false))).await;
-        let two = futures_lite::future::zip(desk.share(asks(&None)), desk.share(asks(&unplugged)));
+        let two =
+            || futures_lite::future::zip(desk.share(asks(&None)), desk.share(asks(&unplugged)));
         let beside = async {
-            until_async("two boxes wait for their turn", || desk.under_way(true) == 2).await;
-            let third = desk.start(asks(&None)).await.map(|w| w.code);
-            assert!(third.is_err_and(|e| e.to_string().contains("LimitsExceeded")));
-            assert_eq!(desk.share(asks(&unplugged)).await.code, RESPONSE_OTHER);
+            until_async("two wait for the two boxes", || desk.waiting() == 2).await;
+            assert_eq!(desk.under_way(true), 2);
             let (cast, go_on) = std::sync::mpsc::channel::<()>();
             *desk.screens.on_cast.lock().unwrap() = Some(Box::new(move || {
                 let _ = go_on.recv();
@@ -630,15 +648,55 @@ fn starts_that_show_no_box_go_live_beside_an_apps_two_boxes_and_a_third_box_neve
             let three =
                 futures_lite::future::zip(start(), futures_lite::future::zip(start(), start()));
             let let_go = async {
-                until_async("three starts at once", || desk.under_way(false) == 3).await;
+                until_async("three starts at once", || desk.under_way(false) == 5).await;
                 drop(cast);
             };
             let ((a, (b, c)), ()) = futures_lite::future::zip(three, let_go).await;
             assert_eq!([a.code, b.code, c.code], [RESPONSE_OK; 3]);
-            assert_eq!(desk.questions(), 0);
+            assert_eq!((desk.questions(), desk.waiting()), (0, 2));
+            drop(turn);
+        };
+        let four = futures_lite::future::zip(two(), two());
+        let (((a, b), (c, d)), ()) = futures_lite::future::zip(four, beside).await;
+        assert_eq!([a.code, b.code, c.code, d.code], [RESPONSE_OK; 4]);
+        assert_eq!(desk.questions(), 4);
+    });
+}
+
+#[test]
+fn a_start_that_waits_ends_unasked_once_it_is_closed_or_its_program_leaves() {
+    on_desk!(desk = Desk::screen(), {
+        let changes = owner_changes(&desk.portal).await.unwrap();
+        let (portal, sessions) = (desk.portal.clone(), desk.sessions.clone());
+        let inhibits = inhibit::shared();
+        let watch = watch_frontends(portal, changes, desk.frontend.clone(), sessions, inhibits);
+        zruntime::spawn(watch).detach();
+        let turn = blocking::unblock(|| picker::turn(&AtomicBool::new(false))).await;
+        let two = futures_lite::future::zip(desk.share(asks(&None)), desk.share(asks(&None)));
+        let beside = async {
+            until_async("the app's two boxes", || desk.under_way(true) == 2).await;
+            let mut app = Some(reprisebus::testbus::connect(&desk._bus.1).await);
+            let sender = app.as_ref().unwrap().unique_name().unwrap()[1..].replace('.', "_");
+            // Three closes of a box would hold the app off.
+            for from in ["app", "app", "app", &sender] {
+                let handle = format!("{REQUEST_PREFIX}{from}/t");
+                let third = Asks { request: Some(handle.clone()), ..asks(&None) };
+                let end = async {
+                    until_async("the third waits", || desk.waiting() == 1).await;
+                    if from == sender {
+                        return app.take().unwrap().close().await.unwrap();
+                    }
+                    let close = crate::tests::close_request;
+                    close(&desk.client, &desk.portal, &handle).await.unwrap();
+                };
+                let (third, ()) = futures_lite::future::zip(desk.share(third), end).await;
+                assert_eq!((third.code, desk.questions()), (RESPONSE_OTHER, 0), "{from}");
+                assert_eq!(desk.under_way(true), 2);
+            }
             drop(turn);
         };
         let ((first, second), ()) = futures_lite::future::zip(two, beside).await;
-        assert_eq!([first.code, second.code, desk.questions()], [RESPONSE_OK, RESPONSE_OK, 2]);
+        let next = desk.share(asks(&None)).await;
+        assert_eq!([first.code, second.code, next.code], [RESPONSE_OK; 3]);
     });
 }

@@ -474,12 +474,12 @@ While a prompt of another program has the keyboard, no other program's menu take
 
 **Limits.** A request past one of these fails without a box:
 
-- An app has at most 2 requests with a box open, all apps together 8. A program without an app ID counts only toward the 8. A start that goes on with a share you allowed or remembered shows no box and counts toward neither, but an app has at most 32 of these under way.
-- A sandboxed app waits 10 s after its requests were closed 3 times within 10 s, and a minute after you said no to it 5 times within a minute (Deny, Cancel, `Esc` or a closed box, in any portal). A wait that starts within a minute of the last one is twice as long, up to 5 minutes. A remembered Allow does not help meanwhile. The file dialog and Open With wait only after closed requests, and a Cancel in them does not count.
+- An app has at most 2 requests with a box open, all apps together 8. A program without an app ID counts only toward the 8. A screen share past them waits for one of these boxes to be answered, first come first served. One that goes on with a share you allowed or remembered shows no box and counts toward neither. An app has at most 32 shares that wait or start without a box.
+- A sandboxed app waits 10 s after its requests with a box were closed 3 times within 10 s, and a minute after you said no to it 5 times within a minute (Deny, Cancel, `Esc` or a closed box, in any portal). A wait that starts within a minute of the last one is twice as long, up to 5 minutes. A remembered Allow does not help meanwhile, and a share that waited for a box fails without one. The file dialog and Open With wait only after closed requests, and a Cancel in them does not count.
 - Both counts belong to the sandbox's app ID. A new process of the app does not reset them, and no other program with that ID adds to them or waits.
 - An app holds at most 32 requests to keep the computer awake or the session open, all apps together 256. A program without an app ID holds that many per connection.
 
-A program's box closes when the program leaves the bus. The Open With chooser and the box for a file no program opens stay, because their answer goes elsewhere. Each app keeps one of them, which counts toward the 8 but not the 2, and programs without an app ID share one. A newer one replaces it and counts as a closed request.
+A program's box closes when the program leaves the bus, and a share that waits for one ends. The Open With chooser and the box for a file no program opens stay, because their answer goes elsewhere. Each app keeps one of them, which counts toward the 8 but not the 2, and programs without an app ID share one. A newer one replaces it and counts as a closed request.
 
 The file chooser can ask for the password of a network share. When the program withdraws its request, exits or crashes while you type it, the rest of your keys go nowhere until you click or use a shortcut.
 
