@@ -427,14 +427,14 @@ impl State {
     /// Writes `layout` as the connected set's first saved one.
     fn save_seed(&mut self, layout: Layout, seen: String) {
         self.saved_layouts.may_seed = false;
+        self.edit_layouts(move |l| l.put(layout, &seen, &seen));
+    }
+
+    /// On the state writer thread.
+    fn edit_layouts(&self, change: impl FnOnce(&mut Layouts) + Send + 'static) {
         let path = self.saved_layouts.path.clone();
         crate::state::run_in_order(move || {
-            let saved = repriseconf::edit_or_reset(&path, |old| {
-                let mut l = Layouts::parse(old);
-                l.put(layout, &seen, &seen);
-                Ok::<_, std::convert::Infallible>(l.render())
-            });
-            if let Err(e) = saved {
+            if let Err(e) = Layouts::edit(&path, change) {
                 log::warn!("{}: {e}", path.display());
             }
         });
@@ -551,17 +551,9 @@ impl State {
         let now = displays::outputs_fingerprint(&self.config.outputs);
         let expected =
             (self.saved_layouts.seen.replace(now.clone())).unwrap_or_else(|| now.clone());
-        let path = self.saved_layouts.path.clone();
-        crate::state::run_in_order(move || {
-            let saved = repriseconf::edit_or_reset(&path, |old| {
-                let mut l = Layouts::parse(old);
-                l.saved_under(&expected, &now);
-                l.list.retain(|layout| !layout.monitors.iter().map(|(id, _)| id).eq(set.iter()));
-                Ok::<_, std::convert::Infallible>(l.render())
-            });
-            if let Err(e) = saved {
-                log::warn!("{}: {e}", path.display());
-            }
+        self.edit_layouts(move |l| {
+            l.saved_under(&expected, &now);
+            l.list.retain(|layout| !layout.monitors.iter().map(|(id, _)| id).eq(set.iter()));
         });
     }
 
@@ -669,17 +661,7 @@ impl State {
         self.saved_layouts.may_seed = false;
         self.saved_layouts.set = connected_set(&heads, &ids);
         log::info!("monitors {connectors:?}: layout saved");
-        let path = self.saved_layouts.path.clone();
-        crate::state::run_in_order(move || {
-            let saved = repriseconf::edit_or_reset(&path, |old| {
-                let mut l = Layouts::parse(old);
-                l.put(layout, &expected, &now);
-                Ok::<_, std::convert::Infallible>(l.render())
-            });
-            if let Err(e) = saved {
-                log::warn!("{}: {e}", path.display());
-            }
-        });
+        self.edit_layouts(move |l| l.put(layout, &expected, &now));
     }
 }
 
@@ -2281,6 +2263,10 @@ mod tests {
         assert_eq!(h.state.saved_layout_of(&out), None);
         crate::state::flush();
         assert_eq!(std::fs::read_to_string(&h.state.saved_layouts.path).unwrap(), "[[layout]\n");
+        h.state.save_layout();
+        crate::state::flush();
+        let copy = h.state.saved_layouts.path.with_extension("toml.bad");
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "[[layout]\n", "kept beside the save");
     }
 
     #[test]
