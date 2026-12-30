@@ -240,7 +240,7 @@ mod tests {
             };
             let name = client.unique_name().unwrap().to_string();
             let asker = crate::Caller { frontend, name };
-            let held = asker.hold(&Default::default(), SHOT, true, &[]).unwrap();
+            let held = asker.hold(&Default::default(), SHOT, true, &[], true).unwrap();
             announced(&mut signals).await;
             assert_eq!(apps_running(&client, &portal).await, [CHAT, SHOT]);
             drop(held);

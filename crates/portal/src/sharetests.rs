@@ -91,6 +91,7 @@ struct Desk {
     lock: inhibit::Shared,
     screens: Arc<FakeScreens>,
     grants: grants::Grants,
+    frontend: Frontend,
     compositor: UnixStream,
     /// The portal's `reprise_input_v1`.
     input: u32,
@@ -141,34 +142,55 @@ impl Desk {
         let (sessions, lock) = (Sessions::default(), inhibit::shared());
         lock.set_desktop_locked(false);
         let grants = grants::Grants::alone();
+        let mut served = None;
         let (client, portal) = crate::tests::portal_with(&bus, |frontend| ScreenCast {
             sessions: sessions.clone(),
-            frontend,
+            frontend: served.insert(frontend).clone(),
             link: link.clone(),
             screens: screens.clone(),
             lock: lock.clone(),
             grants: grants.clone(),
         })
         .await;
+        let frontend = served.unwrap();
         let stops = follow_stops(portal.clone(), sessions.clone(), lock.clone(), link);
         zruntime::spawn(stops).detach();
-        Desk { client, portal, sessions, lock, screens, grants, compositor, input, _bus: bus }
+        Desk {
+            client,
+            portal,
+            sessions,
+            lock,
+            screens,
+            grants,
+            frontend,
+            compositor,
+            input,
+            _bus: bus,
+        }
     }
 
     async fn screen() -> Desk {
         Desk::new(Target::Output(SCREEN.into()), false, STOPS).await
     }
 
-    async fn call<B>(&self, method: &str, body: &B) -> (u32, HashMap<String, OwnedVariant>)
+    async fn call<B>(
+        &self,
+        method: &str,
+        body: &B,
+    ) -> zbus::Result<(u32, HashMap<String, OwnedVariant>)>
     where
         B: serde::Serialize + zbus::zvariant::DynamicType,
     {
         let reply =
             crate::tests::call_portal(&self.client, &self.portal, "ScreenCast", method, body);
-        reply.await.unwrap().body().deserialize().unwrap()
+        reply.await?.body().deserialize()
     }
 
     async fn share(&self, asks: Asks<'_>) -> Went {
+        self.start(asks).await.unwrap()
+    }
+
+    async fn start(&self, asks: Asks<'_>) -> zbus::Result<Went> {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = |at: String| ObjectPath::try_from(format!("{at}/t{n}")).unwrap();
@@ -177,7 +199,7 @@ impl Desk {
         let session = path(format!("{SESSION_PREFIX}{}", asks.sender));
         let none: HashMap<&str, Variant<'_>> = HashMap::new();
         let body = (&handle, &session, asks.app, &none);
-        assert_eq!(self.call("CreateSession", &body).await.0, RESPONSE_OK);
+        assert_eq!(self.call("CreateSession", &body).await?.0, RESPONSE_OK);
         let mut sources: HashMap<&str, Variant<'_>> = HashMap::new();
         sources.insert("types", Variant::U32(SOURCE_MONITOR | SOURCE_WINDOW));
         sources.insert("cursor_mode", Variant::U32(asks.cursor));
@@ -186,15 +208,20 @@ impl Desk {
             sources.insert("restore_data", Variant::from(t));
         }
         let body = (&handle, &session, asks.app, &sources);
-        assert_eq!(self.call("SelectSources", &body).await.0, RESPONSE_OK);
+        assert_eq!(self.call("SelectSources", &body).await?.0, RESPONSE_OK);
         let start = (&handle, &session, asks.app, "", &none);
-        let (code, mut results) = self.call("Start", &start).await;
-        Went {
+        let (code, mut results) = self.call("Start", &start).await?;
+        Ok(Went {
             path: session,
             code,
             persist: u32::try_from(&results["persist_mode"]).unwrap(),
             token: results.remove("restore_data").map(|t| t.try_into().unwrap()),
-        }
+        })
+    }
+
+    /// Starts under way, those with a box or those without.
+    fn under_way(&self, boxed: bool) -> usize {
+        lock(&self.frontend.requests).open.iter().filter(|o| o.boxed == boxed).count()
     }
 
     /// The program closes the session, as the frontend passes it on.
@@ -578,5 +605,40 @@ fn the_sixth_start_after_five_cancelled_ones_within_a_minute_fails_unasked() {
         let failed = sixth.await.unwrap_err().to_string();
         assert!(failed.contains("LimitsExceeded"), "from another connection: {failed}");
         assert_eq!(desk.questions(), 5);
+    });
+}
+
+#[test]
+fn starts_that_show_no_box_go_live_beside_an_apps_two_boxes_and_a_third_box_never_opens() {
+    on_desk!(desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS), {
+        let id = grants::tests::ID;
+        desk.grants.list(stops::Kind::Screen, APP, id).await;
+        let remembered = Some(kept_data(APP, id, "output:DP-1"));
+        let unplugged = Some(kept_data(APP, id, "output:DP-9"));
+        let turn = blocking::unblock(|| picker::turn(&AtomicBool::new(false))).await;
+        let two = futures_lite::future::zip(desk.share(asks(&None)), desk.share(asks(&unplugged)));
+        let beside = async {
+            until_async("two boxes wait for their turn", || desk.under_way(true) == 2).await;
+            let third = desk.start(asks(&None)).await.map(|w| w.code);
+            assert!(third.is_err_and(|e| e.to_string().contains("LimitsExceeded")));
+            assert_eq!(desk.share(asks(&unplugged)).await.code, RESPONSE_OTHER);
+            let (cast, go_on) = std::sync::mpsc::channel::<()>();
+            *desk.screens.on_cast.lock().unwrap() = Some(Box::new(move || {
+                let _ = go_on.recv();
+            }));
+            let start = || desk.share(asks(&remembered));
+            let three =
+                futures_lite::future::zip(start(), futures_lite::future::zip(start(), start()));
+            let let_go = async {
+                until_async("three starts at once", || desk.under_way(false) == 3).await;
+                drop(cast);
+            };
+            let ((a, (b, c)), ()) = futures_lite::future::zip(three, let_go).await;
+            assert_eq!([a.code, b.code, c.code], [RESPONSE_OK; 3]);
+            assert_eq!(desk.questions(), 0);
+            drop(turn);
+        };
+        let ((first, second), ()) = futures_lite::future::zip(two, beside).await;
+        assert_eq!([first.code, second.code, desk.questions()], [RESPONSE_OK, RESPONSE_OK, 2]);
     });
 }
