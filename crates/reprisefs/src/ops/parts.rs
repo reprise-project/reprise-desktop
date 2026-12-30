@@ -835,7 +835,8 @@ impl Outgoing {
         let mut says = says.iter();
         let mut number = || says.next()?.to_str()?.parse().ok();
         let (within, ino) = (number()?, number()?);
-        let bin = says.next()? == "true";
+        // A damaged word erases nothing.
+        let bin = says.next()? != "false";
         let mount = says.next()?.to_str().filter(|m| *m != "-").map(str::to_string);
         let (part, from) = (says.next()?, Path::new("/").join(says.as_path()));
         let mut by = note.file_stem()?.to_str()?.rsplitn(4, '-').skip(1);
@@ -1942,6 +1943,7 @@ mod tests {
             ("another name of the folder", true, true),
             ("another computer", true, false),
             ("an automount", true, false),
+            ("a damaged word", true, true),
             ("a put elsewhere", true, false),
             ("its program runs", true, false),
         ] {
@@ -1971,22 +1973,31 @@ mod tests {
                 "another computer" => {
                     fs::rename(&note, note.with_file_name("elsewhere-0-0-1.old")).unwrap();
                 }
+                "a damaged word" => {
+                    let says = fs::read_link(&note).unwrap();
+                    let says = says.to_str().unwrap().replacen("/true/", "/tr/", 1);
+                    fs::remove_file(&note).unwrap();
+                    std::os::unix::fs::symlink(says, &note).unwrap();
+                }
                 "an automount" => {
                     let table = format!("systemd-1 {} autofs rw 0 0\n", t.path().display());
                     crate::trash::set_mount_table(Some(t.file("table", table)));
                 }
                 _ => {}
             }
+            let mut folder = "dest";
             match since {
                 "a put elsewhere" => sweep(&t.folder("other")),
                 "another name of the folder" => {
-                    sweep(&t.path().join("was"));
-                    assert_eq!(left_in(t.path()).contains(&"bin was/a.txt: old".into()), bin);
+                    folder = "was";
+                    sweep(&t.path().join(folder));
                 }
                 _ => finish_replaced(None),
             }
             super::super::EUID.set(None);
             assert_eq!(!part.exists(), goes, "{since}, bin {bin}");
+            let binned = left_in(t.path()).contains(&format!("bin {folder}/a.txt: old"));
+            assert_eq!(binned, goes && bin, "{since}, bin {bin}");
         }
     }
 
