@@ -123,19 +123,26 @@ fn a_short_client_pins_the_buttons_and_scrolls_the_rest_under_the_bar() {
 
 #[test]
 fn a_list_gives_up_rows_and_what_is_beside_it_stays() {
-    let list = Rect::new(9, 9, 100, 180);
-    let lay: Lay = |f, room| f.give_height(("list", 180, 60), SIZE, room);
-    let mut f = form();
-    f.items = vec![
-        Item::new("list", list, Control::ListBox { list: Default::default(), icons: Vec::new() }),
-        Item::push_button("up", 116, 40, "Up"),
-        Item::label("under", Rect::new(9, 189, 100, 13), "Under"),
-        Item::push_button("ok", OK.x, OK.y, "OK"),
-    ];
-    let (f, fs) = fit_form(f, &classic(), 100, (200, 141), lay);
-    assert!(!fs.scrolls(&f));
-    let y = ["up", "under", "ok"].map(|id| rect(&f, id).y);
-    assert_eq!((rect(&f, "list").height, y), (80, [40, 89, 109]));
+    let lay: Lay = |f, room| f.give_height(("list", 165, 60), SIZE, room);
+    let two_lines = "Pick one of these, and it is used from now on.";
+    for (note, client, list_h, y) in [
+        ("Pick one.", (200, 141), 65, [40, 89, 109]),
+        (two_lines, SIZE, 165 - LINE_H - HANG, [40 + LINE_H, 189 - HANG, OK.y]),
+    ] {
+        let list = Control::ListBox { list: Default::default(), icons: Vec::new() };
+        let mut f = form();
+        f.items = vec![
+            Item::new("note", Rect::new(9, 9, 182, 13), Control::Lines(vec![note.into()])),
+            Item::new("list", Rect::new(9, 24, 100, 165), list),
+            Item::push_button("up", 116, 40, "Up"),
+            Item::label("under", Rect::new(9, 189, 100, 13), "Under"),
+            Item::push_button("ok", OK.x, OK.y, "OK"),
+        ];
+        let (f, fs) = fit_form(f, &classic(), 100, client, lay);
+        assert!(!fs.scrolls(&f), "{note}");
+        let shown = ["up", "under", "ok"].map(|id| f.flowed(f.item(id).unwrap()).y);
+        assert_eq!((rect(&f, "list").height, shown), (list_h, y), "{note}");
+    }
 }
 
 #[test]

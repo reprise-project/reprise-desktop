@@ -134,10 +134,16 @@ impl FormScroll {
         self.reveal_on_release = false;
         let u = form.units();
         let room = (u.within(client.0), u.within(client.1));
-        self.lay_in(form, room, false);
+        self.lay_in(form, room, 0, false);
         self.flow(form, text, px);
+        let f = self.frame(form);
+        let over = (f.reach.1 - f.inside.bottom()).max(0);
+        if over > 0 {
+            self.lay_in(form, room, over, false);
+            self.flow(form, text, px);
+        }
         if self.frame(form).bars().0 {
-            self.lay_in(form, (room.0 - self.bar_len(form), room.1), true);
+            self.lay_in(form, (room.0 - self.bar_len(form), room.1), over, true);
             self.flow(form, text, px);
         }
         let f = self.frame(form);
@@ -220,11 +226,11 @@ impl FormScroll {
         Some(Rect { height, ..part })
     }
 
-    /// Lays the form out in `room`, then moves the kept items to the client's corner; `beside` a
-    /// bar they still reach its right edge.
-    fn lay_in(&mut self, form: &mut Form, room: (i32, i32), beside: bool) {
+    /// Lays the form out in `room` less the height `over` that its notes grow by, then moves the
+    /// kept items to the client's corner; `beside` a bar they still reach its right edge.
+    fn lay_in(&mut self, form: &mut Form, room: (i32, i32), over: i32, beside: bool) {
         self.move_kept(form, (-self.pinned.0, -self.pinned.1));
-        let size = (self.lay)(form, room);
+        let size = (self.lay)(form, (room.0, room.1 - over));
         if self.scrolls_buttons() {
             return;
         }
@@ -233,7 +239,7 @@ impl FormScroll {
             true => client - size.0,
             false => (client - size.0).min(0),
         };
-        self.pinned = (dx, (room.1 - size.1).min(0));
+        self.pinned = (dx, (room.1 - size.1).min(over));
         self.move_kept(form, self.pinned);
     }
 
