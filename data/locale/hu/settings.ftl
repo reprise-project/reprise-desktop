@@ -199,7 +199,7 @@ pages-appearance-reprise-text = A Reprise-ben:
 pages-appearance-icons = Ikonok
 pages-appearance-window-frames = Ablakkeretek
 pages-appearance-programs = Programok
-pages-appearance-qt-and-gtk4-programs-take-a = A Qt- és a GTK4-programok a következő indításukkor veszik át az új stílust.
+pages-appearance-qt-and-gtk4-programs-take-a = A Qt- és GTK4-programok újraindítás után veszik át az új stílust.
 pages-appearance-color-temperature = Színhőmérséklet
 pages-appearance-screen-color-at-night = A képernyő &színe éjszaka:
 pages-appearance-warmer = Meleg
@@ -339,7 +339,7 @@ minutes = { $n } perc
 pages-login-group-accounts = Ki jelentkezhet be: Felhasználói fiókok > Tulajdonságok.
 pages-login-group-note = Ennek a csoportnak a tagjai jelentkezhetnek be: { $group }
 # $manager is how the other login screen's service describes itself, such as GNOME Display Manager.
-pages-login-other-manager = Ezekhez a beállításokhoz a Reprise bejelentkezési képernyője kell. Most ez fut: { $manager }. Lásd: Súgó és támogatás.
+pages-login-other-manager = Ehhez a Reprise bejelentkezési képernyője kell. Most ez fut: { $manager }. Lásd: Súgó és támogatás.
 
 pages-network-this-computer-has-no-radio-to = Ebben a számítógépben nincs kikapcsolható vezeték nélküli eszköz.
 pages-network-turns-off-wi-fi-mobile-broadband = Kikapcsolja a Wi-Fi-t, a mobil széles sávot és a Bluetooth-t.
@@ -356,7 +356,7 @@ pages-system-mb = MB
 pages-system-gpu-copy-needs-intel = Intel integrált videokártya kell hozzá.
 pages-system-gpu-copy-needs-linux = Linux { $version } vagy újabb kell hozzá.
 pages-system-gpu-copy-needs-udmabuf = Olvasási és írási jogosultság kell hozzá: /dev/udmabuf
-pages-system-more-options = További beállítások: config.toml.
+pages-system-more-options = Továbbiak: config.toml.
 pages-system-app-permissions = Programok engedélyei
 pages-system-a-ticked-program-can-read-and = A bejelölt programok a háttérben is olvashatják és cserélhetik a vágólapot. A módosítás a program újraindítása után érvényes.
 pages-system-history = Előzmények
@@ -1539,7 +1539,7 @@ label-airplane-and-proxy-proxy_ignore = Kivételek (gépek, vesszővel &elválas
 label-airplane-and-proxy-proxy_auto = Automatikus &beállítás
 label-airplane-and-proxy-proxy_pac = &URL-cím:
 
-label-remote-desktop-allow = Távoli kapcsolatok fogadása &ezen a számítógépen
+label-remote-desktop-allow = Távoli kapcsolatok &engedélyezése
 label-remote-desktop-port = &Port:
 label-remote-desktop-rd_password_accounts = &Felhasználói fiókok...
 label-remote-desktop-print = Tanúsítvány
