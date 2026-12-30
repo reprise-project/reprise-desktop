@@ -330,12 +330,13 @@ fn an_x11_window_snapped_after_its_restore_keeps_its_zone_when_its_shadow_comes(
     h.state.set_maximized(t, false);
     h.state.snap_place(t, crate::raster::Rect::new(0, 0, 960, 1050));
     shadow_comes(&mut h, &x, t);
-    let asked = h.state.win(t).unwrap().x11().unwrap().last_configure();
-    assert_eq!(
-        (asked.loc.x, asked.loc.y, asked.size.w, asked.size.h),
-        (0, 0, 960, 1050),
-        "the zone"
-    );
+    let asked = |h: &Harness| {
+        let r = h.state.win(t).unwrap().x11().unwrap().last_configure();
+        (r.loc.x, r.loc.y, r.size.w, r.size.h)
+    };
+    assert_eq!(asked(&h), (-26, -23, 1012, 1102), "its shadow around the zone");
+    h.state.unsnap(t);
+    assert_eq!(asked(&h), (374, 277, 652, 552), "its shadow around the frame before the snap");
 }
 
 #[test]

@@ -1609,8 +1609,20 @@ fn a_snapped_window_carried_to_the_other_output_takes_the_same_zone_there() {
 
 #[test]
 fn a_snapped_window_carried_maximized_or_fullscreen_goes_back_to_the_same_zone_there() {
-    for (maximized, fullscreen) in [(true, false), (false, true), (true, true)] {
-        let (mut h, mut c, w, _, big) = two_sizes();
+    for (maximized, fullscreen, x11) in [
+        (true, false, false),
+        (false, true, false),
+        (true, true, false),
+        (true, false, true),
+        (false, true, true),
+    ] {
+        let (mut h, mut c, mut w, _, big) = two_sizes();
+        let x = x11.then(|| h.connect_x11());
+        if let Some(x) = &x {
+            w = h.map_x11_csd(x, "test.x11", (452, 352), [26, 26, 23, 29]);
+            h.state.move_to(w, 100, 120);
+            h.state.focus_window(w);
+        }
         super_arrow(&mut h, &mut c, KEY_RIGHT);
         if maximized {
             super_arrow(&mut h, &mut c, KEY_UP);
@@ -1624,11 +1636,15 @@ fn a_snapped_window_carried_maximized_or_fullscreen_goes_back_to_the_same_zone_t
         if maximized {
             super_arrow(&mut h, &mut c, KEY_DOWN);
         }
+        if x11 {
+            h.x11_settle(w);
+        }
         let bw = h.state.usable_area(Some(&big));
+        let win = h.state.win(w).expect("window");
         assert_eq!(
-            h.state.win(w).expect("window").frame_rect(),
+            win.shown_frame(win.frame_rect()),
             Rect::new(bw.x + bw.width / 2, bw.y, bw.width / 2, bw.height),
-            "maximized: {maximized}, fullscreen: {fullscreen}"
+            "maximized: {maximized}, fullscreen: {fullscreen}, X11: {x11}"
         );
     }
 }
@@ -1931,6 +1947,67 @@ fn an_x11_window_drawing_its_own_shadow_dragged_out_of_maximized_keeps_its_title
         390,
         "the title bar's top is 10 px above the pointer, as pressed"
     );
+}
+
+#[test]
+fn an_x11_window_drawing_its_own_shadow_shows_its_frame_in_its_zone_and_shares_the_border() {
+    let mut h = Harness::new();
+    let out = h.output("TEST-1", 1024, 768);
+    let area = h.state.usable_area(Some(&out));
+    let x = h.connect_x11();
+    let t = h.map_x11_csd(&x, "test.app", (480, 380), [40, 40, 30, 50]);
+    let least = x11rb::properties::WmSizeHints { min_size: Some((300, 200)), ..Default::default() };
+    h.set_x11_size_hints(&x, h.x11_id(t), &least);
+    h.until("its smallest size is known", |s| s.win(t).unwrap().size_limits().min.0 == 300);
+    let (mut c, other) = h.client("test.other", 300, 200);
+    h.state.apply_layout(&out, halves(), false, other.id, 1);
+    h.state.apply_layout(&out, halves(), false, t, 0);
+    let mut fills = |h: &mut Harness, line: i32| {
+        h.x11_settle(t);
+        h.roundtrip(&mut c);
+        let (t, o) = (h.state.win(t).unwrap(), h.state.win(other.id).unwrap());
+        let left = Rect::new(area.x, area.y, line - area.x, area.height);
+        assert_eq!((t.shown_frame(t.frame_rect()), o.frame_rect().x), (left, line));
+        assert_eq!(h.state.active_zones(&out).0[0], left, "its zone");
+    };
+    let half = area.x + area.width / 2;
+    fills(&mut h, half);
+    let kept = h.state.frame_of(t).unwrap();
+    assert_eq!((kept.x, kept.y, kept.width, kept.height), (0, 0, half, area.height));
+
+    h.state.focus_window(t);
+    h.state.settle_moves();
+    let y = area.y + 300;
+    assert_eq!(grip_at(&h, (half + 1, y)), Some((t, Edges::RIGHT)));
+    let beside = h.state.scene_hit((f64::from(half + 10), f64::from(y)).into());
+    assert!(
+        matches!(beside, crate::input::Hit::Surface { window: Some(w), .. } if w == other.id),
+        "its shadow leaves the neighbour to the pointer"
+    );
+    for (w, edge, to, line) in [
+        (t, Edges::RIGHT, half - 60, half - 60),
+        (other.id, Edges::LEFT, area.x + 10, area.x + 300 - 80),
+    ] {
+        let from = h.state.win(other.id).unwrap().frame_rect().x;
+        h.pointer_to(f64::from(from), f64::from(y));
+        h.state.begin_resize(w, edge);
+        h.pointer_to(f64::from(to), f64::from(y));
+        h.state.settle_moves();
+        h.state.end_interaction();
+        fills(&mut h, line);
+    }
+
+    h.state.begin_key_size(other.id);
+    for key in [KEY_LEFT, KEY_RIGHT, KEY_RIGHT] {
+        h.tap_key(key);
+    }
+    h.x11_settle(t);
+    h.tap_key(KEY_ESC);
+    fills(&mut h, area.x + 300 - 80);
+
+    h.state.centre_window(t);
+    let centred = h.state.win(t).unwrap();
+    assert_eq!(centred.shown_frame(centred.frame_rect()).y, area.y, "as high as the work area");
 }
 
 /// 600 px tall, its top 5 px above TEST-1; drag snapping is off.

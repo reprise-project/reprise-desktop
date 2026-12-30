@@ -208,7 +208,7 @@ impl State {
                 x.own_size = false;
                 self.set_maximized(w, false);
             }
-            let Some(chrome) = self.win(w).map(|x| x.chrome()) else {
+            let Some((chrome, r)) = self.win(w).map(|x| (x.chrome(), x.with_shadow(*r))) else {
                 continue;
             };
             let (cw, ch) = reprisekit::classic::frame::FrameGeometry::client_size_for_total(
@@ -218,7 +218,7 @@ impl State {
                 false,
                 chrome,
             );
-            self.place_for_arrange(w, *r, (cw, ch), None);
+            self.place_for_arrange(w, r, (cw, ch), None);
             if let Some(x) = self.win_mut(w) {
                 let put = (x.x, x.y);
                 x.arranged = Some((put, kept));
@@ -710,6 +710,19 @@ mod tests {
         assert_eq!(row(&mut h), None, "the undo is spent");
         h.state.set_maximized(b.id, false);
         assert_eq!(asked(&h, b), None, "restored, b picks its size");
+    }
+
+    #[test]
+    fn a_tiled_x11_window_drawing_its_own_shadow_shows_its_frame_in_its_slot() {
+        let mut h = Harness::new();
+        let out = h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let t = h.map_x11_csd(&x, "test.app", (452, 352), [26, 26, 23, 29]);
+        let mut c = h.connect();
+        command(&mut h, &mut c, TaskbarCommand::TileVertical);
+        h.x11_settle(t);
+        let w = h.state.win(t).expect("the window");
+        assert_eq!(w.shown_frame(w.frame_rect()), h.state.usable_area(Some(&out)));
     }
 
     #[test]

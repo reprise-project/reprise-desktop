@@ -235,7 +235,7 @@ impl State {
             return;
         };
         win.snapped = None;
-        let r = win.frame_rect();
+        let (r, area) = (win.frame_rect(), win.with_shadow(area));
         let (x, y) = centre_on(area, (r.width, r.height), area);
         self.move_to(w, x, y);
     }
