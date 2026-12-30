@@ -69,6 +69,13 @@ pub fn evdev(code: u8, extended: bool) -> Option<u32> {
     Some(key)
 }
 
+/// Whether evdev key `key` types a character in some layout: the letters, digits and signs, Space,
+/// and the keypad.
+pub fn types(key: u32) -> bool {
+    matches!(key, 2..=13 | 16..=27 | 30..=41 | 43..=53 | 55 | 57 | 71..=83 | 86 | 89)
+        || matches!(key, 98 | 117 | 121 | 124)
+}
+
 const PAUSE: u32 = 119;
 
 /// The client's scancode events as evdev keys. Pause comes as E1 1D then 45, pressed and

@@ -86,8 +86,8 @@ impl Held {
         self.0.retain(|&h| h != what);
     }
 
-    fn release_keys(&mut self) -> Vec<Release> {
-        self.0.extract_if(.., |h| !matches!(h, Release::Button(_))).collect()
+    fn release_keys(&mut self, which: fn(u32) -> bool) -> Vec<Release> {
+        self.0.extract_if(.., |h| matches!(*h, Release::Key(k) if which(k))).collect()
     }
 
     pub fn release_all(&mut self) -> Vec<Release> {
@@ -201,6 +201,8 @@ pub struct Input {
     held: Held,
     scancodes: Scancodes,
     typed: Utf16,
+    /// The client sent a character: its letters come as keys only while Ctrl, Alt or Super is down.
+    sends_text: bool,
     /// The last key event let go of Caps Lock.
     after_caps: bool,
     wheel_x: AinputWheel,
@@ -225,6 +227,7 @@ impl Input {
             held: Held::default(),
             scancodes: Scancodes::default(),
             typed: Utf16::default(),
+            sends_text: false,
             after_caps: false,
             wheel_x: AinputWheel::default(),
             wheel_y: AinputWheel::default(),
@@ -268,6 +271,17 @@ impl Input {
         self.send_held(what, false);
     }
 
+    fn release_keys(&mut self, which: fn(u32) -> bool) {
+        for key in self.held.release_keys(which) {
+            self.send_held(key, false);
+        }
+    }
+
+    fn text_event(&mut self) {
+        self.sends_text = true;
+        self.release_keys(keymap::types);
+    }
+
     fn button(&mut self, button: u32, pressed: bool) {
         match pressed {
             true => self.press(Release::Button(button)),
@@ -299,23 +313,26 @@ impl RdpServerInputHandler for Input {
                 if let Some(key) = self.scancodes.key(code, extended, extended1) {
                     self.release(Release::Key(key));
                     self.after_caps = key == keymap::CAPS_LOCK;
+                    // IronRDP's web client sends nothing for a letter let go after its Ctrl.
+                    if self.sends_text && !keymap::types(key) {
+                        self.release_keys(keymap::types);
+                    }
                 }
             }
             KeyboardEvent::UnicodePressed(unit) => {
+                self.text_event();
                 if let Some(sym) = self.typed.push(unit) {
                     self.send(Event::Keysym(sym));
                 }
             }
-            // It names the character that Shift and the layout give by then, and some clients send
-            // none.
-            KeyboardEvent::UnicodeReleased(_) => {}
+            // It names the character that Shift and the layout give by then, also for a letter that
+            // went down as its key with Ctrl.
+            KeyboardEvent::UnicodeReleased(_) => self.text_event(),
             KeyboardEvent::Synchronize(flags) => {
                 // Sets every key up (MS-RDPBCGR 2.2.8.1.1.3.1.1.5), but FreeRDP up to 3.14 also
                 // sends one after each Caps Lock, whatever else is held.
                 if !after_caps {
-                    for key in self.held.release_keys() {
-                        self.send_held(key, false);
-                    }
+                    self.release_keys(|_| true);
                 }
                 if self.owner.claim(self.id) {
                     self.send(Event::Sync(Locks {
@@ -965,25 +982,80 @@ mod tests {
     }
 
     #[test]
-    fn each_unicode_press_types_its_character() {
+    fn a_unicode_client_types_each_press_and_leaves_no_letter_down() {
         use KeyboardEvent::{UnicodePressed as Down, UnicodeReleased as Up};
-        for (what, events, typed) in [
+        let left = |pressed| match pressed {
+            true => KeyboardEvent::Pressed { code: 0x4B, extended: true, extended1: false },
+            false => KeyboardEvent::Released { code: 0x4B, extended: true, extended1: false },
+        };
+        let (ctrl, c, w) = (0x1D, 0x2E, 0x11);
+        for (what, events, expected) in [
             (
                 "an emoji in two units",
                 vec![Down(0xD83D), Up(0xD83D), Down(0xDE00), Up(0xDE00)],
-                vec![0x0101_F600],
+                vec![Event::Keysym(0x0101_F600)],
             ),
             (
                 "Shift or the layout changed before the release",
                 vec![Down(0xC1), Up(0xE1), Down(0xC1), Up(0x444)],
-                vec![0xC1, 0xC1],
+                vec![Event::Keysym(0xC1), Event::Keysym(0xC1)],
             ),
-            ("a held key", vec![Down(0x61), Down(0x61), Up(0x61)], vec![0x61, 0x61]),
+            (
+                "a held key",
+                vec![Down(0x61), Down(0x61), Up(0x61)],
+                vec![Event::Keysym(0x61), Event::Keysym(0x61)],
+            ),
+            (
+                "Ctrl let go first, the letter's release as text",
+                vec![key(ctrl, true), key(c, true), key(ctrl, false), Up(0x63)],
+                vec![
+                    Event::Key(29, true),
+                    Event::Key(46, true),
+                    Event::Key(29, false),
+                    Event::Key(46, false),
+                ],
+            ),
+            (
+                "Ctrl let go first, no release of the letter, the next one typed",
+                vec![key(ctrl, true), key(c, true), key(ctrl, false), Down(0x61)],
+                vec![
+                    Event::Key(29, true),
+                    Event::Key(46, true),
+                    Event::Key(29, false),
+                    Event::Key(46, false),
+                    Event::Keysym(0x61),
+                ],
+            ),
+            (
+                "the same after a typed letter",
+                vec![Down(0x61), key(ctrl, true), key(c, true), key(ctrl, false)],
+                vec![
+                    Event::Keysym(0x61),
+                    Event::Key(29, true),
+                    Event::Key(46, true),
+                    Event::Key(29, false),
+                    Event::Key(46, false),
+                ],
+            ),
+            (
+                "Ctrl and an arrow stay down while a letter is typed",
+                vec![key(ctrl, true), left(true), Down(0x61), Up(0x61), left(false)],
+                vec![
+                    Event::Key(29, true),
+                    Event::Key(105, true),
+                    Event::Keysym(0x61),
+                    Event::Key(105, false),
+                ],
+            ),
+            (
+                "a client that sends keys only holds W past Ctrl",
+                vec![key(w, true), key(ctrl, true), key(ctrl, false)],
+                vec![Event::Key(17, true), Event::Key(29, true), Event::Key(29, false)],
+            ),
         ] {
             let (mut input, mut feed) = Input::new(SyncOwner::default());
             events.into_iter().for_each(|e| input.keyboard(e));
-            let typed: Vec<_> = typed.into_iter().map(Event::Keysym).collect();
-            assert_eq!(sent(&mut feed), typed, "{what}");
+            assert_eq!(sent(&mut feed), expected, "{what}");
         }
     }
 
