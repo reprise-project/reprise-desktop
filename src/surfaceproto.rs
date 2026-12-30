@@ -60,6 +60,8 @@ pub struct SurfaceProtos {
     tick: Option<(RegistrationToken, Duration)>,
     /// When a tick next passes the barriers of windows nothing shows (monotonic).
     hidden_due: Duration,
+    /// Programs whose waiting commits `apply_freed` walks next.
+    freed: Vec<Client>,
 }
 
 impl SurfaceProtos {
@@ -78,6 +80,7 @@ impl SurfaceProtos {
             waiting: Vec::new(),
             tick: None,
             hidden_due: Duration::ZERO,
+            freed: Vec::new(),
         }
     }
 
@@ -218,8 +221,7 @@ where
     let client = client.clone();
     let inserted = state.handle.insert_source(source, move |_, _, state| {
         state.sync_sources.fired(&client.id(), id);
-        let dh = state.dh.clone();
-        state.client_compositor_state(&client).blocker_cleared(state, &dh);
+        note_freed(state, client.clone());
         Ok(())
     });
     let Ok(token) = inserted else {
@@ -405,13 +407,30 @@ fn draws(state: &State, output: &Output) -> bool {
     power.is_none_or(|on| on && crate::backend::session_active(state))
 }
 
+/// A blocker of `client` cleared, or one of its surfaces died: a commit that waits may go on.
+pub fn note_freed(state: &mut State, client: Client) {
+    let freed = &mut state.surface_protos.freed;
+    if !freed.iter().any(|c| c.id() == client.id()) {
+        freed.push(client);
+    }
+}
+
+/// Apart from `note_freed`, as each walk goes over all commits of the program that wait. False when
+/// there was nothing to walk.
+pub fn apply_freed(state: &mut State) -> bool {
+    let any = !state.surface_protos.freed.is_empty();
+    let dh = state.dh.clone();
+    while let Some(client) = state.surface_protos.freed.pop() {
+        state.client_compositor_state(&client).blocker_cleared(state, &dh);
+    }
+    any
+}
+
 /// Release `pick`'s choice on each waiting surface, given its root's primary output if that one
 /// draws, then let the commits that waited apply.
 fn release(state: &mut State, mut pick: impl FnMut(&State, &WlSurface, Option<Output>) -> Release) {
     let surfaces: Vec<WlSurface> =
         (state.surface_protos.waiting.iter()).filter_map(|w| w.surface.upgrade().ok()).collect();
-    #[allow(clippy::mutable_key_type)]
-    let mut clients: HashMap<ClientId, Client> = HashMap::new();
     for surface in surfaces {
         let primary = state.scene.surface_primary_output(&root_of(&surface));
         let primary = primary.filter(|o| draws(state, o));
@@ -434,14 +453,11 @@ fn release(state: &mut State, mut pick: impl FnMut(&State, &WlSurface, Option<Ou
             }
             freed
         });
-        if freed && let Some(c) = surface.client() {
-            clients.insert(c.id(), c);
+        if freed && let Some(client) = surface.client() {
+            note_freed(state, client);
         }
     }
-    let dh = state.dh.clone();
-    for client in clients.into_values() {
-        state.client_compositor_state(&client).blocker_cleared(state, &dh);
-    }
+    apply_freed(state);
     state.surface_protos.waiting.retain_mut(|w| {
         let Ok(s) = w.surface.upgrade() else {
             return false;
@@ -464,9 +480,6 @@ pub fn frame_done(state: &mut State, output: &Output) {
 
 /// Before `output` draws the frame that shows at `shows_at` (monotonic).
 pub fn before_frame(state: &mut State, output: &Output, shows_at: Duration) {
-    if state.surface_protos.waiting.is_empty() {
-        return;
-    }
     release(state, |_, _, primary| Release {
         fifo: false,
         timers_by: (primary.as_ref() == Some(output)).then_some(shows_at),
@@ -512,7 +525,13 @@ mod tests {
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     };
-    use wayland_client::{Proxy, protocol::wl_surface::WlSurface as ClientSurface};
+    use wayland_client::{
+        Proxy,
+        protocol::{
+            wl_subcompositor::WlSubcompositor, wl_subsurface::WlSubsurface,
+            wl_surface::WlSurface as ClientSurface,
+        },
+    };
     use wayland_protocols::wp::{
         commit_timing::v1::client::{
             wp_commit_timer_v1::{self, WpCommitTimerV1},
@@ -1266,18 +1285,24 @@ mod tests {
         h.dispatch();
     }
 
-    #[test]
-    fn a_destroyed_synced_subsurface_s_held_commit_still_releases_its_parent() {
-        use wayland_client::protocol::wl_subcompositor::WlSubcompositor;
-        let (mut h, _) = harness();
-        let mut c = h.connect();
-        let parent = h.bare_client_surface(&mut c);
-        let child = h.bare_client_surface(&mut c);
-        let parent_server = h.server_object::<WlSurface>(&c, &parent);
+    fn parent_and_child(
+        h: &mut Harness,
+        c: &mut TestClient,
+    ) -> (ClientSurface, ClientSurface, WlSubsurface) {
+        let (parent, child) = (h.bare_client_surface(c), h.bare_client_surface(c));
         let sub: WlSubcompositor = c.bind("wl_subcompositor", 1);
         let subsurface = sub.get_subsurface(&child, &parent, &c.qh(), ());
         parent.commit();
-        h.roundtrip(&mut c);
+        h.roundtrip(c);
+        (parent, child, subsurface)
+    }
+
+    #[test]
+    fn a_destroyed_synced_subsurface_s_held_commit_still_releases_its_parent() {
+        let (mut h, _) = harness();
+        let mut c = h.connect();
+        let (parent, child, subsurface) = parent_and_child(&mut h, &mut c);
+        let parent_server = h.server_object::<WlSurface>(&c, &parent);
         let (live, pings) = (Arc::new(()), Pings::default());
         hold_commits(&h.server_object::<WlSurface>(&c, &child), &live, &pings);
         child.commit();
@@ -1295,11 +1320,90 @@ mod tests {
         assert_eq!(waiting(&h, &c), 0);
     }
 
+    /// Holds every commit of `server` until the test signals.
+    fn hold_on_barrier(server: &WlSurface) -> Barrier {
+        let barrier = Barrier::new(false);
+        let held = barrier.clone();
+        add_pre_commit_hook::<State, _>(server, move |_, _, s| add_blocker(s, held.clone()));
+        barrier
+    }
+
+    #[test]
+    fn a_parent_behind_a_dead_child_goes_on_when_the_child_dies() {
+        let (mut h, _) = harness();
+        let mut c = h.connect();
+        let (parent, child, subsurface) = parent_and_child(&mut h, &mut c);
+        let parent_server = h.server_object::<WlSurface>(&c, &parent);
+        subsurface.set_desync();
+        hold_on_barrier(&h.server_object::<WlSurface>(&c, &child));
+        child.commit();
+        subsurface.set_sync();
+        parent.set_buffer_scale(2);
+        parent.commit();
+        h.roundtrip(&mut c);
+        assert_eq!(buffer_scale(&parent_server), 1, "behind the child's own commit");
+        child.destroy();
+        h.roundtrip(&mut c);
+        assert_eq!(buffer_scale(&parent_server), 2);
+    }
+
+    #[test]
+    fn a_frame_shows_the_newest_commit_whose_fence_cleared_in_its_turn() {
+        let (mut h, output) = harness();
+        let mut c = h.connect();
+        let surface = h.bare_client_surface(&mut c);
+        let server = h.server_object::<WlSurface>(&c, &surface);
+        let (live, pings) = (Arc::new(()), Pings::default());
+        hold_commits(&server, &live, &pings);
+        for scale in 2..=4 {
+            surface.set_buffer_scale(scale);
+            commit_n(&mut h, &mut c, &surface, 1);
+        }
+        // The second fence clears first, then the first, then the third.
+        for (fence, shown) in [(1, 1), (0, 3), (2, 4)] {
+            pings.lock().unwrap()[fence].ping();
+            let (output, server, seen) = (output.clone(), server.clone(), Arc::default());
+            let out: Arc<Mutex<i32>> = Arc::clone(&seen);
+            h.state.handle.insert_idle(move |state| {
+                let now = state.now();
+                before_frame(state, &output, now);
+                *out.lock().unwrap() = buffer_scale(&server);
+            });
+            h.dispatch();
+            assert_eq!(*seen.lock().unwrap(), shown, "once fence {fence} cleared");
+        }
+    }
+
+    #[test]
+    fn a_commit_applied_at_the_turns_end_frees_the_next_and_wakes_the_loop() {
+        let (mut h, _) = harness();
+        let (mut a, mut b) = (h.connect(), h.connect());
+        let (first, second) = (h.bare_client_surface(&mut a), h.bare_client_surface(&mut b));
+        let first_server = h.server_object::<WlSurface>(&a, &first);
+        let second_server = h.server_object::<WlSurface>(&b, &second);
+        let (ready, next_ready) = (hold_on_barrier(&first_server), hold_on_barrier(&second_server));
+        let count = applied(&second_server);
+        commit_n(&mut h, &mut a, &first, 1);
+        commit_n(&mut h, &mut b, &second, 1);
+        let next = b.server.clone();
+        add_post_commit_hook::<State, _>(&first_server, move |state, _, _| {
+            next_ready.signal();
+            note_freed(state, next.clone());
+        });
+        let client = a.server.clone();
+        h.after_idle(move |state| {
+            ready.signal();
+            note_freed(state, client);
+        });
+        assert_eq!(count.load(Ordering::Relaxed), 1);
+    }
+
     #[test]
     fn waiting_sync_sources_go_away_with_their_client() {
         let (mut h, _) = harness();
         let mut c = h.connect();
         let surface = h.bare_client_surface(&mut c);
+        let kept = h.bare_client_surface(&mut c);
         let (live, pings) = (Arc::new(()), Pings::default());
         hold_commits(&h.server_object::<WlSurface>(&c, &surface), &live, &pings);
         commit_n(&mut h, &mut c, &surface, 10);
@@ -1307,8 +1411,14 @@ mod tests {
         surface.destroy();
         h.roundtrip(&mut c);
         assert_eq!(sources(&live), 10, "kept while the client is connected");
+        let kept_server = h.server_object::<WlSurface>(&c, &kept);
+        let (ready, count) = (hold_on_barrier(&kept_server), applied(&kept_server));
+        commit_n(&mut h, &mut c, &kept, 1);
+        ready.signal();
+        note_freed(&mut h.state, c.server.clone());
         h.state.drop_client(c.server.id());
         h.dispatch();
+        assert_eq!(count.load(Ordering::Relaxed), 0, "gone between its fence and the walk");
         assert_eq!(sources(&live), 0);
         assert!(h.state.sync_sources.by_client.is_empty());
     }
