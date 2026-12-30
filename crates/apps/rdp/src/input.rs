@@ -66,7 +66,6 @@ impl AinputWheel {
 pub enum Release {
     Key(u32),
     Button(u32),
-    Keysym(u32),
 }
 
 /// What the client holds down, so a disconnect lets go of all of it.
@@ -164,7 +163,8 @@ type At = Option<(u16, u16)>;
 #[derive(Debug, PartialEq)]
 pub enum Event {
     Key(u32, bool),
-    Keysym(u32, bool),
+    /// A character to type: down and up.
+    Keysym(u32),
     Button(u32, bool, At),
     /// A point on the picture, in the client's pixels.
     Move(u16, u16),
@@ -200,8 +200,7 @@ pub struct Input {
     events: UnboundedSender<Event>,
     held: Held,
     scancodes: Scancodes,
-    pressed: Utf16,
-    released: Utf16,
+    typed: Utf16,
     /// The last key event let go of Caps Lock.
     after_caps: bool,
     wheel_x: AinputWheel,
@@ -225,8 +224,7 @@ impl Input {
             events: tx,
             held: Held::default(),
             scancodes: Scancodes::default(),
-            pressed: Utf16::default(),
-            released: Utf16::default(),
+            typed: Utf16::default(),
             after_caps: false,
             wheel_x: AinputWheel::default(),
             wheel_y: AinputWheel::default(),
@@ -256,7 +254,6 @@ impl Input {
         self.send(match what {
             Release::Key(k) => Event::Key(k, pressed),
             Release::Button(b) => Event::Button(b, pressed, self.at()),
-            Release::Keysym(s) => Event::Keysym(s, pressed),
         });
     }
 
@@ -305,15 +302,13 @@ impl RdpServerInputHandler for Input {
                 }
             }
             KeyboardEvent::UnicodePressed(unit) => {
-                if let Some(sym) = self.pressed.push(unit) {
-                    self.press(Release::Keysym(sym));
+                if let Some(sym) = self.typed.push(unit) {
+                    self.send(Event::Keysym(sym));
                 }
             }
-            KeyboardEvent::UnicodeReleased(unit) => {
-                if let Some(sym) = self.released.push(unit) {
-                    self.release(Release::Keysym(sym));
-                }
-            }
+            // It names the character that Shift and the layout give by then, and some clients send
+            // none.
+            KeyboardEvent::UnicodeReleased(_) => {}
             KeyboardEvent::Synchronize(flags) => {
                 // Sets every key up (MS-RDPBCGR 2.2.8.1.1.3.1.1.5), but FreeRDP up to 3.14 also
                 // sends one after each Caps Lock, whatever else is held.
@@ -551,7 +546,7 @@ impl<'a> Sender<'a> {
     fn send(&mut self, event: Event) {
         match event {
             Event::Key(key, pressed) => self.key(key, pressed),
-            Event::Keysym(sym, pressed) => self.keysym(sym, pressed),
+            Event::Keysym(sym) => self.keysym(sym),
             // The session's pointer still lies on the last window that the client pointed at.
             Event::Button(_, true, Some(at)) | Event::Wheel(_, _, Some(at))
                 if self.logical(at).is_none() => {}
@@ -588,7 +583,7 @@ impl<'a> Sender<'a> {
         }
     }
 
-    fn keysym(&self, sym: u32, pressed: bool) {
+    fn keysym(&self, sym: u32) {
         let Some(device) = &self.keyboard else {
             return;
         };
@@ -596,8 +591,10 @@ impl<'a> Sender<'a> {
             log::debug!("the session takes no text; a keysym is dropped");
             return;
         };
-        text.keysym(sym, key_state(pressed));
-        self.frame(device);
+        for pressed in [true, false] {
+            text.keysym(sym, key_state(pressed));
+            self.frame(device);
+        }
     }
 
     /// Waits for the session's lock state if it is not known.
@@ -887,11 +884,10 @@ mod tests {
         other.keyboard(caps(false));
         let (mut input, mut feed) = Input::new(owner);
         input.mouse(MouseEvent::Button { x: 0, y: 0, button: MouseButton::Left, pressed: true });
-        input.keyboard(KeyboardEvent::UnicodePressed(0xE9));
         input.keyboard(key(0x38, true));
         sent(&mut feed);
         input.keyboard(caps(false));
-        assert_eq!(sent(&mut feed), [Event::Keysym(0xE9, false), Event::Key(56, false)]);
+        assert_eq!(sent(&mut feed), [Event::Key(56, false)]);
 
         input.keyboard(key(0x38, true));
         input.keyboard(key(0x3A, true));
@@ -935,7 +931,6 @@ mod tests {
         input.keyboard(KeyboardEvent::Pressed { code: 0x0F, extended: false, extended1: false });
         input.keyboard(KeyboardEvent::Released { code: 0x0F, extended: false, extended1: false });
         input.mouse(MouseEvent::Button { x: 0, y: 0, button: MouseButton::Left, pressed: true });
-        input.keyboard(KeyboardEvent::UnicodePressed(0xE9));
         drop(input);
         let mut sent = Vec::new();
         while let Ok(event) = feed.events.try_recv() {
@@ -949,10 +944,8 @@ mod tests {
                 Event::Key(15, false),
                 Event::Move(0, 0),
                 Event::Button(BTN_LEFT, true, Some((0, 0))),
-                Event::Keysym(0xE9, true),
                 Event::Key(56, false),
                 Event::Button(BTN_LEFT, false, Some((0, 0))),
-                Event::Keysym(0xE9, false),
             ]
         );
     }
@@ -972,14 +965,26 @@ mod tests {
     }
 
     #[test]
-    fn an_emoji_typed_as_two_units_is_one_keysym_down_and_up() {
-        let (mut input, mut feed) = Input::new(SyncOwner::default());
-        input.keyboard(KeyboardEvent::UnicodePressed(0xD83D));
-        input.keyboard(KeyboardEvent::UnicodeReleased(0xD83D));
-        input.keyboard(KeyboardEvent::UnicodePressed(0xDE00));
-        input.keyboard(KeyboardEvent::UnicodeReleased(0xDE00));
-        assert_eq!(feed.events.try_recv(), Ok(Event::Keysym(0x0101_F600, true)));
-        assert_eq!(feed.events.try_recv(), Ok(Event::Keysym(0x0101_F600, false)));
+    fn each_unicode_press_types_its_character() {
+        use KeyboardEvent::{UnicodePressed as Down, UnicodeReleased as Up};
+        for (what, events, typed) in [
+            (
+                "an emoji in two units",
+                vec![Down(0xD83D), Up(0xD83D), Down(0xDE00), Up(0xDE00)],
+                vec![0x0101_F600],
+            ),
+            (
+                "Shift or the layout changed before the release",
+                vec![Down(0xC1), Up(0xE1), Down(0xC1), Up(0x444)],
+                vec![0xC1, 0xC1],
+            ),
+            ("a held key", vec![Down(0x61), Down(0x61), Up(0x61)], vec![0x61, 0x61]),
+        ] {
+            let (mut input, mut feed) = Input::new(SyncOwner::default());
+            events.into_iter().for_each(|e| input.keyboard(e));
+            let typed: Vec<_> = typed.into_iter().map(Event::Keysym).collect();
+            assert_eq!(sent(&mut feed), typed, "{what}");
+        }
     }
 
     #[test]
