@@ -447,6 +447,8 @@ pub struct Window {
     pub launch: Option<crate::mapfocus::Launch>,
     /// The close last asked from outside it while mapped ([`State::note_close_asked`]).
     pub close_asked: Option<crate::mapfocus::Handover>,
+    /// Asked to close while mapped, and no box of its own came up over it since.
+    pub may_ask_inside: bool,
     /// It mapped as the box answering a close asked from outside an owner
     /// ([`State::answers_close`]) within [`crate::mapfocus::CLOSE_ANSWER`].
     pub answered_close: bool,

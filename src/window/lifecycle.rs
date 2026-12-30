@@ -185,6 +185,7 @@ impl State {
             activate_on_map: None,
             launch: None,
             close_asked: None,
+            may_ask_inside: false,
             answered_close: false,
             behind: false,
             keyboard_seq: None,
@@ -231,6 +232,9 @@ impl State {
             Some(Kind::Xdg(t)) => t.send_close(),
             Some(Kind::X11(x)) => crate::xwayland::tell("close", x.close()),
             None => return,
+        }
+        if let Some(win) = self.win_mut(w) {
+            win.may_ask_inside = true;
         }
         crate::startfail::close_asked(w);
         self.ping_on_close(w, end_program);
@@ -725,9 +729,7 @@ impl State {
                 false => self.reveal_owners(w),
             }
         }
-        if answers {
-            self.close_answered_by(w);
-        }
+        self.close_answered_by(w);
         self.end_task_answered_by(w);
         let shown = here && !self.minimized_along_chain(w);
         if let Some(tree) = self.win(w).map(|x| x.tree) {
@@ -1054,6 +1056,7 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.last_frame = frame;
             win.close_asked = None;
+            win.may_ask_inside = false;
         }
         self.remember_window(w, true);
         let over = self.win(w).and_then(|x| x.over_dialog);

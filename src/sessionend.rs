@@ -757,7 +757,7 @@ fn ask_windows(state: &mut State) {
         if let Some(e) = state.ending.as_mut() {
             e.parting.asked.push(asked);
         }
-        // The taskbar's Close asked it: a second request would answer what it may ask inside.
+        // The user closed it before: a second request would answer what it may ask inside.
         if silent(state, w) {
             continue;
         }
@@ -2361,7 +2361,7 @@ pub(crate) fn left_to_user(state: &State, w: WindowId) -> bool {
 
 /// Whether the program of `w`, asked to close, put up no box over it.
 fn silent(state: &State, w: WindowId) -> bool {
-    state.win(w).is_some_and(|x| x.close_asked.is_some())
+    state.win(w).is_some_and(|x| x.may_ask_inside)
 }
 
 /// What comes in front as `w` goes ([`next_asking`]), and whether it is next for the keyboard,
@@ -4989,10 +4989,8 @@ mod tests {
             kate.destroy(replace);
             h.roundtrip(&mut kate);
             assert_eq!(h.state.focused, Some(save.id), "the box it was about");
-            let x = h.state.win(save.id).unwrap();
-            let b = x.geom.button_rect(reprisekit::frame::CaptionButton::Close);
-            let r = x.frame_rect();
-            h.click(f64::from(r.x + b.x + b.width / 2), f64::from(r.y + b.y + b.height / 2));
+            let (x, y) = h.close_button(save.id);
+            h.click(x, y);
             h.roundtrip(&mut kate);
             assert_eq!(kate.side.closes.last(), Some(&save.shell), "its close box");
             kate.destroy(save);
@@ -5539,12 +5537,28 @@ mod tests {
             let (x, y) = h.centre(t.id);
             h.click(x, y);
         };
-        let closes_it: By = |h, t| h.state.close(t.id);
+        let alt_f4: By = |h, _| {
+            h.key(KEY_LEFTALT, true);
+            h.tap_key(KEY_F4);
+            h.key(KEY_LEFTALT, false);
+        };
+        let x: By = |h, t| {
+            let (x, y) = h.close_button(t.id);
+            h.click(x, y);
+        };
+        let icon: By = |h, t| {
+            let r = h.state.win(t.id).unwrap().frame_rect();
+            let (_, y) = h.close_button(t.id);
+            for _ in 0..2 {
+                h.click(f64::from(r.x + 10), y);
+            }
+        };
+        let taskbar: By = |h, t| h.state.close_from_outside(&[t.id]);
         for (how, by, asked) in [
             ("nothing", nothing, 1),
             ("types", types, 1),
             ("clicks", clicks, 1),
-            ("X", closes_it, 2),
+            ("Alt+F4", alt_f4, 2),
         ] {
             for cancelled in [false, true] {
                 let (mut h, mut c, [_, letter]) = two_programs();
@@ -5565,13 +5579,25 @@ mod tests {
                 assert_eq!(closes(&mut h, &mut c), [0, asked], "{how}, cancelled: {cancelled}");
             }
         }
-        let (mut h, mut c, [_, letter]) = two_programs();
-        h.state.close_from_outside(&[letter.id]);
-        for _ in 0..2 {
-            hear(&mut h.state, Vec::new());
+        for (how, by) in [("Alt+F4", alt_f4), ("X", x), ("icon", icon), ("taskbar", taskbar)] {
+            for boxed in [false, true] {
+                let (mut h, mut c, [_, letter]) = two_programs();
+                h.state.focus_window(letter.id);
+                by(&mut h, &letter);
+                assert_eq!(closes(&mut h, &mut c), [0, 1], "{how}");
+                if boxed {
+                    let save = h.map_modal(&mut c[1], "org.gnome.TextEditor", letter, (300, 100));
+                    c[1].destroy(save);
+                    h.roundtrip(&mut c[1]);
+                }
+                for _ in 0..2 {
+                    hear(&mut h.state, Vec::new());
+                }
+                let asked = 1 + usize::from(boxed);
+                assert_eq!(closes(&mut h, &mut c), [0, asked], "{how} first, a box gone: {boxed}");
+                assert!(may_ask(&h.state, letter.id), "{how}");
+            }
         }
-        assert_eq!(closes(&mut h, &mut c), [0, 1], "closed from the taskbar before the first");
-        assert!(may_ask(&h.state, letter.id));
     }
 
     #[test]

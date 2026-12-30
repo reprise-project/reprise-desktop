@@ -187,10 +187,8 @@ fn held_close() -> (crate::harness::Harness, crate::harness::TestClient, WindowI
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
     let (c, t) = h.client("test.app", 300, 200);
-    let w = h.state.win(t.id).expect("the window");
-    let b = w.geom.button_rect(CaptionButton::Close);
-    let (x, y) = (w.x + b.x + b.width / 2, w.y + b.y + b.height / 2);
-    h.pointer_to(f64::from(x), f64::from(y));
+    let (x, y) = h.close_button(t.id);
+    h.pointer_to(x, y);
     h.button(crate::harness::LEFT, true);
     assert!(matches!(
         h.state.interaction,

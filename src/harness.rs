@@ -738,6 +738,13 @@ impl Harness {
         (f64::from(w.x + r.x + r.width / 2), f64::from(w.y + r.y + r.height / 2))
     }
 
+    /// The middle of the close button in window `w`'s title bar.
+    pub fn close_button(&self, w: WindowId) -> (f64, f64) {
+        let w = self.state.win(w).expect("the window");
+        let r = w.geom.button_rect(reprisekit::frame::CaptionButton::Close);
+        (f64::from(w.x + r.x + r.width / 2), f64::from(w.y + r.y + r.height / 2))
+    }
+
     /// A click in the middle of `t`'s content, where nothing lies over it.
     pub fn click_into(&mut self, c: &mut TestClient, t: Toplevel) {
         let (x, y) = self.centre(t.id);
