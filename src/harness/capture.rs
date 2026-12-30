@@ -210,8 +210,8 @@ impl CaptureClient {
     }
 
     /// Argb8888, the output's size, which a pointer capture takes too.
-    pub fn argb_buffer(&self) -> WlBuffer {
-        self.buffer_as(wl_shm::Format::Argb8888, 0).0
+    pub fn argb_buffer(&self) -> (WlBuffer, File) {
+        self.buffer_as(wl_shm::Format::Argb8888, 0)
     }
 
     /// Every pixel is `fill`; [`CaptureClient::pixels`] reads the returned memory.

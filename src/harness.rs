@@ -2336,6 +2336,15 @@ fn memfd(size: u64) -> std::fs::File {
     file
 }
 
+/// The descriptors this process has of the file of `ours`.
+pub fn descriptors_of(ours: &std::fs::Metadata) -> usize {
+    use std::os::unix::fs::MetadataExt;
+    (std::fs::read_dir("/proc/self/fd").unwrap())
+        .filter_map(|fd| std::fs::metadata(fd.ok()?.path()).ok())
+        .filter(|m| (m.dev(), m.ino()) == (ours.dev(), ours.ino()))
+        .count()
+}
+
 /// A `w`x`h` buffer, every pixel `argb`, committed with only `(x, y, dw, dh)` damaged.
 fn attach_damaged(
     shm: &wl_shm::WlShm,

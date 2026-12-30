@@ -2004,16 +2004,8 @@ mod tests {
                 .try_clone()
                 .unwrap(),
         );
-        use std::os::unix::fs::MetadataExt;
-        let file = |m: &std::fs::Metadata| (m.dev(), m.ino());
-        let ours = file(&keymap.metadata().unwrap());
-        let copies = || {
-            std::fs::read_dir("/proc/self/fd")
-                .unwrap()
-                .filter_map(|e| std::fs::metadata(e.ok()?.path()).ok())
-                .filter(|m| file(m) == ours)
-                .count()
-        };
+        let ours = keymap.metadata().unwrap();
+        let copies = || crate::harness::descriptors_of(&ours);
         let before = copies();
         let mut most = before;
         let gone = turn_until_gone(&mut h, &peer, 20_000, |_| most = most.max(copies()));
