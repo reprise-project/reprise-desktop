@@ -118,21 +118,35 @@ impl State {
             return self.fit_maximized(w);
         }
         let c = win.geom.client;
-        let fits_zone = win.snapped.is_some() && !win.fullscreen && !self.interaction.acts_on(w);
-        let zone = (win.zone.clone()).filter(|z| fits_zone && (win.x, win.y) == z.at);
-        if fits_zone && self.wm.snap.group_of(w).is_some() {
-            if let Some(r) = self.group_member_rect(w) {
-                return self.snap_place(w, r);
-            }
+        if !self.refill_zone(w) {
+            self.move_to(w, cx - c.x, cy - c.y);
+        }
+    }
+
+    /// False when `w` holds no zone, or is being moved or sized.
+    pub(crate) fn refill_zone(&mut self, w: WindowId) -> bool {
+        let Some(win) = self.win(w).filter(|x| x.snapped.is_some() && !x.fullscreen) else {
+            return false;
+        };
+        if self.interaction.acts_on(w) {
+            return false;
+        }
+        let zone = (win.zone.clone()).filter(|z| (win.x, win.y) == z.at);
+        if self.wm.snap.group_of(w).is_some() {
+            let Some(r) = self.group_member_rect(w) else {
+                return false;
+            };
+            self.snap_place(w, r);
         } else if let Some(z) = zone {
             self.snap_place(w, z.put);
             // The zone keeps the rect and work area it was asked with; `at` is where this put it.
             if let Some(win) = self.win_mut(w) {
                 win.zone = (win.zone.take()).map(|n| super::SnapZone { at: n.at, ..z });
             }
-            return;
+        } else {
+            return false;
         }
-        self.move_to(w, cx - c.x, cy - c.y);
+        true
     }
 
     /// The rect grouped `w`'s zone takes on its group's output now.

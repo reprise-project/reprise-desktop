@@ -486,7 +486,7 @@ pub struct Window {
     /// Its X11 process was found in a sandbox or could not be placed ([`State::x11_from_host`]).
     pub x11_unplaced: bool,
     /// The shadow an X11 client draws inside its window around the frame it shows
-    /// (`_GTK_FRAME_EXTENTS`), as it last drew one: maximized or tiled, it drops it.
+    /// (`_GTK_FRAME_EXTENTS`), as it last drew one: maximized or full screen, it draws none.
     pub client_shadow: crate::raster::Insets,
     /// Restored from maximized or full screen to a frame while it had no `client_shadow`: the
     /// first shadow grows the X window around that frame, unless a move, size or snap came first.
@@ -534,6 +534,14 @@ impl Window {
     /// show inside `r`.
     pub fn with_shadow(&self, r: Rect) -> Rect {
         r.outset(self.client_shadow)
+    }
+
+    /// The smallest frame it can show.
+    pub fn least_shown(&self) -> (i32, i32) {
+        let (min, total, client) = (self.size_limits().min, self.geom.total, self.geom.client);
+        let (w, h) = (min.0 + total.0 - client.width, min.1 + total.1 - client.height);
+        let r = self.shown_frame(Rect::new(0, 0, w, h));
+        (r.width, r.height)
     }
 
     /// The text size its normal size was taken at ([`Window::sized_at`]), else `now`.
@@ -594,10 +602,11 @@ impl Window {
         let (x, y) = (lx as i32 - self.x, ly as i32 - self.y);
         match self.geom.hit(x, y, m) {
             // On the grip of a snapped window ([`State::place_grip`]).
-            FrameHit::Outside if !self.has_frame() => {
-                let (r, (w, h)) = (grip_width(m), self.geom.total);
-                match band_edges((w + 2 * r, h + 2 * r), x + r, y + r, r, r) {
-                    Edges::NONE => FrameHit::Outside,
+            hit @ (FrameHit::Outside | FrameHit::Client) if !self.has_frame() => {
+                let (r, f) = (grip_width(m), self.shown_frame(self.frame_rect()));
+                let (x, y) = (lx as i32 - f.x + r, ly as i32 - f.y + r);
+                match band_edges((f.width + 2 * r, f.height + 2 * r), x, y, r, r) {
+                    Edges::NONE => hit,
                     e => FrameHit::Resize(e),
                 }
             }
@@ -783,8 +792,8 @@ impl Window {
         client_rect(g)
     }
 
-    /// An xdg toplevel's surface takes the pointer only inside its window geometry on its `tiled`
-    /// sides, subsurfaces included, so a shadow margin there leaves a neighbour's border alone.
+    /// On its `tiled` sides a surface takes the pointer only inside the frame it shows, subsurfaces
+    /// included, so a shadow margin there leaves a neighbour's border alone.
     pub(crate) fn surface_input(&self, tiled: Edges, x11_drag: bool) -> reprisescene::Input {
         // The picture of an X11 program's drag lies under the pointer, over the target. GTK 4 gives
         // it no type, so an untyped window counts while such a drag runs.
@@ -793,12 +802,18 @@ impl Window {
         {
             return reprisescene::Input::Passthrough;
         }
-        if tiled == Edges::NONE || self.xdg().is_none() {
+        if tiled == Edges::NONE {
             return reprisescene::Input::All;
         }
-        let set = with_states(self.wl_surface(), |s| {
-            s.cached_state.get::<SurfaceCachedState>().current().geometry
-        });
+        let set = match self.x11() {
+            Some(_) => {
+                let r = self.shown_frame(Rect::new(0, 0, self.client_w, self.client_h));
+                Some(Rectangle::new((r.x, r.y).into(), (r.width, r.height).into()))
+            }
+            None => with_states(self.wl_surface(), |s| {
+                s.cached_state.get::<SurfaceCachedState>().current().geometry
+            }),
+        };
         let Some(g) = set.filter(|g| g.size.w > 0 && g.size.h > 0).map(client_rect) else {
             return reprisescene::Input::All;
         };

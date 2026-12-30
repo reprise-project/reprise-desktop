@@ -1272,10 +1272,8 @@ impl Premap {
 }
 
 impl State {
-    /// Keeps X11 window `w`'s client shadow ([`crate::window::Window::client_shadow`]) while it
-    /// draws its own frame. A maximized or full-screen window's normal frame grows by what the
-    /// shadow grew, so it shows the same frame once restored; so does the frame of a
-    /// [`crate::window::Window::bare_restore`].
+    /// Keeps the shadow X11 `w`'s client draws in a frame of its own. The frames kept for a later
+    /// restore grow by what it grew, and a snapped window fills its zone again.
     pub(crate) fn note_shadow(&mut self, w: WindowId) {
         let held = self.interaction.acts_on(w);
         let Some(win) = self.win_mut(w).filter(|x| x.csd) else {
@@ -1296,9 +1294,14 @@ impl State {
             new.bottom - old.bottom,
         );
         let grow = |r: Rect| r.outset(grown);
+        win.snapped = win.snapped.map(grow);
         if win.maximized || win.fullscreen {
             win.saved = win.saved.map(grow);
             win.saved_fullscreen = win.saved_fullscreen.map(grow);
+            return;
+        }
+        if win.snapped.is_some() {
+            self.refill_zone(w);
             return;
         }
         if !std::mem::take(&mut win.bare_restore) {

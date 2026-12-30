@@ -520,7 +520,8 @@ impl State {
         if let Some(o) = self.output_at(to.0, to.1) {
             r = top_below_top_bar(r, edges, &self.bar_placement(&o));
         }
-        let r = self.hold_for_partners(r);
+        let shown = self.hold_for_partners(win.shown_frame(r));
+        let r = win.with_shadow(shown);
         let m = &self.config.theme.metrics;
         let (cw, ch) =
             FrameGeometry::client_size_for_total(m, r.width, r.height, false, win.chrome());
@@ -531,7 +532,7 @@ impl State {
             self.move_to(w, r.x, r.y);
         }
         self.request_size(w, cw, ch);
-        self.drag_partners(r);
+        self.drag_partners(shown);
     }
 }
 

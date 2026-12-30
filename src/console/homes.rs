@@ -236,7 +236,7 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
         };
         let zone_area =
             (state.usable_area_at(Some(&from), old), state.usable_area_at(Some(&to), new));
-        let Some(frame) = state.win(w).map(Window::unshaded_frame) else {
+        let Some(frame) = state.win(w).map(|x| fit_frame(x, fit, x.unshaded_frame())) else {
             continue;
         };
         match fit {
@@ -397,6 +397,11 @@ fn fit_of(state: &State, w: WindowId) -> Option<Fit> {
     })
 }
 
+/// `r`, frame of `win`: a lone snapped window's as it shows, which is its zone.
+fn fit_frame(win: &Window, fit: Fit, r: Rect) -> Rect {
+    if fit == Fit::Snapped { win.shown_frame(r) } else { r }
+}
+
 fn home_of(
     state: &State,
     w: WindowId,
@@ -404,12 +409,13 @@ fn home_of(
     area: Rect,
 ) -> Option<Home> {
     let win = state.win(w)?;
+    let fit = fit_of(state, w)?;
     let rel = |r: Option<Rect>| r.map(|r| RelRect::of(r, area));
     Some(Home {
         monitor: monitor.to_string(),
         connector: connector.to_string(),
-        rel: RelRect::of(win.asked_frame(), area),
-        fit: fit_of(state, w)?,
+        rel: RelRect::of(fit_frame(win, fit, win.asked_frame()), area),
+        fit,
         saved_rel: rel(win.saved),
         saved_fullscreen_rel: rel(win.saved_fullscreen),
         snapped_rel: rel(win.snapped),
@@ -486,7 +492,7 @@ fn carry(state: &mut State, w: WindowId, from: Rect, to: &Output, home: Option<&
     win.saved_fullscreen =
         (win.saved_fullscreen).map(|r| moved(r, home.and_then(|h| h.saved_fullscreen_rel)));
     win.snapped = (win.snapped).map(|r| moved(r, home.and_then(|h| h.snapped_rel)));
-    let frame = win.unshaded_frame();
+    let frame = fit_frame(win, fit, win.unshaded_frame());
     let exact = home.filter(|h| h.fit == fit).map(|h| h.rel.at(area));
     match fit {
         Fit::Maximized | Fit::Fullscreen => {

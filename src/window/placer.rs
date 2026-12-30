@@ -305,8 +305,9 @@ impl State {
                 // Lock mode's homes put zones without a way, their size maybe still on its way:
                 // then a group goes by its output, a snapped window by its frame's origin.
                 let home = way.home.as_ref().and_then(|s| way::find(&now, s));
+                let shown = win.shown_frame(r);
                 let origin_on = (before.iter())
-                    .find(|l| l.b.contains(r.x, r.y))
+                    .find(|l| l.b.contains(shown.x, shown.y))
                     .is_some_and(|l| way::find(&now, &l.screen).is_some());
                 let live = home.is_some()
                     || match self.wm.snap.group_output(w) {

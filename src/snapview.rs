@@ -121,8 +121,9 @@ fn tiled(maximized: bool, fullscreen: bool, sides: Option<Edges>) -> Edges {
     }
 }
 
-/// Within the client's limits.
+/// For `win` to show frame `r`, within the client's limits.
 fn client_for(m: &Metrics, win: &Window, r: Rect) -> (i32, i32) {
+    let r = win.with_shadow(r);
     let client = FrameGeometry::client_size_for_total(m, r.width, r.height, false, win.chrome());
     crate::snap::commit_size(client, win.size_limits())
 }
@@ -239,7 +240,7 @@ impl State {
         self.wm.snap.shown = None;
     }
 
-    /// Rolls `w` down and makes its frame fill `target`, within the client's limits.
+    /// Rolls `w` down and makes the frame it shows fill `target`, within the client's limits.
     pub(crate) fn snap_commit(&mut self, w: WindowId, target: Rect) {
         self.set_shaded(w, false);
         self.snap_place(w, target);
@@ -255,22 +256,18 @@ impl State {
         let out = self.output_at(f64::from(mx), f64::from(my));
         let work = self.usable_area(out.as_ref());
         let room = work.width > 0 && work.height > 0;
-        let (zw, zh) = FrameGeometry::client_size_for_total(
-            m,
-            target.width,
-            target.height,
-            false,
-            win.chrome(),
-        );
+        let (area, whole) = (win.with_shadow(work), win.with_shadow(target));
+        let (zw, zh) =
+            FrameGeometry::client_size_for_total(m, whole.width, whole.height, false, win.chrome());
         // The bounds go out with this ask, so a minimum past them stops there.
-        let most = room.then(|| crate::window::area_client(m, work, win.chrome()));
+        let most = room.then(|| crate::window::area_client(m, area, win.chrome()));
         let limits = most.map_or(win.size_limits(), |most| win.limits_within(most));
         let (cw, ch) = crate::snap::commit_size((zw, zh), limits);
         // A larger minimum size sticks out of the zone but stays inside the work area.
-        let size = (target.width + (cw - zw).max(0), target.height + (ch - zh).max(0));
+        let size = (whole.width + (cw - zw).max(0), whole.height + (ch - zh).max(0));
         let (x, y) = match room {
-            true => crate::window::keep_inside((target.x, target.y), size, work),
-            false => (target.x, target.y),
+            true => crate::window::keep_inside((whole.x, whole.y), size, area),
+            false => (whole.x, whole.y),
         };
         let zone = (out.filter(|_| room)).map(|o| crate::window::SnapZone {
             output: o.name(),
@@ -354,7 +351,7 @@ impl State {
             return;
         };
         let (surface, input) = (win.surface, win.surface_input(tiled, self.x11_drag_running()));
-        let (grip, client) = (win.grip, win.geom.client);
+        let (grip, client) = (win.grip, win.shown_frame(win.geom.client));
         let on = tiled != Edges::NONE && !win.has_frame();
         self.scene.set_input(surface, input);
         self.scene.set_enabled(grip, on);
@@ -382,6 +379,7 @@ impl State {
     /// A keyboard size picks its sides one by one; each brings its followers along.
     pub(crate) fn widen_group_resize(&mut self, w: WindowId, edges: Edges, start: Rect) {
         let had = (self.wm.snap.resize).filter(|r| r.0 == w).map_or(Edges::NONE, |r| r.2);
+        let start = self.win(w).map_or(start, |x| x.shown_frame(start));
         // Also without a group: [`State::end_group_resize`] sees whether `w` left its zone.
         self.wm.snap.resize = Some((w, start, edges));
         let Some(g) = self.wm.snap.group_of(w) else {
@@ -397,7 +395,7 @@ impl State {
             if !self.on_current_desktop(win.id) || self.wm.snap.is_covered(win.id, &live) {
                 continue;
             }
-            others.push((win.id, win.frame_rect()));
+            others.push((win.id, win.shown_frame(win.frame_rect())));
         }
         let frames: Vec<Rect> = others.iter().map(|o| o.1).collect();
         let mut partners = Vec::new();
@@ -417,19 +415,13 @@ impl State {
         self.wm.snap.open.extend(open);
     }
 
-    /// Holds the dragged frame `r` back so followers keep their smallest size.
+    /// Holds the dragged window's shown frame `r` back so followers keep their smallest size.
     pub(crate) fn hold_for_partners(&self, mut r: Rect) -> Rect {
         for p in &self.wm.snap.partners {
             let Some(win) = self.win(p.window) else {
                 continue;
             };
-            let limits = win.size_limits();
-            let pad = (
-                win.geom.total.0 - win.geom.client.width,
-                win.geom.total.1 - win.geom.client.height,
-            );
-            let min = (limits.min.0 + pad.0, limits.min.1 + pad.1);
-            r = crate::snap::hold_for(r, p.side, p.start, p.edge, min);
+            r = crate::snap::hold_for(r, p.side, p.start, p.edge, win.least_shown());
         }
         // An open side has a wall only while the size keeps the window snapped.
         let snap = &self.wm.snap;
@@ -454,14 +446,7 @@ impl State {
         let vertical = side == Edges::LEFT || side == Edges::RIGHT;
         let floor = |members: &[WindowId]| {
             (members.iter().filter_map(|&m| self.win(m)))
-                .map(|win| {
-                    let min = win.size_limits().min;
-                    let pad = (
-                        win.geom.total.0 - win.geom.client.width,
-                        win.geom.total.1 - win.geom.client.height,
-                    );
-                    if vertical { min.0 + pad.0 } else { min.1 + pad.1 }
-                })
+                .map(|win| if vertical { win.least_shown().0 } else { win.least_shown().1 })
                 .fold(crate::snap::OPEN_ZONE_MIN, i32::max)
         };
         let far = matches!(side, Edges::RIGHT | Edges::BOTTOM);
@@ -484,6 +469,7 @@ impl State {
                 continue;
             };
             let (cw, ch) = client_for(&self.config.theme.metrics, win, next);
+            let start = win.with_shadow(start);
             let anchored = edges.intersects(Edges::LEFT | Edges::TOP);
             if let Some(win) = self.win_mut(window) {
                 win.resize_anchor = anchored.then_some(crate::window::ResizeAnchor {
@@ -509,6 +495,7 @@ impl State {
                 continue;
             };
             let (cw, ch) = client_for(&self.config.theme.metrics, win, start);
+            let start = win.with_shadow(start);
             self.move_to(window, start.x, start.y);
             self.request_size(window, cw, ch);
             self.settle_anchor(window, false);
@@ -1082,7 +1069,9 @@ impl State {
         if win.maximized || win.fullscreen {
             // The frame under it: a snapped window's is its zone.
             let under = match zone {
-                Some((l, z)) => self.wm.snap.landing(&to.name(), &l, true, tw, &live).1[z],
+                Some((l, z)) => {
+                    win.with_shadow(self.wm.snap.landing(&to.name(), &l, true, tw, &live).1[z])
+                }
                 None if win.snapped.is_some() => self.carried_rect(win, win.normal_frame(), sw, tw),
                 None => own,
             };

@@ -1,7 +1,7 @@
 use smithay::output::Output;
 
 use crate::harness::{Harness, LockScreen, TestClient, Toplevel};
-use crate::raster::Rect;
+use crate::raster::{Insets, Rect};
 use crate::snap::ZoneLayout;
 use crate::window::WindowId;
 
@@ -144,6 +144,15 @@ fn snapping_stays_on_the_remote_screen_beside_the_computers_own() {
     assert_eq!(frame(&h, t.id), left);
 }
 
+/// Draws its own shadow, as GTK programs on X11 do.
+fn shadowed(h: &mut Harness, w: WindowId) {
+    h.state.win_mut(w).expect("the window").client_shadow = Insets::new(26, 23, 26, 29);
+}
+
+fn shown(h: &Harness, w: WindowId) -> Rect {
+    h.state.win(w).expect("the window").shown_frame(frame(h, w))
+}
+
 fn halves() -> ZoneLayout {
     ZoneLayout::parse("1|1").expect("a layout")
 }
@@ -162,6 +171,7 @@ fn leaving_lock_mode_brings_each_window_back_where_it_was() {
     place(&mut h, &mut c, full, &dp, (0.2, 0.4));
     h.state.set_fullscreen(full.id, true);
     let zoned = h.map_toplevel(&mut c, "zoned", 500, 400);
+    shadowed(&mut h, zoned.id);
     let d = area(&h, &dp);
     let zone = Rect::new(d.x + d.width / 2, d.y, d.width / 2, d.height);
     h.state.snap_to_zone(zoned.id, zone);
@@ -192,7 +202,7 @@ fn leaving_lock_mode_brings_each_window_back_where_it_was() {
     let ra = area(&h, &r);
     assert_eq!(frame(&h, left.id), Rect::new(ra.x, ra.y, ra.width / 2, ra.height));
     assert!(h.state.wm.snap.shares_group(left.id, right.id));
-    assert_eq!(frame(&h, zoned.id), Rect::new(ra.x + ra.width / 2, ra.y, ra.width / 2, ra.height));
+    assert_eq!(shown(&h, zoned.id), Rect::new(ra.x + ra.width / 2, ra.y, ra.width / 2, ra.height));
     assert!(h.state.win(max.id).is_some_and(|w| w.maximized));
 
     end(&mut h, s, &mut c);
@@ -255,12 +265,13 @@ fn resizing_the_remote_screen_keeps_a_zoned_window_filling_its_zone() {
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
     let right = |a: Rect| Rect::new(a.x + a.width / 2, a.y, a.width / 2, a.height);
+    shadowed(&mut h, t.id);
     h.state.snap_to_zone(t.id, right(area(&h, &r)));
     h.roundtrip(&mut c);
     s.lock.set_layout(&[(0, 0, 2560, 1440, 100)]);
     h.roundtrip(&mut s.portal);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id), right(area(&h, &r)));
+    assert_eq!(shown(&h, t.id), right(area(&h, &r)));
 }
 
 #[test]
