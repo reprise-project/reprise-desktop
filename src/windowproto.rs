@@ -532,8 +532,6 @@ mod tests {
 
     #[test]
     fn a_tool_window_parented_to_another_clients_window_is_not_reported() {
-        use smithay::wayland::compositor::with_states;
-        use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
         let mut h = Harness::new();
         h.output("o", 1024, 768);
         let mut c = h.connect();
@@ -541,14 +539,7 @@ mod tests {
         let (_other, theirs) = h.client("other.app", 400, 300);
         let tool =
             h.map_dialog(&mut c, "test.app", None, crate::window::TOOL_WINDOW_TAG, (200, 80));
-        let parent = h.state.win(theirs.id).unwrap().wl_surface().clone();
-        let child = h.state.win(tool.id).unwrap().wl_surface().clone();
-        // What xdg-foreign's set_parent_of does with an imported handle.
-        with_states(&child, |s| {
-            let data = s.data_map.get::<XdgToplevelSurfaceData>().unwrap();
-            reprisebus::mutex::lock(data).parent = Some(parent);
-        });
-        h.state.on_parent_changed(tool.id);
+        h.import_parent(tool, theirs);
         assert_eq!(h.state.owner(tool.id), Some(theirs.id));
         h.state.move_to(theirs.id, 200, 150);
         h.roundtrip(&mut c);

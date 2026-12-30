@@ -714,10 +714,8 @@ fn doomed(state: &State, e: &Ending) -> Vec<i32> {
     pids
 }
 
-/// Ask the windows still unasked to close once the holders are known, all but those of a program
-/// holding off log off ([`holds`]), which wait until it lets go or ends ([`doomed`]), those of one
-/// asked before that has its question up, which wait until it is gone, and modal dialogs over
-/// their program's windows ([`modal_over_own`]).
+/// Ask the windows still unasked to close once the holders are known, but no modal box over its
+/// own program ([`modal_over_own`]). One that is held, doomed or has a box up waits for its end.
 fn ask_windows(state: &mut State) {
     let Some(e) = state.ending.as_ref() else {
         return;
@@ -745,6 +743,7 @@ fn ask_windows(state: &mut State) {
         held.iter().any(|h| holds(h, &p))
             || p.pid.is_some_and(|p| doomed.contains(&p))
             || asking.contains(&p.pid)
+            || under_own_box(state, w)
     });
     if let Some(e) = state.ending.as_mut() {
         e.unasked = wait;
@@ -799,6 +798,15 @@ fn modal_over_own(state: &State, w: WindowId) -> bool {
     let pid = state.client_pid(w);
     state.win(w).is_some_and(|x| x.is_modal())
         && (state.owner(w)).is_some_and(|o| pid.is_none() || state.client_pid(o) == pid)
+}
+
+/// Whether a modal box of `w`'s program is up over it, or over any of its windows for a `w` with
+/// no owner: the program drops a close request until the box is gone.
+fn under_own_box(state: &State, w: WindowId) -> bool {
+    let (pid, main) = (state.client_pid(w), state.owner(w).is_none());
+    (open_windows(state).map(|b| b.id))
+        .filter(|&b| state.client_pid(b) == pid && modal_over_own(state, b))
+        .any(|b| main || state.is_owner_of(w, b))
 }
 
 pub fn tick(state: &mut State) {
@@ -2315,10 +2323,10 @@ fn listed_programs(state: &State, e: &Ending) -> Vec<Program> {
     programs
 }
 
-/// The boxes that came up over the windows asked to close, the focused one last: what a program
-/// answered with. A box of a program that is not asked yet ([`Parting::stays`]) is no answer.
+/// The boxes that programs answered with and those that windows wait for ([`under_own_box`]), the
+/// focused one last. A box of a program whose turn has not come ([`Parting::stays`]) is none.
 fn questions(state: &State, e: &Ending) -> Vec<WindowId> {
-    if e.parting.asked.is_empty() {
+    if e.parting.asked.is_empty() && e.unasked.is_empty() {
         return Vec::new();
     }
     let unasked = |w: WindowId| {
@@ -4005,23 +4013,75 @@ mod tests {
     }
 
     #[test]
-    fn a_modal_box_over_its_programs_window_is_not_asked_to_close() {
-        let (mut h, mut c, notepad) =
-            crate::harness::Harness::new().screen_and_window("reprise.notepad", 400, 300);
-        let save = h.map_modal(&mut c, "reprise.notepad", notepad, (300, 120));
-        let find = h.map_dialog(&mut c, "reprise.notepad", Some(notepad), "", (200, 100));
-        h.state.ending = Some(Ending {
-            holders: Some(Vec::new()),
-            unasked: vec![notepad.id, save.id, find.id],
-            ..ending(Goal::LogOff, closing(machine::Mode::Waiting))
-        });
-        ask_windows(&mut h.state);
-        h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.closes,
-            [notepad.shell, find.shell],
-            "the window under the box and its other window, not the box"
-        );
+    fn a_window_under_a_modal_box_of_its_program_is_asked_once_the_box_is_gone() {
+        let app = "reprise.notepad";
+        for whose in ["modal", "not said to be modal", "another program's"] {
+            let (mut h, mut c, notepad) =
+                crate::harness::Harness::new().screen_and_window(app, 400, 300);
+            let mut portal = h.connect_as(OTHER);
+            let second = h.map_titled(&mut c, app, "", (400, 300));
+            let find = h.map_dialog(&mut c, app, Some(notepad), "", (200, 100));
+            let over = match whose {
+                "modal" => h.map_modal(&mut c, app, find, (300, 120)),
+                "not said to be modal" => h.map_dialog(&mut c, app, Some(find), "", (300, 120)),
+                _ => {
+                    let chooser = h.map_modal_of(&mut portal, "reprise.portal", None, (300, 120));
+                    h.import_parent(chooser, find);
+                    h.map_modal(&mut portal, "reprise.portal", chooser, (200, 60))
+                }
+            };
+            h.state.ending = Some(Ending {
+                holders: Some(Vec::new()),
+                unasked: vec![notepad.id, second.id, find.id, over.id],
+                ..ending(Goal::LogOff, closing(machine::Mode::Waiting))
+            });
+            let mut ask = |c: &mut crate::harness::TestClient| {
+                ask_windows(&mut h.state);
+                h.roundtrip(c);
+                c.side.closes.clone()
+            };
+            let under = vec![notepad.shell, second.shell, find.shell];
+            let (first, last) = match whose {
+                "modal" => (vec![], under),
+                "not said to be modal" => {
+                    let all = [under, vec![over.shell]].concat();
+                    (all.clone(), all)
+                }
+                _ => (under.clone(), under),
+            };
+            assert_eq!(ask(&mut c), first, "{whose}");
+            let owner = if whose == "another program's" { &mut portal } else { &mut c };
+            owner.destroy(over);
+            ask(owner);
+            assert_eq!(ask(&mut c), last, "{whose}, gone");
+            assert_eq!(ask(&mut c), last, "{whose}, once");
+        }
+    }
+
+    #[test]
+    fn a_program_with_a_box_open_before_the_log_off_is_listed_and_asked_once_it_is_gone() {
+        for cancelled in [false, true] {
+            let (mut h, mut c, [_, letter]) = two_programs();
+            let font = h.map_modal(&mut c[1], "org.gnome.TextEditor", letter, (300, 100));
+            for _ in 0..2 {
+                hear(&mut h.state, Vec::new());
+            }
+            feed(&mut h.state, Event::Deadline);
+            let row = Row { name: "Letter".into(), reason: "It is asking you a question".into() };
+            assert!(listed(&mut h, &[row]));
+            if cancelled {
+                cancel_and_log_off(&mut h, |_| {});
+            } else {
+                feed(&mut h.state, Event::Start { critical: false });
+            }
+            assert_eq!(closes(&mut h, &mut c), [0, 0], "cancelled: {cancelled}");
+            c[1].destroy(font);
+            h.roundtrip(&mut c[1]);
+            hear(&mut h.state, Vec::new());
+            assert_eq!(closes(&mut h, &mut c), [0, 1], "cancelled: {cancelled}");
+            feed(&mut h.state, Event::Start { critical: false });
+            assert_eq!(closes(&mut h, &mut c), [0, 1], "once, cancelled: {cancelled}");
+        }
     }
 
     #[test]

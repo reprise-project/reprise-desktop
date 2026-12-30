@@ -1044,6 +1044,18 @@ impl Harness {
         self.map_modal_of(c, app_id, Some(parent), size)
     }
 
+    /// Gives `child` a parent of another client, as `set_parent_of` of xdg-foreign does.
+    pub fn import_parent(&mut self, child: Toplevel, parent: Toplevel) {
+        use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
+        let surface = |t: Toplevel| self.state.win(t.id).expect("a window").wl_surface().clone();
+        let owner = surface(parent);
+        smithay::wayland::compositor::with_states(&surface(child), |s| {
+            let data = s.data_map.get::<XdgToplevelSurfaceData>().expect("a toplevel");
+            reprisebus::mutex::lock(data).parent = Some(owner);
+        });
+        self.state.on_parent_changed(child.id);
+    }
+
     /// [`Harness::map_modal`] with no parent when `parent` is None, as a background service's
     /// password box is.
     pub fn map_modal_of(
