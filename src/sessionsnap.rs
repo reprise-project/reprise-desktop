@@ -32,6 +32,8 @@ pub struct Resnap {
     pub layout: ZoneLayout,
     pub splits: Option<Splits>,
     pub zone: usize,
+    /// [`crate::session::SavedWindow::before`]
+    pub before: Option<crate::windowrules::Remembered>,
     /// The members already back, whose group it joins.
     pub with: Vec<WindowId>,
     /// It came back by order alone, for the log.

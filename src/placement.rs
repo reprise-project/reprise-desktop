@@ -276,26 +276,38 @@ impl State {
         want
     }
 
+    /// Where frame `f` of a restored window puts mapped window `w`.
+    pub(crate) fn restored_rect(&self, w: WindowId, f: &Remembered) -> Option<crate::raster::Rect> {
+        let win = self.win(w)?;
+        let want = self.regroup_want(f).around_shadow(win.client_shadow);
+        let crate::windowrules::Position::At(x, y) = want.position? else {
+            return None;
+        };
+        let out = self.placement_output(Some(&want));
+        let b = self.layout_box(out.as_ref());
+        let area = win.with_shadow(self.usable_area(out.as_ref()));
+        let now = win.normal_frame();
+        let size = crate::window::fit_size(want.size.unwrap_or((now.width, now.height)), area);
+        let (x, y) = crate::window::keep_inside((b.x + x, b.y + y), size, area);
+        Some(crate::raster::Rect::new(x, y, size.0, size.1))
+    }
+
     /// Mapped window `w` to frame `f` of a restored window, as it would open there.
     pub(crate) fn move_to_frame(&mut self, w: WindowId, f: &Remembered) {
         let Some(win) = self.win(w).filter(|x| !x.fullscreen && !x.minimized) else {
             return;
         };
-        let want = self.regroup_want(f).around_shadow(win.client_shadow);
-        let Some(crate::windowrules::Position::At(x, y)) = want.position else {
+        let maximized = win.maximized;
+        let Some((at, size)) = self.restored_rect(w, f).map(|r| ((r.x, r.y), (r.width, r.height)))
+        else {
             return;
         };
-        let out = self.placement_output(Some(&want));
-        if win.maximized {
+        if maximized {
             self.set_maximized(w, false);
         }
         let Some(win) = self.win(w) else {
             return;
         };
-        let (b, area) = (self.layout_box(out.as_ref()), self.usable_area(out.as_ref()));
-        let now = win.normal_frame();
-        let size = want.size.unwrap_or((now.width, now.height));
-        let at = crate::window::keep_inside((b.x + x, b.y + y), size, area);
         let m = &self.config.theme.metrics;
         let (cw, ch) = FrameGeometry::client_size_for_total(m, size.0, size.1, false, win.chrome());
         self.move_for_ask(w, at, size);
@@ -570,6 +582,10 @@ impl State {
         self.frame_at(w, self.win(w)?.normal_frame())
     }
 
+    pub(crate) fn frame_before_snap(&self, w: WindowId) -> Option<Remembered> {
+        self.frame_at(w, self.win(w)?.snapped?)
+    }
+
     /// `w` as if its normal frame were `normal`.
     fn frame_at(&self, w: WindowId, normal: crate::raster::Rect) -> Option<Remembered> {
         let win = self.win(w)?;
@@ -646,10 +662,7 @@ impl State {
         {
             return None;
         }
-        let now = || {
-            let at = win.snapped.and_then(|before| self.frame_at(w, before));
-            at.or_else(|| self.frame_of(w))
-        };
+        let now = || self.frame_before_snap(w).or_else(|| self.frame_of(w));
         if let Some((put, before)) = &win.arranged {
             let before = before.clone()?;
             let stands = win.snapped.unwrap_or_else(|| win.user_normal_frame());
