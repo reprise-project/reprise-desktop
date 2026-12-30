@@ -7,6 +7,7 @@
 //! its KMS commits, all but a cursor-only flip. A modeset is never committed outside an output's
 //! own frame.
 
+mod bufferfit;
 mod commit;
 mod devices;
 mod drivercache;
@@ -118,6 +119,8 @@ pub struct Backend {
     /// The steps of a return to the session (`input_back`).
     input_back: Option<RegistrationToken>,
     pub renderer: GlesRenderer,
+    /// `renderer` draws on the processor.
+    software: bool,
     pub render_node: DrmNode,
     /// Of `render_node`, or the GPU's primary node when it has none.
     pub render_path: std::path::PathBuf,
@@ -465,7 +468,8 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         Some(p) => log::info!("GPU context priority: EGL reports {p:?} (asked for High)"),
         None => log::info!("GPU context priority: EGL has no priorities"),
     }
-    let mut renderer = renderer(context, device.is_some_and(|d| d.is_software()))?;
+    let software = device.is_some_and(|d| d.is_software());
+    let mut renderer = renderer(context, software)?;
     state.env.gl_renderer = crate::readback::renderer_name(&mut renderer).unwrap_or_default();
     log::info!(
         "renderer: {} on {render_node}, {}",
@@ -595,6 +599,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         input_fds,
         input_back: None,
         renderer,
+        software,
         render_node,
         render_path,
         devices: DeviceSet::new(
@@ -755,7 +760,8 @@ fn count_gpus() -> usize {
 
 impl Backend {
     pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
-        let imported = self.renderer.import_dmabuf(dmabuf, None).is_ok();
+        let imported = bufferfit::fits(dmabuf, self.software)
+            && self.renderer.import_dmabuf(dmabuf, None).is_ok();
         let linear = dmabuf.format().modifier == Modifier::Linear;
         let gpu = name_gpu(dmabuf.node(), self.render_node, imported, linear, self.gpus);
         dmabuf.set_node(gpu);
