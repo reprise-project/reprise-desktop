@@ -1417,6 +1417,49 @@ fn emergency_with_an_edited_picture_writes_a_recovery_file_with_its_pixels() {
 }
 
 #[test]
+fn a_log_off_is_told_that_the_picture_is_kept_once_it_is_written_as_it_is() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("recovery");
+    let mut ctx = test_ctx();
+    let mut p = edited_picture(&dir, &mut ctx);
+    let asked = |p: &mut Paint, ctx: &mut Ctx| {
+        p.ending.store(true, Ordering::Relaxed);
+        p.event(MAIN, Event::Wake, ctx);
+        p.unsaved.lock().unwrap().clone().unwrap_or_default()
+    };
+    let (unsaved, kept) = ("The picture has unsaved changes", "Kept: the unsaved picture");
+    assert_eq!(p.holds_log_off().unwrap(), unsaved);
+    assert!(!dir.exists(), "no log off asked yet");
+    assert_eq!(asked(&mut p, &mut ctx), kept);
+
+    drag(&mut p, &mut ctx, (2, 7), (9, 7), BTN_LEFT);
+    assert_eq!(p.holds_log_off().unwrap(), unsaved, "the file has the picture from before");
+    assert_eq!(asked(&mut p, &mut ctx), kept);
+    let files = reprisefs::recovery::found(&dir, "png");
+    let [file] = &files[..] else { panic!("{files:?}") };
+    assert_eq!(file::load(file).unwrap(), p.doc.img);
+
+    pick(&mut p, &mut ctx, Tool::Text);
+    drag(&mut p, &mut ctx, (10, 10), (60, 40), BTN_LEFT);
+    typed(&mut p, &mut ctx, "A");
+    assert_eq!(asked(&mut p, &mut ctx), unsaved, "the file lacks the text");
+    assert!(!p.text.is_empty(), "and Cancel finds it still open");
+    p.event(MAIN, key(0xff1b, false), &mut ctx);
+    pick(&mut p, &mut ctx, Tool::Pencil);
+
+    p.rescue_dir = Some(file.join("no folder"));
+    drag(&mut p, &mut ctx, (2, 9), (9, 9), BTN_LEFT);
+    assert_eq!(asked(&mut p, &mut ctx), unsaved, "the write failed");
+
+    p.event(MAIN, key(0x7a, true), &mut ctx);
+    p.event(MAIN, key(0x7a, true), &mut ctx);
+    assert!(file.exists());
+    p.event(MAIN, key(0x7a, true), &mut ctx);
+    assert_eq!(asked(&mut p, &mut ctx), "");
+    assert!(!file.exists(), "nothing is unsaved after the last undo");
+}
+
+#[test]
 fn emergency_with_a_saved_or_untouched_picture_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let (mut p, mut ctx) = fresh();
@@ -1442,11 +1485,19 @@ fn yes_on_the_recovered_question_opens_the_picture_unsaved_and_a_save_removes_th
     next.offer_recovered();
     let (what, win) = prompt_up(&next).expect("the question is up");
     assert_eq!(what, Prompt::Recovered(kept[0].clone()));
+    let when = reprisefs::recovery::kept_at(&kept[0]);
+    let held = format!("Kept: Untitled ({when})");
+    assert_eq!(next.holds_log_off(), Some(held));
+    let away = dir.path().join("away");
+    std::fs::rename(&kept[0], &away).unwrap();
+    assert_eq!(next.holds_log_off(), None, "the file is gone");
+    std::fs::rename(&away, &kept[0]).unwrap();
     next.event(win, key(0xff0d, false), &mut ctx);
     assert!(next.prompt.is_empty());
     assert_eq!(next.doc.img, p.doc.img);
     assert_eq!(next.path, None);
     assert!(next.doc.dirty);
+    assert_eq!(next.holds_log_off().unwrap(), "Kept: the unsaved picture");
     assert!(kept[0].exists());
 
     next.path = Some(dir.path().join("saved.png"));

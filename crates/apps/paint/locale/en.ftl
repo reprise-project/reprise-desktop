@@ -292,8 +292,17 @@ title-copy-to = Copy To
 title-paste-from = Paste From
 filter-pictures = All Picture Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.jxl;*.avif;*.heic;*.heif)
 # Why Paint holds off a log off, beside its window's title in the list of programs that must close.
-logout-unsaved = The picture has unsaved changes
-logout-unsaved-in = The picture in { $folder } has unsaved changes
+# $kept is "yes" when Paint has the picture in its recovery file, and offers it again at its next start.
+logout-unsaved = { $kept ->
+        [yes] Kept: the unsaved picture
+       *[no] The picture has unsaved changes
+    }
+logout-unsaved-in = { $kept ->
+        [yes] Kept: changes in { $folder }
+       *[no] The picture in { $folder } has unsaved changes
+    }
+# While the question of recovered is open; $name as there.
+logout-recovered = Kept: { $name }
 # $name is the picture's name, or recovered-untitled. The counter's no-break spaces keep it on one line.
 recovered =
     { $count ->

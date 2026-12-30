@@ -1860,6 +1860,13 @@ fn a_log_off_is_told_which_text_is_unsaved_and_whether_notepad_keeps_it() {
     assert_eq!(np.holds_log_off().unwrap(), "Not saved: \"mine\"");
     np.rescue();
     assert_eq!(np.holds_log_off().unwrap(), "Kept: \"mine\"");
+    let mut next = Notepad::new(None);
+    next.rescue_dir = np.rescue_dir.clone();
+    next.offer_recovered();
+    assert_eq!(next.holds_log_off().unwrap(), "Kept: Untitled (\"mine\")");
+    std::fs::remove_file(np.rescued.as_ref().unwrap().path()).unwrap();
+    assert_eq!(next.holds_log_off(), None, "the file is gone");
+    assert_eq!(np.holds_log_off().unwrap(), "Not saved: \"mine\"");
     np.edit.select_all();
     np.edit.paste("\n  \nA shopping list with a lot of things on it\n");
     assert_eq!(

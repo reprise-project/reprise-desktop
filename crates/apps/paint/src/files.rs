@@ -183,13 +183,53 @@ impl Paint {
             return Some(reprisekit::kit_tr!("picture-saving"));
         }
         if self.unsaved_now() {
+            let kept = if self.kept_as_shown() { "yes" } else { "no" };
             let folder = self.path.as_deref().map(reprisefs::launcher::folder_name);
             return Some(match folder.filter(|f| !f.is_empty()) {
-                Some(f) => tr!("logout-unsaved-in", folder = f),
-                None => tr!("logout-unsaved"),
+                Some(f) => tr!("logout-unsaved-in", kept = kept, folder = f),
+                None => tr!("logout-unsaved", kept = kept),
             });
         }
-        self.save_unread().then(|| reprisekit::kit_tr!("picture-save-unread"))
+        if self.save_unread() {
+            return Some(reprisekit::kit_tr!("picture-save-unread"));
+        }
+        self.prompt.iter().find_map(|(_, p)| match p {
+            Prompt::Recovered(file) if self.lasts(file) => {
+                Some(tr!("logout-recovered", name = recovered_name(file)))
+            }
+            _ => None,
+        })
+    }
+
+    fn lasts(&self, file: &Path) -> bool {
+        self.claims.iter().any(|c| c.path() == file && c.lasts())
+    }
+
+    /// No step or text is open, which only [`Paint::rescue`] may end.
+    fn at_rest(&self) -> bool {
+        !self.doc.in_step() && self.text.is_empty()
+    }
+
+    fn kept_as_shown(&self) -> bool {
+        self.at_rest()
+            && self.rescued_at == Some((self.doc.edits(), true))
+            && self.rescued.as_deref().is_some_and(|file| self.lasts(file))
+    }
+
+    /// Once for each picture: a write that failed would hold up the window at every question. Work
+    /// that goes beside its document never counts as kept.
+    pub(crate) fn keep_for_end(&mut self) {
+        let tried = self.rescued_at.is_some_and(|(edits, _)| edits == self.doc.edits());
+        if !self.doc.dirty || !self.at_rest() || tried || self.beside.is_some() {
+            return;
+        }
+        let kept = self.write_rescued();
+        self.rescued_at = Some((self.doc.edits(), kept.is_some()));
+        if let Some(kept) = kept {
+            self.rescued = Some(kept.path().to_path_buf());
+            self.claims.retain(|c| *c != kept);
+            self.claims.push(kept);
+        }
     }
 
     pub(crate) fn save_unread(&self) -> bool {
@@ -242,6 +282,7 @@ impl Paint {
         self.path = None;
         self.stamp = None;
         self.beside = None;
+        self.rescued_at = None;
         self.zip_entry = None;
         self.locked_zip = None;
         self.scroll.across.top = 0;
@@ -512,16 +553,19 @@ impl Paint {
         Reply::redraw_all()
     }
 
-    /// As a PNG, over the recovery file the picture came from.
     pub(crate) fn rescue(&mut self) {
-        let Some(dir) = self.rescue_dir.clone() else {
-            return;
-        };
         self.commit_text();
         self.doc.finish();
-        if !self.doc.dirty {
-            return;
+        if self.doc.dirty
+            && let Some(kept) = self.write_rescued()
+        {
+            log::error!("unsaved picture kept in {}", kept.path().display());
         }
+    }
+
+    /// As a PNG, over the recovery file the picture has.
+    fn write_rescued(&self) -> Option<Claim> {
+        let dir = self.rescue_dir.as_deref()?;
         let stem = (self.path.as_deref())
             .and_then(Path::file_stem)
             .map(|n| n.to_string_lossy().into_owned())
@@ -532,13 +576,13 @@ impl Paint {
             .and_then(|file| self.claims.iter().find(|c| c.path() == file));
         let kept = coded.and_then(|coded| {
             let (beside, ext) = (self.beside.as_deref(), RECOVERY.extension());
-            reprisefs::recovery::keep(&dir, beside, &stem, ext, &coded.bytes, None, held)
+            reprisefs::recovery::keep(dir, beside, &stem, ext, &coded.bytes, None, held)
                 .map_err(|e| reprisekit::ioerr::why(&e))
         });
-        match kept {
-            Ok(kept) => log::error!("unsaved picture kept in {}", kept.path().display()),
-            Err(e) => log::error!("cannot keep the unsaved picture in {}: {e}", dir.display()),
-        }
+        kept.inspect_err(|e| {
+            log::error!("cannot keep the unsaved picture in {}: {e}", dir.display())
+        })
+        .ok()
     }
 
     /// One question at a time for each file no other Paint holds, claimed while it is asked about.
@@ -604,8 +648,9 @@ impl Paint {
         self.show(doc);
         self.doc.dirty = true;
         let claim = self.claims.iter().find(|c| c.path() == file);
-        self.beside = claim.and_then(reprisefs::recovery::Claim::beside);
+        self.beside = claim.and_then(Claim::beside);
         self.rescued = Some(file);
+        self.rescued_at = Some((self.doc.edits(), true));
     }
 
     pub(crate) fn forget_rescued(&mut self) {

@@ -292,8 +292,17 @@ title-copy-to = Másolás fájlba
 title-paste-from = Beillesztés fájlból
 filter-pictures = Minden kép (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.jxl;*.avif;*.heic;*.heif)
 # Why Paint holds off a log off, beside its window's title in the list of programs that must close.
-logout-unsaved = A képen nem mentett változások vannak
-logout-unsaved-in = Nem mentett változások itt: { $folder }
+# $kept is "yes" when Paint has the picture in its recovery file, and offers it again at its next start.
+logout-unsaved = { $kept ->
+        [yes] Megmarad a nem mentett kép
+       *[no] A képen nem mentett változások vannak
+    }
+logout-unsaved-in = { $kept ->
+        [yes] Megmarad ({ $folder })
+       *[no] Nincs mentve ({ $folder })
+    }
+# While the question of recovered is open; $name as there.
+logout-recovered = Megmarad: { $name }
 # $name is the picture's name, or recovered-untitled. The counter's no-break spaces keep it on one line.
 recovered =
     { $count ->

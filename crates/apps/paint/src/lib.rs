@@ -42,6 +42,7 @@ use repriseapp::{
     Waker, WinId,
 };
 use reprisefs::archivecopy::{Sum, ZipEntry};
+use reprisefs::recovery::Claim;
 use reprisekit::access::Tree;
 use reprisekit::controls::colordlg;
 use reprisekit::controls::filedlg::FileDlg;
@@ -55,6 +56,7 @@ use reprisekit::pointer::{DoubleClick, Interaction, RowCarry};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::tr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 const PROMPT: WinId = WinId::named("prompt");
@@ -206,14 +208,19 @@ struct Paint {
     closing: bool,
     /// Where `emergency` leaves an unsaved picture; None keeps none.
     rescue_dir: Option<PathBuf>,
-    /// The recovery file the picture came from, deleted once it is saved or let go.
+    /// The recovery file with the picture or an older state of it, deleted once it is saved or let
+    /// go.
     rescued: Option<PathBuf>,
+    /// The [`Doc::edits`] of the last picture written there, and whether that went well.
+    rescued_at: Option<(u64, bool)>,
     /// The claims on the recovery files offered and on `rescued`, so no other Paint offers them.
-    claims: Vec<reprisefs::recovery::Claim>,
+    claims: Vec<Claim>,
     recent: Recent,
     menu_files: MenuFiles,
     /// [`Paint::holds_log_off`] after the last event, read on the bus's thread.
     unsaved: Arc<Mutex<Option<String>>>,
+    /// The bus's thread read `unsaved` for a session end, which may close Paint next.
+    ending: Arc<AtomicBool>,
     edit_colors: Option<(ColorDialog, colors::Target)>,
     alt_arm: AltArm,
     /// As the press of the drag on the picture or a key event since had it.
@@ -330,7 +337,9 @@ impl Paint {
             recent: Recent::at(DESKTOP, None),
             menu_files: MenuFiles::new(menu::row::RECENT),
             unsaved: Arc::default(),
+            ending: Arc::default(),
             rescued: None,
+            rescued_at: None,
             claims: Vec::new(),
             edit_colors: None,
             alt_arm: AltArm::default(),
@@ -524,6 +533,12 @@ impl App for Paint {
         }
         // The first key marks the tool and the colour that the keys are on.
         reply.redraw |= cued != self.focus_cue;
+        if self.ending.swap(false, Ordering::Relaxed) {
+            self.keep_for_end();
+        }
+        if !self.unsaved_now() {
+            self.forget_rescued();
+        }
         *reprisebus::mutex::lock(&self.unsaved) = self.holds_log_off();
         reply
     }
@@ -715,8 +730,13 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     }
     paint.offer_recovered();
     *reprisebus::mutex::lock(&paint.unsaved) = paint.holds_log_off();
-    let unsaved = paint.unsaved.clone();
-    reprisebus::inhibit::on_query_end(move || reprisebus::mutex::lock(&unsaved).clone());
+    let (unsaved, ending) = (paint.unsaved.clone(), paint.ending.clone());
+    let wake = repriseapp::waker().waking();
+    reprisebus::inhibit::on_query_end(move || {
+        ending.store(true, Ordering::Relaxed);
+        wake();
+        reprisebus::mutex::lock(&unsaved).clone()
+    });
     repriseapp::run(Box::new(paint)).unwrap_or_else(|e| e.exit());
 }
 

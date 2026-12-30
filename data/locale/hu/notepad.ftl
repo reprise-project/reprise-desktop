@@ -98,6 +98,8 @@ logout-words = { $kept ->
         [yes] Megmarad: „{ $words }”
        *[no] Nincs mentve: „{ $words }”
     }
+# While the question of recovered is open; $name as there.
+logout-recovered = Megmarad: { $name }
 # A button beside Yes and No of changed-on-disk: saves nothing and opens the file as it is now in a
 # second window.
 show-other-text = &Másik szöveg megnyitása
