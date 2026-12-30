@@ -160,6 +160,9 @@ impl CompositorHandler for State {
         if let Some(b) = self.backend.as_mut() {
             b.shm_textures.surface_gone(&mut b.renderer, &surface.id());
         }
+        if let Some(client) = surface.client() {
+            crate::surfaceproto::note_freed(self, client);
+        }
     }
 }
 

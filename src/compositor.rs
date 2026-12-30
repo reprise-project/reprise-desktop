@@ -1065,6 +1065,10 @@ impl State {
 
     /// What every turn of the event loop ends with, after its sources ran.
     pub fn turn_end(&mut self) {
+        // Applying a commit can queue an idle.
+        if crate::surfaceproto::apply_freed(self) {
+            self.idle_wake.ping();
+        }
         self.recheck_after_press();
         self.weigh_x11_grabs();
         crate::console::homes::land_held(self);
