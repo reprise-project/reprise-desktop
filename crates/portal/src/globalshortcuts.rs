@@ -658,7 +658,10 @@ mod tests {
     }
 
     fn bound() -> toml_edit::DocumentMut {
-        "[[global_shortcuts]]\napp = \"t\"\nid = \"talk\"\nkeys = \"Pause\"\n".parse().unwrap()
+        "[[global_shortcuts]]\napp = \"t\"\nid = \"talk\"\nkeys = \"Pause\"\n\
+         [portal]\nshortcuts_denied = [\"no\"]\n"
+            .parse()
+            .unwrap()
     }
 
     #[test]
@@ -776,14 +779,14 @@ mod tests {
                 starts: Default::default(),
             })
             .await;
-            let create = |session: String| {
+            let create = |app: &'static str, session: String| {
                 let (client, portal) = (client.clone(), portal.clone());
                 async move {
                     let handle = format!("{}9_1/c", crate::REQUEST_PREFIX);
                     let handle = ObjectPath::try_from(handle.as_str()).unwrap();
                     let path = ObjectPath::try_from(session.as_str()).unwrap();
                     let none: HashMap<&str, Variant<'_>> = HashMap::new();
-                    let body = (handle, path, "t", none);
+                    let body = (handle, path, app, none);
                     let reply = crate::tests::call_portal(
                         &client,
                         &portal,
@@ -801,12 +804,13 @@ mod tests {
             };
             // A sender no longer on the bus is taken for a sandboxed one.
             let sandboxed = format!("{}9_999/s", crate::SESSION_PREFIX);
-            assert_eq!(create(sandboxed.clone()).await, RESPONSE_OK);
+            assert_eq!(create("t", sandboxed.clone()).await, RESPONSE_OK);
             assert!(!live(&sandboxed), "no compositor object: no chord is taken or reported to it");
             let me = client.unique_name().unwrap().trim_start_matches(':').replace('.', "_");
             let host = format!("{}{me}/s", crate::SESSION_PREFIX);
-            assert_eq!(create(host.clone()).await, RESPONSE_OK);
+            assert_eq!(create("t", host.clone()).await, RESPONSE_OK);
             assert!(live(&host), "a host program's session takes its chords");
+            assert_eq!(create("no", format!("{host}2")).await, RESPONSE_OTHER, "denied before");
         });
     }
 

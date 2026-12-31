@@ -2200,9 +2200,9 @@ impl Session {
     }
 }
 
-/// Serve every interface on a new session-bus connection; `BUS_NAME` is
-/// requested once `frontend` is known.
+/// Serve every interface on a new connection; `BUS_NAME` is requested once `frontend` is known.
 async fn serve(
+    connection: zbus::connection::Builder<'_>,
     link: inputlink::Link,
     notes: notification::Shared,
     notices: remotenotice::Notices,
@@ -2212,7 +2212,7 @@ async fn serve(
 ) -> zbus::Result<zbus::Connection> {
     let frontend = || frontend.clone();
     let sessions = forget.sessions.clone();
-    zbus::connection::Builder::session()
+    connection
         .serve_at(
             PATH,
             ScreenCast {
@@ -2398,6 +2398,7 @@ fn main() {
             std::process::exit(1);
         };
         let conn = serve(
+            zbus::connection::Builder::session(),
             link,
             notes.clone(),
             notices.clone(),
@@ -3528,16 +3529,96 @@ mod tests {
                 }
             }
         }
+        assert_eq!(std::collections::BTreeSet::from_iter(listed().map(String::from)), defined);
+    }
+
+    /// The interfaces xdg-desktop-portal calls.
+    fn listed() -> impl Iterator<Item = &'static str> {
         let file = include_str!("../../../data/portal/reprise.portal");
-        let listed: std::collections::BTreeSet<String> = file
-            .lines()
-            .find_map(|l| l.strip_prefix("Interfaces="))
-            .expect("an Interfaces= line")
-            .split(';')
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .collect();
-        assert_eq!(listed, defined);
+        let line = file.lines().find_map(|l| l.strip_prefix("Interfaces="));
+        line.expect("an Interfaces= line").split(';').filter(|s| !s.is_empty())
+    }
+
+    /// The plainest value of a type.
+    fn blank(of: &zbus::Signature) -> Variant<'static> {
+        use zbus::Signature;
+        match of {
+            Signature::Str => "".into(),
+            Signature::ObjectPath => ObjectPath::from_static_str_unchecked("/").into(),
+            Signature::Bool => false.into(),
+            Signature::I32 => 0i32.into(),
+            Signature::U32 => 0u32.into(),
+            Signature::F64 => 0f64.into(),
+            Signature::Variant => Variant::Variant(Box::new(0u32.into())),
+            Signature::Array(items) => zbus::Array::new(items).into(),
+            Signature::Dict { key, value } => zbus::Dict::new(key, value).into(),
+            other => panic!("no blank {other}"),
+        }
+    }
+
+    #[test]
+    fn a_program_that_is_not_the_frontend_gets_no_method_of_any_portal() {
+        let bus = crate::lockmode::tests::bus();
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        std::thread::spawn(move || {
+            inputlink::tests::fake_compositor(&mut theirs, 2, 15);
+            while inputlink::tests::request(&mut theirs).is_ok() {}
+        });
+        zbus::block_on(async {
+            let link = link_on(ours);
+            let forget = grants::Forget {
+                grants: grants::Grants::kept().0,
+                sessions: Sessions::default(),
+                stops: link.stops().clone(),
+                host_only: Default::default(),
+            };
+            let frontend = Frontend::default();
+            let xdp = reprisebus::testbus::service(&bus.1, FRONTEND, |b| b).await;
+            frontend.set(xdp.unique_name().map(|n| n.to_string()));
+            let address = zbus::connection::Builder::address(bus.1.as_str());
+            let (notes, notices) = Default::default();
+            let portal =
+                serve(address, link, notes, notices, inhibit::shared(), forget, &frontend).await;
+            let portal = portal.unwrap();
+            let _ = frontend.conn.set(portal.clone());
+            let stranger = reprisebus::testbus::connect(&bus.1).await;
+            let refused = async |from, iface: &str, method: &str, types: Vec<&str>| {
+                let body = (types.iter()).fold(zbus::Structure::builder(), |body, t| {
+                    body.append_field(blank(&(*t).try_into().unwrap()))
+                });
+                let iface = iface.rsplit('.').next().unwrap();
+                let reply = match body.build() {
+                    Ok(body) => call_portal(from, &portal, iface, method, &body).await,
+                    Err(_) => call_portal(from, &portal, iface, method, &()).await,
+                };
+                matches!(reply, Err(zbus::Error::FDO(e))
+                    if matches!(*e, zbus::fdo::Error::AccessDenied(_)))
+            };
+
+            let to = portal.unique_name().unwrap().to_owned();
+            let seen = zbus::fdo::IntrospectableProxy::builder(&stranger).destination(to);
+            let seen = seen.path(PATH).build().await.unwrap().introspect().await.unwrap();
+            let mut let_in = Vec::new();
+            for iface in listed() {
+                let (_, rest) = seen.split_once(&format!("<interface name=\"{iface}\">")).unwrap();
+                let (methods, _) = rest.split_once("</interface>").unwrap();
+                let methods: Vec<&str> = methods.split("<method name=\"").skip(1).collect();
+                assert!(!methods.is_empty(), "{iface}");
+                for m in methods {
+                    let (name, args) = m.split_once('"').unwrap();
+                    let args = args.split("</method>").next().unwrap().lines();
+                    let types = args
+                        .filter(|l| l.contains("direction=\"in\""))
+                        .map(|l| l.split("type=\"").nth(1).unwrap().split('"').next().unwrap());
+                    if !refused(&stranger, iface, name, types.collect()).await {
+                        let_in.push(format!("{iface}.{name}"));
+                    }
+                }
+            }
+            assert_eq!(let_in, Vec::<String>::new());
+            let own = refused(&xdp, "Notification", "RemoveNotification", vec!["s", "s"]);
+            assert!(!own.await, "the frontend's own call");
+        });
     }
 
     #[test]
