@@ -157,7 +157,8 @@ pub struct Lock {
     pub finger_lost: u32,
     /// The tries left for a missing reader, [`FINGER_ABSENT_TRIES`] while one may be coming back.
     pub finger_absent: u32,
-    /// The window focused when the lock engaged; refocused on unlock if it still exists and is mapped.
+    /// The window focused when the lock engaged; refocused on unlock if it still exists and is
+    /// mapped, unless its program opened a newer one.
     pub prev_focus: Option<WindowId>,
     /// The layer surface holding the keyboard when the lock engaged; restored in preference to
     /// `prev_focus` on unlock if it still exists and is mapped.
@@ -922,10 +923,15 @@ fn remote_focus(state: &State) -> Option<RemoteFocus> {
 }
 
 /// Focus a layer surface that claimed exclusive keyboard interactivity while locked, else what held
-/// the keyboard when the lock engaged, else the top window.
+/// the keyboard when the lock engaged or what its program opened since, else the top window.
 fn refocus(state: &mut State, (prev, prev_layer, prev_desktop): Refocus) {
     // An X11 menu open since before the lock would take the first keys.
     crate::xwayland::menus::dismiss(state);
+    let shown = |&w: &WindowId| state.win(w).is_some_and(|w| w.mapped && !w.hidden());
+    let alive = prev.filter(shown);
+    // Where that one closed under the lock, `focused` is the window the keyboard fell to.
+    let front = alive.or(state.focused.filter(shown));
+    let opened = state.take_opened_locked(front);
     if crate::layer::holds_keyboard(state) {
         // Recorded, not entered, while locked (by `layer::focus_layer` or mapping with exclusive interactivity).
         if let Some(s) = state.layers_shell.focused.clone() {
@@ -938,8 +944,7 @@ fn refocus(state: &mut State, (prev, prev_layer, prev_desktop): Refocus) {
     } else if prev_desktop && state.focused.is_none() {
         state.enter_keyboard(None);
     } else {
-        let alive = prev.filter(|&w| state.win(w).is_some_and(|w| w.mapped && !w.hidden()));
-        match alive {
+        match opened.or(alive) {
             Some(w) => state.focus_window(w),
             None => state.focus_top(),
         }
