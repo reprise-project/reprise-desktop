@@ -336,6 +336,7 @@ pub fn show_login(
     let interface =
         INTERFACES.iter().position(|i| i.0 == c.login.interface).unwrap_or(INTERFACES.len() - 1);
     page.set_combo(LOGIN_INTERFACE, interface);
+    page.set_check(LOGIN_SHOW_USERS, c.login.show_users);
     page.set_check(LOGIN_ANIMATION, c.login.animation);
     let schemes = scheme_rows(c);
     let scheme = (schemes.iter()).position(|r| r.0 == c.login.color_scheme).unwrap_or(0);
@@ -380,17 +381,10 @@ pub fn show_login(
     }
     let prints = prints.cloned().unwrap_or_else(Prints::not_running);
     show_print(page, LOGIN_PRINT, LOGIN_FINGERPRINT, &prints);
-    follow_login(page, c.login.show_users);
+    follow_login(page);
 }
 
-/// The Classic login screen always asks for a typed name, so it greys and unticks Show users.
-pub fn follow_login(page: &mut Form, show_users: bool) {
-    let classic = page
-        .combo_selected(LOGIN_INTERFACE)
-        .and_then(|row| INTERFACES.get(row))
-        .is_some_and(|i| i.0 == Some(Interface::Classic));
-    page.set_enabled(LOGIN_SHOW_USERS, !classic);
-    page.set_check(LOGIN_SHOW_USERS, show_users && !classic);
+pub fn follow_login(page: &mut Form) {
     let on = page.checked(LOGIN_REMOTE) == Some(true);
     for id in REMOTE_CONTROLS {
         page.set_enabled(id, on);

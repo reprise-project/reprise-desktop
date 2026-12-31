@@ -1220,13 +1220,11 @@ fn pick_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str, slot: Option<us
     });
     let row = top + slot;
     let combo = |a: &SettingsApp| a.sheet.open().combo(id).and_then(|c| c.open);
-    // A Mode pick turns the preview radios to its face, and a login Interface pick ticks or
-    // unticks Show users.
+    // A Mode pick turns the preview radios to its face.
     let moved: &[&str] = match id {
         crate::appearancepage::MODE => {
             &[crate::appearancepage::FACE_LIGHT, crate::appearancepage::FACE_DARK]
         }
-        crate::pages::LOGIN_INTERFACE => &[crate::pages::LOGIN_SHOW_USERS],
         _ => &[],
     };
     let before = checks(a, moved);

@@ -173,23 +173,22 @@ fn apply_on_the_login_page_carries_the_shield_only_for_a_standard_account() {
 }
 
 #[test]
-fn show_users_greys_unticked_with_the_classic_login_screen_and_keeps_its_value() {
+fn show_users_shows_its_saved_value_in_every_login_interface() {
     for saved in [true, false] {
         let dir = tmp(&format!("classic-users-{saved}"));
         let toml = format!("[login]\ninterface = \"classic\"\nshow_users = {saved}\n");
         dir.file("login.toml", toml);
         let mut a = app(&dir);
         open_login(&mut a);
-        assert_eq!(login(&a).enabled("login_show_users"), Some(false));
-        assert_eq!(login(&a).checked("login_show_users"), Some(false));
-        pick(&mut a, "login_interface", 1);
-        assert_eq!(login(&a).enabled("login_show_users"), Some(true), "Blue lists the users");
-        assert_eq!(login(&a).checked("login_show_users"), Some(saved));
-        pick(&mut a, "login_interface", 0);
-        assert_eq!(login(&a).enabled("login_show_users"), Some(false));
-        assert_eq!(login(&a).checked("login_show_users"), Some(false));
-        let want = &a.login.as_ref().unwrap().want;
-        assert_eq!(want.login.show_users, saved, "the saved value is kept");
+        let shown = |a: &SettingsApp| {
+            let page = login(a);
+            (page.enabled("login_show_users"), page.checked("login_show_users"))
+        };
+        assert_eq!(shown(&a), (Some(true), Some(saved)));
+        for interface in [1, 0] {
+            pick(&mut a, "login_interface", interface);
+            assert_eq!(shown(&a), (Some(true), Some(saved)), "interface {interface}");
+        }
     }
 }
 
@@ -391,7 +390,7 @@ fn the_print_block_draws_greyed_while_remote_logins_are_off() {
         "on the face colour while remote logins are off"
     );
     page.set_check("login_remote", true);
-    pages::follow_login(&mut page, true);
+    pages::follow_login(&mut page);
     assert_eq!(
         ground(&page, "login_fingerprint"),
         theme.colors.window.argb(),
