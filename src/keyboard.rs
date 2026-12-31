@@ -370,10 +370,10 @@ impl State {
         } else {
             0
         };
+        let modifier = k.syms.iter().any(|&s| crate::keyroute::modifier_key(s).is_some());
         if k.pressed {
             self.stop_media_repeat();
             self.stop_field_repeat();
-            let modifier = k.syms.iter().any(|&s| crate::keyroute::modifier_key(s).is_some());
             if !modifier
                 && matches!(
                     routed.route,
@@ -478,6 +478,8 @@ impl State {
         }
         let repeat_route = (pressed && from_seat).then(|| routed.route.clone());
         let route = &routed.route;
+        let presses = pressed && forward && !modifier;
+        let latched = if presses { self.press_latched() } else { Vec::new() };
         let intercepted = keyboard.input_from_source::<(), _>(
             source,
             self,
@@ -505,6 +507,7 @@ impl State {
                 if forward { FilterResult::Forward } else { FilterResult::Intercept(()) }
             },
         );
+        self.tell_client_keys(&latched, KeyState::Released);
         let forward = intercepted.is_none();
         if pressed {
             // A key the input method takes for Reprise's own field is no input to a client.
