@@ -946,6 +946,7 @@ impl State {
         self.sync_toplevel(w);
         self.on_top_changed(w);
         self.write_x11_state(w);
+        self.x11_stays_behind(w);
         self.window_opening(w);
         crate::peek::window_mapped(self, w);
         self.flip_join();

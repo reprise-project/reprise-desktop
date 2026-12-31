@@ -2392,6 +2392,47 @@ pub(crate) mod tests {
         x.ask(window, "_NET_ACTIVE_WINDOW", [2, 0, 0, 0, 0]);
     }
 
+    /// `x` hears from here on when `_NET_ACTIVE_WINDOW` is written ([`tells_active`]).
+    fn hear_active(x: &X11Client) {
+        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, EventMask};
+        let events = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+        x.conn().change_window_attributes(x.root(), &events).expect("events");
+        x.conn().flush().expect("X flush");
+    }
+
+    fn tells_active(c: &x11rb::rust_connection::RustConnection, e: &Event) -> bool {
+        let active = |atom| atom == crate::harness::x11::x_atom(c, "_NET_ACTIVE_WINDOW");
+        matches!(e, Event::PropertyNotify(e) if active(e.atom))
+    }
+
+    /// Whether X was told which window is active since the last call.
+    fn told_active(h: &mut crate::harness::Harness, x: &X11Client) -> bool {
+        h.run_for(SETTLED_MS);
+        x_once(h, x, |c| {
+            let events = std::iter::from_fn(|| c.poll_for_event().expect("an event"));
+            events.fold(false, |told, e| told | tells_active(c, &e))
+        })
+    }
+
+    #[test]
+    fn an_x11_program_that_asked_before_its_window_opens_behind_hears_who_is_active() {
+        let (mut h, x, _term, terminal) = beside_x11(false);
+        let window = h.map_x11_set(&x, "editor", (200, 100), UNFOCUSED);
+        let xid = h.hide_x11(&x, window);
+        hear_active(&x);
+        for asks in [false, true] {
+            told_active(&mut h, &x);
+            x.conn().map_window(xid).expect("map_window");
+            if asks {
+                send_ask(&x, xid);
+            }
+            let window = h.show_x11(&x, xid);
+            assert_eq!(h.state.focused, Some(terminal));
+            assert_eq!(told_active(&mut h, &x), asks);
+            h.hide_x11(&x, window);
+        }
+    }
+
     /// [`send_ask`], and Reprise has heard it.
     pub(crate) fn ask_active(h: &mut crate::harness::Harness, x: &X11Client, window: u32) {
         send_ask(x, window);
@@ -2501,9 +2542,11 @@ pub(crate) mod tests {
             h.state.focus_window(t);
             _ = h.state.grant_raise(None, Some(std::process::id() as i32));
         };
-        for (what, kind, before, comes) in [
-            ("its program is in front", normal, none, true),
-            ("picked in the tray", normal, picked, true),
+        // `told`: who is active, which a change of the focus tells too.
+        for (what, kind, before, comes, told) in [
+            ("it is in front", normal, |h, [_, _, w]| h.state.focus_window(w), true, false),
+            ("its program is in front", normal, none, true, true),
+            ("picked in the tray", normal, picked, true, true),
             (
                 "picked in the tray, on another desktop",
                 normal,
@@ -2512,6 +2555,7 @@ pub(crate) mod tests {
                     h.state.focus_window(t);
                     _ = h.state.grant_raise(None, Some(std::process::id() as i32));
                 },
+                true,
                 true,
             ),
             (
@@ -2524,10 +2568,17 @@ pub(crate) mod tests {
                     _ = h.state.grant_raise(None, Some(std::process::id() as i32));
                 },
                 false,
+                true,
             ),
-            ("a dock", "_NET_WM_WINDOW_TYPE_DOCK", none, false),
-            ("a Wayland program", normal, |h, [t, ..]| h.state.focus_window(t), false),
-            ("another X11 program", normal, |h, [_, f, _]| set_x11_pid(h, f, Some(OTHER)), false),
+            ("a dock", "_NET_WM_WINDOW_TYPE_DOCK", none, false, false),
+            ("a Wayland program", normal, |h, [t, ..]| h.state.focus_window(t), false, true),
+            (
+                "another X11 program",
+                normal,
+                |h, [_, f, _]| set_x11_pid(h, f, Some(OTHER)),
+                false,
+                true,
+            ),
             (
                 "nobody knows the processes",
                 normal,
@@ -2536,14 +2587,16 @@ pub(crate) mod tests {
                     set_x11_pid(h, w, None);
                 },
                 false,
+                true,
             ),
-            ("the desktop", normal, |h, _| h.click(1000.0, 700.0), false),
+            ("the desktop", normal, |h, _| h.click(1000.0, 700.0), false, true),
             (
                 "a panel",
                 normal,
                 |h, [_, f, _]| {
                     h.state.layers_shell.focused = h.state.win(f).map(|x| x.wl_surface().clone());
                 },
+                false,
                 false,
             ),
             (
@@ -2553,8 +2606,9 @@ pub(crate) mod tests {
                     h.state.run_action(&crate::config::Action::Run, 0);
                 },
                 false,
+                true,
             ),
-        ] as [(&str, &str, Before, bool); 11]
+        ] as [(&str, &str, Before, bool, bool); 12]
         {
             let (mut h, x, _term, terminal) = beside_x11(false);
             h.state.xwayland.proc = crate::sandbox::test_proc("app-reprise-tool-1.scope", None);
@@ -2564,8 +2618,11 @@ pub(crate) mod tests {
             before(&mut h, [terminal, front, window]);
             let held = h.state.focused;
             let xid = h.x11_id(window);
+            hear_active(&x);
+            told_active(&mut h, &x);
             ask_active(&mut h, &x, xid);
             assert_eq!(h.state.focused, if comes { Some(window) } else { held }, "{what}");
+            assert_eq!(told_active(&mut h, &x), told, "{what}: told who is active");
             assert!(!comes || stacks_over(&h, window, front), "{what}");
         }
         let (mut h, x, _term, _) = beside_x11(false);
@@ -2700,26 +2757,37 @@ pub(crate) mod tests {
     fn a_program_that_takes_the_x_focus_again_each_time_is_answered_at_a_slow_rate() {
         use x11rb::protocol::xproto;
         const FOR: std::time::Duration = std::time::Duration::from_millis(500);
-        let (mut h, x, _term, _) = beside_x11(true);
-        let thief = h.map_x11(&x, "thief", 200, 100);
-        let thief = h.x11_id(thief);
-        let lost = x_once(&mut h, &x, |c| {
-            let events = xproto::ChangeWindowAttributesAux::new()
-                .event_mask(xproto::EventMask::FOCUS_CHANGE);
-            c.change_window_attributes(thief, &events).expect("events");
-            let end = std::time::Instant::now() + FOR;
-            let mut lost = 0;
-            move_x_focus(&x, thief);
-            while std::time::Instant::now() < end {
-                if let Some(Event::FocusOut(_)) = c.poll_for_event().expect("an event") {
-                    lost += 1;
-                    move_x_focus(&x, thief);
+        type Again = fn(&X11Client, u32);
+        type Heard = fn(&x11rb::rust_connection::RustConnection, &Event) -> bool;
+        let lost_it: Heard = |_, e| matches!(e, Event::FocusOut(_));
+        for (what, again, heard) in [
+            ("takes it", move_x_focus as Again, lost_it),
+            ("asks to be active", send_ask, tells_active),
+        ] {
+            let (mut h, x, _term, _) = beside_x11(true);
+            let thief = h.map_x11(&x, "thief", 200, 100);
+            let thief = h.x11_id(thief);
+            h.run_for(SETTLED_MS);
+            let lost = x_once(&mut h, &x, |c| {
+                let events = xproto::ChangeWindowAttributesAux::new()
+                    .event_mask(xproto::EventMask::FOCUS_CHANGE);
+                c.change_window_attributes(thief, &events).expect("events");
+                hear_active(&x);
+                let end = std::time::Instant::now() + FOR;
+                let mut lost = 0;
+                again(&x, thief);
+                while std::time::Instant::now() < end {
+                    let e = c.poll_for_event().expect("an event");
+                    if e.is_some_and(|e| heard(c, &e)) {
+                        lost += 1;
+                        again(&x, thief);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(1));
                 }
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
-            lost
-        });
-        assert!((1..=19).contains(&lost), "{lost} times in {FOR:?}");
+                lost
+            });
+            assert!((1..=19).contains(&lost), "{what}: {lost} times in {FOR:?}");
+        }
     }
 
     /// An X11 window of another program that takes the X focus only by itself.
@@ -2808,7 +2876,8 @@ pub(crate) mod tests {
             h.state.focus_window(foot);
             h.state.turn_end();
         };
-        let steps: [Step; 8] = [
+        let steps: [Step; 9] = [
+            ("none so far", &|_| {}, nobody),
             ("the editor", &|h| h.state.focus_window(editor), editor_xid),
             ("a Wayland window", &|h| h.state.focus_window(foot), nobody),
             ("the editor, left in the same turn", &left_at_once, nobody),
