@@ -936,8 +936,10 @@ fn a_window_lets_go_of_the_copies_on_the_clipboard_once_their_drive_went() {
         (Store::Memory(None), true),
         (Store::Memory(Some(b"1 0 /run/media/u/VAULT".to_vec())), false),
     ] {
-        // A sweep on a thread can take a gone drive's folder before it is held.
-        let scratch = (0..100).find_map(|_| Scratch::new(&store).ok());
+        // A sweep on a thread can take a gone drive's folder before it is held, or remove it as it
+        // gets held. One that is still there then stays.
+        let there = |s: &Scratch| s.path().exists();
+        let scratch = (0..100).find_map(|_| Scratch::new(&store).ok().filter(there));
         ex.clip_scratch.0 = Some(scratch.expect("a scratch folder"));
         ex.wake(&mut ctx);
         assert!(ex.clip_scratch.0.is_some(), "the mount table did not change");
