@@ -8,6 +8,7 @@
 
 use crate::inputlink::{ClipEvent, ClipboardHandle, Link};
 use crate::{SessionData, Sessions};
+use reprisefs::dropdata::marked_secret;
 use reprisefs::pipe::{MAX_PASTE_BYTES, PASTE_TIMEOUT, WRITE_TIMEOUT, read_bounded, write_bounded};
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
@@ -17,8 +18,6 @@ use std::time::Instant;
 use zbus::object_server::SignalEmitter;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
-/// A password manager's mark on a copy.
-const SECRET_HINT: &str = "x-kde-passwordManagerHint";
 /// The types a session's copy offers at most, and the longest type taken.
 const MAX_MIMES: usize = 64;
 const MAX_MIME_LEN: usize = 255;
@@ -129,7 +128,7 @@ fn granted<'a>(
 /// What the session is shown of a copy offering `mimes`: no types for a password manager's copy,
 /// and none of Reprise's own marks.
 pub(crate) fn shown(mimes: &[String]) -> Vec<String> {
-    if mimes.iter().any(|m| m == SECRET_HINT) {
+    if marked_secret(mimes) {
         return Vec::new();
     }
     let shown = mimes.iter().filter(|m| !reprise_mark(m));
@@ -442,7 +441,7 @@ mod tests {
         let marks = ["application/x-reprise-sandboxed", "x-reprise-rdp-1-0"];
         let copy = strings(&["text/plain", marks[0], "image/png", marks[1]]);
         assert_eq!(shown(&copy), strings(&["text/plain", "image/png"]));
-        let secret = strings(&["text/plain", SECRET_HINT]);
+        let secret = strings(&["text/plain", "Clipboard Viewer Ignore"]);
         assert!(shown(&secret).is_empty());
     }
 

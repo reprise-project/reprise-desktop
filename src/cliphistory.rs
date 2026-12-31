@@ -1,6 +1,6 @@
 //! The clipboard history behind the Super+V popup (`clipview`), in memory, newest first. A
-//! selection is read over a pipe one MIME type at a time; a `secret` password-manager hint ends the
-//! read with nothing kept, and a newer selection abandons it.
+//! selection is read over a pipe one MIME type at a time; a password manager's mark ends the read
+//! with nothing kept, and a newer selection abandons it.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -18,7 +18,9 @@ use smithay::wayland::selection::{SelectionTarget, data_device::data_device_sele
 
 use crate::clipboard::{Offer, TEXT_MIMES};
 use crate::compositor::State;
-use reprisefs::dropdata::{Mark, document_root, is_mark};
+use reprisefs::dropdata::{
+    Mark, document_root, is_mark, marked_secret, secret_marks, unmarks_secret,
+};
 use reprisefs::names::shown_line;
 use reprisefs::pipe::{self, PasteBuf};
 
@@ -27,8 +29,6 @@ pub const MAX_BYTES: usize = 10 << 20;
 const EXTRA_MAX: usize = 64 << 10;
 const MAX_EXTRAS: usize = 8;
 const STEP_TIMEOUT: Duration = Duration::from_secs(2);
-/// A password manager's mark on a selection; any value but `public` keeps it out.
-const HINT: &str = "x-kde-passwordManagerHint";
 const PNG: &str = "image/png";
 const THUMB_MAX_SIDE: u32 = 8192;
 
@@ -254,7 +254,8 @@ fn cut_middle(name: &str, most: usize) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
-    Hint,
+    /// One of [`secret_marks`].
+    Hint(&'static str),
     Text(String),
     Png,
     Extra(String),
@@ -263,7 +264,7 @@ pub enum Step {
 impl Step {
     fn mime(&self) -> &str {
         match self {
-            Step::Hint => HINT,
+            Step::Hint(m) => m,
             Step::Text(m) | Step::Extra(m) => m,
             Step::Png => PNG,
         }
@@ -271,16 +272,11 @@ impl Step {
 
     fn limit(&self) -> usize {
         match self {
-            Step::Hint => 64,
+            Step::Hint(_) => 64,
             Step::Text(_) | Step::Png => MAX_BYTES,
             Step::Extra(_) => EXTRA_MAX,
         }
     }
-}
-
-/// A public copy may carry the hint too: only its value, which takes a read, tells.
-pub fn hinted(offered: &[String]) -> bool {
-    offered.iter().any(|o| o == HINT)
 }
 
 pub fn plan(offered: &[String]) -> Vec<Step> {
@@ -289,10 +285,7 @@ pub fn plan(offered: &[String]) -> Vec<Step> {
     if text.is_none() && !has(PNG) {
         return Vec::new();
     }
-    let mut steps = Vec::new();
-    if hinted(offered) {
-        steps.push(Step::Hint);
-    }
+    let mut steps: Vec<Step> = secret_marks(offered).map(Step::Hint).collect();
     if let Some(m) = text {
         steps.push(Step::Text(m.to_string()));
     }
@@ -304,7 +297,6 @@ pub fn plan(offered: &[String]) -> Vec<Step> {
         let skip = !o.contains('/')
             || o.starts_with("text/plain")
             || o == PNG
-            || o == HINT
             || is_mark(o)
             || extras.contains(&o);
         if !skip && extras.len() < MAX_EXTRAS {
@@ -330,7 +322,7 @@ impl Got {
                 got.text.get_or_insert(bytes.clone());
             } else if mime == PNG {
                 got.png = Some(bytes.clone());
-            } else if mime != HINT && !is_mark(mime) {
+            } else if !marked_secret(&[mime]) && !is_mark(mime) {
                 got.extras.push((mime.clone(), bytes.clone()));
             }
         }
@@ -579,8 +571,8 @@ impl State {
         let buf = std::mem::take(&mut c.buf);
         let bytes = buf.bytes();
         match step {
-            Step::Hint => {
-                if bytes.trim_ascii() != b"public" {
+            Step::Hint(mark) => {
+                if !unmarks_secret(mark, bytes) {
                     log::debug!("clipboard history: a secret selection; not kept");
                     self.abandon_history_read();
                     return PostAction::Remove;
@@ -692,6 +684,7 @@ fn thumbnail(png: &[u8], size: (u32, u32)) -> Option<Canvas> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisefs::dropdata::SECRET_HINT as HINT;
 
     fn text(s: &str) -> (Kind, Arc<[u8]>, Vec<Offer>) {
         let b: Arc<[u8]> = Arc::from(s.as_bytes());
@@ -916,7 +909,7 @@ mod tests {
         assert_eq!(
             plan(&offered),
             vec![
-                Step::Hint,
+                Step::Hint(HINT),
                 Step::Text("text/plain;charset=utf-8".into()),
                 Step::Png,
                 Step::Extra("text/html".into()),
@@ -1004,8 +997,15 @@ mod tests {
     const ARBOARD: &[&str] =
         &["text/plain;charset=utf-8", "text/plain", "STRING", "UTF8_STRING", "TEXT", HINT];
     const GTK4: &[&str] = &["text/plain;charset=utf-8", "text/plain", HINT];
+    const HISTORY: &str = "CanIncludeInClipboardHistory";
+    const CLOUD: &str = "CanUploadToCloudClipboard";
+    const EXCLUDE: &str = "ExcludeClipboardContentFromMonitorProcessing";
+    const IGNORE: &str = "Clipboard Viewer Ignore";
+    /// KeePass 2.62's through Wine 11.23.
+    const KEEPASS: &[&str] =
+        &["text/plain;charset=utf-8", "STRING", "text/plain", IGNORE, EXCLUDE, CLOUD, HISTORY];
 
-    /// The hint answers `hint`, every other type `text`.
+    /// The marks answer `hint`, every other type `text`.
     fn copy_hinted(
         c: &mut crate::harness::TestClient,
         mimes: &[&str],
@@ -1014,7 +1014,7 @@ mod tests {
         control: bool,
     ) {
         let offers: Vec<(&str, &[u8])> =
-            (mimes.iter()).map(|&m| (m, if m == HINT { hint } else { text })).collect();
+            (mimes.iter()).map(|&m| (m, if marked_secret(&[m]) { hint } else { text })).collect();
         if control {
             c.control_copy_each(&offers);
         } else {
@@ -1030,18 +1030,21 @@ mod tests {
 
     #[test]
     fn a_password_managers_copy_is_never_read_nor_kept_after_its_program_quits() {
-        for (who, mimes, hint, control) in [
-            ("Qt", QT, "secret", false),
-            ("GTK 3", GTK3, "secret", false),
-            ("arboard", ARBOARD, "secret", true),
-            ("GTK 4", GTK4, "", false),
-            ("a value of its own", QT, "private", false),
+        for (who, mimes, mark, hint, control) in [
+            ("Qt", QT, HINT, "secret", false),
+            ("GTK 3", GTK3, HINT, "secret", false),
+            ("arboard", ARBOARD, HINT, "secret", true),
+            ("GTK 4", GTK4, HINT, "", false),
+            ("a value of its own", QT, HINT, "private", false),
+            ("KeePass", KEEPASS, HISTORY, "\0\0\0\0", false),
+            ("not for monitors", &["UTF8_STRING", EXCLUDE], EXCLUDE, "\x01\0\0\0", false),
+            ("not for viewers", &["UTF8_STRING", IGNORE], IGNORE, "KeePass", false),
         ] {
             let (mut h, mut c, _) =
                 crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
             copy_hinted(&mut c, mimes, b"hunter2", hint.as_bytes(), control);
             read_over(&mut h, &mut c);
-            assert_eq!(c.side.source_sends, [HINT], "{who}: only the hint is read");
+            assert_eq!(c.side.source_sends, [mark], "{who}: only the mark is read");
             assert_eq!(h.state.panels.history.history.entries().count(), 0, "{who}");
             c.hang_up();
             h.run_for(50);
@@ -1066,12 +1069,14 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_whose_hint_is_public_is_recorded() {
-        let (mut h, mut c, _) =
-            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
-        copy_hinted(&mut c, QT, b"alice", b"public", false);
-        read_over(&mut h, &mut c);
-        assert_eq!(labels(&h.state.panels.history.history), ["alice"]);
+    fn a_copy_whose_mark_says_public_is_recorded() {
+        for (mark, public) in [(HINT, "public"), (HISTORY, "\x01\0\0\0")] {
+            let (mut h, mut c, _) =
+                crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
+            copy_hinted(&mut c, &["text/plain", mark], b"alice", public.as_bytes(), false);
+            read_over(&mut h, &mut c);
+            assert_eq!(labels(&h.state.panels.history.history), ["alice"], "{mark}");
+        }
     }
 
     #[test]

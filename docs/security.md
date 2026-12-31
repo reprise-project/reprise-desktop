@@ -83,7 +83,7 @@ All X11 programs, Flatpaks with X11 access too, share one Xwayland server, and n
 
 - Every X11 program can read them, not only the focused one, and also what was copied before.
 - One that asked too early hears of the copy again, so a clipboard manager may read it then.
-- A copy marked with `x-kde-passwordManagerHint` is not announced again. A program that asks for it in its own name gets it only as the program of the focused window, while your last press or key went into an X11 window. One that pastes through another process (Wine, `xclip`) gets nothing.
+- A copy with a [mark of a secret](#the-clipboard-history) is not announced again. A program that asks for it in its own name gets it only as the program of the focused window, while your last press or key went into an X11 window. One that pastes through another process (Wine, `xclip`) gets nothing.
 - Accepted: a hostile X11 program can ask in the name of the focused window, also when you paste nothing.
 
 A copy refused by this rule stays among the X11 programs. If a Wayland program could still paste an earlier X11 copy, that copy is emptied, because the refused one may be a password manager wiping it. A paste of an earlier X11 copy also reads nothing once another X11 program has taken the selection.
@@ -104,7 +104,13 @@ Reprise cannot place a program that has exited, one in a pid namespace of its ow
 
 ## The clipboard history
 
-`[clipboard] history` stores the last 25 copies in memory only until session exit. Copies marked with `x-kde-passwordManagerHint` (password managers, `wl-copy --sensitive`, private browsing) are excluded and cleared when their app exits, unless the mark's value is `public`: an empty or unknown value counts as secret. Nothing is recorded while locked.
+`[clipboard] history` stores the last 25 copies in memory only until session exit. Copies marked as secret (password managers, `wl-copy --sensitive`, private browsing) are excluded and cleared when their app exits. Nothing is recorded while locked. The marks are types of the copy:
+
+- `x-kde-passwordManagerHint`, unless its value is `public`.
+- `CanIncludeInClipboardHistory`, unless its value is the number 1.
+- `ExcludeClipboardContentFromMonitorProcessing` and `Clipboard Viewer Ignore`, whatever the value.
+
+Programs that run in Wine set the last three, which Wine's own Wayland driver does not pass on. An empty or unknown value counts as secret. Only the history reads the value: for X11 programs, Remote Desktop and RemoteDesktop sessions each mark counts by itself.
 
 No program can read the history directly. Compositor memory is not locked against swap or core dumps, nor is that of the other programs that take a password: `reprise-rdp`, `reprise-drives`, `reprise-portal`, Explorer, Document Viewer, Network Connections and any program whose Open or Save box connects to a network share.
 
@@ -494,7 +500,7 @@ The file chooser can ask for the password of a network share. When the program w
 **The clipboard** goes only to RemoteDesktop sessions. The remote control prompt shows "Share the clipboard", off until you tick it, if the app asked before it started. A remembered permission keeps your choice until Stop and forget. Other sandboxed apps get the clipboard only with the focus or through `[clipboard] trusted_apps`.
 
 - While the desktop is locked the session reads and sets nothing, but it hears the types of a copy made then.
-- It hears no types of a copy marked for a password manager (`x-kde-passwordManagerHint`), and reads only types it was told.
+- It hears no types of a copy with a [mark of a secret](#the-clipboard-history), and reads only types it was told.
 - Its own copies carry no file lists and no marks of Reprise, and at most 64 types.
 - A transfer is at most 8 MiB and must be read and written within 30 s. At most 16 pastes and 16 copies run per session. A paste past that ends empty.
 - Reprise's own Remote Desktop server gets no clipboard through the portal.
