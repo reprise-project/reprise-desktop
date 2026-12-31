@@ -34,6 +34,17 @@ pub enum Ask {
     Glass,
 }
 
+impl Ask {
+    /// What it may change beneath glass.
+    pub fn under(self) -> Under {
+        match self {
+            Ask::Scene | Ask::Content => Under::Anywhere,
+            Ask::Commit(d) => Under::Within(d),
+            Ask::Pointer | Ask::Cursor | Ask::CatchUp | Ask::Timed | Ask::Glass => Under::Nothing,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Asked {
     pub(super) redraw: bool,
@@ -47,11 +58,7 @@ pub(super) struct Asked {
 
 impl Asked {
     pub(super) fn add(&mut self, ask: Ask) {
-        let under = match ask {
-            Ask::Scene | Ask::Content => Under::Anywhere,
-            Ask::Commit(d) => Under::Within(d),
-            Ask::Pointer | Ask::Cursor | Ask::CatchUp | Ask::Timed | Ask::Glass => Under::Nothing,
-        };
+        let under = ask.under();
         let quiet = (!self.redraw || self.backdrop == Under::Nothing) && under == Under::Nothing;
         self.catch_up = quiet && (ask == Ask::CatchUp || (self.redraw && self.catch_up));
         self.pointer_only = (self.pointer_only || !self.redraw) && ask == Ask::Pointer;
@@ -79,11 +86,13 @@ impl Pending {
     }
 }
 
-/// What changed beneath `output`'s glass since its last frame, for a frame that copies it.
+/// What changed beneath `output`'s glass since its last frame, or since the last capture that drew
+/// a virtual screen.
 pub fn under_glass(state: &State, output: &Output) -> Under {
     let head = match screen_of(output) {
         Some(Screen::Monitor(head)) => head,
-        Some(Screen::Virtual) | None => return Under::Anywhere,
+        Some(Screen::Virtual) => return crate::virtualout::under_glass(state, output),
+        None => return Under::Anywhere,
     };
     (state.backend.as_ref())
         .and_then(|b| b.surfaces.get(&head))

@@ -15,7 +15,7 @@ use smithay::{
     wayland::presentation::Refresh,
 };
 
-use crate::{backend::Ask, capture::Drew, compositor::State};
+use crate::{backend::Ask, capture::Drew, compositor::State, glass::Under};
 
 /// The highest rate a captured virtual screen draws at.
 pub const MAX_RATE: u32 = 144;
@@ -59,6 +59,8 @@ struct Screen {
     pointer_shown: bool,
     /// The scene's change count at the last frame.
     scene_seen: u64,
+    /// What asks changed beneath its glass since the last capture that drew.
+    under: Under,
     /// Ticked only by `tick_now`, never by the clock.
     #[cfg(test)]
     by_hand: bool,
@@ -132,6 +134,7 @@ pub fn create(state: &mut State, name: &str, spec: Spec, kind: Kind) -> Output {
         last: None,
         pointer_shown: false,
         scene_seen: 0,
+        under: Under::Anywhere,
         #[cfg(test)]
         by_hand: false,
     });
@@ -254,7 +257,23 @@ pub fn ask(state: &mut State, output: &Output, ask: Ask) {
     let Some(want) = wants(ask, captured) else {
         return;
     };
+    if let Some(s) = screen_mut(state, output) {
+        s.under = s.under.and(ask.under());
+    }
     want_tick(state, output, want);
+}
+
+pub fn under_glass(state: &State, output: &Output) -> Under {
+    (state.virtual_outputs.screens.iter())
+        .find(|s| &s.output == output)
+        .map_or(Under::Anywhere, |s| s.under)
+}
+
+/// A capture drew `output` with its glass as it is now.
+pub fn glass_drawn(state: &mut State, output: &Output) {
+    if let Some(s) = screen_mut(state, output) {
+        s.under = Under::Nothing;
+    }
 }
 
 /// The first tick at or after `at` (`State::now`) draws a whole frame. Of two such asks the earlier
