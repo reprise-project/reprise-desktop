@@ -2792,18 +2792,63 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_focused_x11_window_that_goes_is_no_longer_the_active_one() {
-        let (mut h, x, _term, editor) = beside_x11(true);
-        let editor_xid = h.x11_id(editor);
+    fn the_active_x11_window_is_the_window_managers_own_while_none_has_the_focus() {
+        let (mut h, x, _term, foot) = beside_x11(false);
+        let editor = h.map_x11(&x, "editor", 400, 300);
+        let asker = map_asker(&mut h, &x);
+        let [editor_xid, asker_xid] = [editor, asker].map(|w| h.x11_id(w));
         let root = x.root();
-        let active = move |c: &x11rb::rust_connection::RustConnection| {
-            let active = crate::harness::x11::x_prop32(c, root, "_NET_ACTIVE_WINDOW");
-            active.first().copied().unwrap_or(0)
+        let named = move |c: &x11rb::rust_connection::RustConnection, property| {
+            crate::harness::x11::x_prop32(c, root, property).first().copied().unwrap_or(0)
         };
-        assert_eq!(x_answer(&mut h, &x, &editor_xid, active), editor_xid);
-        h.hide_x11(&x, editor);
+        let nobody = x_once(&mut h, &x, |c| named(c, "_NET_SUPPORTING_WM_CHECK"));
+        type Step<'a> = (&'a str, &'a dyn Fn(&mut crate::harness::Harness), u32);
+        let left_at_once = |h: &mut crate::harness::Harness| {
+            h.state.focus_window(editor);
+            h.state.focus_window(foot);
+            h.state.turn_end();
+        };
+        let steps: [Step; 8] = [
+            ("the editor", &|h| h.state.focus_window(editor), editor_xid),
+            ("a Wayland window", &|h| h.state.focus_window(foot), nobody),
+            ("the editor, left in the same turn", &left_at_once, nobody),
+            ("asked, without an answer", &|h| h.state.focus_window(asker), asker_xid),
+            ("the desktop", &|h| h.state.focus_desktop(), nobody),
+            ("the editor again", &|h| h.state.focus_window(editor), editor_xid),
+            ("it goes", &|h| _ = h.hide_x11(&x, editor), asker_xid),
+            ("the last one goes", &|h| _ = h.hide_x11(&x, asker), nobody),
+        ];
+        for (what, step, want) in steps {
+            step(&mut h);
+            h.run_for(SETTLED_MS);
+            assert_eq!(x_once(&mut h, &x, |c| named(c, "_NET_ACTIVE_WINDOW")), want, "{what}");
+        }
+    }
+
+    #[test]
+    fn the_x_focus_goes_from_one_x11_window_to_the_next_with_no_moment_between() {
+        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, EventMask, NotifyDetail};
+        let (mut h, x, _term, foot) = beside_x11(false);
+        let [editor, tools] = ["editor", "tools"].map(|name| h.map_x11(&x, name, 400, 300));
+        let root = x.root();
+        let events = ChangeWindowAttributesAux::new().event_mask(EventMask::FOCUS_CHANGE);
+        x.conn().change_window_attributes(root, &events).expect("events");
+        x.conn().flush().expect("X flush");
+        let lost = |c: &x11rb::rust_connection::RustConnection| {
+            let events = std::iter::from_fn(|| c.poll_for_event().expect("an event"));
+            events.fold(false, |lost, e| {
+                let none = NotifyDetail::NONE;
+                lost | matches!(e, Event::FocusIn(e) if e.event == root && e.detail == none)
+            })
+        };
+        h.state.focus_window(editor);
         h.run_for(SETTLED_MS);
-        assert_eq!(x_once(&mut h, &x, active), x11rb::NONE);
+        x_once(&mut h, &x, lost);
+        for (to, nobody) in [(tools, false), (editor, false), (foot, true)] {
+            h.state.focus_window(to);
+            h.run_for(SETTLED_MS);
+            assert_eq!(x_once(&mut h, &x, lost), nobody);
+        }
     }
 
     #[test]
