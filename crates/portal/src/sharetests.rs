@@ -621,13 +621,12 @@ fn after_five_cancelled_starts_within_a_minute_those_that_wait_and_the_next_fail
         let mut codes = [a.code, b.code, c.code];
         codes.sort();
         assert_eq!(codes, [RESPONSE_CANCELLED, RESPONSE_OTHER, RESPONSE_OTHER]);
-        let path = |prefix: &str| ObjectPath::try_from(format!("{prefix}1_43/next")).unwrap();
-        let none: HashMap<&str, Variant<'_>> = HashMap::new();
-        let body = (path(REQUEST_PREFIX), path(SESSION_PREFIX), APP, "", none);
-        let next =
-            crate::tests::call_portal(&desk.client, &desk.portal, "ScreenCast", "Start", &body);
-        let failed = next.await.unwrap_err().to_string();
-        assert!(failed.contains("LimitsExceeded"), "from another connection: {failed}");
+        let id = grants::tests::ID;
+        desk.grants.list(stops::Kind::Screen, APP, id).await;
+        let remembered = Some(kept_data(APP, id, "output:DP-1"));
+        let next = desk.start(Asks { sender: "1_43", ..asks(&remembered) }).await;
+        let failed = next.err().expect("it waits").to_string();
+        assert!(failed.contains("LimitsExceeded"), "remembered, from elsewhere: {failed}");
         assert_eq!(desk.questions(), 5);
     });
 }

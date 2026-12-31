@@ -520,6 +520,18 @@ mod tests {
             pick.out.lock().unwrap().paths,
             [t.join("new.txt").as_os_str().as_bytes().to_vec()]
         );
+
+        std::fs::write(t.join("old.txt"), "").unwrap();
+        pick.dlg.set_file_name("old.txt");
+        pick.event(MAIN, Event::KeyUp(key()), &mut ctx);
+        assert!(!pick.event(MAIN, Event::Key(key()), &mut ctx).quit, "it asks before it replaces");
+        let y = || KeyInput::pressed(u32::from(b'y'), Some("y"), Mods::default());
+        pick.event(MSGBOX, Event::Focus(true), &mut ctx);
+        assert!(!pick.event(MSGBOX, Event::Key(y()), &mut ctx).quit);
+        pick.event(MSGBOX, Event::KeyUp(y()), &mut ctx);
+        let (asked, _) = pick.msg.as_mut().expect("the question waits for its own answer");
+        asked.consent_focused(Instant::now() - form::CONSENT_ARM);
+        assert!(pick.event(MSGBOX, Event::Key(y()), &mut ctx).quit);
     }
 
     fn opened(mut host: Host, dir: &Path) -> Pick {
