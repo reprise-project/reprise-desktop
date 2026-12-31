@@ -20,6 +20,7 @@ use smithay::{
         wayland_server::{DisplayHandle, Resource},
     },
     utils::SERIAL_COUNTER,
+    wayland::input_method::InputMethodSeat,
 };
 use std::time::Duration;
 
@@ -33,6 +34,7 @@ use crate::{
     heldkeys::{HeldKeys, Owner},
     input::Interaction,
     inputproto::InputSource,
+    keyfilter::switches_group,
     keyroute::{ChordState, GlobalBind, GlobalHit, KeyPress, KeyRoute, Modes},
     keys,
     popups::Popup,
@@ -443,6 +445,14 @@ impl State {
                 _ => Owner::Taken,
             };
             self.key_input.held.press(keycode, owner);
+            if forward {
+                self.press_again_for_client();
+            }
+        } else if forward
+            && (chord == Some(Action::NextLayout) || switches_group(&k.syms))
+            && self.key_input.layouts.switchable()
+        {
+            self.let_go_for_client(keycode);
         }
         let serial = SERIAL_COUNTER.next_serial();
         let state = if pressed { KeyState::Pressed } else { KeyState::Released };
@@ -1267,6 +1277,24 @@ impl State {
             let (code, now) = (Keycode::new(code), InputTime::now());
             keyboard.input_forward_bypassing_grab(self, code, state, serial, now, false);
         }
+    }
+
+    /// Before the release of the key that switched the layout, if that is an Alt: programs for
+    /// Windows open their menu bar at an Alt let go right after its press, whatever else is held.
+    fn let_go_for_client(&mut self, code: u32) {
+        let alt = self.first_level_modifier(code).is_some_and(|m| m.1 == keys::MOD_ALT);
+        if !alt || self.seat.input_method().keyboard_grabbed() {
+            return;
+        }
+        let mut codes: Vec<u32> = self.key_input.chord.held().collect();
+        codes.retain(|&c| self.key_input.held.let_go(c));
+        self.tell_client_keys(&codes, KeyState::Released);
+    }
+
+    /// The keys of [`State::let_go_for_client`] that the person still holds, before the next input.
+    pub(crate) fn press_again_for_client(&mut self) {
+        let codes = self.key_input.held.take_back();
+        self.tell_client_keys(&codes, KeyState::Pressed);
     }
 
     /// Press and release each xkb keycode of `codes` in turn for the focused client alone. An

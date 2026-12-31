@@ -1020,6 +1020,11 @@ impl ChordState {
         None
     }
 
+    /// The keycodes of the modifier keys that are down.
+    pub fn held(&self) -> impl Iterator<Item = u32> {
+        self.held.iter().map(|h| h.0)
+    }
+
     pub fn spoil(&mut self) {
         if !self.held.is_empty() {
             self.spoiled = true;

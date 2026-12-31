@@ -10,6 +10,8 @@ pub enum Owner {
     Client,
     /// Reprise's own route: no client heard the press.
     Taken,
+    /// The client was told that it is up while the person holds it (`State::let_go_for_client`).
+    LetGo,
     /// It serves Reprise's own field.
     Ime,
     /// The press waits for the input method's grab (`textinput`).
@@ -72,6 +74,20 @@ impl HeldKeys {
         self.0.get(&code) == Some(&Owner::Taken)
     }
 
+    /// Whether the client held `code` until now.
+    pub fn let_go(&mut self, code: u32) -> bool {
+        let held = !self.0.contains_key(&code);
+        if held {
+            self.0.insert(code, Owner::LetGo);
+        }
+        held
+    }
+
+    /// The keys of [`HeldKeys::let_go`] are the client's again.
+    pub fn take_back(&mut self) -> Vec<u32> {
+        self.0.extract_if(|_, o| *o == Owner::LetGo).map(|(code, _)| code).collect()
+    }
+
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -102,6 +118,7 @@ mod tests {
         let mut h = HeldKeys::default();
         h.press(105, Owner::Taken);
         h.press(30, Owner::Client);
+        assert!(!h.let_go(105), "no client held it");
         assert_eq!(h.release(105), Some(Owner::Taken));
         assert_eq!(h.release(105), None);
         assert!(h.is_empty());

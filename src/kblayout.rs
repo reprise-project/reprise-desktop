@@ -445,6 +445,68 @@ mod tests {
     }
 
     #[test]
+    fn shift_goes_up_before_the_alt_that_switches_and_is_pressed_again_for_the_next_input() {
+        use crate::harness::Harness;
+        type Then = fn(&mut Harness);
+        type Keys<'a> = &'a [(u32, bool)];
+        let [shift, no_shift] = [(KEY_LEFTSHIFT, true), (KEY_LEFTSHIFT, false)];
+        let [alt, no_alt] = [(KEY_LEFTALT, true), (KEY_LEFTALT, false)];
+        let press = |h: &mut Harness, keys: &[(u32, bool)]| {
+            for &(code, down) in keys {
+                h.key(code, down);
+            }
+        };
+        let click: Then = |h| {
+            let (x, y) = h.centre(h.state.focused.unwrap());
+            h.click(x, y)
+        };
+        let switched = [shift, alt, no_shift, no_alt];
+        let capital = [shift, (KEY_A, true), (KEY_A, false), no_shift];
+        let ways: [(&str, Then, Keys); 4] = [
+            ("nothing", |_| {}, &[]),
+            ("a capital", |h| h.tap_key(KEY_A), &capital),
+            ("a second switch", |h| h.tap_key(KEY_LEFTALT), &switched),
+            ("a click", click, &[shift, no_shift]),
+        ];
+        for options in ["", "grp:alt_shift_toggle"] {
+            for (what, then, heard) in ways {
+                let mut h = desk(&format!("layout = \"us,de\"\noptions = \"{options}\""));
+                let (mut c, _) = h.client("test.a", 300, 200);
+                press(&mut h, &[shift, alt, no_alt]);
+                h.roundtrip(&mut c);
+                assert_eq!(h.state.active_layout(), 1, "{options}");
+                assert_eq!(c.keys_heard(), switched, "{options}, {what}: the switch");
+                c.side.key_log.clear();
+                then(&mut h);
+                h.key(KEY_LEFTSHIFT, false);
+                h.roundtrip(&mut c);
+                assert_eq!(c.keys_heard(), heard, "{options}, {what}");
+            }
+        }
+        let typed = [shift, alt, no_alt, no_shift];
+        let shortcut = [shift, alt, (KEY_A, true), (KEY_A, false), no_alt, no_shift];
+        let ctrl = [shift, (KEY_LEFTCTRL, true), (KEY_LEFTCTRL, false), no_shift];
+        let as_typed: [(&str, &str, Keys); 3] = [
+            ("one layout", "layout = \"us\"", &typed),
+            ("no switch", "layout = \"us,de\"", &shortcut),
+            ("Ctrl", "layout = \"us,de\"\noptions = \"grp:ctrl_shift_toggle\"", &ctrl),
+        ];
+        for (what, layouts, keys) in as_typed {
+            let mut h = desk(layouts);
+            let (mut c, _) = h.client("test.a", 300, 200);
+            press(&mut h, keys);
+            h.roundtrip(&mut c);
+            assert_eq!(c.keys_heard(), keys, "{what}");
+        }
+        let mut h = desk("layout = \"us,de\"");
+        h.client("test.a", 300, 200);
+        let mut m = h.grabbing_input_method();
+        press(&mut h, &typed);
+        h.roundtrip(&mut m);
+        assert_eq!(m.side.ims[0].grab_keys, typed, "an input method that passes the keys on");
+    }
+
+    #[test]
     fn a_layout_held_by_a_key_shows_no_name() {
         let mut h = desk("layout = \"us,de\"\noptions = \"grp:switch\"");
         h.key(RIGHT_ALT, true);
