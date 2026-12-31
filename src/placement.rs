@@ -150,7 +150,8 @@ impl State {
             app: win.app(),
             key: win.kept_key(),
             title: win.title(),
-            placeable: win.placeable(),
+            // Inkscape's panels come before the document that owns them has mapped.
+            placeable: win.placeable() && self.parent_window(w).is_none(),
             fixed: !win.is_resizable(),
             chrome: win.normal_chrome(),
             size: win.x11().map(|x| (x.geometry().size.w, x.geometry().size.h)),
