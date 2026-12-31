@@ -885,7 +885,17 @@ impl State {
         let app = self.app_of(w);
         let (mapped, pid) = (self.win(w)?.mapped, self.client_pid(w));
         let window = Asking { app: app.as_ref(), pid, sandboxed, mapped };
-        self.raises.take(&window, self.turns.count(), Instant::now())
+        let (turns, now) = (self.turns.count(), Instant::now());
+        let granted = self.raises.take(&window, turns, now);
+        // One yet to map is weighed by the start then, with the input made meanwhile.
+        granted.or_else(|| {
+            let id = app.filter(|_| mapped)?;
+            crate::mapfocus::take_app_start(&id, turns, self.turns.inputs()).then_some(Ask {
+                made: now,
+                hold: Hold::own(turns),
+                drop: None,
+            })
+        })
     }
 
     /// Brings up mapped `w` as `ask` says, to wait under a prompt of another program. False where
@@ -3965,6 +3975,44 @@ pub(crate) mod tests {
             let new = h.map_toplevel(own, "org.example.RunsBoxed", 300, 200);
             assert_eq!(h.state.focused, Some(new.id), "each of two starts brings its window up");
         }
+    }
+
+    #[test]
+    fn a_running_copy_raises_an_open_window_once_after_its_entrys_start() {
+        const PID: i32 = i32::MAX - 964;
+        let app = crate::harness::app("org.example.RunsOpen.desktop", "Runs", "true");
+        let (mut h, (mut copy, open), front, _others) =
+            runs_already(&app, PID, |h| h.connect_as(i32::MAX - 965));
+        let mut raise = |h: &mut Harness| {
+            h.state.focus_window(front[0]);
+            let token = drop_token(h, &mut copy, open);
+            raised(h, &mut copy, &token, open)
+        };
+        assert!(!raise(&mut h), "nothing started");
+        tap(&mut h, KEY_ENTER);
+        explorer_opens(&mut h, &app);
+        assert!(raise(&mut h), "it shows the file in the window it has");
+        assert!(!raise(&mut h), "once");
+        h.state.focus_window(front[0]);
+        tap(&mut h, KEY_ENTER);
+        crate::spawn::record_as(PID);
+        explorer_opens(&mut h, &app);
+        tap(&mut h, KEY_A);
+        assert!(!raise(&mut h), "after a letter into Explorer");
+        tap(&mut h, KEY_ENTER);
+        crate::spawn::record_as(PID);
+        explorer_opens(&mut h, &app);
+        crate::mapfocus::age_app_start(&app.id);
+        assert!(!raise(&mut h), "after 30 seconds");
+        tap(&mut h, KEY_ENTER);
+        crate::spawn::record_as(PID);
+        explorer_opens(&mut h, &app);
+        h.map_toplevel_after(&mut copy, "org.example.RunsOpen", 200, 100, |h, copy, new| {
+            let token = drop_token(h, copy, new);
+            assert!(!raised(h, copy, &token, new), "not yet mapped");
+            tap(h, KEY_A);
+        });
+        assert_eq!(h.state.focused, Some(front[0]), "a letter between its ask and its map");
     }
 
     #[test]
