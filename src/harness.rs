@@ -2481,7 +2481,8 @@ impl Shell {
     }
 }
 
-/// A `wl_keyboard` event: a key's evdev code and whether it went down, or the depressed modifiers.
+/// A `wl_keyboard` event: a key's evdev code and whether it went down, or the depressed and latched
+/// modifiers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyHeard {
     Key(u32, bool),
@@ -2837,9 +2838,9 @@ heard!(ClientSide, wl_keyboard::WlKeyboard, |st, _, ev| {
             st.keyboard_focus.take_if(|f| *f == surface);
         }
         wl_keyboard::Event::Keymap { fd, size, .. } => st.keymap = Some((fd, size)),
-        wl_keyboard::Event::Modifiers { mods_depressed, group, .. } => {
+        wl_keyboard::Event::Modifiers { mods_depressed, mods_latched, group, .. } => {
             st.group = group;
-            st.key_log.push(KeyHeard::Mods(mods_depressed));
+            st.key_log.push(KeyHeard::Mods(mods_depressed | mods_latched));
         }
         _ => {}
     }

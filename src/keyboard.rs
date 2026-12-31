@@ -248,22 +248,28 @@ impl State {
             self.key_input.menu_output = self.menu_output();
         }
         let keycode = code.raw();
-        let mods_before = keyboard.modifier_state();
+        let read = |s: &mut State| {
+            let mods = s.keyboard().modifier_state();
+            (mods, s.with_xkb(|xkb, _| decode(xkb, code, keys::mask(&mods), pressed)))
+        };
+        let (mut mods_before, mut k) = read(self);
         let layout_before = self.locked_layout();
-        let k = self.with_xkb(|xkb, _| decode(xkb, code, keys::mask(&mods_before), pressed));
-        if aided && !self.aids_key(keycode, &k) {
-            return;
-        }
         if aided {
+            if !self.aids_key(keycode, &k) {
+                return;
+            }
+            (mods_before, k) = read(self);
             self.locate_key(keycode, &k.syms, pressed);
         }
         if aided && !self.mousekeys_key(keycode, pressed, &mods_before) {
+            self.latch_taken(keycode);
             self.aids_after_key();
             return;
         }
         let mask = keys::mask(&mods_before);
         let monitored = crate::keymonitor::key(self, code, &k, mask, time.millis());
         if monitored == Verdict::Tapped {
+            self.latch_passed_on(keycode);
             return;
         }
         let grabbed = monitored == Verdict::Grabbed;
@@ -479,7 +485,9 @@ impl State {
         let repeat_route = (pressed && from_seat).then(|| routed.route.clone());
         let route = &routed.route;
         let presses = pressed && forward && !modifier;
-        let latched = if presses { self.press_latched() } else { Vec::new() };
+        if presses {
+            self.press_latched();
+        }
         let intercepted = keyboard.input_from_source::<(), _>(
             source,
             self,
@@ -507,8 +515,11 @@ impl State {
                 if forward { FilterResult::Forward } else { FilterResult::Intercept(()) }
             },
         );
-        self.tell_client_keys(&latched, KeyState::Released);
         let forward = intercepted.is_none();
+        if pressed && !forward {
+            self.latch_taken(keycode);
+        }
+        self.let_go_latched();
         if pressed {
             // A key the input method takes for Reprise's own field is no input to a client.
             let to = (self.client_hearing_keys())

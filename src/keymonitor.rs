@@ -205,6 +205,19 @@ mod tests {
     }
 
     #[test]
+    fn a_latched_modifier_goes_to_the_key_pressed_with_the_readers_key() {
+        let (mut h, _c, _grabs, reports) = reader_over("notepad");
+        h.state.config.accessibility.sticky_keys = true;
+        h.state.aids_configured();
+        h.tap_key(KEY_LEFTCTRL);
+        keys(&mut h, &[(KEY_INSERT, true), (KEY_S, true), (KEY_S, false), (KEY_INSERT, false)]);
+        h.tap_key(KEY_S);
+        let s = |r: &Report| r.key.keycode - 8 == KEY_S && r.key.pressed;
+        let mods: Vec<u32> = reports.try_iter().filter(s).map(|r| r.key.mods).collect();
+        assert_eq!(mods, [CTRL, 0]);
+    }
+
+    #[test]
     fn a_key_for_the_lock_a_window_with_the_shortcuts_or_a_capture_is_not_reported_or_grabbed() {
         for keys_go_to in ["the lock", "a window with the shortcuts", "a capture"] {
             let (mut h, mut c, _grabs, reports) = reader_over("notepad");
