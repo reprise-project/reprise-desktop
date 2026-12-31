@@ -510,6 +510,48 @@ fn a_window_whose_parent_has_not_mapped_yet_opens_without_the_kept_frame() {
 }
 
 #[test]
+fn an_x11_program_keeps_its_place_beside_and_after_its_splash_screen_out_of_the_taskbar() {
+    const SKIPS: &str = "_NET_WM_STATE_SKIP_TASKBAR";
+    let mut h = one_screen();
+    let x = h.connect_x11();
+    let at = |h: &Harness, w| {
+        let r = h.state.win(w).unwrap().frame_rect();
+        (r.x, r.y)
+    };
+    let main = h.map_x11(&x, APP, 500, 400);
+    h.state.move_to(main, 400, 300);
+    h.hide_x11(&x, main);
+    // As Java sets one up.
+    let splash = |h: &mut Harness| {
+        let bare: (&str, &[u32]) = ("_MOTIF_WM_HINTS", &[2, 0, 0, 0, 0]);
+        let id = Harness::create_x11(&x, APP, (300, 200), None, &[bare], None);
+        x.set_atoms(id, "_NET_WM_STATE", &[SKIPS]);
+        h.show_x11(&x, id)
+    };
+    for (start, closes_first) in [false, false, true, true].into_iter().enumerate() {
+        let shown = splash(&mut h);
+        if closes_first {
+            h.hide_x11(&x, shown);
+        }
+        let main = h.map_x11(&x, APP, 500, 400);
+        assert_eq!(at(&h, main), (400, 300), "start {start}, it closes first: {closes_first}");
+        if !closes_first {
+            h.hide_x11(&x, shown);
+        }
+        h.hide_x11(&x, main);
+    }
+    let widget =
+        |h: &mut Harness| h.map_x11_atoms(&x, "widget", (300, 200), &[("_NET_WM_STATE", &[SKIPS])]);
+    let one = widget(&mut h);
+    h.state.move_to(one, 700, 500);
+    h.hide_x11(&x, one);
+    let one = widget(&mut h);
+    assert_eq!(at(&h, one), (700, 500), "a program that is never in the taskbar");
+    let two = widget(&mut h);
+    assert_ne!(at(&h, two), (700, 500), "its second window");
+}
+
+#[test]
 fn an_x11_box_opens_at_its_own_size_beside_its_owner_at_the_kept_one() {
     let mut h = one_screen();
     let mut c = h.connect();
