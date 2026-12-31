@@ -36,7 +36,7 @@ use smithay::{
         calloop::{Interest, Mode, PostAction, RegistrationToken, generic::Generic},
         wayland_server::{Client, DisplayHandle, protocol::wl_surface::WlSurface},
     },
-    utils::{Logical, Rectangle},
+    utils::{Logical, Point, Rectangle},
     wayland::{
         selection::{
             SelectionTarget,
@@ -140,6 +140,9 @@ pub struct Xwayland {
     /// The startup ids X windows told of before they had a surface ([`State::x11_started`]), the
     /// newest [`STARTUPS_MAX`].
     startups: Vec<(X11Window, String)>,
+    /// The window whose program last asked to move it before it mapped, and the pointer then, until
+    /// the next press.
+    pub(crate) early_move: Option<(X11Window, Point<f64, Logical>)>,
     /// The helper hears what programs send the root window.
     #[cfg(test)]
     pub listening: bool,
@@ -216,6 +219,7 @@ impl Xwayland {
             asked: Default::default(),
             called: Default::default(),
             startups: Vec::new(),
+            early_move: None,
             #[cfg(test)]
             listening: false,
             kept_wait: None,
@@ -1225,6 +1229,24 @@ impl State {
         self.buttons_down > 0 && self.focused == Some(w)
     }
 
+    /// Starts the move that `w`'s program asked for before `w` mapped, as with a tab pulled out of
+    /// a window. `w` takes the held press over from a window of the same process only.
+    pub(crate) fn x11_early_move(&mut self, w: WindowId) {
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let (id, origin) = (win.x11().map(X11Surface::window_id), (win.x, win.y));
+        let Some((_, at)) = self.xwayland.early_move.take_if(|(x, _)| Some(*x) == id) else {
+            return;
+        };
+        let pressed = self.press_on.and_then(|(from, _)| self.client_pid(from));
+        if self.x11_grab_allowed(w) && pressed.is_some() && pressed == self.client_pid(w) {
+            self.press_at = at.into();
+            self.press_on = Some((w, origin));
+            self.begin_client_move(w);
+        }
+    }
+
     /// Done while the person holds a button on `w`, as on a title bar that its program draws, as it
     /// opens ([`Window::places_itself`]) and with a change of its frame ([`Window::reframed`]).
     fn x11_places(&mut self, w: WindowId, x: Option<i32>, y: Option<i32>) {
@@ -1758,10 +1780,12 @@ impl XwmHandler for State {
     }
 
     fn move_request(&mut self, _xwm: XwmId, window: X11Surface, _button: u32) {
-        if let Some(w) = self.mapped_x11(&window)
-            && self.x11_grab_allowed(w)
-        {
-            self.begin_client_move(w);
+        match self.mapped_x11(&window) {
+            Some(w) if self.x11_grab_allowed(w) => self.begin_client_move(w),
+            None if self.buttons_down > 0 => {
+                self.xwayland.early_move = Some((window.window_id(), self.pointer_location()));
+            }
+            _ => {}
         }
     }
 
@@ -2081,6 +2105,59 @@ mod tests {
         asks_for_place(&x, xid, (100, 100));
         h.x11_handled(&x, w, "let go");
         assert_eq!(h.state.win(w).map(|w| (w.x, w.y)), let_go, "no button is down");
+    }
+
+    #[test]
+    fn a_tab_pulled_out_of_an_x11_window_follows_the_pointer_in_a_window_of_its_own() {
+        type Meanwhile = fn(&mut crate::harness::Harness, WindowId);
+        let held: Meanwhile = |_, _| {};
+        let let_go: Meanwhile = |h, _| h.button(LEFT, false);
+        let pressed_again: Meanwhile = |h, from| {
+            h.button(LEFT, false);
+            let (x, y) = h.centre(from);
+            h.pointer_to(x, y);
+            h.button(LEFT, true);
+        };
+        let another_programs: Meanwhile = |h, from| {
+            h.state.win_mut(from).unwrap().x11_pid = Some(i32::MAX - 862);
+            h.state.unfocus();
+        };
+        for (what, meanwhile, follows) in [
+            ("held", held, true),
+            ("let go", let_go, false),
+            ("pressed again", pressed_again, false),
+            ("pressed in another program", another_programs, false),
+        ] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let x = h.connect_x11();
+            let from = h.map_x11_csd(&x, "test.editor", (300, 200), [0; 4]);
+            let (px, py) = h.centre(from);
+            h.pointer_to(px, py);
+            h.button(LEFT, true);
+            h.pointer_to(500.0, 400.0);
+            let hints = x11rb::properties::WmSizeHints::new();
+            let at = Some(((480, 390), &hints));
+            let frameless: (&str, &[u32]) = ("_MOTIF_WM_HINTS", &[2, 0, 0, 0, 0]);
+            let size = (300, 200);
+            let xid = crate::harness::Harness::create_x11(
+                &x,
+                "test.editor",
+                size,
+                None,
+                &[frameless],
+                at,
+            );
+            x.ask(xid, "_NET_WM_MOVERESIZE", [500, 400, 8, 1, 1]);
+            h.until("the request is heard", |s| s.xwayland.early_move.is_some());
+            meanwhile(&mut h, from);
+            h.pointer_to(510.0, 405.0);
+            let w = h.show_x11(&x, xid);
+            assert_eq!(h.state.focused, Some(w), "{what}: it has the keyboard");
+            h.pointer_to(600.0, 450.0);
+            let place = h.state.win(w).map(|w| (w.x, w.y));
+            assert_eq!(place, Some(if follows { (580, 440) } else { (480, 390) }), "{what}");
+        }
     }
 
     #[test]

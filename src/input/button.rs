@@ -60,6 +60,7 @@ impl State {
         // Every press ends the last.
         if state == ButtonState::Pressed {
             self.last_press.end();
+            self.xwayland.early_move = None;
             let under =
                 self.pointer().current_focus().and_then(|f| f.surface().and_then(|s| s.client()));
             self.pressed_into(under.as_ref(), self.pointer_location());
