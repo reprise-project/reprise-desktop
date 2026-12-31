@@ -587,14 +587,22 @@ pub(crate) mod tests {
                 "GetAll leaves the addresses out: {:?}",
                 all.keys().collect::<Vec<_>>()
             );
-            let refused = conn.call_method(Some(NAME), PATH, Some(NAME), "Disconnect", &()).await;
-            assert!(
-                matches!(&refused, Err(zbus::Error::FDO(e))
-                    if matches!(&**e, zbus::fdo::Error::AccessDenied(_))),
-                "{refused:?}"
-            );
+            let refused = |method: &str, got: zbus::Result<_>| {
+                assert!(
+                    matches!(&got, Err(zbus::Error::FDO(e))
+                        if matches!(&**e, zbus::fdo::Error::AccessDenied(_))),
+                    "{method}: {got:?}"
+                );
+            };
+            for method in ["Disconnect", "SessionEnding", "RegenerateCertificate"] {
+                refused(method, conn.call_method(Some(NAME), PATH, Some(NAME), method, &()).await);
+            }
+            assert!(disconnected.try_recv().is_err());
+            // With nobody left to answer, a call let through fails at once.
+            drop(disconnected);
+            let (method, address) = ("DisconnectClient", "192.0.2.7:50123");
+            refused(method, conn.call_method(Some(NAME), PATH, Some(NAME), method, &address).await);
         });
-        assert!(disconnected.try_recv().is_err(), "no client is ended");
         drop(status);
         server.join().unwrap().unwrap();
     }

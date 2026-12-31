@@ -15,7 +15,7 @@ use futures_util::StreamExt;
 use futures_util::stream::select;
 use reprisebus::instance::Handoff;
 use reprisebus::notify::{self, Balloon, DEFAULT_ACTION, Event};
-use reprisebus::peer::{self, HostOnly};
+use reprisebus::peer::HostOnly;
 use reprisebus::{prop, within};
 use reprisefs::apps::AppId;
 use reprisekit::tr;
@@ -182,12 +182,13 @@ fn hand(
     failure: &Failure,
     start: impl FnOnce() -> io::Result<()>,
 ) -> zbus::Result<()> {
-    if reprisebus::wait(ask(conn, failure))? {
+    let host_only = HostOnly::default();
+    if reprisebus::wait(ask(conn, &host_only, failure))? {
         return Ok(());
     }
     start()?;
     let end = Instant::now() + STARTING;
-    while !reprisebus::wait(ask(conn, failure))? {
+    while !reprisebus::wait(ask(conn, &host_only, failure))? {
         if Instant::now() > end {
             return Err(zbus::Error::Failure(format!("no {NAME} came up")));
         }
@@ -198,11 +199,11 @@ fn hand(
 
 /// False when there is no follower or it left the bus without an answer. A sandboxed program
 /// holding its name gets nothing.
-async fn ask(conn: &Connection, failure: &Failure) -> zbus::Result<bool> {
+async fn ask(conn: &Connection, host_only: &HostOnly, failure: &Failure) -> zbus::Result<bool> {
     let Some(owner) = reprisebus::owner_of(conn, NAME).await? else {
         return Ok(false);
     };
-    if peer::sandboxed(conn, &owner).await {
+    if host_only.sandboxed(conn, &owner).await {
         return Err(zbus::Error::Failure(format!("{NAME} is a sandboxed program's")));
     }
     let run = failure.run.run.as_deref().unwrap_or_default();
@@ -598,6 +599,31 @@ mod tests {
             *lock(&opened),
             [(Source::new(service, RUN), token), (Source::new(service, ""), Handoff::default()),]
         );
+    }
+
+    #[test]
+    fn a_sandboxed_program_shows_no_notice_and_is_told_of_no_failure() {
+        let bus = bus_with_no_services();
+        let proc = tempfile::tempdir().unwrap();
+        // No process is found there, which counts as sandboxed.
+        let host_only = || HostOnly::under(proc.path());
+        zbus::block_on(async {
+            let (owner, conn) = (connect(&bus.1).await, connect(&bus.1).await);
+            let (asked, asks) = async_channel::unbounded();
+            serve(&owner, super::PATH, Follower { asked, host_only: host_only() }).await;
+            owner.request_name(NAME).await.unwrap();
+            drop(asks);
+            let failure = Failure { run: Source::new("a.service", RUN), body: "failed".into() };
+            let body = ("a.service", RUN, "failed");
+            let shown = conn.call_method(Some(NAME), super::PATH, Some(NAME), "Show", &body).await;
+            assert!(
+                matches!(&shown, Err(zbus::Error::FDO(e))
+                    if matches!(&**e, fdo::Error::AccessDenied(_))),
+                "{shown:?}"
+            );
+            let told = ask(&conn, &host_only(), &failure).await;
+            assert!(matches!(told, Err(zbus::Error::Failure(_))), "{told:?}");
+        });
     }
 
     /// A follower that leaves the bus as it is asked.

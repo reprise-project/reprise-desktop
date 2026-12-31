@@ -129,6 +129,8 @@ mod tests {
 
         let front = std::thread::spawn(move || {
             let landlock = confine().unwrap();
+            // SAFETY: it only reads the flag.
+            assert_eq!(unsafe { libc::prctl(libc::PR_GET_DUMPABLE) }, 0, "no core dump");
             let refused = |e: io::Error| e.raw_os_error();
             assert_eq!(
                 TcpStream::connect(elsewhere_addr).map_err(refused).err(),

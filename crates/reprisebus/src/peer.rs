@@ -542,10 +542,6 @@ pub(crate) async fn host_owner_by<F: Future<Output = bool>>(
 
 /// Whether `peer` runs in a sandbox, as [`placement`] tells it. A peer the bus gives no process fd
 /// for, that is gone, or whose root can't be read counts as sandboxed.
-pub async fn sandboxed(conn: &Connection, peer: &str) -> bool {
-    sandboxed_under(conn, peer, Path::new("/proc")).await
-}
-
 pub(crate) async fn sandboxed_under(conn: &Connection, peer: &str, proc: &Path) -> bool {
     // A hidden root leaves `flatpak_info` None, which `placement` lets pass as the host's.
     let host =
@@ -553,8 +549,8 @@ pub(crate) async fn sandboxed_under(conn: &Connection, peer: &str, proc: &Path) 
     !seen_peer(conn, peer, proc).await.is_some_and(host)
 }
 
-/// Whether `peer` on `conn` runs outside any sandbox by [`placement`] alone: unlike
-/// [`sandboxed`], a hidden root (a non-dumpable process) passes when its cgroup and status do.
+/// Whether `peer` runs outside any sandbox by [`placement`] alone: a hidden root (a non-dumpable
+/// process) passes when its cgroup and status do, unlike in [`sandboxed_under`].
 pub(crate) async fn on_host(conn: &Connection, peer: &str, proc: &Path) -> bool {
     let seen = seen_peer(conn, peer, proc).await;
     seen.is_some_and(|s| matches!(s.placement(), Placement::Host { .. }))
@@ -1163,11 +1159,14 @@ pub(crate) mod tests {
         // A link to itself can't be followed, even by root.
         std::os::unix::fs::symlink("root", &root).unwrap();
         zbus::block_on(async {
-            assert!(!sandboxed(&us, &name).await, "this test runs outside a sandbox");
+            assert!(
+                !HostOnly::default().sandboxed(&us, &name).await,
+                "this test runs outside a sandbox"
+            );
             assert!(sandboxed_under(&us, &name, proc.path()).await);
             assert!(sandboxed_under(&us, &name, hidden.path()).await, "its root can't be told");
             assert!(on_host(&us, &name, hidden.path()).await, "but its cgroup and status can");
-            assert!(sandboxed(&us, ":1.999").await, "no such peer");
+            assert!(HostOnly::default().sandboxed(&us, ":1.999").await, "no such peer");
         });
     }
 
