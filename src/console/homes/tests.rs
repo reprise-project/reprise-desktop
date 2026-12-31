@@ -76,6 +76,9 @@ fn lock_mode_moves_each_window_to_the_same_relative_place_on_a_remote_screen() {
     let away = h.map_toplevel(&mut c, "away", 300, 200);
     place(&mut h, &mut c, away, &dp, (0.2, 0.6));
     h.state.win_mut(away.id).expect("the window").desktop = 1;
+    let past = h.map_toplevel(&mut c, "past", 300, 200);
+    place(&mut h, &mut c, past, &dp, (0.9, 0.3));
+    assert!(!centre_on(frame(&h, past.id), h.state.layout_box(Some(&dp))), "past every screen");
     let before = |h: &Harness, t: Toplevel, o: &Output| rel(frame(h, t.id), area(h, o));
     let (ra, rb) = (before(&h, a, &edp), before(&h, b, &dp));
     let width = frame(&h, a.id).width;
@@ -94,6 +97,7 @@ fn lock_mode_moves_each_window_to_the_same_relative_place_on_a_remote_screen() {
     on(&h, away, &r[1], rw);
     assert_eq!(frame(&h, a.id).width, width);
     near(ra, (0.25, 0.25), area(&h, &r[0]));
+    assert_eq!(frame(&h, past.id).right(), area(&h, &r[1]).right());
     end(&mut h, s, &mut c);
 }
 
@@ -123,12 +127,13 @@ fn snapping_stays_on_the_remote_screen_beside_the_computers_own() {
     let _s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut c);
     let work = area(&h, &remotes(&h)[0]);
-    let left = Rect::new(work.x, work.y, work.width / 2, work.height);
+    let half = work.width / 2;
+    let right = Rect::new(work.x + half, work.y, half, work.height);
     h.state.focus_window(t.id);
     for _ in 0..2 {
-        h.state.key_snap(crate::snap::Dir::Left);
+        h.state.key_snap(crate::snap::Dir::Right);
         h.roundtrip(&mut c);
-        assert_eq!(frame(&h, t.id), left);
+        assert_eq!(frame(&h, t.id), right);
     }
     h.state.move_to(t.id, work.x + 500, work.y + 300);
     let f = frame(&h, t.id);
@@ -137,11 +142,11 @@ fn snapping_stays_on_the_remote_screen_beside_the_computers_own() {
     };
     h.remote_pointer_to(f64::from(f.x + 60), f64::from(f.y + 10));
     press(&mut h, ButtonState::Pressed);
-    h.remote_pointer_to(f64::from(work.x), f64::from(work.y + 400));
+    h.remote_pointer_to(f64::from(work.right() - 1), f64::from(work.y + 400));
     h.state.settle_moves();
     press(&mut h, ButtonState::Released);
     h.roundtrip(&mut c);
-    assert_eq!(frame(&h, t.id), left);
+    assert_eq!(frame(&h, t.id), right);
 }
 
 /// Draws its own shadow, as GTK programs on X11 do.
@@ -965,7 +970,7 @@ fn resizing_the_remote_screen_keeps_a_window_put_below_its_panel_below_it() {
 }
 
 #[test]
-fn a_local_screen_plugged_in_in_lock_mode_moves_remote_windows_with_their_screen() {
+fn a_local_screen_plugged_in_in_lock_mode_leaves_the_remote_screen_and_its_windows() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
     let (mut c, t) = h.client("a", 400, 300);
@@ -983,10 +988,8 @@ fn a_local_screen_plugged_in_in_lock_mode_moves_remote_windows_with_their_screen
     let before = offsets(&h, b);
     h.output("DP-2", 1280, 1024);
     h.roundtrip(&mut c);
-    let moved = h.state.layout_box(Some(&r));
-    assert_ne!(moved.x, b.x, "the remote screen moved right of the new screen");
-    assert_eq!((moved.width, moved.height), (b.width, b.height));
-    assert_eq!(offsets(&h, moved), before, "each window kept its place on its screen");
+    assert_eq!(h.state.layout_box(Some(&r)), b);
+    assert_eq!(offsets(&h, b), before);
 }
 
 #[test]
@@ -1490,6 +1493,7 @@ fn a_left_edge_drag_the_lock_ends_before_its_size_lands_keeps_the_right_edge_aft
     h.state.move_to(t.id, 300, 200);
     h.roundtrip(&mut c);
     let start = frame(&h, t.id);
+    let desk = area(&h, &one);
     c.side.shells[t.shell].paused = true;
     h.state.begin_resize(t.id, reprisekit::classic::frame::Edges::LEFT);
     h.state.request_size(t.id, 700, 400);
@@ -1498,9 +1502,8 @@ fn a_left_edge_drag_the_lock_ends_before_its_size_lands_keeps_the_right_edge_aft
     h.roundtrip(&mut c);
     let s = begin(&mut h, &[(0, 0, 1024, 700, 100)]);
     h.roundtrip(&mut c);
-    let home = (h.state.win(t.id).and_then(|x| x.home.as_ref()))
-        .map(|x| x.rel.at(area(&h, &one)))
-        .expect("a home");
+    let home =
+        (h.state.win(t.id).and_then(|x| x.home.as_ref())).map(|x| x.rel.at(desk)).expect("a home");
     assert!(
         (home.right() - start.right()).abs() <= 1 && (home.width - start.width - 100).abs() <= 1,
         "the home is the drag's frame, grown to the left: {home:?}"

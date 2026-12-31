@@ -686,21 +686,21 @@ mod tests {
         h.state.open_region(false);
         let v = h.state.panels.region.as_ref().expect("open");
         let dim = h.state.scene.position(v.dim[0]);
-        assert_eq!(dim, Some((1920, 0).into()), "the dim starts at the remote screen");
+        assert_eq!(dim, Some((0, 0).into()), "the dim starts at the remote screen");
         let (mut c, t) = h.client("test.app", 400, 300);
-        h.state.move_to(t.id, 1920 - 300, 100);
+        h.state.move_to(t.id, 1280 - 100, 100);
         h.roundtrip(&mut c);
-        h.remote_pointer_to(2800.0, 600.0);
+        h.remote_pointer_to(880.0, 600.0);
         for key in [u32::from('s'), u32::from('s'), keysym::RETURN] {
             h.state.region_key(key, 0);
         }
-        for (x, y) in [(1950.0, 200.0), (2800.0, 600.0)] {
+        for (x, y) in [(1230.0, 200.0), (880.0, 600.0)] {
             h.state.open_region(false);
             h.remote_pointer_to(x, y);
             h.state.region_button(BTN_LEFT, true);
             h.state.region_button(BTN_LEFT, false);
         }
-        let screen = Take::Area(Rect::new(1920, 0, 1280, 720));
+        let screen = Take::Area(Rect::new(0, 0, 1280, 720));
         assert_eq!(h.state.shots.taken, [screen, Take::Picked(t.id), screen]);
     }
 
@@ -708,10 +708,10 @@ mod tests {
     fn in_lock_mode_a_recording_is_of_the_remote_screen_wherever_most_of_its_area_lies() {
         let (h, _portal, _lock) = crate::console::tests::in_lock_mode();
         let remote = crate::virtualout::remote_outputs(&h.state)[0].clone();
-        let target = h.state.area_target(Rect::new(1000, 200, 1000, 300)).expect("on it");
+        let target = h.state.area_target(Rect::new(1200, 200, 1000, 300)).expect("on it");
         assert_eq!(target.output, remote);
-        assert_eq!(target.part, Part::Area(Rect::new(0, 200, 80, 300)));
-        assert_eq!(h.state.area_target(Rect::new(0, 0, 1920, 1080)), None);
+        assert_eq!(target.part, Part::Area(Rect::new(1200, 200, 80, 300)));
+        assert_eq!(h.state.area_target(Rect::new(1280, 0, 1920, 1080)), None);
     }
 
     #[test]

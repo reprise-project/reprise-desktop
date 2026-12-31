@@ -205,16 +205,6 @@ pub fn remote_outputs(state: &State) -> Vec<Output> {
         .collect()
 }
 
-/// Where the remote block starts: the rightmost right edge of the other outputs, at y 0.
-pub fn remote_origin(state: &State) -> (i32, i32) {
-    let right = (state.scene.outputs().iter())
-        .filter(|o| !is_remote(o))
-        .map(reprisescene::output_rect)
-        .map(|r| r.loc.x + r.size.w)
-        .max();
-    (right.unwrap_or(0), 0)
-}
-
 pub fn is_remote(output: &Output) -> bool {
     output.user_data().get::<Kind>() == Some(&Kind::Remote)
 }
@@ -532,14 +522,14 @@ mod tests {
     }
 
     #[test]
-    fn remote_outputs_sit_right_of_the_physical_layout() {
+    fn remote_outputs_sit_left_of_the_physical_layout() {
         let mut h = Harness::new();
         let dp = h.output("DP-1", 1920, 1080);
         let left = remote(&mut h, (1280, 1024), 1.0, (-1280, 0));
         let right = remote(&mut h, (1280, 1024), 1.0, (0, 0));
-        assert_eq!(dp.current_location(), (0, 0).into(), "DP-1 stays put");
-        assert_eq!(left.current_location(), (1920, 0).into());
-        assert_eq!(right.current_location(), (3200, 0).into());
+        assert_eq!(left.current_location(), (0, 0).into());
+        assert_eq!(right.current_location(), (1280, 0).into());
+        assert_eq!(dp.current_location(), (2560, 0).into());
     }
 
     #[test]

@@ -17,7 +17,7 @@ fn computer() -> Harness {
     h
 }
 
-/// REMOTE-1 at 1920,0 and REMOTE-2 at 3200,0, 1280x720 each.
+/// REMOTE-1 at 0,0 and REMOTE-2 at 1280,0, 1280x720 each.
 fn begin(h: &mut Harness) -> (TestClient, LockScreen) {
     h.begin_lock_mode(&[(0, 0, 1280, 720, 100), (1280, 0, 1280, 720, 100)])
 }
@@ -44,9 +44,9 @@ fn pointer(h: &Harness) -> Option<WlSurface> {
 /// A window on REMOTE-1 the remote side clicked, so it holds the keyboard.
 fn remote_window(h: &mut Harness, c: &mut TestClient) -> (Toplevel, WlSurface) {
     let t = h.map_toplevel(c, "test.app", 400, 300);
-    h.state.move_to(t.id, 2100, 200);
+    h.state.move_to(t.id, 180, 200);
     h.roundtrip(c);
-    h.remote_click(2300.0, 350.0);
+    h.remote_click(380.0, 350.0);
     h.roundtrip(c);
     let s = h.state.win(t.id).unwrap().wl_surface().clone();
     assert_eq!(keyboard(h), Some(s.clone()), "the window takes the keyboard");
@@ -59,7 +59,7 @@ fn in_lock_mode_a_layer_surface_naming_a_console_output_opens_under_the_remote_p
     let mut early = h.connect();
     let edp = h.bound_output(&early, "eDP-1");
     let (_portal, _lock) = begin(&mut h);
-    h.remote_pointer_to(3500.0, 300.0);
+    h.remote_pointer_to(1580.0, 300.0);
     h.map_exclusive_layer_on(&mut early, Some(&edp), Layer::Top);
     assert_eq!(last_layer(&h), ("REMOTE-2".into(), (1280, 720)));
 
@@ -73,7 +73,7 @@ fn in_lock_mode_a_layer_surface_naming_a_console_output_opens_under_the_remote_p
 fn in_lock_mode_a_layer_surface_naming_no_output_opens_under_the_remote_pointer() {
     let mut h = computer();
     let (_portal, _lock) = begin(&mut h);
-    h.remote_pointer_to(3500.0, 300.0);
+    h.remote_pointer_to(1580.0, 300.0);
     let mut c = h.connect();
     h.map_exclusive_layer(&mut c, Layer::Top);
     assert_eq!(last_layer(&h).0, "REMOTE-2");
@@ -244,7 +244,7 @@ fn a_console_layer_surface_gets_no_remote_pointer() {
     assert_eq!(pointer(&h), Some(held.clone()));
     let (_portal, _lock) = begin(&mut h);
     assert_ne!(pointer(&h), Some(held.clone()), "lock mode takes it");
-    for (x, y) in [(100.0, 100.0), (1919.0, 500.0), (2000.0, 100.0)] {
+    for (x, y) in [(2660.0, 100.0), (2560.0, 500.0), (100.0, 100.0)] {
         h.remote_pointer_to(x, y);
         assert_ne!(pointer(&h), Some(held.clone()), "at {x},{y}");
     }

@@ -24,6 +24,14 @@ pub enum Gone {
     TornDown,
 }
 
+/// How far the outputs `was` moved to be `now`; None once one changed or moved by itself.
+fn moved_as_one(was: &[(Rect, f64)], now: &[(Rect, f64)]) -> Option<(i32, i32)> {
+    let (a, b) = (was.first()?.0, now.first()?.0);
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let moved = was.iter().map(|&(r, scale)| (Rect { x: r.x + dx, y: r.y + dy, ..r }, scale));
+    moved.eq(now.iter().copied()).then_some((dx, dy))
+}
+
 impl State {
     pub(crate) fn dialog_index(&self, id: u64) -> Option<usize> {
         self.dialogs.views.iter().position(|v| v.id == id)
@@ -220,10 +228,7 @@ impl State {
             fade: None,
             pulse: None,
             rests: false,
-            screens: match welcome {
-                true => self.screen_layout(side),
-                false => Vec::new(),
-            },
+            screens: (side, if welcome { self.screen_layout(side) } else { Vec::new() }),
         };
         let holder = self.active_dialog_id().filter(|_| !keyboard);
         self.dialogs.views.push(view);
@@ -646,6 +651,10 @@ impl State {
     pub(crate) fn carry_dialogs(&mut self, moved: &[(Output, (i32, i32))]) {
         for i in 0..self.dialogs.views.len() {
             let v = &self.dialogs.views[i];
+            // `place_welcome` has a Welcome panel's place, and its stills go by their own outputs.
+            if matches!(v.dialog.style, Style::Welcome(_)) {
+                continue;
+            }
             if let Some((_, (dx, dy))) = moved.iter().find(|(o, _)| *o == v.output) {
                 let (x, y) = (v.x + dx, v.y + dy);
                 self.move_dialog(i, x, y);
@@ -686,15 +695,21 @@ impl State {
     /// Its stills stay on the outputs that they picture.
     fn place_welcome(&mut self, index: usize) {
         let v = &self.dialogs.views[index];
-        let (tree, content, was) = (v.tree, v.content, (v.x, v.y));
+        let was = (v.x, v.y);
         let (x, y) = self.upper_third(&v.output, v.layout.size);
+        self.move_stills(index, (was.0 - x, was.1 - y));
+        self.move_dialog(index, x, y);
+    }
+
+    fn move_stills(&mut self, index: usize, (dx, dy): (i32, i32)) {
+        let v = &self.dialogs.views[index];
+        let (tree, content) = (v.tree, v.content);
         let nodes = self.scene.children(tree).to_vec();
         for still in nodes.into_iter().take_while(|n| *n != content.into()) {
             if let Some(p) = self.scene.position(still) {
-                self.scene.set_position(still, p.x + was.0 - x, p.y + was.1 - y);
+                self.scene.set_position(still, p.x + dx, p.y + dy);
             }
         }
-        self.move_dialog(index, x, y);
     }
 
     /// Move dialog `index` to the middle of output `to`'s usable area.
@@ -711,18 +726,27 @@ impl State {
         self.redraw_dialog(index);
     }
 
-    /// Moves each dialog off the desk onto it. A Welcome panel, frozen over its [`Side`]'s outputs
-    /// as it opened, closes once those changed, as every dialog does with no output left.
+    /// Moves each dialog off the desk onto it; one with no output left closes. So does a Welcome
+    /// panel, frozen over its [`Side`]'s outputs, once those changed other than by moving together.
     pub fn move_dialogs_off_scene(&mut self) {
         let onto = (self.new_dialog_output())
             .filter(|o| crate::console::on_desk(self, o))
             .or_else(|| crate::console::desk_outputs(self).next().cloned());
-        let sides = [Side::Console, Side::Remote].map(|s| self.screen_layout(s));
         let (mut i, mut removed, mut on_taskbar) = (0, false, false);
         while i < self.dialogs.views.len() {
             let v = &self.dialogs.views[i];
-            let welcome = matches!(v.dialog.style, Style::Welcome(_));
-            let stale = welcome && !sides.contains(&v.screens);
+            let mut stale = false;
+            if matches!(v.dialog.style, Style::Welcome(_)) {
+                let now = self.screen_layout(v.screens.0);
+                match moved_as_one(&v.screens.1, &now) {
+                    Some(by) => {
+                        self.move_stills(i, by);
+                        self.dialogs.views[i].screens.1 = now;
+                    }
+                    None => stale = true,
+                }
+            }
+            let v = &self.dialogs.views[i];
             let shown = self.scene.outputs().contains(&v.output)
                 && crate::console::on_desk(self, &v.output);
             if shown && !stale {

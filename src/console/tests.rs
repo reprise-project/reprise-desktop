@@ -29,8 +29,8 @@ fn the_first_lock_screen_object_creates_its_screens_and_locks_the_console() {
     assert!(remote_side(&h.state), "the remote side holds the desktop");
     let remotes = crate::virtualout::remote_outputs(&h.state);
     assert_eq!(size_and_scale(&remotes[0]), ((2560, 1440), 1.0));
-    assert_eq!(remotes[0].current_location(), (1920, 0).into());
-    assert_eq!(remotes[1].current_location(), (4480, 0).into());
+    assert_eq!(remotes[0].current_location(), (0, 0).into());
+    assert_eq!(remotes[1].current_location(), (2560, 0).into());
     assert_eq!(side_of(&remotes[0]), Side::Remote);
     assert_eq!(side_of(&h.state.scene.outputs()[0]), Side::Console);
 }
@@ -119,7 +119,7 @@ fn the_first_objects_new_layout_resizes_adds_and_removes_screens() {
     assert_eq!(second.take_screens(), ["REMOTE-1", "REMOTE-2"]);
     let remotes = crate::virtualout::remote_outputs(&h.state);
     assert_eq!(size_and_scale(&remotes[0]), ((2560, 1440), 1.5));
-    assert_eq!(remotes[1].current_location(), (1920 + 1707, 0).into());
+    assert_eq!(remotes[1].current_location(), (1707, 0).into());
     first.set_layout(&[(0, 0, 2560, 1440, 150)]);
     h.roundtrip(&mut portal);
     assert_eq!(first.take_screens(), ["REMOTE-1"]);
@@ -175,7 +175,7 @@ fn a_monitor_hotplug_during_lock_mode_keeps_the_remote_screens_and_adds_no_stand
         let o = remote.current_location();
         (f.x - o.x, f.y - o.y)
     };
-    h.state.move_to(t.id, 1920 + 100, 50);
+    h.state.move_to(t.id, 100, 50);
     let before = at(&h);
     let dp = h.output("DP-2", 1280, 1024);
     h.dispatch();
@@ -467,10 +467,10 @@ fn in_lock_mode_a_capture_of_a_remote_output_shows_the_desktop() {
 fn in_lock_mode_a_window_capture_is_not_blank() {
     let (mut h, _portal, _lock) = in_lock_mode();
     let (_c, t) = h.client("test.app", 400, 300);
-    h.state.move_to(t.id, 2100, 200);
+    h.state.move_to(t.id, 180, 200);
     h.dispatch();
     assert!(!h.state.window_locked(t.id), "a window on REMOTE-1 is shown");
-    h.state.move_to(t.id, 100, 100);
+    h.state.move_to(t.id, 1400, 100);
     h.dispatch();
     assert!(h.state.window_locked(t.id), "a window on eDP-1 is blank");
 }
@@ -479,7 +479,7 @@ fn in_lock_mode_a_window_capture_is_not_blank() {
 fn in_lock_mode_the_remote_focus_moves_while_the_console_stays_locked() {
     let (mut h, _portal, _lock) = in_lock_mode();
     let (_c, t) = h.client("test.app", 400, 300);
-    h.state.move_to(t.id, 2100, 200);
+    h.state.move_to(t.id, 180, 200);
     let s = h.state.win(t.id).unwrap().wl_surface().clone();
     h.state.enter_keyboard(Some(s.clone()));
     assert_eq!(keyboard_focus(&h), Some(s));
@@ -557,7 +557,7 @@ pub(crate) fn click_lock_cancel(h: &mut Harness) {
 fn in_lock_mode_a_click_with_the_overview_open_goes_to_the_lock() {
     let (mut h, _portal, _lock) = in_lock_mode();
     let (_c, t) = h.client("test.app", 400, 300);
-    h.state.move_to(t.id, 2100, 200);
+    h.state.move_to(t.id, 180, 200);
     h.state.open_overview();
     assert!(h.state.overview.view.is_some());
     click_lock_cancel(&mut h);
@@ -583,7 +583,7 @@ fn in_lock_mode_a_press_does_not_dismiss_x11_menus() {
 fn leaving_lock_mode_while_locked_closes_what_the_remote_opened() {
     let (mut h, mut portal, lock) = in_lock_mode();
     let (_c, t) = h.client("test.app", 400, 300);
-    h.state.move_to(t.id, 2100, 200);
+    h.state.move_to(t.id, 180, 200);
     let s = h.state.win(t.id).unwrap().wl_surface().clone();
     h.state.enter_keyboard(Some(s.clone()));
     h.state.open_overview();
@@ -662,7 +662,7 @@ fn in_lock_mode_a_remote_window_retitled_asks_no_frame_of_the_locked_monitor() {
     let (mut h, _portal, _lock) = in_lock_mode();
     let mut c = h.connect();
     let t = h.map_titled(&mut c, "test.app", "one", (400, 300));
-    h.state.move_to(t.id, 2100, 200);
+    h.state.move_to(t.id, 180, 200);
     h.until("the titles drawn", |s| s.title_draws_at_once(t.id));
     crate::backend::take_asks();
     c.side.shells[t.shell].toplevel.set_title("two".into());
@@ -678,7 +678,7 @@ fn in_lock_mode_a_remote_window_opening_and_closing_asks_no_frame_of_the_locked_
     let (mut h, mut portal, lock) = in_lock_mode();
     lock.set_layout(&[(0, 0, 1280, 720, 100), (1280, 0, 1280, 720, 100)]);
     h.roundtrip(&mut portal);
-    h.remote_pointer_to(2300.0, 300.0);
+    h.remote_pointer_to(380.0, 300.0);
     h.run_for(600);
     crate::backend::take_asks();
     let (mut c, t) = h.client("test.app", 400, 300);

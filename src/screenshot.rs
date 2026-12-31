@@ -853,7 +853,7 @@ mod tests {
         let (mut h, mut portal, lock) = crate::console::tests::in_lock_mode();
         lock.set_layout(&[(0, 0, 1280, 720, 100), (1280, 0, 800, 600, 100)]);
         h.roundtrip(&mut portal);
-        let remote = Rect::new(1920, 0, 2080, 720);
+        let remote = Rect::new(0, 0, 2080, 720);
         assert_eq!(h.state.screen_area(), remote);
         lock.object.destroy();
         h.roundtrip(&mut portal);
@@ -937,7 +937,7 @@ mod tests {
         h.state.shots.renderer = Some(renderer);
         let (mut c, t) = h.client("test.app", 400, 300);
         h.draw_self(&mut c, t, FILL);
-        h.state.move_to(t.id, 1920 - 300, 100);
+        h.state.move_to(t.id, 1280 - 100, 100);
         h.dispatch();
         let f = h.state.win(t.id).expect("mapped").frame_rect();
         assert!(h.state.window_locked(t.id), "its centre is on eDP-1");
@@ -945,7 +945,7 @@ mod tests {
         let still = h.state.shots.pictures.last().expect("taken");
         assert_eq!((still.width, still.height), (f.width as u32, f.height as u32));
         assert_eq!(pictured(&h, 20, f.height / 2), FILL, "whole");
-        h.state.move_to(t.id, 100, 100);
+        h.state.move_to(t.id, 1400, 100);
         h.dispatch();
         h.state.take(Take::Picked(t.id));
         assert_eq!(h.state.shots.pictures.len(), 1, "off the remote screen");
@@ -961,7 +961,7 @@ mod tests {
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
         h.state.shots.renderer = Some(renderer);
         let (mut c, t) = h.client("test.app", 400, 300);
-        h.state.move_to(t.id, 2100, 100);
+        h.state.move_to(t.id, 180, 100);
         h.dispatch();
         h.state.take(Take::Picked(t.id));
         assert_eq!(h.state.shots.pictures.len(), 1, "taken while it shows");
@@ -979,7 +979,7 @@ mod tests {
             ))
         );
         let t = h.map_toplevel(&mut c, "test.app", 400, 300);
-        h.state.move_to(t.id, 2100, 100);
+        h.state.move_to(t.id, 180, 100);
         crate::lockview::lock_remote(&mut h.state);
         h.dispatch();
         h.state.take(Take::Picked(t.id));

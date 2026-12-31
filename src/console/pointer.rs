@@ -7,6 +7,7 @@ use smithay::output::Output;
 use smithay::utils::{Logical, Point};
 
 use super::Side;
+use super::homes::Placed;
 use crate::compositor::State;
 use crate::inputproto::InputSource;
 
@@ -33,6 +34,17 @@ pub fn begin(state: &mut State) {
 pub fn end(state: &mut State) {
     let at = state.console.pointer;
     state.with_source(InputSource::Other, |s| s.pointer_to(at, InputTime::now()));
+}
+
+/// It goes with the Console output it is on, laid out at `before` till now.
+pub fn carry(state: &mut State, before: &[Placed], after: &[Placed]) {
+    let at = state.console.pointer;
+    let on = before.iter().find(|(_, b)| b.contains(at.x.floor() as i32, at.y.floor() as i32));
+    if let Some((o, was)) = on
+        && let Some((_, now)) = after.iter().find(|(a, _)| a == o)
+    {
+        state.console.pointer = crate::output::kept_on((at.x, at.y), *was, *now).into();
+    }
 }
 
 /// Held on the Console outputs.
