@@ -9,6 +9,12 @@ fn tahoma() -> TextRenderer {
     TextRenderer::load(&FontConfig::default())
 }
 
+fn emoji_family() -> TextRenderer {
+    crate::pins::fonts();
+    let family = vec!["Noto Color Emoji".into()];
+    TextRenderer::load(&FontConfig { family, ..FontConfig::default() })
+}
+
 use crate::pins::fnv;
 
 fn hued(p: u32) -> bool {
@@ -40,22 +46,27 @@ fn on_white(r: &TextRenderer, text: &str, w: i32, s: i32) -> Canvas {
 
 #[test]
 fn an_emoji_draws_in_colour_inside_its_advance_and_line_at_scale_1_and_2() {
-    let r = tahoma();
-    let adv = r.measure("😀", false, PX);
-    assert_eq!(adv, r.advance('😀', false, PX));
-    assert!((12..=16).contains(&adv), "about an em and a quarter: {adv}");
-    assert_eq!(r.measure("a😀b", false, PX), r.measure("ab", false, PX) + adv);
-    let (ascent, descent, _) = r.line_metrics(false, PX).unwrap();
-    let baseline = r.baseline(Rect::new(0, 0, 40, 20), false, PX).unwrap();
-    for s in [1, 2] {
-        let c = on_white(&r, "😀", 40, s);
-        let (x0, x1, y0, y1) = ink(&c, WHITE.argb()).expect("the emoji inks");
-        assert!(c.pixels.iter().any(|&p| hued(p)), "scale {s}: in colour");
-        assert!(x0 >= 0 && x1 <= s * adv, "scale {s}: within its advance");
-        assert!(
-            y0 >= s * (baseline - ascent) && y1 <= s * (baseline - descent),
-            "scale {s}: within the line, rows {y0}..{y1}"
-        );
+    for r in [tahoma(), emoji_family()] {
+        let adv = r.measure("😀", false, PX);
+        assert_eq!(adv, r.advance('😀', false, PX));
+        assert!((12..=16).contains(&adv), "about an em and a quarter: {adv}");
+        assert_eq!(r.measure("a😀b", false, PX), r.measure("ab", false, PX) + adv);
+        let (ascent, descent, _) = r.line_metrics(false, PX).unwrap();
+        let baseline = r.baseline(Rect::new(0, 0, 40, 20), false, PX).unwrap();
+        for s in [1, 2] {
+            let c = on_white(&r, "😀", 40, s);
+            let (x0, x1, y0, y1) = ink(&c, WHITE.argb()).expect("the emoji inks");
+            assert!(c.pixels.iter().any(|&p| hued(p)), "scale {s}: in colour");
+            assert!(x0 >= 0 && x1 <= s * adv, "scale {s}: within its advance");
+            assert!(
+                y0 >= s * (baseline - ascent) && y1 <= s * (baseline - descent),
+                "scale {s}: within the line, rows {y0}..{y1}"
+            );
+        }
+        for ch in ['a', '1'] {
+            let inks = |g: &Glyph| g.colour.is_none() && g.bitmap.iter().any(|&a| a > 0);
+            assert_eq!(r.with_glyph(ch, false, PX, 1, inks), Some(true), "{ch}");
+        }
     }
 }
 
