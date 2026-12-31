@@ -2444,21 +2444,15 @@ mod tests {
         assert!(declined.get());
     }
 
-    /// The events, source and destination of a move to another drive that meets an unreadable file;
-    /// None when /dev/shm shares the temp dir's drive.
+    /// The events, source and destination of a move to another drive that meets an unreadable file.
     fn move_with_a_locked_file(
         shm: &Path,
         t: &Path,
         answer: impl Fn(&PutJob),
-    ) -> Option<(Vec<PutEvent>, PathBuf, PathBuf)> {
-        use std::os::unix::fs::MetadataExt;
+    ) -> (Vec<PutEvent>, PathBuf, PathBuf) {
         let (src, dest) = (shm.join("src"), t.join("dest"));
         std::fs::create_dir_all(src.join("sub")).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
-        if std::fs::metadata(&src).unwrap().dev() == std::fs::metadata(&dest).unwrap().dev() {
-            eprintln!("/dev/shm and the temp dir share a drive: nothing to cross");
-            return None;
-        }
         for name in ["a.txt", "sub/b.txt", "sub/c.txt"] {
             std::fs::write(src.join(name), name).unwrap();
         }
@@ -2473,8 +2467,7 @@ mod tests {
             ACTION_DEADLINE,
             wake,
         );
-        let got = run_deciding(job, woke, answer);
-        Some((got, src, dest))
+        (run_deciding(job, woke, answer), src, dest)
     }
 
     /// A copy of `src` (holding `files`, `locked` among them unreadable) over `dest/src`, which
@@ -2745,11 +2738,9 @@ mod tests {
 
     #[test]
     fn a_skip_on_a_move_to_another_drive_keeps_the_file_and_its_folders_at_the_source() {
-        let (shm, t) = (tempfile::tempdir_in("/dev/shm").unwrap(), tempfile::tempdir().unwrap());
+        let (t, shm) = crate::testfs::two_drives();
         let decide = |job: &PutJob| job.meter().decide(Decision::Skip);
-        let Some((got, src, dest)) = move_with_a_locked_file(shm.path(), t.path(), decide) else {
-            return;
-        };
+        let (got, src, dest) = move_with_a_locked_file(shm.path(), t.path(), decide);
         assert!(
             matches!(
                 got.as_slice(),
@@ -2784,7 +2775,7 @@ mod tests {
 
     #[test]
     fn a_cancel_on_a_move_to_another_drive_keeps_the_source_whole_and_leaves_no_part() {
-        let (shm, t) = (tempfile::tempdir_in("/dev/shm").unwrap(), tempfile::tempdir().unwrap());
+        let (t, shm) = crate::testfs::two_drives();
         for answer in
             [(|job: &PutJob| job.meter().decide(Decision::Abort)) as fn(&PutJob), |job: &PutJob| {
                 job.meter().cancel()
@@ -2794,9 +2785,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&t);
             std::fs::create_dir_all(&shm).unwrap();
             std::fs::create_dir_all(&t).unwrap();
-            let Some((got, src, dest)) = move_with_a_locked_file(&shm, &t, answer) else {
-                return;
-            };
+            let (got, src, dest) = move_with_a_locked_file(&shm, &t, answer);
             assert!(
                 matches!(got.as_slice(), [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]),
                 "the answer ends the wait and the put: {got:?}"

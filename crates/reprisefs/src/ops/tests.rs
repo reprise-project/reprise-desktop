@@ -2231,13 +2231,7 @@ fn a_stopped_put_moves_copies_and_links_nothing() {
 
 #[test]
 fn a_move_to_another_drive_stopped_during_the_flush_keeps_the_source() {
-    let shm = tempfile::tempdir_in("/dev/shm").unwrap();
-    let t = tempfile::tempdir().unwrap();
-    let dev = |p: &Path| fs::metadata(p).unwrap().dev();
-    if dev(shm.path()) == dev(t.path()) {
-        eprintln!("/dev/shm and the temp dir share a device: nothing to cross");
-        return;
-    }
+    let (t, shm) = crate::testfs::two_drives();
     let src = shm.file("x.txt", "new");
     let (free, taken) = (t.path().join("free"), t.path().join("taken"));
     fs::create_dir_all(&free).unwrap();
@@ -2274,13 +2268,7 @@ fn a_move_to_another_drive_stopped_during_the_flush_keeps_the_source() {
 
 #[test]
 fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
-    let shm = tempfile::tempdir_in("/dev/shm").unwrap();
-    let t = tempfile::tempdir().unwrap();
-    let dev = |p: &Path| fs::metadata(p).unwrap().dev();
-    if dev(shm.path()) == dev(t.path()) {
-        eprintln!("/dev/shm and the temp dir share a device: nothing to cross");
-        return;
-    }
+    let (t, shm) = crate::testfs::two_drives();
     let file = shm.path().join("report.txt");
     let folder = shm.path().join("proj");
     fs::write(&file, "draft").unwrap();
@@ -2612,13 +2600,7 @@ fn a_folder_copy_is_not_at_its_name_until_it_is_whole() {
 
 #[test]
 fn a_move_to_another_drive_whose_name_is_taken_during_the_flush_lands_numbered() {
-    let shm = tempfile::tempdir_in("/dev/shm").unwrap();
-    let t = tempfile::tempdir().unwrap();
-    let dev = |p: &Path| fs::metadata(p).unwrap().dev();
-    if dev(shm.path()) == dev(t.path()) {
-        eprintln!("/dev/shm and the temp dir share a device: nothing to cross");
-        return;
-    }
+    let (t, shm) = crate::testfs::two_drives();
     let src = shm.folder("Photos");
     src.file("a.jpg", "a");
     let theirs = t.path().join("Photos");

@@ -5313,8 +5313,7 @@ mod tests {
 
     #[test]
     fn a_move_across_devices_keeps_the_mtime() {
-        let shm = tempfile::tempdir_in("/dev/shm").unwrap();
-        let t = tempfile::tempdir().unwrap();
+        let (t, shm) = crate::testfs::two_drives();
         let from = shm.file("photo.jpg", "jpeg");
         let then = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
         std::fs::File::open(&from)
@@ -5322,14 +5321,8 @@ mod tests {
             .set_times(std::fs::FileTimes::new().set_modified(then))
             .unwrap();
         let to = t.path().join("photo.jpg");
-        let dev = |p: &Path| std::fs::metadata(p).unwrap().dev();
 
-        if dev(shm.path()) == dev(t.path()) {
-            eprintln!("/dev/shm and the temp dir share a device: calling copy_then_remove");
-            copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
-        } else {
-            move_to_free(&from, &to).unwrap();
-        }
+        move_to_free(&from, &to).unwrap();
 
         assert!(!from.exists());
         assert_eq!(std::fs::metadata(&to).unwrap().modified().unwrap(), then);
@@ -5860,13 +5853,7 @@ mod tests {
 
     #[test]
     fn a_restore_from_another_drive_that_leaves_part_keeps_it_listed_and_names_it() {
-        let shm = tempfile::tempdir_in("/dev/shm").unwrap();
-        let t = tempfile::tempdir().unwrap();
-        let dev = |p: &Path| fs::metadata(p).unwrap().dev();
-        if dev(shm.path()) == dev(t.path()) {
-            eprintln!("/dev/shm and the temp dir share a device: nothing to cross");
-            return;
-        }
+        let (t, shm) = crate::testfs::two_drives();
         let src = shm.folder("proj");
         src.file("notes.txt", "old");
         src.file("other.txt", "x");

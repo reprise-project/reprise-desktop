@@ -477,14 +477,7 @@ mod tests {
     #[test]
     fn a_link_onto_another_drive_says_the_whole_path() {
         let (_t, a, _) = tree();
-        let Ok(shm) = tempfile::tempdir_in("/dev/shm") else {
-            return;
-        };
-        let dev = |p: &Path| fs::metadata(p).unwrap().dev();
-        if dev(shm.path()) == dev(&a) {
-            eprintln!("/dev/shm and the temp dir share a drive: nothing to cross");
-            return;
-        }
+        let (_near, shm) = crate::testfs::two_drives();
         for (name, op) in [("ln", DropOp::Copy), ("ln2", DropOp::Move)] {
             symlink("sub", a.join(name)).unwrap();
             put(&a.join(name), shm.path(), op).unwrap();
