@@ -12,13 +12,14 @@ use crate::raster::Rect;
 
 use super::helper::Req;
 
-/// What X was last told: each window's extents by X window id, the work area with the desktop
-/// count it was repeated for, and the primary output's name.
+/// What X was last told: window extents by X window id, the work area with the desktop count it was
+/// repeated for, the primary output's name, and the outputs as Wine counts them (`wine`).
 #[derive(Default)]
 pub(super) struct Told {
     extents: HashMap<u32, [u32; 4]>,
     work_area: Option<([u32; 4], usize)>,
     primary: Option<String>,
+    pub(super) desk: Option<Rect>,
 }
 
 /// `_NET_FRAME_EXTENTS` (left, right, top, bottom) of a frame `total` around `client`, in X
@@ -43,7 +44,7 @@ impl State {
         if self.xwayland.helper.is_none() {
             return false;
         }
-        let mut wrote = false;
+        let mut wrote = self.recount_wine();
         let scale = self.x11_scale();
         let told = &mut self.xwayland.told_frames;
         let mut live = 0;

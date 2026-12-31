@@ -240,6 +240,13 @@ impl State {
         reprisefs::wine::starts(&app).then_some(scope)
     }
 
+    /// Whether X11 window `w`'s program runs in Wine, wherever it was started.
+    pub(crate) fn runs_in_wine(&self, w: WindowId) -> bool {
+        let file = || mapfocus::program_file(self.win(w)?.x11_live_pid()?);
+        self.wine_scope(w).is_some()
+            || file().is_some_and(|(file, _)| reprisefs::wine::is_loader(&file))
+    }
+
     /// Who draws `w`, to know it when its program makes it again ([`mapfocus::Drawer`]).
     pub(crate) fn drawer(&self, w: WindowId) -> Option<mapfocus::Drawer> {
         let win = self.win(w)?;
