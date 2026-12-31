@@ -760,11 +760,13 @@ impl State {
         }
     }
 
-    /// X11 window `w` mapped or its program asked for it to be active. Wine takes it as that until
-    /// the property is written, so a window that stays behind another program's is told.
+    /// X11 window `w` mapped or its program asked for it to be active. Wine takes it as that, and
+    /// gives it the keys, until the property is written: one that does not get the front is told.
     pub(crate) fn x11_stays_behind(&mut self, w: WindowId) {
         let asked = self.win(w).is_some_and(|x| x.x11().is_some()) && !self.x11_shown_unfocused(w);
-        if asked && self.focused != Some(w) && self.focused_beside(w).is_none() {
+        // A box of the window in front keeps the keys: told, Wine types into the window beneath it.
+        let front = self.focused.is_some_and(|f| f == w || self.is_owner_of(f, w));
+        if asked && !front {
             self.xwayland.send(helper::Req::TellActive);
         }
     }

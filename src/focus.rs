@@ -2590,23 +2590,37 @@ pub(crate) mod tests {
 
     #[test]
     fn an_x11_program_brings_its_open_window_to_the_front_only_from_there_or_after_a_pick() {
-        type Before = fn(&mut crate::harness::Harness, [WindowId; 3]);
+        type Before = fn(&mut crate::harness::Harness, &X11Client, [WindowId; 3]);
         const TYPE: &str = "_NET_WM_WINDOW_TYPE";
         let normal = "_NET_WM_WINDOW_TYPE_NORMAL";
-        let none: Before = |_, _| {};
-        let picked: Before = |h, [t, ..]| {
+        let none: Before = |_, _, _| {};
+        let picked: Before = |h, _, [t, ..]| {
             h.state.focus_window(t);
             _ = h.state.grant_raise(None, Some(std::process::id() as i32));
         };
+        fn panel(h: &mut crate::harness::Harness, _: &X11Client, [_, f, _]: [WindowId; 3]) {
+            h.state.layers_shell.focused = h.state.win(f).map(|x| x.wl_surface().clone());
+        }
+        fn own_box(h: &mut crate::harness::Harness, x: &X11Client, ids: [WindowId; 3]) {
+            let [_, f, w] = ids;
+            let (xid, owner) = (h.x11_id(w), [h.x11_id(f)]);
+            let (kind, window) = (AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW);
+            (x.conn())
+                .change_property32(PropMode::REPLACE, xid, kind, window, &owner)
+                .expect("WM_TRANSIENT_FOR");
+            x11rb::connection::Connection::flush(x.conn()).expect("X flush");
+            h.until("it is its box", |s| s.is_owner_of(f, w));
+            panel(h, x, ids);
+        }
         // `told`: who is active, which a change of the focus tells too.
         for (what, kind, before, comes, told) in [
-            ("it is in front", normal, |h, [_, _, w]| h.state.focus_window(w), true, false),
+            ("it is in front", normal, |h, _, [_, _, w]| h.state.focus_window(w), true, false),
             ("its program is in front", normal, none, true, true),
             ("picked in the tray", normal, picked, true, true),
             (
                 "picked in the tray, on another desktop",
                 normal,
-                |h, [t, _, w]| {
+                |h, _, [t, _, w]| {
                     h.state.move_to_desktop(&[w], 1);
                     h.state.focus_window(t);
                     _ = h.state.grant_raise(None, Some(std::process::id() as i32));
@@ -2617,7 +2631,7 @@ pub(crate) mod tests {
             (
                 "a sandboxed one picked in the tray",
                 normal,
-                |h, [t, ..]| {
+                |h, _, [t, ..]| {
                     let snap = "snap.giraffe.giraffe-0b7a2c1e-5d3f-4a8b-9c6d-1e2f3a4b5c6d.scope";
                     h.state.xwayland.proc = crate::sandbox::test_proc(snap, None);
                     h.state.focus_window(t);
@@ -2626,52 +2640,55 @@ pub(crate) mod tests {
                 false,
                 true,
             ),
-            ("a dock", "_NET_WM_WINDOW_TYPE_DOCK", none, false, false),
-            ("a Wayland program", normal, |h, [t, ..]| h.state.focus_window(t), false, true),
+            ("a dock", "_NET_WM_WINDOW_TYPE_DOCK", none, false, true),
+            ("a Wayland program", normal, |h, _, [t, ..]| h.state.focus_window(t), false, true),
             (
                 "another X11 program",
                 normal,
-                |h, [_, f, _]| set_x11_pid(h, f, Some(OTHER)),
+                |h, _, [_, f, _]| set_x11_pid(h, f, Some(OTHER)),
                 false,
                 true,
             ),
             (
                 "nobody knows the processes",
                 normal,
-                |h, [_, f, w]| {
+                |h, _, [_, f, w]| {
                     set_x11_pid(h, f, None);
                     set_x11_pid(h, w, None);
                 },
                 false,
                 true,
             ),
-            ("the desktop", normal, |h, _| h.click(1000.0, 700.0), false, true),
+            ("the desktop", normal, |h, _, _| h.click(1000.0, 700.0), false, true),
+            ("a panel", normal, panel, false, true),
+            ("a panel, with a box of the window in front", normal, own_box, false, false),
             (
-                "a panel",
+                "a panel, with such a box and its window on another desktop",
                 normal,
-                |h, [_, f, _]| {
-                    h.state.layers_shell.focused = h.state.win(f).map(|x| x.wl_surface().clone());
+                |h, x, ids| {
+                    own_box(h, x, ids);
+                    h.state.move_to_desktop(&[ids[2]], 1);
                 },
                 false,
-                false,
+                true,
             ),
             (
                 "the Run box",
                 normal,
-                |h, _| {
+                |h, _, _| {
                     h.state.run_action(&crate::config::Action::Run, 0);
                 },
                 false,
                 true,
             ),
-        ] as [(&str, &str, Before, bool, bool); 12]
+        ] as [(&str, &str, Before, bool, bool); 14]
         {
             let (mut h, x, _term, terminal) = beside_x11(false);
             h.state.xwayland.proc = crate::sandbox::test_proc("app-reprise-tool-1.scope", None);
             let window = h.map_x11_atoms(&x, "editor", (200, 100), &[(TYPE, &[kind])]);
             let front = h.map_x11(&x, "editor", 400, 300);
             h.state.focus_window(front);
-            before(&mut h, [terminal, front, window]);
+            before(&mut h, &x, [terminal, front, window]);
             let held = h.state.focused;
             let xid = h.x11_id(window);
             hear_active(&x);
