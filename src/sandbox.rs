@@ -741,6 +741,11 @@ mod tests {
         for c in sandboxed {
             assert_eq!(c.offered(), open, "{sides}");
         }
+        // This process is outside any sandbox: only the socket says that its client is in one.
+        for (name, app) in [("globals", "org.example.App"), ("globals-unnamed", "")] {
+            let (path, _open) = crate::accept::tests::sandbox_socket(&mut h, name, app);
+            assert!(h.offered_at(&path).iter().eq(&open), "on the socket of app {app:?}");
+        }
         let private = PRIVILEGED_GLOBALS.iter().copied().filter(|n| *n != PORTAL_GLOBAL);
         assert_eq!(host.offered(), open.into_iter().chain(private).collect(), "{sides}");
     }

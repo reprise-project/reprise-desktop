@@ -180,7 +180,9 @@ mod tests {
             std::mem::replace(&mut h.state.xwayland.proc, crate::sandbox::test_proc(snap, None));
         let early = h.map_x11_atoms(&x, "test.player", (200, 150), &[(STATE, &[ABOVE])]);
         assert!(!h.state.win(early).unwrap().on_top, "before the map");
-        let w = h.map_x11(&x, "test.player", 200, 150);
+        let claims_init = ("_NET_WM_PID", &[1][..]);
+        let w = h.map_x11_set(&x, "test.player", (200, 150), claims_init);
+        assert_eq!(h.state.client_pid(w), Some(std::process::id() as i32), "its connection's");
         let xid = h.x11_id(w);
         let events = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
         x.conn().change_window_attributes(xid, &events).unwrap();
