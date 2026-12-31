@@ -1457,13 +1457,7 @@ mod tests {
 
     #[test]
     fn a_program_the_system_installed_runs_unasked_and_a_copy_or_link_of_it_asks() {
-        use std::os::unix::fs::MetadataExt;
         let installed = Path::new("/usr/bin/true");
-        let meta = std::fs::symlink_metadata(installed).unwrap();
-        if meta.uid() != 0 || !meta.is_file() {
-            eprintln!("SKIPPED: /usr/bin/true is no root-owned file here");
-            return;
-        }
         assert!(!asks_first(installed, Confirm::Ask));
         let t = tempfile::tempdir().unwrap();
         let copy = t.path().join("true");

@@ -3440,19 +3440,8 @@ pub(crate) mod tests {
         );
     }
 
-    fn no_landlock() -> bool {
-        let none = repriseconfine::landlock::abi() == 0;
-        if none {
-            eprintln!("skipped: the kernel has no Landlock");
-        }
-        none
-    }
-
     #[test]
     fn a_child_reads_the_archive_and_the_system_and_nothing_else_of_the_person() {
-        if no_landlock() {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         t.file("a.zip", "archive");
         t.file("secret", "secret");
@@ -3495,9 +3484,6 @@ pub(crate) mod tests {
 
     #[test]
     fn each_job_reads_an_archive_in_a_confined_child() {
-        if no_landlock() {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         t.file("a.txt", "hello");
         bsdtar(t.path(), &["-cf", "a.tar", "a.txt"]);
@@ -3541,9 +3527,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_program_outside_usr_is_passed_over_for_the_systems() {
-        if no_landlock() {
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         reprisebus::testbus::script(t.path(), "bsdtar", "echo mine");
         let argv = ["bsdtar", "--version"].map(OsString::from);

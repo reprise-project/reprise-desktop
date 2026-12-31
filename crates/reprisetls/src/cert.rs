@@ -552,10 +552,6 @@ mod tests {
     #[test]
     fn hostname_is_the_node_name_without_reading_files() {
         use repriseconfine::landlock;
-        if landlock::abi() == 0 {
-            eprintln!("skipped: the kernel has no Landlock");
-            return;
-        }
         let out = std::process::Command::new("uname").arg("-n").output().unwrap();
         let node = String::from_utf8(out.stdout).unwrap().trim().to_owned();
         // The ruleset binds this thread only and refuses every file read.

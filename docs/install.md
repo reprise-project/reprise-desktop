@@ -241,7 +241,7 @@ To turn remote logins off, clear the check box or set `enabled = false` and relo
 - Rust 1.101, clang (with a C compiler), pkg-config, git, and nasm 2.14 or later.
 - FFmpeg 8 or later headers (libavcodec, libavfilter, libavutil, libswscale, libavformat), libjxl 0.11.1 or later headers (libjxl, libjxl_threads), GLib 2.56 or later headers (gio-2.0), and zlib.
 - Python 3, for `scripts/i18n-check` and `packaging/third-party-notices`.
-- For tests: cargo-nextest 0.9.149 or later (`cargo test` works without it), `bsdtar` (libarchive), `dbus-daemon`, `Xwayland` (xorg-xwayland), shared-mime-info, DejaVu fonts, and curl for `scripts/test-fonts.sh`. `.github/ci-image/packages` lists them for Arch.
+- For tests: cargo-nextest 0.9.149 or later (`cargo test` works without it), `bsdtar` (libarchive), `ffprobe` (ffmpeg), `dbus-daemon`, `Xwayland` (xorg-xwayland), shared-mime-info, DejaVu fonts, and curl for `scripts/test-fonts.sh`. `.github/ci-image/packages` lists them for Arch.
 
 ### To run
 

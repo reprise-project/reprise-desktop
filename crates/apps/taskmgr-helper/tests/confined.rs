@@ -263,10 +263,6 @@ fn end_process_with_a_command_line_out_of_place_ends_nothing() {
 #[test]
 fn the_fence_reads_beneath_proc_and_opens_nothing_outside_it() {
     use reprise_taskmgr_helper::fence;
-    if !fence::available() {
-        eprintln!("skipped: the kernel has no Landlock");
-        return;
-    }
     // Landlock and no_new_privs bind the calling thread only, so the test fences a thread of
     // its own.
     std::thread::spawn(|| {

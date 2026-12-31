@@ -204,10 +204,7 @@ mod tests {
     fn the_people_of_an_acl_may_write_again() {
         let t = tempfile::tempdir().unwrap();
         let f = file(t.path(), "keys.txt", 0o644);
-        if let Err(e) = set_acl(&f, 6, 6) {
-            eprintln!("SKIPPED: no ACLs ({e})");
-            return;
-        }
+        set_acl(&f, 6, 6).unwrap();
         let acl = || meta::get_bytes(&f, "system.posix_acl_access").unwrap();
         let before = acl();
         set_read_only(&f, true).unwrap();

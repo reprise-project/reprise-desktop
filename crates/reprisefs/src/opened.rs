@@ -256,10 +256,6 @@ mod tests {
     #[test]
     fn an_open_home_folder_is_listed_with_the_folders_in_it_that_one_can_change() {
         let owner = rustix::process::geteuid().as_raw();
-        if !(1000..60000).contains(&owner) {
-            eprintln!("SKIPPED: not a person's account");
-            return;
-        }
         let t = tempfile::tempdir().unwrap();
         let at = |name: &str| t.path().join(name);
         folder(&at("max"), 0o755);

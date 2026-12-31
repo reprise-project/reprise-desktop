@@ -3006,13 +3006,7 @@ fn a_choice_that_opens_the_home_folder_says_what_others_can_then_open() {
 fn a_folder_opened_some_other_way_passes_its_choice_on_once_that_is_picked_again() {
     let dir = tempfile::tempdir().expect("a temp dir");
     with_mode(dir.path(), 0o757);
-    let p = rights_sheet(dir.path());
-    let choices = p.info.rights.as_ref().and_then(Rights::choices);
-    if !choices.expect("choices").renews(1, Access::Change) {
-        eprintln!("SKIPPED: no default ACLs, or a umask that gives as much");
-        return;
-    }
-    let mut p = p;
+    let mut p = rights_sheet(dir.path());
     p.general_mut().set_combo(ALLOW_OTHERS, CAN_OPEN);
     p.follow_rights();
     p.general_mut().set_combo(ALLOW_OTHERS, CAN_CHANGE);
