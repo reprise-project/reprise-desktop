@@ -354,6 +354,7 @@ This page uses two words for that:
 - It has a trusted token ([Tokens and starts](#tokens-and-starts)).
 - Reprise started its program within the last 30 s, also from Explorer, and you have not turned since.
 - You started its program within the last 30 s and it [already ran](#tokens-and-starts), and you have not pressed, tapped or typed anything since.
+- It comes up for a [command that you typed](#tokens-and-starts) in the window in front.
 - It shares a Wayland connection, process, session or owner with the focused window, or comes from a multiplexer pane in the focused terminal.
 - It is a prompt from `reprise-portal`, `reprise-polkit`, `reprise-drives` or `reprise-bluetooth`, or `reprise-netagent`'s box for a connection you just started. It may be [for another program](#prompts-for-another-program), and [prompts wait for each other](#prompts-wait-for-each-other).
 - It is the keyring's prompt or a listed program's password box ([Password prompts of other programs](#password-prompts-of-other-programs)).
@@ -448,11 +449,23 @@ What a token or a start gives:
 
 **Programs that already run.** For a desktop entry with `DBusActivatable=true`, Reprise, Explorer and the Email portal pass the start and its token to the running copy (`org.freedesktop.Application`), but only when the command is the entry's plain `Exec` with files or addresses. An unsandboxed owner of the name gets the files too. A sandboxed owner must be the Flatpak app that the entry names, and gets no files, because a host path would go around the document portal. When nobody fitting answers, Reprise runs `Exec` with the same token. An owner still on the bus that gives another error, or no answer within 2 s, counts as having taken it.
 
-**Windows of a program that already runs.** A second copy often passes your start on to the running one and ends, so no process ties the window to it. For 30 s after Reprise starts a desktop entry for you, one window of its program comes up with the keyboard: its next new one, or an open one that it asks to raise. Any press, tap or key of yours after the start ends this, also into the window you are in, and what you type on stays there. The start's own window uses it up as well. Autostart, a restored session and a command typed in a terminal give nothing.
+**Windows of a program that already runs.** A second copy often passes your start on to the running one and ends, so no process ties the window to it. For 30 s after Reprise starts a desktop entry for you, one window of its program comes up with the keyboard: its next new one, or an open one that it asks to raise. Any press, tap or key of yours after the start ends this, also into the window you are in, and what you type on stays there. The start's own window uses it up as well. Autostart and a restored session give nothing.
 
 - Accepted: the window can be there before you expect it. A first letter that you type 300 ms after a double click can already go into it.
 - Accepted: if you touch nothing, the window can be another one of that program than the one you asked for.
 - The window's app ID names the program. A sandboxed one counts only for an entry that its own sandbox brought. An unsandboxed one can use the app ID of another program, but it may focus any window anyway (`ActivateWindow`).
+
+**Commands typed in a terminal.** You press `Enter` in the window in front. A command that began after it comes up with the keyboard, as long as that window has it and you press, tap or type nothing more:
+
+- its own windows, within 10 s after it began
+- one window of a program that already runs the same file, within 10 s after the command connected over Wayland: its next new one, or an open one that it asks to raise
+
+The command runs below that window's process, in a pane of its multiplexer, or detached in its systemd scope or that of its tab. Nothing in a sandbox counts here. A command without a window, such as `sudo`, brings up nothing.
+
+- Accepted: `code . ; sudo reboot` opens a window and asks for a password. If the window is there before your first letter, the letter goes into it.
+- Accepted: a program that still runs below that window's process or in a pane of its multiplexer opens its windows in front at any time, also while you type a password. A script left running with `&` is one, and so is one in another tab.
+- Accepted: programs that share a file, such as those of the system's Electron or Python, count as one.
+- Accepted: a script that you left running detached counts as a command of its terminal, and of any other in the same scope, such as one started from it.
 
 ### Programs you ask to act
 

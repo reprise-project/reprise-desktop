@@ -40,6 +40,9 @@ pub struct Launch {
     /// The desktop entry the user started, and [`crate::activation::Turns::acts`] then: a window
     /// of the program's running copy may take the launch ([`take_app_start`]).
     pub app: Option<(DesktopId, u64)>,
+    /// What a command typed in the terminal in front runs, once it connected, and
+    /// [`crate::activation::Turns::inputs`] then ([`command_waits`]).
+    pub typed: Option<(ProgramFile, u64)>,
     /// Its window closed or hid with the keyboard ([`give_back`]).
     pub closed: bool,
 }
@@ -69,9 +72,9 @@ pub fn grant_on(
     let mut v = lock(&LAUNCHES);
     let (pid, now) = (Some(pid), Instant::now());
     v.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE && !(l.closed && l.pid == pid));
-    let noted = v.iter().position(|l| l.pid.is_none() && l.token == token);
+    let noted = v.iter().position(|l| l.pid.is_none() && l.token.is_some() && l.token == token);
     let app = noted.and_then(|i| v.remove(i).app);
-    v.push(Launch { pid, at: now, turns, output, token, scope, app, closed: false });
+    v.push(Launch { pid, at: now, turns, output, token, scope, app, typed: None, closed: false });
 }
 
 /// Records `launch`, the user's start of desktop entry `app`, before a process runs for it: the
@@ -87,8 +90,55 @@ pub fn app_started(app: DesktopId, launch: &crate::spawn::Launch, acts: u64) {
         token: launch.token.clone(),
         scope: None,
         app: Some((app, acts)),
+        typed: None,
         closed: false,
     });
+}
+
+/// How long after a command typed in a terminal connected, or began, a window comes up for it.
+pub const COMMAND_GRACE: Duration = Duration::from_secs(10);
+
+/// Records that a command typed in the terminal in front connected, at the user's input count
+/// `inputs`: it may hand what it was asked to a running copy.
+pub fn command_connected(file: ProgramFile, turns: u64, inputs: u64) {
+    let typed = Some((file, inputs));
+    let mut v = lock(&LAUNCHES);
+    v.retain(|l| l.at.elapsed() < LAUNCH_GRACE && l.typed != typed);
+    v.push(Launch {
+        pid: None,
+        at: Instant::now(),
+        turns,
+        output: None,
+        token: None,
+        scope: None,
+        app: None,
+        typed,
+        closed: false,
+    });
+}
+
+/// Whether such a command that runs `file` connected within [`COMMAND_GRACE`], with no input since.
+pub fn command_waits(file: &ProgramFile, inputs: u64) -> bool {
+    (lock(&LAUNCHES).iter()).any(|l| {
+        let same = l.typed.as_ref().is_some_and(|(f, n)| f == file && *n == inputs);
+        same && l.at.elapsed() < COMMAND_GRACE
+    })
+}
+
+/// Whose window comes up for a command typed in a terminal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Typed {
+    Itself,
+    RunningCopy(ProgramFile),
+}
+
+impl Typed {
+    /// A running copy brings up one window for one command.
+    pub fn came_up(self) {
+        if let Typed::RunningCopy(file) = self {
+            lock(&LAUNCHES).retain(|l| l.typed.as_ref().is_none_or(|(f, _)| *f != file));
+        }
+    }
 }
 
 impl Launch {
@@ -457,66 +507,106 @@ pub fn on_map(
     }
 }
 
-/// The parent pid and session id from the text of `/proc/<pid>/stat`. `comm` sits in parentheses
-/// and may hold spaces or `)`, so the fields are read after the last `)`.
-fn parse_stat(stat: &str) -> Option<(i32, i32)> {
+/// The parent, the session and the start in clock ticks since boot, from `/proc/<pid>/stat`. `comm`
+/// sits in parentheses and may hold spaces or `)`, so the fields are read after the last `)`.
+fn parse_stat(stat: &str) -> Option<(i32, i32, u64)> {
     let rest = &stat[stat.rfind(')')? + 1..];
     let mut f = rest.split_whitespace();
     let ppid = f.nth(1)?.parse().ok()?;
     let session = f.nth(1)?.parse().ok()?;
-    Some((ppid, session))
+    let start = f.nth(15)?.parse().ok()?;
+    Some((ppid, session, start))
+}
+
+fn stat(pid: i32) -> Option<(i32, i32, u64)> {
+    parse_stat(&procfile::text(format!("/proc/{pid}/stat")).ok()?)
+}
+
+/// When `pid` began, since boot and with the time asleep, to the end of its clock tick: no earlier
+/// than what made it start.
+pub fn began(pid: i32) -> Option<Duration> {
+    let (.., start) = stat(pid)?;
+    // SAFETY: sysconf only reads a limit.
+    let hz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok()?;
+    Some(Duration::from_millis((start + 1) * 1000 / hz))
+}
+
+pub fn since_boot() -> Duration {
+    use smithay::reexports::rustix::time::{ClockId, clock_gettime};
+    let now = clock_gettime(ClockId::Boottime);
+    Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+}
+
+/// A program's file and which of Reprise's programs it is there.
+pub type ProgramFile = (std::path::PathBuf, Option<&'static str>);
+
+/// What `pid` runs. An update replaces the file, and the kernel then appends ` (deleted)`.
+pub fn program_file(pid: i32) -> Option<ProgramFile> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let mut exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?.into_os_string().into_vec();
+    if exe.ends_with(b" (deleted)") {
+        exe.truncate(exe.len() - b" (deleted)".len());
+    }
+    let exe = std::ffi::OsStr::from_bytes(&exe).into();
+    Some((exe, reprisefs::multicall::program_of(pid)))
 }
 
 /// Deepest ancestry `lineage` follows; a real chain is a handful deep.
 const MAX_LINEAGE: usize = 32;
 
 pub fn lineage(pid: i32) -> (Vec<i32>, Option<i32>) {
-    let read = |p: i32| procfile::text(format!("/proc/{p}/stat")).ok().and_then(|s| parse_stat(&s));
     let mut chain = vec![pid];
-    let first = read(pid);
-    let mut next = first.map(|(ppid, _)| ppid);
+    let first = stat(pid);
+    let mut next = first.map(|(ppid, ..)| ppid);
     while let Some(p) = next
         && p > 1
         && chain.len() < MAX_LINEAGE
     {
         chain.push(p);
-        next = read(p).map(|(ppid, _)| ppid);
+        next = stat(p).map(|(ppid, ..)| ppid);
     }
-    (chain, first.map(|(_, sid)| sid))
-}
-
-/// Whether the root of `lineage`, a server detached under init, runs the same program as a process
-/// below `focused`: a terminal multiplexer whose client sits in the focused terminal, so a program
-/// started in one of its panes was started from that terminal. Scans `/proc`, so a host asks it
-/// only once every cheaper check has failed.
-pub fn serves(lineage: &[i32], focused: i32) -> bool {
-    let exe = |p: i32| {
-        let exe = std::fs::read_link(format!("/proc/{p}/exe")).ok()?;
-        Some((exe, reprisefs::multicall::program_of(p)))
-    };
-    let Some(&root) = lineage.last().filter(|_| lineage.len() < MAX_LINEAGE) else {
-        return false;
-    };
-    let Some(server) = exe(root) else {
-        return false;
-    };
-    descendants(focused).into_iter().any(|p| p != root && exe(p).as_ref() == Some(&server))
+    (chain, first.map(|(_, sid, _)| sid))
 }
 
 /// Terminal multiplexer servers by executable name; a versioned name (`screen-5.0.1`) counts.
 const MULTIPLEXERS: &[&str] = &["tmux", "screen", "zellij", "abduco", "dtach"];
 
-/// [`serves`] for a root that runs a known terminal multiplexer: the narrower rule a hand-off
-/// token is minted by, so a detached script running a shell the terminal also runs gets none.
+/// Whether `lineage` comes from a pane of a terminal multiplexer whose client runs below `focused`.
+/// Scans `/proc`, so a host asks it only once every cheaper check has failed.
 pub fn serves_multiplexer(lineage: &[i32], focused: i32) -> bool {
-    let Some(&root) = lineage.last() else {
-        return false;
+    let multiplexer =
+        |f: &ProgramFile| f.0.file_name().and_then(|n| n.to_str()).is_some_and(is_multiplexer);
+    let server =
+        (lineage.iter()).find_map(|&p| program_file(p).filter(multiplexer).map(|file| (p, file)));
+    server.is_some_and(|(server, file)| {
+        let client = |p| p != server && program_file(p).as_ref() == Some(&file);
+        descendants(focused).into_iter().any(client)
+    })
+}
+
+/// The processes in the scope that systemd made for the program or tab `pid` runs in, which a
+/// command that detaches stays in. None for any other place, such as the login session's scope.
+pub fn scope_mates(pid: i32) -> Vec<i32> {
+    #[cfg(test)]
+    let mates = TEST_SCOPE.with_borrow(|s| s.contains(&pid).then(|| s.clone()));
+    #[cfg(not(test))]
+    let mates = {
+        let cgroup = procfile::text(format!("/proc/{pid}/cgroup")).unwrap_or_default();
+        own_scope(&cgroup)
+            .and_then(|scope| reprisebus::appslice::pids("/sys/fs/cgroup".as_ref(), scope))
     };
-    let multiplexer = std::fs::read_link(format!("/proc/{root}/exe"))
-        .ok()
-        .and_then(|exe| Some(exe.file_name()?.to_str()?.to_owned()))
-        .is_some_and(|name| is_multiplexer(&name));
-    multiplexer && serves(lineage, focused)
+    mates.unwrap_or_default()
+}
+
+fn own_scope(cgroup: &str) -> Option<&str> {
+    let path = cgroup.lines().find_map(|l| l.strip_prefix("0::/"))?;
+    (path.contains("/app.slice/") && path.ends_with(".scope")).then_some(path)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The processes that this test thread takes for those of one scope.
+    pub static TEST_SCOPE: std::cell::RefCell<Vec<i32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn is_multiplexer(name: &str) -> bool {
@@ -532,10 +622,7 @@ fn descendants(pid: i32) -> Vec<i32> {
     };
     let parents: Vec<(i32, i32)> = dir
         .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<i32>().ok())
-        .filter_map(|p| {
-            let stat = procfile::text(format!("/proc/{p}/stat")).ok()?;
-            Some((p, parse_stat(&stat)?.0))
-        })
+        .filter_map(|p| Some((p, stat(p)?.0)))
         .collect();
     let mut found = vec![pid];
     let mut i = 0;
@@ -759,12 +846,7 @@ pub fn mounts_for_others(pid: i32) -> bool {
 }
 
 fn runs_one_of(pid: i32, paths: &[&str]) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| {
-        let exe = exe.as_os_str().as_bytes();
-        let exe = exe.strip_suffix(b" (deleted)").unwrap_or(exe);
-        paths.iter().any(|p| exe == p.as_bytes())
-    })
+    program_file(pid).is_some_and(|(exe, _)| paths.iter().any(|p| exe.as_os_str() == *p))
 }
 
 fn runs_installed(pid: i32, program: &str) -> bool {
@@ -848,6 +930,7 @@ pub fn is_consent(pid: i32, app_id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
 
     const EDITOR: usize = 0x10;
     const OTHER: usize = 0x20;
@@ -1051,34 +1134,242 @@ mod tests {
     }
 
     #[test]
-    fn a_server_whose_client_runs_below_the_focused_process_serves_it() {
-        let sleep = sleep_as(&crate::harness::scratch_dir("serves"), "server");
-        let (server, client) = (sleep(), sleep());
+    fn only_a_multiplexer_whose_client_runs_below_the_focused_process_serves_it() {
+        let dir = crate::harness::scratch_dir("mux");
         let me = std::process::id() as i32;
-        let lineage = [12345, server.id() as i32];
-        assert!(serves(&lineage, me), "expected the client to tie the server to us");
-        reap(client);
-        assert!(!serves(&lineage, me), "expected no tie without a client");
-        reap(server);
+        for (name, serves) in [("bash", false), ("tmux", true)] {
+            let server = sleep_as(&dir, name)();
+            // As an update does.
+            std::fs::remove_file(dir.join(name)).unwrap();
+            let client = sleep_as(&dir, name)();
+            let lineage = [12345, server.id() as i32, 1];
+            assert_eq!(serves_multiplexer(&lineage, me), serves, "{name}");
+            reap(client);
+            assert!(!serves_multiplexer(&lineage, me), "{name} without a client");
+            reap(server);
+        }
     }
 
     #[test]
-    fn only_a_multiplexer_server_serves_a_hand_off() {
-        let dir = crate::harness::scratch_dir("mux");
-        let me = std::process::id() as i32;
-        let shell = sleep_as(&dir, "bash");
-        let (server, client) = (shell(), shell());
-        let lineage = [12345, server.id() as i32];
-        assert!(serves(&lineage, me), "expected the map-time rule to tie them");
-        assert!(!serves_multiplexer(&lineage, me), "expected no hand-off for a detached shell");
-        reap(client);
-        reap(server);
-        let tmux = sleep_as(&dir, "tmux");
-        let (server, client) = (tmux(), tmux());
-        let lineage = [12345, server.id() as i32];
-        assert!(serves_multiplexer(&lineage, me), "expected a hand-off for a tmux pane");
-        reap(client);
-        reap(server);
+    fn a_command_that_detaches_is_known_by_the_scope_of_its_program_or_tab() {
+        let slice = "user.slice/user-1000.slice/user@1000.service/app.slice";
+        for (unit, own) in [
+            ("app-reprise-foot-7.scope", true),
+            ("app-org.kde.konsole-7.scope/tab(9).scope", true),
+            ("app-gnome.slice/vte-spawn-7.scope", true),
+            ("dbus.service", false),
+        ] {
+            let path = format!("{slice}/{unit}");
+            assert_eq!(own_scope(&format!("0::/{path}\n")), own.then_some(&*path), "{unit}");
+        }
+        assert_eq!(own_scope("0::/user.slice/user-1000.slice/session-2.scope\n"), None);
+    }
+
+    /// The process of a terminal's window, which starts what it is told to.
+    struct Terminal {
+        shell: std::process::Child,
+        said: std::io::BufReader<std::process::ChildStdout>,
+        started: Vec<i32>,
+    }
+
+    impl Terminal {
+        fn open(shell: &std::path::Path, dir: &std::path::Path) -> Terminal {
+            use std::process::{Command, Stdio};
+            let runs = "while read -r how exe; do case $how in \
+                below) $exe 30 & echo $!;; left) ( $exe 30 & echo $! );; esac; done";
+            let mut c = Command::new(shell);
+            c.args(["-c", runs]).current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped());
+            let mut shell = c.spawn().unwrap();
+            let said = std::io::BufReader::new(shell.stdout.take().unwrap());
+            Terminal { shell, said, started: Vec::new() }
+        }
+
+        fn pid(&self) -> i32 {
+            self.shell.id() as i32
+        }
+
+        /// Starts `exe` as `how` says: `below` the terminal, or `left` by a parent that ended.
+        fn start(&mut self, how: &str, exe: &std::path::Path) -> i32 {
+            use std::io::{BufRead, Write};
+            writeln!(self.shell.stdin.as_mut().unwrap(), "{how} {}", exe.display()).unwrap();
+            let mut line = String::new();
+            self.said.read_line(&mut line).unwrap();
+            let pid = line.trim().parse().unwrap();
+            self.started.push(pid);
+            reprisebus::testbus::until("the command runs", || {
+                let runs = program_file(pid).is_some_and(|(file, _)| file == exe);
+                runs && lineage(pid).0.contains(&self.pid()) == (how == "below")
+            });
+            pid
+        }
+    }
+
+    impl Drop for Terminal {
+        fn drop(&mut self) {
+            for pid in self.started.drain(..).chain([self.shell.id() as i32]) {
+                // SAFETY: a signal to a process that this test started and nobody reaped.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+            self.shell.wait().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_command_typed_in_the_terminal_in_front_brings_up_one_window_of_its_program() {
+        use crate::harness::keys::*;
+        use crate::harness::{Harness, TestClient};
+        type Do<'a> = &'a dyn Fn(&mut Harness, &mut [Terminal; 2], &mut Vec<TestClient>);
+        let dir = crate::harness::scratch_dir("typed").canonicalize().unwrap();
+        let running = sleep_as(&dir, "code");
+        drop(sleep_as(&dir, "other"));
+        // Told to run "30", it runs that script.
+        std::fs::copy("/bin/bash", dir.join("tmux")).unwrap();
+        std::fs::write(dir.join("30"), "while sleep 1; do :; done").unwrap();
+        let [code, other, tmux] = ["code", "other", "tmux"].map(|name| dir.join(name));
+        let front = |t: &[Terminal; 2]| t[0].pid();
+        // The other tests' starts are in the same list.
+        let typed_code = |l: &Launch| l.typed.as_ref().is_some_and(|((file, _), _)| *file == code);
+        let connects: Do = &|h, t, c| c.push(h.connect_as(t[0].start("below", &code)));
+        let left = |h: &mut Harness, t: &mut [Terminal; 2], c: &mut Vec<TestClient>, mates| {
+            let pid = t[0].start("left", &code);
+            let mates = if mates { vec![pid, front(t), t[1].pid()] } else { vec![pid] };
+            TEST_SCOPE.set(mates);
+            c.push(h.connect_as(pid));
+        };
+        let cases: [(&str, bool, bool, Do); 22] = [
+            ("it connects", false, true, connects),
+            ("detached", false, true, &|h, t, c| left(h, t, c, true)),
+            ("detached", true, true, &|h, t, c| left(h, t, c, true)),
+            ("detached, from another scope", false, false, &|h, t, c| left(h, t, c, false)),
+            ("detached, from another scope", true, false, &|h, t, c| left(h, t, c, false)),
+            ("detached, in the scope of its tab", false, true, &|h, t, c| {
+                let pid = t[0].start("left", &code);
+                TEST_SCOPE.set(vec![pid, t[0].start("below", &other)]);
+                c.push(h.connect_as(pid));
+            }),
+            ("in a pane of its tmux", false, true, &|h, t, c| {
+                t[0].start("below", &tmux);
+                let mut server = Terminal::open(&tmux, &dir);
+                c.push(h.connect_as(server.start("below", &code)));
+            }),
+            ("a key since", false, false, &|h, t, c| {
+                connects(h, t, c);
+                h.tap_key(KEY_A);
+            }),
+            ("a press since", true, false, &|h, t, c| {
+                left(h, t, c, true);
+                h.state.turns.input_to(None);
+            }),
+            ("the Enter of another command since", false, false, &|h, t, c| {
+                connects(h, t, c);
+                h.tap_key(KEY_ENTER);
+            }),
+            ("the Enter went into a panel", false, false, &|h, t, c| {
+                let mut panel = h.connect();
+                h.map_exclusive_layer_on(&mut panel, None, Layer::Overlay);
+                h.tap_key(KEY_ENTER);
+                drop(panel);
+                h.until("the panel is gone", |s| s.layers_shell.focused.is_none());
+                connects(h, t, c);
+            }),
+            ("a panel has the keyboard", false, false, &|h, t, c| {
+                connects(h, t, c);
+                let front = h.state.focused.and_then(|f| h.state.win(f)).expect("the terminal");
+                h.state.layers_shell.focused = Some(front.wl_surface().clone());
+            }),
+            ("another window came in front since", false, false, &|h, t, c| {
+                connects(h, t, c);
+                h.state.focus_window(h.state.windows[1].id);
+            }),
+            ("it began before the Enter", false, false, &|h, t, c| {
+                let pid = t[0].start("below", &code);
+                h.state.turns.enter.as_mut().expect("an Enter").1 += Duration::from_secs(1);
+                c.push(h.connect_as(pid));
+            }),
+            ("typed in another terminal of the same scope", false, false, &|h, t, c| {
+                let pid = t[1].start("below", &code);
+                TEST_SCOPE.set(vec![pid, front(t), t[1].pid()]);
+                c.push(h.connect_as(pid));
+            }),
+            ("in a sandbox", false, false, &|h, t, c| {
+                c.push(h.connect_sandboxed_as(t[0].start("below", &code)));
+            }),
+            ("detached, in a sandbox", true, false, &|h, t, c| {
+                let pid = t[0].start("left", &code);
+                TEST_SCOPE.set(vec![pid, front(t)]);
+                c.push(h.connect_sandboxed_as(pid));
+            }),
+            ("another program file", false, false, &|h, t, c| {
+                c.push(h.connect_as(t[0].start("below", &other)));
+            }),
+            ("it never connects", false, false, &|_, t, _| {
+                t[0].start("below", &code);
+            }),
+            ("10 seconds after it connected", false, false, &|h, t, c| {
+                connects(h, t, c);
+                let mut starts = lock(&LAUNCHES);
+                starts.iter_mut().filter(|l| typed_code(l)).for_each(|l| l.at -= COMMAND_GRACE);
+            }),
+            ("10 seconds after it began", true, false, &|h, t, c| {
+                let old = began(1).expect("process 1") + COMMAND_GRACE;
+                h.until("process 1 is old enough", |_| since_boot() >= old);
+                TEST_SCOPE.set(vec![1, front(t)]);
+                c.push(h.connect_as(1));
+                h.state.turns.enter.as_mut().expect("an Enter").1 = Duration::ZERO;
+            }),
+            ("a letter for the Enter", false, false, &|h, t, c| {
+                h.tap_key(KEY_A);
+                connects(h, t, c);
+            }),
+        ];
+        for (what, own, comes, typed) in cases {
+            for raises in [false, true] {
+                if raises && own {
+                    continue;
+                }
+                let mut terminals = [(); 2].map(|()| Terminal::open("bash".as_ref(), &dir));
+                let copy = running();
+                let mut h = Harness::new();
+                h.output("o", 1024, 768);
+                let mut app = h.connect_as(copy.id() as i32);
+                let open = h.map_toplevel(&mut app, "code", 300, 200);
+                let mut clients = Vec::new();
+                for t in terminals.iter().rev() {
+                    let mut c = h.connect_as(t.pid());
+                    let w = h.map_toplevel(&mut c, "foot", 400, 300);
+                    h.state.focus_window(w.id);
+                    clients.push(c);
+                }
+                lock(&LAUNCHES).retain(|l| !typed_code(l));
+                h.tap_key(KEY_ENTER);
+                typed(&mut h, &mut terminals, &mut clients);
+                let terminal = h.state.focused;
+                // The windows that come while nothing is typed, and whether each takes the keyboard.
+                let mut order = vec![(false, comes), (false, false)];
+                if own {
+                    order.splice(0..0, [(true, comes), (true, comes)]);
+                }
+                for (nth, (own, comes)) in order.into_iter().enumerate() {
+                    let c = if own { clients.last_mut().expect("the command") } else { &mut app };
+                    let w = match raises {
+                        true => {
+                            c.token_on(0, open);
+                            h.roundtrip(c);
+                            let token = c.side.tokens.last().expect("a token").clone();
+                            c.activate(&token, open);
+                            h.roundtrip(c);
+                            open
+                        }
+                        false => h.map_toplevel(c, "code", 300, 200),
+                    };
+                    let front = if comes { Some(w.id) } else { terminal };
+                    assert_eq!(h.state.focused, front, "{what}, window {nth}, raised: {raises}");
+                    h.state.focus_window(terminal.expect("the terminal"));
+                }
+                TEST_SCOPE.take();
+                reap(copy);
+            }
+        }
     }
 
     #[test]
@@ -1181,7 +1472,17 @@ mod tests {
     /// A start of process 42.
     fn start(at: Instant) -> Launch {
         let (output, token, scope, app) = (None, None, None, None);
-        Launch { pid: Some(42), at, turns: 0, output, token, scope, app, closed: false }
+        Launch {
+            pid: Some(42),
+            at,
+            turns: 0,
+            output,
+            token,
+            scope,
+            app,
+            typed: None,
+            closed: false,
+        }
     }
 
     #[test]
@@ -1450,7 +1751,6 @@ mod tests {
         use crate::harness::keys::{KEY_D, KEY_ENTER, KEY_LEFTALT, KEY_TAB};
         use crate::harness::{Harness, TestClient, Toplevel};
         use crate::window::FIXED_DIALOG_TAG;
-        use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
         const APP: &str = "org.example.App";
         type Then<'a> = &'a dyn Fn(&mut Harness, &mut TestClient, Toplevel);
         let mut h = Harness::new();
@@ -1564,8 +1864,9 @@ mod tests {
 
     #[test]
     fn stat_fields_are_read_after_the_last_paren() {
-        let stat = "1234 (a) b) (c) S 77 1234 88 34816 1234 4194560";
-        assert_eq!(parse_stat(stat), Some((77, 88)));
+        let stat =
+            "1234 (a) b) (c) S 77 1234 88 34816 1234 4194560 1 0 0 0 5 6 0 0 20 0 1 0 9900 7";
+        assert_eq!(parse_stat(stat), Some((77, 88, 9900)));
     }
 
     #[test]

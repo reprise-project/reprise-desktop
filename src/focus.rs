@@ -1,13 +1,13 @@
 //! Keyboard focus and window stacking: the active window, the surface that
 //! holds the seat's keyboard, and each window's scene tree.
 
-use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::{self, protocol::wl_surface::WlSurface};
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
 use crate::caret::Editor;
 use crate::compositor::State;
 use crate::keyroute::KeyRoute;
-use crate::mapfocus;
+use crate::mapfocus::{self, Typed};
 use crate::window::{Kind, Window, WindowId};
 use crate::xwayland::Managed;
 
@@ -836,9 +836,14 @@ impl State {
             parented: self.win(w).is_some_and(|x| x.parent_handle().is_some()),
         };
         let listed = !reprise && self.listed_prompt(w, now);
+        let typed = self.typed(w);
         let takes = mapfocus::takes_focus(&new, holder)
             || listed
-            || holder.and_then(|h| h.pid).is_some_and(|f| mapfocus::serves(&lineage, f));
+            || typed.is_some()
+            || holder
+                .and_then(|h| h.pid)
+                .is_some_and(|f| mapfocus::serves_multiplexer(&lineage, f));
+        typed.into_iter().for_each(Typed::came_up);
         if listed {
             log::info!("window {w:?} is a [focus] prompts program's box and takes the keyboard");
             self.keyring_grant.arm_window(w);
@@ -859,6 +864,74 @@ impl State {
             );
         }
         takes
+    }
+
+    /// Notes the user's Enter, which went to `client`: a command typed in the window in front may
+    /// begin now.
+    pub(crate) fn note_enter(&mut self, client: Option<&wayland_server::Client>) {
+        use wayland_server::Resource;
+        let front = self.focused.filter(|&f| {
+            let hears = self.win(f).and_then(|x| x.wl_surface().client());
+            hears.is_some() && hears.as_ref() == client
+        });
+        self.turns.enter = front.map(|f| (f, mapfocus::since_boot()));
+    }
+
+    /// The process of the window in front, where the user's newest input is an Enter into it, and
+    /// when that was.
+    fn entered(&self) -> Option<(i32, std::time::Duration)> {
+        let (w, at) = self.turns.enter?;
+        let holds = self.focused == Some(w) && self.layers_shell.focused.is_none();
+        Some((self.client_pid(w).filter(|_| holds)?, at))
+    }
+
+    /// Whether `pid` is a command that the user started in the terminal `front`: it began `at` the
+    /// Enter or after, below it, in its multiplexer, or detached in the scope of it or its tab.
+    fn began_in(&self, front: i32, at: std::time::Duration, pid: i32) -> bool {
+        let below = |pid| {
+            let lineage = mapfocus::lineage(pid).0;
+            // Two terminals share a scope when one started the other.
+            match self.drawing_ancestor(&lineage[1..]) {
+                Some(terminal) => Some(terminal == front),
+                None => mapfocus::serves_multiplexer(&lineage, front).then_some(true),
+            }
+        };
+        let left_in_scope = || {
+            let mates = mapfocus::scope_mates(pid);
+            mates.contains(&front) || mates.into_iter().any(|p| below(p) == Some(true))
+        };
+        mapfocus::began(pid).is_some_and(|began| began >= at)
+            && below(pid).unwrap_or_else(left_in_scope)
+    }
+
+    /// Notes that the program of `data` connects: a command typed in the terminal in front may
+    /// hand what it was asked to a running copy ([`State::typed`]).
+    pub(crate) fn note_command(&mut self, data: &crate::compositor::ClientState) {
+        let Some((front, at)) = self.entered().filter(|_| !data.sandbox.sandboxed()) else {
+            return;
+        };
+        let command = data.peer_pid().filter(|&pid| self.began_in(front, at, pid));
+        if let Some(file) = command.and_then(mapfocus::program_file) {
+            mapfocus::command_connected(file, self.turns.count(), self.turns.inputs());
+        }
+    }
+
+    /// How `w` comes up for a command typed in the terminal in front, if it does.
+    pub(crate) fn typed(&self, w: WindowId) -> Option<Typed> {
+        let ((front, at), pid) = self.entered().zip(self.client_pid(w))?;
+        let host = self.win(w).is_some_and(|x| match x.wl_client() {
+            Some(c) => !crate::sandbox::client_sandboxed(&c),
+            None => crate::sandbox::x11_host(pid, &self.xwayland.proc),
+        });
+        let young = |began| mapfocus::since_boot() < began + mapfocus::COMMAND_GRACE;
+        if !host {
+            None
+        } else if mapfocus::began(pid).is_some_and(young) && self.began_in(front, at, pid) {
+            Some(Typed::Itself)
+        } else {
+            let waits = |file: &_| mapfocus::command_waits(file, self.turns.inputs());
+            mapfocus::program_file(pid).filter(waits).map(Typed::RunningCopy)
+        }
     }
 
     /// What ties `w` to its start where its process no longer does: an X11 window's startup id, or
@@ -951,7 +1024,8 @@ impl State {
             ..Default::default()
         };
         mapfocus::takes_focus(&new, holder)
-            || (holder.and_then(|h| h.pid)).is_some_and(|f| mapfocus::serves(&lineage, f))
+            || (holder.and_then(|h| h.pid))
+                .is_some_and(|f| mapfocus::serves_multiplexer(&lineage, f))
     }
 
     /// Whether the user started process `pid`, or picked it in the tray, and has not turned since.
@@ -1116,7 +1190,9 @@ impl State {
         };
         let holder = self.holder_over(w);
         let takes = mapfocus::takes_focus(&new, holder)
-            || (holder.and_then(|h| h.pid)).is_some_and(|f| mapfocus::serves(&lineage, f));
+            || (holder.and_then(|h| h.pid))
+                .is_some_and(|f| mapfocus::serves_multiplexer(&lineage, f))
+            || self.typed(w).is_some();
         match (launch, pid) {
             (Some(l), _) => mapfocus::give_back(l.left_by(&lineage, session), turns),
             (None, Some(pid)) if activated => mapfocus::grant(pid, turns),
@@ -2281,6 +2357,47 @@ pub(crate) mod tests {
 
     fn asks_attention(h: &crate::harness::Harness, w: WindowId) -> bool {
         h.state.win(w).expect("the window").attention.is_some()
+    }
+
+    #[test]
+    fn an_x11_command_typed_in_front_raises_its_window() {
+        let (mut h, x, _term, heir) = beside_x11(false);
+        let w = h.map_x11(&x, "setup.exe", 300, 200);
+        let xid = h.x11_id(w);
+        h.tap_key(KEY_ENTER);
+        // Left by the shell that started it, as Wine does.
+        let shell = ["-c", "sleep 30 >/dev/null 2>&1 & echo $!"];
+        let said = std::process::Command::new("sh").args(shell).output().expect("sh").stdout;
+        let pid: i32 = String::from_utf8_lossy(&said).trim().parse().expect("a pid");
+        h.state.win_mut(w).expect("its window").x11_pid = Some(pid);
+        for (scope, front) in [(vec![pid], heir), (vec![pid, TERMINAL], w)] {
+            mapfocus::TEST_SCOPE.set(scope);
+            ask_active(&mut h, &x, xid);
+            assert_eq!(h.state.focused, Some(front));
+        }
+        // SAFETY: a signal to the process that this test started.
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+    }
+
+    #[test]
+    fn a_running_x11_copy_of_a_command_typed_in_front_opens_over_the_terminal() {
+        let (mut h, x, _term, heir) = beside_x11(false);
+        h.tap_key(KEY_ENTER);
+        // The X11 windows are this test process's.
+        let me = i32::try_from(std::process::id()).expect("a pid");
+        let file = mapfocus::program_file(me).expect("its file");
+        mapfocus::command_connected(file, h.state.turns.count(), h.state.turns.inputs());
+        let quiet = h.map_x11_set(&x, "editor", (120, 80), UNFOCUSED);
+        assert_eq!(h.state.focused, Some(heir));
+        assert!(stacks_over(&h, quiet, heir), "without the keyboard, as it asks");
+        let flatpak = Some("[Application]\nname=org.example.App\n");
+        let boxed = crate::sandbox::test_proc("app-flatpak-org.example.App-1.scope", flatpak);
+        let host = std::mem::replace(&mut h.state.xwayland.proc, boxed);
+        h.map_x11(&x, "editor", 300, 200);
+        assert_eq!(h.state.focused, Some(heir), "a sandboxed one");
+        h.state.xwayland.proc = host;
+        let next = h.map_x11(&x, "editor", 300, 200);
+        assert_eq!(h.state.focused, Some(next));
     }
 
     #[test]

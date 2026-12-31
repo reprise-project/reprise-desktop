@@ -955,7 +955,7 @@ impl Harness {
         let (server, client) = UnixStream::pair().expect("socket pair");
         let mut data = ClientState::of_stream(&server, context);
         edit(&mut data);
-        let server = self.state.dh.insert_client(server, Arc::new(data)).expect("client");
+        let server = crate::accept::insert_client(&mut self.state, server, data).expect("client");
         (server, Connection::from_socket(client).expect("connection"))
     }
 

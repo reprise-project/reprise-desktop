@@ -240,6 +240,8 @@ pub struct Turns {
     pressed: bool,
     /// The last input was for a program that joins networks, or since then for prompts alone.
     joining: bool,
+    /// The window that the newest input, an Enter, went into, and when, since boot.
+    pub enter: Option<(crate::window::WindowId, Duration)>,
 }
 
 /// Where [`Turns`] stood as a job was queued, for its answer ([`Turns::answer_at`]).
@@ -311,6 +313,7 @@ impl Turns {
 
     fn heard(&mut self, client: Option<&Client>, key: bool, types: bool) {
         self.input = Some(Instant::now());
+        self.enter = None;
         if client.is_some() {
             self.client_input = self.input;
         }
@@ -847,8 +850,8 @@ impl State {
         }
     }
 
-    /// Uses up the grant ([`State::grant_raise`]), the drop or the start that window `w` asks to be
-    /// raised by.
+    /// Uses up the grant ([`State::grant_raise`]), the drop, the start or the command typed in a
+    /// terminal that window `w` asks to be raised by.
     pub(crate) fn take_raise(
         &mut self,
         w: crate::window::WindowId,
@@ -859,7 +862,7 @@ impl State {
         let window = Asking { app: app.as_ref(), pid, sandboxed, mapped };
         let (turns, now) = (self.turns.count(), Instant::now());
         let granted = self.raises.take(&window, turns, now);
-        // One yet to map is weighed by the drop or the start then, with the input made meanwhile.
+        // One yet to map is weighed by what follows then, with the input made meanwhile.
         if granted.is_some() || !mapped {
             return granted;
         }
@@ -868,11 +871,10 @@ impl State {
             self.drop_handover = None;
         }
         let started = |id| crate::mapfocus::take_app_start(&id, turns, self.turns.inputs());
-        (dropped || app.is_some_and(started)).then_some(Ask {
-            made: now,
-            hold: Hold::own(turns),
-            drop: None,
-        })
+        let typed = self.typed(w);
+        let given = dropped || app.is_some_and(started) || typed.is_some();
+        typed.into_iter().for_each(crate::mapfocus::Typed::came_up);
+        given.then_some(Ask { made: now, hold: Hold::own(turns), drop: None })
     }
 
     /// Brings up mapped `w` as `ask` says, to wait under a prompt of another program. False where

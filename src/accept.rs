@@ -16,7 +16,7 @@ use smithay::reexports::calloop::{
     EventSource, Interest, LoopHandle, Mode, Poll, PostAction, Readiness, RegistrationToken, Token,
     TokenFactory, generic::Generic,
 };
-use smithay::reexports::wayland_server::ListeningSocket;
+use smithay::reexports::wayland_server::{Client, ListeningSocket};
 
 use crate::compositor::{ClientState, State};
 use crate::sandbox::{ClientSandbox, FLATPAK_ENGINE, Process, Sandbox};
@@ -121,20 +121,20 @@ pub fn admit(state: &mut State, stream: UnixStream, context: Option<Sandbox>, ca
     if let Some(peer) = context.as_ref().and_then(Peer::of_context) {
         if let Some(place) = state.census.admit(peer, cap) {
             let data = ClientState::of_stream(&stream, context);
-            insert_client(state, stream, data, place);
+            insert_client(state, stream, data.holding(place));
         }
         return;
     }
     let data = ClientState::of_stream(&stream, context);
     if let Some(place) = state.census.admit(Peer::of(&data.sandbox), cap) {
-        insert_client(state, stream, data, place);
+        insert_client(state, stream, data.holding(place));
     }
 }
 
-fn insert_client(state: &mut State, stream: UnixStream, data: ClientState, place: Held) {
-    if let Err(e) = state.dh.insert_client(stream, Arc::new(data.holding(place))) {
-        log::warn!("client refused: {e}");
-    }
+pub fn insert_client(state: &mut State, stream: UnixStream, data: ClientState) -> Option<Client> {
+    state.note_command(&data);
+    let client = state.dh.insert_client(stream, Arc::new(data));
+    client.inspect_err(|e| log::warn!("client refused: {e}")).ok()
 }
 
 /// [`BATCH`] clients per wake, each held to `cap` per peer.
