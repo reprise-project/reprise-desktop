@@ -135,8 +135,8 @@ pub struct Remembered {
     /// `[accessibility] text_size` when the frame took its size.
     #[serde(default = "full_size")]
     pub text_size: u32,
-    /// `width` and `height` are the client area's, the frame left out, so the window opens at
-    /// the same client size under any interface. Without it they are the outer frame's.
+    /// `width` and `height` are the client area's, so the window has the same one under any
+    /// interface. Else the outer frame's, as for an X11 window that had no frame of ours.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub client: bool,
     /// `width` and `height` are a size the program took itself, which no one gave it: the next

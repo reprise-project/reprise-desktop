@@ -176,13 +176,17 @@ impl State {
         let now = std::time::Instant::now();
         let first = self.newest_kept(&s.key, w).is_none();
         let mut base = Want::default();
+        let kept = self.wm.kept.get(&self.output_set(), &s.key);
+        // Wine maps some windows bare, its own frame in their size, and asks for ours after that.
+        let frame_comes = s.size.is_some() && !s.chrome.decorated && kept.is_some_and(|m| m.client);
         let framed = self.config.remember_windows
             && !crate::keptframes::is_placeholder(app_id, title, s.size)
             && !crate::windowrules::is_picture_in_picture(title)
-            && !s.own_place;
+            && !s.own_place
+            && !frame_comes;
         if framed
             && !fixed
-            && let Some(m) = self.wm.kept.get(&self.output_set(), &s.key)
+            && let Some(m) = kept
         {
             let m = &Remembered {
                 picked: m.picked || s.user_size.is_some_and(|a| m.asked != Some(a)),
@@ -671,8 +675,11 @@ impl State {
                 None => Some(kept),
             };
         }
-        let frame = frame_added(&self.config.theme.metrics, win.normal_chrome());
-        let mut entry = now()?.without_frame(frame);
+        let chrome = win.normal_chrome();
+        let mut entry = now()?;
+        if win.x11().is_none() || chrome.decorated {
+            entry = entry.without_frame(frame_added(&self.config.theme.metrics, chrome));
+        }
         entry.picked = !win.sized;
         entry.asked = win.asked_size;
         Some(entry)
