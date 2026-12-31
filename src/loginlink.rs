@@ -729,8 +729,16 @@ mod tests {
 
     #[test]
     fn a_background_start_locks_even_when_its_vt_is_on_the_monitor_at_start() {
-        let (mut h, _theirs) = linked();
-        h.state.login_link.as_mut().unwrap().background = true;
+        let as_worker = |c: &mut std::process::Command| {
+            let socket = reprisebus::testsession::dir().join("no-session.sock");
+            c.env(repriselogin::SOCKET_ENV, socket).env(repriselogin::BACKGROUND_ENV, "1");
+        };
+        if !reprisebus::testsession::alone(as_worker) {
+            return;
+        }
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        setup(&mut h.state);
         born(&mut h.state, true);
         assert!(
             h.state.console_locked(),
