@@ -2410,6 +2410,38 @@ mod tests {
             let read = gtk.asks(&mut h, &x, "text/uri-list").1;
             assert_eq!(read, Some(b"file:///tmp/a.png\r\n".to_vec()), "took it before: {took}");
         }
+        for window in [x11rb::NONE, xid] {
+            x.conn().set_selection_owner(window, gtk.clipboard, x11rb::CURRENT_TIME).unwrap();
+        }
+        h.x11_handled(&x, app, "taken");
+        assert_eq!(owner_now(x.conn(), gtk.clipboard), xid, "let go of and taken at once");
+    }
+
+    #[test]
+    fn a_recorded_x11_copy_outlives_its_window_unless_the_program_copies_with_a_new_one() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let app = h.map_x11(&x, "test.owner", 300, 200);
+        h.state.focus_window(app);
+        let (xid, clipboard) = (h.x11_id(app), atom(x.conn(), b"CLIPBOARD"));
+        for next in [None, Some(xid)] {
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let owner = x11_owner(&mut h, b"first".to_vec(), done.clone());
+            h.until("the copy is recorded", |s| {
+                s.own_offers().is_none() && s.clip_live_entry().is_some()
+            });
+            x.conn().destroy_window(owner_now(x.conn(), clipboard)).unwrap();
+            if let Some(next) = next {
+                x.conn().set_selection_owner(next, clipboard, x11rb::CURRENT_TIME).unwrap();
+            }
+            h.x11_handled(&x, app, &format!("then {next:?}"));
+            assert_eq!(h.state.own_offers().is_some(), next.is_none(), "{next:?} took it");
+            let now = owner_now(x.conn(), clipboard);
+            assert!(next.map_or(now != x11rb::NONE, |next| now == next), "{next:?}: {now}");
+            done.store(true, std::sync::atomic::Ordering::Release);
+            owner.join().expect("the X11 owner");
+        }
     }
 
     #[test]
