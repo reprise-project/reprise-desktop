@@ -3068,10 +3068,10 @@ fn a_copy_off_a_drive_carries_no_attributes_and_no_trust() {
     };
     let off = copy("off.desktop", true);
     assert_eq!(user_test(&off), None);
-    assert!(!crate::apps::is_trusted(&off));
+    assert!(crate::apps::read_trusted(&off).is_none());
     let local = copy("local.desktop", false);
     assert_eq!(user_test(&local).as_deref(), Some(&b"1"[..]));
-    assert!(crate::apps::is_trusted(&local), "the trust marker is made anew");
+    assert!(crate::apps::read_trusted(&local).is_some(), "the trust marker is made anew");
 }
 
 #[test]
@@ -3124,7 +3124,7 @@ fn copy_new_keeps_a_read_only_launcher_trusted() {
 
     copy_new(&from, Top::Follow, &to).unwrap();
 
-    assert!(crate::apps::is_trusted(&to));
+    assert!(crate::apps::read_trusted(&to).is_some());
     assert_eq!(fs::metadata(&to).unwrap().permissions().mode() & 0o7777, 0o555);
 }
 
@@ -3161,8 +3161,8 @@ fn a_copy_of_a_trusted_launcher_written_over_in_place_trusts_only_its_trusted_te
     for n in 0..300 {
         let to = t.path().join(format!("copy{n}.desktop"));
         copy_new(&from, Top::Follow, &to).unwrap();
-        if crate::apps::is_trusted(&to) {
-            assert_eq!(fs::read_to_string(&to).unwrap(), crate::apps::tests::GOOD);
+        if let Some(text) = crate::apps::read_trusted(&to) {
+            assert_eq!(text, crate::apps::tests::GOOD);
         }
         fs::remove_file(&to).unwrap();
     }
@@ -3455,7 +3455,7 @@ fn write_document_keeps_xattrs_but_drops_the_trust_marker() {
 
     assert_eq!(std::fs::read_to_string(&doc).expect("read"), "new");
     assert_eq!(user_test(&doc).as_deref(), Some(&b"1"[..]));
-    assert!(!crate::apps::is_trusted(&doc));
+    assert!(!crate::apps::looks_allowed(&doc), "no marker");
     std::fs::remove_dir_all(&dir).ok();
 }
 

@@ -993,7 +993,7 @@ pub(crate) fn refuse_link(text: &str) -> std::io::Result<()> {
     }
 }
 
-/// A new file, mode 0755 and trusted ([`set_trusted`]), as the desktop shows a launcher only while
+/// A new file, mode 0755 and trusted ([`mark_written`]), as the desktop shows a launcher only while
 /// both. Fails without `user.` xattrs, over an existing `path` and on [`refuse_link`].
 pub fn write_launcher(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
@@ -2745,13 +2745,13 @@ pub(crate) use gone::{command_gone, is_below};
 pub use linked::when_linked_folder_answers;
 pub use plan::{LaunchPlan, PlannedAction, PlannedCommand, Refusal, launch_plan, shown_value};
 pub use terminal::{CommandForm, command_form, in_terminal, terminal_argv};
+#[cfg(test)]
+pub(crate) use trust::set_trusted;
 pub use trust::{
     Allowed, NoKey, allow_failed_why, allow_shown, allow_written, key_cached, looks_allowed,
     read_trusted, read_trusted_cached, warm_key,
 };
 pub(crate) use trust::{TRUST_XATTR, carry_trust, mark_written, note_mac};
-#[cfg(test)]
-pub(crate) use trust::{is_trusted, set_trusted};
 
 #[cfg(test)]
 pub(crate) mod tests;

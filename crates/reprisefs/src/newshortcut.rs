@@ -687,6 +687,6 @@ mod tests {
         let second = write(tmp.path(), "htop", &text).unwrap();
         assert_eq!(first, tmp.path().join("htop.desktop"));
         assert_eq!(second, tmp.path().join("htop (2).desktop"));
-        assert!(apps::is_trusted(&second), "the desktop runs it");
+        assert!(apps::read_trusted(&second).is_some(), "the desktop runs it");
     }
 }
