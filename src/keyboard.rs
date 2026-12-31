@@ -525,8 +525,12 @@ impl State {
             let to = (self.client_hearing_keys())
                 .filter(|_| (forward || composing) && !to_ime)
                 .and_then(|f| f.client());
-            let types = crate::keymonitor::types_text(k.syms.first().copied().unwrap_or(0), k.mods);
+            let sym = k.syms.first().copied().unwrap_or(0);
+            let types = crate::keymonitor::types_text(sym, k.mods);
             self.count_key(to.as_ref(), types);
+            if matches!(sym, keys::KEY_Return | keys::KEY_KP_Enter) {
+                self.note_enter(to.as_ref());
+            }
             if !matches!(routed.route, KeyRoute::Client | KeyRoute::Swallow) {
                 self.keys_nowhere = false;
             }
