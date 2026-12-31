@@ -26,7 +26,7 @@ use smithay::{
     reexports::{
         wayland_protocols::wp::text_input::zv3::server::{
             zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
-            zwp_text_input_v3::{self, ZwpTextInputV3},
+            zwp_text_input_v3,
         },
         wayland_protocols_misc::{
             zwp_input_method_v2::server::{
@@ -783,14 +783,14 @@ fn ti_maker(data: &mut State, call: Call) -> Option<Data> {
     Some(Arc::new(Tap { inner, on: ti_peek }))
 }
 
-/// Whether `surface`'s client made a text input, so entering it can bring a caret report.
-pub fn has_text_input(state: &State, surface: &WlSurface) -> bool {
+/// Whether `surface`'s client has an object of `I`.
+pub fn client_has<I: Resource>(state: &State, surface: &WlSurface) -> bool {
     let Some(client) = surface.client() else {
         return false;
     };
     let mut found = false;
     let _ = state.dh.backend_handle().with_all_objects_for(client.id(), |o| {
-        found |= o.interface().name == ZwpTextInputV3::interface().name;
+        found |= o.interface().name == I::interface().name;
     });
     found
 }

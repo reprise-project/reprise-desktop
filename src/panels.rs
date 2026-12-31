@@ -155,6 +155,7 @@ impl State {
     }
 
     fn wait_for_caret(&mut self, picker: Picker) -> bool {
+        use smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_v3::ZwpTextInputV3;
         use smithay::reexports::wayland_server::Resource;
         use smithay::wayland::{input_method::InputMethodSeat, text_input::TextInputSeat};
         if self.text_caret().is_some() || self.seat.input_method().has_instance() {
@@ -163,7 +164,7 @@ impl State {
         let Some(surface) = self.seat.text_input().focus().filter(|s| s.is_alive()) else {
             return false;
         };
-        if !crate::textinput::has_text_input(self, &surface) {
+        if !crate::textinput::client_has::<ZwpTextInputV3>(self, &surface) {
             return false;
         }
         let token = crate::timers::once(&self.handle, CARET_WAIT, move |state| {

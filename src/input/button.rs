@@ -267,9 +267,11 @@ impl State {
             },
         };
         // The balloon's reply field stays open; a field's edit menu and a picker over it keep the
-        // keyboard there.
-        let keeps_reply =
-            matches!(hit, Hit::Notification | Hit::EmojiView { .. } | Hit::ClipView { .. });
+        // keyboard there. For a program's surface `focus_for_press` decides.
+        let keeps_reply = matches!(
+            hit,
+            Hit::Notification | Hit::EmojiView { .. } | Hit::ClipView { .. } | Hit::Surface { .. }
+        );
         if !keeps_reply && !press_at.edit_menu {
             crate::notifyview::blur(self);
         }
@@ -288,19 +290,15 @@ impl State {
                 self.focus_window(window);
             }
             Hit::Surface { window, surface, .. } => {
-                let Some(window) = window else {
-                    crate::layer::press(self, &surface);
-                    return;
-                };
                 // Asked before the press moves the focus: a window without the keyboard did not
                 // hear Super go down.
-                let inhibited = self.focused == Some(window) && self.key_input.inhibit.active();
-                if self.focuses_on_press(window) {
-                    self.focus_window(window);
-                }
-                // A middle click pastes what the window was offered before it.
-                self.follow_client_keyboard();
-                if mods == keys::MOD_LOGO && button == BTN_LEFT && !inhibited {
+                let inhibited = self.focused == window && self.key_input.inhibit.active();
+                self.focus_for_press(&surface, window);
+                if let Some(window) = window
+                    && mods == keys::MOD_LOGO
+                    && button == BTN_LEFT
+                    && !inhibited
+                {
                     crate::popupgrab::press_unheard(self);
                     self.begin_move(window, false);
                 }

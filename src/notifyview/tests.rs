@@ -802,30 +802,62 @@ fn super_tab_opens_the_3d_switcher_over_the_reply_field_and_its_pick_takes_the_k
 }
 
 #[test]
-fn a_window_mapping_with_the_focus_takes_the_keyboard_from_the_reply_field() {
-    let (mut h, mut c, _) = crate::harness::Harness::new().screen_and_window("test.a", 300, 200);
-    h.dispatch();
-    let mut n = note(1, "Chat");
-    n.actions = vec![(INLINE_REPLY.into(), "Reply".into())];
-    n.reply = Some(Box::new(crate::tray::Reply {
-        placeholder: String::new(),
-        send: crate::tray::reply_send(),
-    }));
-    show(&mut h.state, n);
-    invoke(&mut h.state, 1, INLINE_REPLY);
-    let keyed = |s: &State| s.notify.reply_keyed;
-    h.until("drawn with the keyboard", keyed);
-    h.tap_key(KEY_A);
+fn a_press_on_any_program_but_an_on_screen_keyboard_takes_the_keyboard_from_the_reply_field() {
+    use crate::harness::{Harness, TestClient};
+    use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::zwlr_foreign_toplevel_handle_v1::Request;
+    type Way = fn(&mut Harness, &mut TestClient, (f64, f64));
+    let maps: Way = |h, c, _| {
+        let window = h.map_toplevel(c, "test.a", 200, 100);
+        assert_eq!(h.state.focused, Some(window.id));
+    };
+    let raises: Way = |h, c, _| {
+        let front = h.state.focused.expect("the window");
+        let seat = h.state.seat.client_seats(&c.server).remove(0);
+        h.state.wlr_toplevel_request(&c.server.id(), front, Request::Activate { seat });
+    };
+    let (click, tap): (Way, Way) = (|h, _, at| h.click(at.0, at.1), |h, _, at| h.tap(at.0, at.1));
+    type Holds = fn(&mut TestClient);
+    let bar: Option<Holds> = Some(|_| {});
+    let im: Option<Holds> = Some(|c| _ = c.input_method());
+    let vk: Option<Holds> = Some(|c| _ = c.virtual_keyboard());
+    for (what, way, panel, takes) in [
+        ("a window maps", maps, None, true),
+        ("a program raises its window by itself", raises, None, false),
+        ("a click into the window in front", click, None, true),
+        ("a tap into the window in front", tap, None, true),
+        ("a click on a bar that takes no keys", click, bar, true),
+        ("a tap on a bar that takes no keys", tap, bar, true),
+        ("a click on an input method's keyboard", click, im, false),
+        ("a tap on an input method's keyboard", tap, im, false),
+        ("a click on a keyboard that is no input method", click, vk, false),
+        ("a tap on a keyboard that is no input method", tap, vk, false),
+    ] {
+        let (mut h, mut c, window) = Harness::new().screen_and_window("test.a", 300, 200);
+        h.add_touchscreen();
+        c.bind_touch();
+        let mut at = h.centre(window.id);
+        if let Some(holds) = panel {
+            holds(&mut c);
+            h.map_reserving_panel(&mut c, 40);
+            at = (1000.0, 20.0);
+        }
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.focused, Some(window.id), "{what}");
+        show(&mut h.state, reply_note(1, "Chat"));
+        invoke(&mut h.state, 1, INLINE_REPLY);
+        let keyed = |s: &State| s.notify.reply_keyed;
+        h.until("drawn with the keyboard", keyed);
+        h.tap_key(KEY_A);
 
-    let dialog = h.map_toplevel(&mut c, "test.a", 200, 100);
-    h.dispatch();
-    assert_eq!(h.state.focused, Some(dialog.id));
-    assert!(!reply_focused(&h.state));
-    h.until("drawn unlit under the window", |s| !keyed(s));
-    h.tap_key(KEY_B);
-    let v = &h.state.notify;
-    let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
-    assert_eq!(text, Some("a"));
+        way(&mut h, &mut c, at);
+        h.until(what, |s| keyed(s) != takes);
+        h.tap_key(KEY_B);
+        h.roundtrip(&mut c);
+        let v = &h.state.notify;
+        let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
+        assert_eq!(text, Some(if takes { "a" } else { "ab" }), "{what}");
+        assert_eq!(c.keys_heard().is_empty(), !takes, "{what}");
+    }
 }
 
 fn reply_note(id: u32, app: &str) -> Notification {

@@ -17,7 +17,13 @@ use smithay::{
         DownEvent, GrabStartData, MotionEvent, OrientationEvent, ShapeEvent, TouchGrab,
         TouchInnerHandle, UpEvent,
     },
-    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    reexports::{
+        wayland_protocols_misc::{
+            zwp_input_method_v2::server::zwp_input_method_v2::ZwpInputMethodV2,
+            zwp_virtual_keyboard_v1::server::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
+        },
+        wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    },
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Transform},
 };
 
@@ -25,6 +31,7 @@ use crate::{
     compositor::State,
     input::{BTN_LEFT, Hit, Interaction},
     popups::Popup,
+    textinput::client_has,
     window::WindowId,
     xdnd::PointerFocus,
 };
@@ -385,16 +392,25 @@ impl State {
             && self.devices.touch.hold.is_none()
     }
 
-    /// Focus what a press on `surface` lands on as a click does. False when
+    /// Focus what a click, tap or pen press on `surface` lands on. False when
     /// a modal dialog the window owns came up instead, which takes the press.
     pub fn focus_for_press(&mut self, surface: &WlSurface, window: Option<WindowId>) -> bool {
         let Some(w) = window else {
+            // An on-screen keyboard types on into the reply.
+            if !client_has::<ZwpInputMethodV2>(self, surface)
+                && !client_has::<ZwpVirtualKeyboardV1>(self, surface)
+            {
+                crate::notifyview::blur(self);
+            }
             crate::layer::press(self, surface);
             return true;
         };
+        crate::notifyview::blur(self);
         if self.focuses_on_press(w) {
             self.focus_window(w);
         }
+        // A middle click pastes what the window was offered before it.
+        self.follow_client_keyboard();
         self.modal_target(w) == w
     }
 
