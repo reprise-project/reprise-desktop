@@ -1803,13 +1803,14 @@ impl XwmHandler for State {
         }
     }
 
-    /// An X11 client took a selection, and may never list its targets: the copy before it is read
-    /// no more, and the history keeps no half of it.
+    /// An X11 client took a selection, and may quit before it lists its targets: the copy before it
+    /// is read no more, and the history neither keeps half of it nor gives it back.
     fn selection_owner_changed(&mut self, xwm: XwmId, selection: SelectionTarget) {
         self.xwayland.refused[slot(selection)] = false;
         self.xwayland.claims.gone(slot(selection));
         if selection == SelectionTarget::Clipboard && self.x11_holds(xwm, selection) {
             self.abandon_history_read();
+            self.panels.history.live = None;
         }
     }
 
@@ -2648,6 +2649,32 @@ mod tests {
             assert_eq!(h.state.own_offers().is_some(), next.is_none(), "{next:?} took it");
             let now = owner_now(x.conn(), clipboard);
             assert!(next.map_or(now != x11rb::NONE, |next| now == next), "{next:?}: {now}");
+            done.store(true, std::sync::atomic::Ordering::Release);
+            owner.join().expect("the X11 owner");
+        }
+    }
+
+    #[test]
+    fn a_recorded_x11_copy_wiped_as_its_program_quits_stays_gone() {
+        for listed in [true, false] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let x = h.connect_x11();
+            let app = h.map_x11(&x, "test.owner", 300, 200);
+            h.state.focus_window(app);
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let owner = x11_owner(&mut h, b"first".to_vec(), done.clone());
+            h.until("the copy is recorded", |s| s.clip_live_entry().is_some());
+            // All in one turn of the loop, before the history looks at the empty copy.
+            let xwm = h.state.xwayland.wm_id().expect("a window manager");
+            let clipboard = SelectionTarget::Clipboard;
+            if listed {
+                XwmHandler::new_selection(&mut h.state, xwm, clipboard, Vec::new());
+            } else {
+                XwmHandler::selection_owner_changed(&mut h.state, xwm, clipboard);
+            }
+            h.state.selection_gone(xwm, clipboard, SelectionGone::OwnerGone);
+            assert!(h.state.own_offers().is_none(), "listed {listed}");
             done.store(true, std::sync::atomic::Ordering::Release);
             owner.join().expect("the X11 owner");
         }

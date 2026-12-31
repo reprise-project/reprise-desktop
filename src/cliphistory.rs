@@ -363,7 +363,7 @@ impl Got {
 pub struct Recorder {
     pub history: History,
     /// The entry the seat's clipboard was recorded as.
-    live: Option<u64>,
+    pub(crate) live: Option<u64>,
     capture: Option<Capture>,
     /// Bumped by every capture, so a late watch or timer of an abandoned one finds nothing to act
     /// on.
@@ -403,7 +403,6 @@ struct Capture {
 impl State {
     pub fn record_selection(&mut self) {
         self.abandon_history_read();
-        self.panels.history.live = None;
         if !self.config.clipboard.history {
             self.panels.history.history.clear();
             return;
