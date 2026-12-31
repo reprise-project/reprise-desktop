@@ -1050,6 +1050,22 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_made_under_the_lock_is_neither_read_nor_recorded() {
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
+        c.control_copy(&["text/plain;charset=utf-8"], b"alice");
+        read_over(&mut h, &mut c);
+        crate::lockview::lock(&mut h.state);
+        c.control_copy(&["text/plain;charset=utf-8"], b"hunter2");
+        for _ in 0..3 {
+            h.roundtrip(&mut c);
+            h.run_for(20);
+        }
+        assert_eq!(c.side.source_sends.len(), 1);
+        assert_eq!(labels(&h.state.panels.history.history), ["alice"]);
+    }
+
+    #[test]
     fn a_copy_whose_hint_is_public_is_recorded() {
         let (mut h, mut c, _) =
             crate::harness::Harness::new().screen_and_window("test.app", 300, 200);

@@ -265,7 +265,7 @@ impl<S: EventSource<Error = io::Error>> EventSource for Lenient<S> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::harness::Harness;
     use smithay::reexports::calloop::EventLoop;
@@ -357,7 +357,11 @@ mod tests {
     }
 
     /// The socket `name` opened for the sandboxed app `id`, with the pipe end that keeps it.
-    fn sandbox_socket(h: &mut Harness, name: &str, id: &str) -> (PathBuf, std::io::PipeWriter) {
+    pub(crate) fn sandbox_socket(
+        h: &mut Harness,
+        name: &str,
+        id: &str,
+    ) -> (PathBuf, std::io::PipeWriter) {
         use wayland_protocols::wp::security_context::v1::client::wp_security_context_manager_v1::WpSecurityContextManagerV1;
 
         let mut c = h.connect();

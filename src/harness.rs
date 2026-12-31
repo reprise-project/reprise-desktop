@@ -916,6 +916,17 @@ impl Harness {
         c
     }
 
+    /// The interfaces of the globals a program that connects at `path` is offered.
+    pub fn offered_at(&mut self, path: &std::path::Path) -> std::collections::BTreeSet<String> {
+        let stream = UnixStream::connect(path).expect("connect");
+        let conn = Connection::from_socket(stream).expect("connection");
+        let mut queue = conn.new_event_queue();
+        conn.display().get_registry(&queue.handle(), ());
+        let mut side = ClientSide::default();
+        self.exchange(&mut queue, &mut side);
+        side.globals.into_iter().map(|(_, interface, _)| interface).collect()
+    }
+
     /// The two ends of a new client's socket pair.
     fn insert_client(
         &mut self,

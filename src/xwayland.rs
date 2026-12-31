@@ -3457,7 +3457,8 @@ mod tests {
         let window = h.map_x11(&x, "test.owner", 300, 200);
         h.state.focus_window(window);
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let first = x11_owner(&mut h, b"first".to_vec(), done.clone());
+        let files = Some(reprisefs::dropdata::URI_LIST.as_bytes());
+        let first = x11_owner_silent_on(&mut h, files, b"first".to_vec(), done.clone());
         let mut app = h.connect_in_flatpak("org.example.App");
         app.data_device();
         h.until("the first copy is on the seat", |s| {
@@ -3466,6 +3467,9 @@ mod tests {
         });
         h.map_toplevel(&mut app, "org.example.App", 300, 200);
         h.roundtrip(&mut app);
+        // The compositor's own process, which this test is, is no host program to the census.
+        let marked = app.selection_mimes().iter().any(|m| m == reprisefs::dropdata::SANDBOXED);
+        assert!(marked, "{:?}", app.selection_mimes());
         assert_eq!(h.paste(&mut app, HELD_AS), b"first");
 
         h.state.focus_window(window);
