@@ -84,6 +84,8 @@ pub struct CaptureClient {
 pub struct ExtSession {
     session: ExtImageCopyCaptureSessionV1,
     frame: Option<ExtImageCopyCaptureFrameV1>,
+    /// Of [`CaptureClient::ext_frame`].
+    buffer: Option<WlBuffer>,
     /// For a pointer capture session.
     cursor: Option<ExtImageCopyCaptureCursorSessionV1>,
 }
@@ -347,7 +349,7 @@ impl CaptureClient {
         let session = cursor.get_capture_session(&qh, ());
         source.destroy();
         self.roundtrip(h);
-        ExtSession { session, frame: None, cursor: Some(cursor) }
+        ExtSession { session, frame: None, buffer: None, cursor: Some(cursor) }
     }
 
     /// Asks once more for the capture that `s` is.
@@ -368,12 +370,12 @@ impl CaptureClient {
         let session = self.ext.create_session(&source, options, &qh, ());
         source.destroy();
         self.roundtrip(h);
-        ExtSession { session, frame: None, cursor: None }
+        ExtSession { session, frame: None, buffer: None, cursor: None }
     }
 
-    /// Captures into a new buffer; the previous frame goes.
+    /// Captures into the one buffer of the session; the previous frame goes.
     pub fn ext_frame(&mut self, h: &mut Harness, s: &mut ExtSession) {
-        let buffer = self.buffer();
+        let buffer = s.buffer.get_or_insert_with(|| self.buffer()).clone();
         self.ext_frame_into(h, s, &buffer);
     }
 

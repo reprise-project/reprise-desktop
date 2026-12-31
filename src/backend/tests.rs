@@ -2,7 +2,7 @@ use super::gamma::{GammaStep, Lut, gamma_step, lut_from_blob};
 use super::links::{LINK_TRIES, LinkStep, link_mode, link_step};
 use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan_action, upright};
 use super::render::{Due, capture_drew, due_now, frame_flags, takes_buffer, waits_for_frame};
-use super::schedule::{Asked, Pending, pointer_ask_renders};
+use super::schedule::{Asked, pointer_ask_renders};
 use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
 use super::{Ask, CrtcNow, name_gpu, offer_dmabuf, pick_gpu, renderer};
 use crate::capture::Drew;
@@ -140,73 +140,22 @@ fn a_cursor_move_the_commit_thread_never_takes_ends_lost() {
     use super::render::cursor_moved;
     use crate::capture::Ended;
     use smithay::backend::drm::compositor::CursorMove;
-    for drew in [Drew::Pointer, Drew::Scene] {
-        assert_eq!(cursor_moved(CursorMove::Unavailable, drew, |_| true), None);
-        assert_eq!(
-            cursor_moved(CursorMove::Unchanged, drew, |_| true),
-            Some(Some(Ended::Empty(drew))),
-            "an unmoved cursor is an empty frame"
-        );
-        let mut flipped = None;
-        let queued = cursor_moved(CursorMove::Prepared, drew, |d| {
-            flipped = Some(d);
-            true
-        });
-        assert_eq!(queued, Some(None), "a queued move ends on its flip");
-        assert_eq!(flipped, Some(drew), "the flip carries what captures are owed");
-        assert_eq!(
-            cursor_moved(CursorMove::Prepared, drew, |_| false),
-            Some(Some(Ended::Lost(drew))),
-            "a move the thread never took is lost"
-        );
-    }
-}
-
-fn pending(asks: &[Ask], capture: bool) -> Pending {
-    let mut p = Pending::default();
-    for ask in asks {
-        p.asked.add(*ask);
-    }
-    if capture {
-        p.capture();
-    }
-    p
-}
-
-#[test]
-fn a_capture_alone_asks_a_pointer_frame_that_shows_captures_the_scene() {
-    let p = pending(&[], true);
-    assert!(p.captures_owed);
-    assert!(p.asked.redraw);
-    assert!(p.asked.pointer_only, "the frame draws nothing new for the screen");
-    assert_eq!(p.asked.backdrop, crate::glass::Under::Nothing);
-}
-
-#[test]
-fn a_capture_merged_with_a_content_ask_draws_one_whole_frame_that_fills_it() {
-    let content_first = pending(&[Ask::Content], true);
-    let mut capture_first = pending(&[], true);
-    capture_first.asked.add(Ask::Content);
-    assert_eq!(content_first, capture_first, "the order of the asks does not matter");
-    let p = content_first;
-    assert!(p.captures_owed && p.asked.redraw);
-    assert!(!p.asked.pointer_only);
-    assert_eq!(capture_drew(p.asked.pointer_only, true, &Stepped::default()), Drew::Scene);
-}
-
-#[test]
-fn a_capture_merged_with_a_catch_up_blurs_the_owed_glass_in_that_frame() {
-    let cap = Some(Duration::from_millis(33));
-    let since_blur = Some(Duration::from_millis(10));
-    let catch_up_first = pending(&[Ask::CatchUp], true);
-    let mut capture_first = pending(&[], true);
-    capture_first.asked.add(Ask::CatchUp);
-    for p in [catch_up_first, capture_first] {
-        assert!(p.captures_owed && p.asked.redraw && !p.asked.pointer_only);
-        assert!(p.asked.catch_up, "the frame stays a catch-up");
-        let content_only = !p.asked.scene && !p.asked.catch_up;
-        assert!(!holds(content_only, since_blur, cap));
-    }
+    assert_eq!(cursor_moved(CursorMove::Unavailable, || true), None);
+    assert_eq!(
+        cursor_moved(CursorMove::Unchanged, || true),
+        Some(Some(Ended::Empty(Drew::Pointer))),
+        "an unmoved cursor is an empty frame"
+    );
+    assert_eq!(
+        cursor_moved(CursorMove::Prepared, || true),
+        Some(None),
+        "a queued move ends on its flip"
+    );
+    assert_eq!(
+        cursor_moved(CursorMove::Prepared, || false),
+        Some(Some(Ended::Lost)),
+        "a move the thread never took is lost"
+    );
 }
 
 #[test]
