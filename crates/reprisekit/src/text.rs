@@ -1454,7 +1454,9 @@ impl TextRenderer {
         if let Some(glyph) = emoji.and_then(|gid| self.colour_glyph(gid, bold, size_px, scale)) {
             return Some(self.cached(key, glyph, f));
         }
-        let index = face.get_char_index(ch as usize);
+        // FreeType draws nothing of a bitmap face at a size without a strike.
+        let sized = strike.is_some() || face.is_scalable();
+        let index = face.get_char_index(ch as usize).filter(|_| sized);
         // A char the UI face lacks comes from a fallback face: a bitmap face in mono when
         // `antialias` is off, a strike fits and the text is drawn at scale 1, else an outline
         // face smoothed (an outline CJK face in mono ink at 11 px loses its strokes).
@@ -1828,9 +1830,18 @@ impl TextRenderer {
             Some((regular, b)) => Some(if bold { b } else { regular }),
             None => self.face(bold),
         }?;
-        face.set_pixel_sizes(0, self.face_px(size_px)).ok()?;
+        let px = self.face_px(size_px);
+        // A bitmap face without a strike of this size takes its first one's, scaled.
+        let of = match face.set_pixel_sizes(0, px) {
+            Ok(()) => px,
+            Err(_) => {
+                face.select_size(0).ok()?;
+                strike_ppems(face).next().filter(|&p| p > 0)?
+            }
+        };
         let m = face.size_metrics()?;
-        let m = ((m.ascender >> 6) as i32, (m.descender >> 6) as i32, (m.height >> 6) as i32);
+        let at = |v: i64| ((v * i64::from(px) / i64::from(of)) >> 6) as i32;
+        let m = (at(m.ascender), at(m.descender), at(m.height));
         self.metrics.borrow_mut().insert((bold, size_px), m);
         Some(m)
     }
