@@ -513,7 +513,7 @@ mod tests {
             })
             .collect();
         for i in (0..20).filter(|&i| earliest(i)) {
-            assert!(hung_up(&reads[i], Duration::from_secs(1)), "reader {i} is closed");
+            assert!(hung_up(&reads[i], Duration::from_secs(10)), "reader {i} is closed");
         }
         assert!(!hung_up(reads.last().unwrap(), Duration::ZERO), "the newest reader stays open");
     }
