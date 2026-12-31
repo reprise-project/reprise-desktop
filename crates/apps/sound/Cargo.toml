@@ -18,12 +18,10 @@ repriseconf = { path = "../../repriseconf" }
 reprisekit = { path = "../../reprisekit" }
 reprisexdg = { path = "../../reprisexdg" }
 reprisetray = { path = "../../reprisetray" }
-serde_json.workspace = true
-zbus.workspace = true
-futures-util.workspace = true
 log.workspace = true
-libc.workspace = true
 reprisebus = { path = "../../reprisebus" }
 
 [dev-dependencies]
+serde_json.workspace = true
+zbus.workspace = true
 tempfile.workspace = true

@@ -15,7 +15,6 @@ repriseapp = { path = "../../repriseapp" }
 reprisekit = { path = "../../reprisekit" }
 reprisetray = { path = "../../reprisetray" }
 reprisefs = { path = "../../reprisefs" }
-repriseconf = { path = "../../repriseconf" }
 reprisebus = { path = "../../reprisebus" }
 reprise-printers-helper = { path = "../printers-helper" }
 futures-util.workspace = true

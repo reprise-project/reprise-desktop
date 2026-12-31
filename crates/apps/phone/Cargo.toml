@@ -17,5 +17,4 @@ reprisetray = { path = "../../reprisetray" }
 reprisebus = { path = "../../reprisebus" }
 reprisefs = { path = "../../reprisefs" }
 zbus.workspace = true
-futures-util.workspace = true
 log.workspace = true

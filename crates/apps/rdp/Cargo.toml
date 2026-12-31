@@ -27,7 +27,6 @@ ironrdp-egfx.workspace = true
 ironrdp-dvc.workspace = true
 ironrdp-svc.workspace = true
 ironrdp-core.workspace = true
-ironrdp-graphics.workspace = true
 ironrdp-cliprdr.workspace = true
 ironrdp-rdpsnd.workspace = true
 tokio = { workspace = true, features = ["rt", "net", "time", "macros", "io-util", "sync", "signal"] }
@@ -53,6 +52,7 @@ tokio-rustls.workspace = true
 image.workspace = true
 
 [dev-dependencies]
+ironrdp-graphics.workspace = true
 repriseconfine = { path = "../../repriseconfine" }
 ironrdp-acceptor.workspace = true
 ironrdp-ainput.workspace = true

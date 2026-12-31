@@ -17,7 +17,6 @@ repriseconf = { path = "../../repriseconf" }
 reprisekit = { path = "../../reprisekit" }
 reprise-sound = { path = "../sound" }
 serde = { workspace = true, features = ["derive"] }
-log.workspace = true
 reprisebus = { path = "../../reprisebus" }
 
 [dev-dependencies]

@@ -17,6 +17,8 @@ reprisetray = { path = "../../reprisetray" }
 reprisefs = { path = "../../reprisefs" }
 reprisebus = { path = "../../reprisebus" }
 repriseconf = { path = "../../repriseconf" }
-zbus.workspace = true
 zeroize.workspace = true
 log.workspace = true
+
+[dev-dependencies]
+zbus.workspace = true
