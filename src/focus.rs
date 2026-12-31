@@ -1363,6 +1363,7 @@ impl State {
         self.flush_motion();
         // Smithay reports no focus change to nothing.
         if surface.is_none() {
+            self.ime.paste = None;
             self.keyboard_turn.left();
             if keyboard.current_focus().is_some() {
                 self.ime.vk.im_deactivated();

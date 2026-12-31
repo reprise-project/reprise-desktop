@@ -305,6 +305,20 @@ impl State {
         });
     }
 
+    /// The evdev code of the left key of each modifier in `mods` that the keymap has one for.
+    pub(crate) fn modifier_keys(&mut self, mods: u32) -> Vec<u32> {
+        [
+            (keys::MOD_CTRL, keys::KEY_Control_L),
+            (keys::MOD_ALT, keys::KEY_Alt_L),
+            (keys::MOD_SHIFT, keys::KEY_Shift_L),
+            (keys::MOD_LOGO, keys::KEY_Super_L),
+        ]
+        .into_iter()
+        .filter(|(bit, _)| mods & bit != 0)
+        .filter_map(|(_, sym)| self.key_for_sym(sym, 0).map(|(c, _)| c))
+        .collect()
+    }
+
     /// The evdev code of the key that gives `sym` and the shift level it does so at. With `mods` in
     /// a chord, a sign with a shortcut comes from the key that runs it.
     pub(crate) fn key_for_sym(&mut self, sym: u32, mods: u32) -> Option<(u32, u32)> {

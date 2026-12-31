@@ -816,6 +816,17 @@ impl Harness {
         self.key(code, false);
     }
 
+    /// The clipboard history with one text in it.
+    pub fn open_history(&mut self) {
+        self.state.config.clipboard.history = true;
+        let text: std::sync::Arc<[u8]> = std::sync::Arc::from(&b"x"[..]);
+        let offers = vec![("text/plain;charset=utf-8".to_string(), text.clone())];
+        let kind = crate::cliphistory::Kind::Text("x".into());
+        let mark = reprisefs::dropdata::Mark::Host;
+        self.state.panels.history.history.push(kind, text, offers, mark);
+        self.state.toggle_clipview();
+    }
+
     /// A new client and its one window ([`Harness::map_toplevel`]).
     pub fn client(&mut self, app_id: &str, w: i32, h: i32) -> (TestClient, Toplevel) {
         let mut c = self.connect();
