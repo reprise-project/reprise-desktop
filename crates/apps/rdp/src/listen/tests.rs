@@ -727,21 +727,24 @@ fn hinted(port: u16) -> bool {
 }
 
 #[tokio::test]
-async fn an_nla_only_client_is_refused_with_a_tls_hint() {
+async fn a_client_without_tls_is_refused_with_a_tls_hint() {
     capture_log();
     let local = LocalSet::new();
     local
         .run_until(async {
-            let s = start_on(&local, 0).await;
-            assert_eq!(last_refused(&s), None);
-            let mut c = TcpStream::connect(s.addr).await.unwrap();
-            c.write_all(&connection_request(HYBRID)).await.unwrap();
-            tokio::time::timeout(reprisebus::testbus::CEILING, until_closed(&mut c))
-                .await
-                .expect("the connection ends at once");
-            tokio::task::yield_now().await;
-            assert!(hinted(c.local_addr().unwrap().port()), "{:?}", LINES.lock().unwrap());
-            assert_eq!(last_refused(&s), Some(("127.0.0.1".into(), Refusal::Nla)));
+            // 0 asks for RDP security, whose sessions have no TLS.
+            for only in [HYBRID, 0] {
+                let s = start_on(&local, 0).await;
+                assert_eq!(last_refused(&s), None);
+                let mut c = TcpStream::connect(s.addr).await.unwrap();
+                c.write_all(&connection_request(only)).await.unwrap();
+                tokio::time::timeout(reprisebus::testbus::CEILING, until_closed(&mut c))
+                    .await
+                    .expect("the connection ends at once");
+                tokio::task::yield_now().await;
+                assert!(hinted(c.local_addr().unwrap().port()), "{:?}", LINES.lock().unwrap());
+                assert_eq!(last_refused(&s), Some(("127.0.0.1".into(), Refusal::Nla)), "{only}");
+            }
         })
         .await;
 }
@@ -1549,11 +1552,12 @@ fn recorded_accept(client: &mut ironrdp_connector::ClientConnector) -> Vec<Step>
     steps
 }
 
-/// Steps `client` over `stream` until it is connected, and the stream framed as it was left.
+/// Steps `client` over `stream` until it is connected, and the stream framed as it was left; the
+/// error names the state it failed at.
 async fn connect_over<S>(
     client: &mut ironrdp_connector::ClientConnector,
     stream: S,
-) -> ironrdp_tokio::TokioFramed<S>
+) -> Result<ironrdp_tokio::TokioFramed<S>, String>
 where
     S: AsyncRead + AsyncWrite + Send + Sync + Unpin,
 {
@@ -1565,14 +1569,15 @@ where
             let state = client.state.name();
             ironrdp_tokio::single_sequence_step(&mut framed, client, &mut buf)
                 .await
-                .unwrap_or_else(|e| panic!("the client fails at {state}: {e}"));
+                .map_err(|e| format!("the client fails at {state}: {e}"))?;
         }
+        Ok::<_, String>(())
     };
     tokio::time::timeout(reprisebus::testbus::CEILING, connected)
         .await
-        .expect("the client connects");
+        .expect("the client connects or fails")?;
     assert_eq!(client.state.name(), "Connected");
-    framed
+    Ok(framed)
 }
 
 /// Both ends of a loopback TCP connection: the client's, then the accepted one and its peer.
@@ -1629,7 +1634,7 @@ async fn handed_over_session(
     let on_shown = watch::channel(false).1;
     let served =
         tokio::task::spawn_local(run(rdp, stream, Some(resumed), viewer, check, on_shown, shared));
-    let framed = connect_over(&mut client, client_end).await;
+    let framed = connect_over(&mut client, client_end).await.unwrap();
     HandedOverSession { client, framed, peer, served, status: status_rx, layout }
 }
 
@@ -2142,7 +2147,10 @@ impl tokio_rustls::rustls::client::danger::ServerCertVerifier for AnyCertificate
     }
 }
 
-async fn connect_over_tls(client: &mut ironrdp_connector::ClientConnector, addr: SocketAddr) {
+async fn connect_over_tls(
+    client: &mut ironrdp_connector::ClientConnector,
+    addr: SocketAddr,
+) -> Result<(), String> {
     use tokio_rustls::rustls::ClientConfig;
     use tokio_rustls::rustls::crypto::aws_lc_rs;
     let tcp = TcpStream::connect(addr).await.unwrap();
@@ -2158,7 +2166,71 @@ async fn connect_over_tls(client: &mut ironrdp_connector::ClientConnector, addr:
     let name = tokio_rustls::rustls::pki_types::ServerName::try_from("localhost").unwrap();
     let tls = tokio_rustls::TlsConnector::from(Arc::new(config)).connect(name, tcp).await.unwrap();
     let _ = ironrdp_tokio::mark_as_upgraded(upgrade, client);
-    connect_over(client, tls).await;
+    connect_over(client, tls).await.map(drop)
+}
+
+/// [`crate::Grey`], telling when a connection asks for the screen.
+struct Watched(mpsc::UnboundedSender<()>);
+
+#[async_trait::async_trait]
+impl RdpServerDisplay for Watched {
+    async fn size(&mut self) -> ironrdp_server::DesktopSize {
+        crate::Grey.size().await
+    }
+
+    async fn updates(
+        &mut self,
+        cx: ironrdp_server::DisplayContext,
+    ) -> ironrdp_server::ServerResult<Box<dyn ironrdp_server::RdpServerDisplayUpdates>> {
+        let _ = self.0.send(());
+        crate::Grey.updates(cx).await
+    }
+}
+
+#[tokio::test]
+async fn only_the_right_password_shows_a_client_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let helper = auth::tests::helper(dir.path());
+    let local = LocalSet::new();
+    local
+        .run_until(async {
+            for (password, let_in) in [("secret", true), ("guess", false)] {
+                let logins = PasswordLogins::asking("alice".into(), helper.clone());
+                let config = RemoteDesktop { port: 0, ..RemoteDesktop::default() };
+                let (asked, mut screen) = mpsc::unbounded_channel();
+                let handlers = move |_, _| {
+                    (
+                        Watched(asked.clone()),
+                        crate::input::Input::new(Default::default()).0,
+                        None,
+                        None,
+                        None,
+                        crate::client::Handler::asked(Default::default()),
+                    )
+                };
+                let mut s = start_handled(&local, config, logins, |_| (), handlers).await;
+                let mut client = handed_over_client(s.addr);
+                client.config.credentials = ironrdp_connector::Credentials::UsernamePassword {
+                    username: "alice".into(),
+                    password: password.into(),
+                };
+                let connected = connect_over_tls(&mut client, s.addr).await;
+                assert_eq!(connected.is_ok(), let_in, "{password}: {connected:?}");
+                let told = s.status.wait_for(|s| !s.clients.is_empty() || s.last_refused.is_some());
+                (tokio::time::timeout(reprisebus::testbus::CEILING, told).await)
+                    .expect("the client is listed or refused")
+                    .unwrap();
+                assert_eq!(listed(&s).len(), usize::from(let_in), "{password}");
+                if let_in {
+                    let shown = tokio::time::timeout(reprisebus::testbus::CEILING, screen.recv());
+                    assert_eq!(shown.await, Ok(Some(())));
+                } else {
+                    assert_eq!(last_refused(&s).unwrap().1, Refusal::WrongPassword);
+                    assert!(screen.try_recv().is_err(), "the screen was asked for");
+                }
+            }
+        })
+        .await;
 }
 
 #[tokio::test]
@@ -2178,7 +2250,7 @@ async fn a_hand_over_is_served_over_kernel_tls_to_the_session() {
                 arrivals
             });
             let mut client = handed_over_client(SocketAddr::from(([127, 0, 0, 1], 0)));
-            connect_over_tls(&mut client, addr).await;
+            connect_over_tls(&mut client, addr).await.unwrap();
             let _arrivals = handing.await.unwrap();
             let listed = status.wait_for(|s| !s.clients.is_empty());
             let listed = (tokio::time::timeout(reprisebus::testbus::CEILING, listed).await)
