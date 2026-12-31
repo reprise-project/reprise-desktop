@@ -323,10 +323,13 @@ fn open_argvs_starts_once_per_file_once_for_a_list_and_never_without_a_file() {
         p.open_argvs(paths).iter().map(|a| strings(a)).collect()
     };
     assert_eq!(starts("tool --go", &paths), Vec::<Vec<String>>::new());
-    assert_eq!(
-        starts("tool %f", &paths),
-        [vec![&*tool, "/home/u/a b.txt"], vec![&*tool, "/home/u/c"]]
-    );
+    for exec in ["tool %f", "tool\nMimeType=text/plain;"] {
+        assert_eq!(
+            starts(exec, &paths),
+            [vec![&*tool, "/home/u/a b.txt"], vec![&*tool, "/home/u/c"]],
+            "{exec}"
+        );
+    }
     assert_eq!(starts("tool %F", &paths), [vec![&*tool, "/home/u/a b.txt", "/home/u/c"]]);
     assert_eq!(
         starts("tool %U", &paths),

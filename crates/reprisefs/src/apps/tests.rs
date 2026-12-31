@@ -2535,6 +2535,7 @@ fn an_appimage_picked_in_browse_is_kept_as_an_entry_that_asks() {
     for image in [&named, &bare] {
         let e = program_entry_in(t.path(), image, "text/plain").unwrap();
         assert_eq!(crate::appimage::of_entry(&e).as_ref(), Some(image));
+        assert!(!e.takes_files(), "nor does a shortcut made of it");
         for refused in [
             open_argv(&e, "foot", Path::new("/d/a.txt")),
             open_args_argv(&e, "foot", vec!["mailto:a@example.org".into()]),
