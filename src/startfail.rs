@@ -23,7 +23,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// close as the quit it asked for.
 const SOON: Duration = Duration::from_secs(10);
 
-/// Characters of the program's output in the box.
+/// Lines of the program's output in the box, and characters of each.
+const LINES: usize = 8;
 const LINE_MAX: usize = 200;
 
 /// What a program left running may end this long after the start: Wine's loader exits with an error
@@ -259,9 +260,14 @@ fn text(name: &str, output: &str) -> String {
     if let Some(library) = output.lines().find_map(missing_library) {
         return tr!("start-failed-library", name = name, library = shown(library));
     }
-    let last = || output.lines().map(str::trim).rfind(|l| !l.is_empty());
-    match panic_message(output).or_else(last) {
-        Some(line) => tr!("start-failed-said", name = name, line = shown(line)),
+    let last = || {
+        let lines = output.lines().map(str::trim).filter(|l| !l.is_empty()).map(shown);
+        let mut last: Vec<_> = lines.rev().take(LINES).collect();
+        last.reverse();
+        (!last.is_empty()).then(|| last.join("\n"))
+    };
+    match panic_message(output).map(shown).or_else(last) {
+        Some(lines) => tr!("start-failed-said", name = name, lines = lines),
         None => tr!("start-failed", name = name),
     }
 }
@@ -765,7 +771,7 @@ mod tests {
         ] {
             let told = h.state.told_of_line(&format!("xdg-open {address}"), &app).unwrap();
             assert_eq!(told_box(&told, Some(NO_OPENER), said), (title.to_string(), text));
-            let other = tr!("start-failed-said", name = "xdg-open", line = "no display");
+            let other = tr!("start-failed-said", name = "xdg-open", lines = "no display");
             assert_eq!(told_box(&told, Some(4), said), ("xdg-open".to_string(), other));
         }
         assert_eq!(told_box(&Told::file("/t/tool".as_ref()), Some(NO_OPENER), said).0, "tool");
@@ -787,7 +793,7 @@ mod tests {
     }
 
     #[test]
-    fn the_box_names_a_missing_library_else_the_last_line() {
+    fn the_box_names_a_missing_library_else_the_last_lines() {
         let appimage = "dlopen(): error loading libfuse.so.2\n\nAppImages require FUSE to run. \n\
                         See https://example.org/FUSE \nfor more information\n";
         assert_eq!(
@@ -798,8 +804,9 @@ mod tests {
                       cannot open shared object file: No such file or directory\n";
         assert!(text("Tool", loader).contains("needs libfoo.so.1,"));
         assert_eq!(
-            text("Tool", "starting\nno C:\\display\u{1b}[0m\u{202e}\n\n"),
-            "Tool ended with an error right after it started:\n\nno C:\\display[0m"
+            text("Tool", "1\n2\n3\n\n4\n5\n 6\n7\n8\nno C:\\display\u{1b}[0m\u{202e}\n\n"),
+            "Tool ended with an error right after it started:\n\n\
+             2\n3\n4\n5\n6\n7\n8\nno C:\\display[0m"
         );
         assert_eq!(
             text("Tool", "error loading libtheme.so\n"),
