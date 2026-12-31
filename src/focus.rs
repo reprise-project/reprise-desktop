@@ -1,6 +1,7 @@
 //! Keyboard focus and window stacking: the active window, the surface that
 //! holds the seat's keyboard, and each window's scene tree.
 
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
 use crate::caret::Editor;
@@ -124,6 +125,27 @@ impl State {
             inputs: Some(self.turns.inputs()),
             at: std::time::Instant::now(),
             within: mapfocus::HANDOVER,
+        });
+    }
+
+    /// Notes the drop that the program of `target` took: its next window may take the keyboard from
+    /// the window that has it now.
+    pub(crate) fn note_drop(&mut self, target: &WlSurface) {
+        use smithay::reexports::wayland_server::Resource;
+        let x11 = (self.window_for_surface(&crate::constraint::root_of(target)))
+            .filter(|&w| self.win(w).is_some_and(|x| x.x11().is_some()));
+        let client = match x11 {
+            Some(w) => self.program_key(w),
+            None => target.client().map(|c| client_key(&c)),
+        };
+        self.drop_handover = client.map(|client| mapfocus::Handover {
+            client,
+            wine: x11.and_then(|w| self.wine_scope(w)),
+            heir: self.focused,
+            turns: self.turns.count(),
+            inputs: Some(self.turns.inputs()),
+            at: std::time::Instant::now(),
+            within: mapfocus::LAUNCH_GRACE,
         });
     }
 
@@ -736,22 +758,29 @@ impl State {
         })
     }
 
-    /// Whether `w`, mapping at `now`, is handed the keyboard ([`mapfocus::Handover`]): by its
-    /// program's window that left with it, and as the answer to a close asked from outside.
+    /// Whether `w`, mapping at `now`, is handed the keyboard: by its program's window that left
+    /// with it or a drop its program took, and as the answer to a close asked from outside.
     pub(crate) fn handed(&self, w: WindowId, now: std::time::Instant) -> (bool, bool) {
         let key = self.program_key(w);
-        let reprise = self.reprise_types() || self.desktop_holds();
+        let typing = self.reprise_types();
+        let reprise = typing || self.desktop_holds();
         let front = self.keyed_window();
-        let hands = |h: &mapfocus::Handover| {
+        let hands_on = |h: &mapfocus::Handover| {
             let same_start = h.wine.is_some() && h.wine == self.wine_scope(w);
             let key = if same_start { Some(h.client) } else { key };
-            !reprise && h.hands_to(key, front, &self.turns, now)
+            h.hands_to(key, front, &self.turns, now)
         };
+        let hands = |h: &mapfocus::Handover| !reprise && hands_on(h);
+        // A drag off the desktop leaves the keyboard with it. A sticky note, not a box of one,
+        // still needs a token.
+        let note = self.win(w).is_some_and(|x| x.is_note() && x.parent_handle().is_none());
+        let dropped = !typing && !note && self.drop_handover.as_ref().is_some_and(hands_on);
         // The session end's box leaves the keyboard to a question it waits for.
         let boxed = crate::sessionend::box_has_keys(self);
         let answers =
             |h: &mapfocus::Handover| hands(h) || boxed && h.hands_to(key, h.heir, &self.turns, now);
-        (self.focus_handover.as_ref().is_some_and(hands), self.close_answers.iter().any(answers))
+        let left = self.focus_handover.as_ref().is_some_and(hands);
+        (left || dropped, self.close_answers.iter().any(answers))
     }
 
     /// Whether `w`, mapping, takes the keyboard (`mapfocus::takes_focus`);
@@ -762,25 +791,18 @@ impl State {
         #[cfg(test)]
         WEIGHED.with(|n| n.set(n.get() + 1));
         let new_pid = self.client_pid(w);
-        let typing = self.reprise_types();
-        let reprise = typing || self.desktop_holds();
+        let reprise = self.reprise_types() || self.desktop_holds();
         let (key, now) = (self.program_key(w), std::time::Instant::now());
         let (left, answer) = self.handed(w, now);
-        // The desktop's hold does not block it (`typing`, not `reprise`). A sticky note, not a
-        // box of one, still needs a token.
         let turns = self.turns.count();
-        let dropped = (self.win(w))
-            .filter(|x| !typing && (!x.is_note() || x.parent_handle().is_some()))
-            .and_then(|x| x.wl_client())
-            .is_some_and(|c| self.last_press.take_next_window(&c.id(), self.focused, turns, now));
         if left {
             self.focus_handover = None;
+            self.drop_handover = None;
         }
         (self.close_answers).retain(|h| !h.lapsed(now) && !(answer && Some(h.client) == key));
         if answer {
             self.close_answered = Some(w);
         }
-        let handed = left || answer || dropped;
         let (lineage, session) = new_pid.map(mapfocus::lineage).unwrap_or_default();
         let mark = self.start_mark(w);
         let launch = mapfocus::take_recorded_launch(&lineage, session, mark.as_deref(), turns);
@@ -803,7 +825,7 @@ impl State {
                 || new_prompt.is_some_and(|pid| {
                     mapfocus::is_prompt_window(pid, self.win(w).is_some_and(|x| x.device_prompt))
                 }),
-            handed,
+            handed: left || answer,
             note: self.win(w).is_some_and(crate::window::Window::is_note),
             parented: self.win(w).is_some_and(|x| x.parent_handle().is_some()),
         };
@@ -2112,6 +2134,15 @@ pub(crate) mod tests {
             h.hide_x11(&x, setup);
             let after = if comes { early } else { heir };
             assert_eq!(h.state.focused, Some(after), "{what}, open before the installer goes");
+
+            let list = h.map_x11(&x, "7zfm.exe", 200, 100);
+            h.state.win_mut(list).expect("the list").x11_pid = Some(JOB);
+            h.state.focus_window(heir);
+            let list = h.state.win(list).expect("the list").wl_surface().clone();
+            h.state.note_drop(&list);
+            let asks = h.map_x11(&x, "7zg.exe", 200, 100);
+            let front = if comes { asks } else { heir };
+            assert_eq!(h.state.focused, Some(front), "{what}: a drop on another program of it");
         }
     }
 
@@ -3049,7 +3080,9 @@ pub(crate) mod tests {
             "a click into the source",
         );
         behind(
-            &|h, _| h.state.last_press.age_drop(crate::activation::PICK_GRACE),
+            &|h, _| {
+                h.state.drop_handover.as_mut().expect("a drop").at -= mapfocus::LAUNCH_GRACE;
+            },
             "past the drop's grace",
         );
         let (mut h, _a, mut b, target) = crate::harness::drop_from_a_onto_b();

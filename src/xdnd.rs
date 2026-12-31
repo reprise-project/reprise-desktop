@@ -633,7 +633,8 @@ mod tests {
         let xid = h.x11_id(target);
         takes_x11_drags(&mut h, &x, xid);
         h.add_touchscreen();
-        let (mut c, source) = h.client("source.app", 300, 200);
+        let mut c = h.connect_as(i32::MAX - 966);
+        let source = h.map_toplevel(&mut c, "source.app", 300, 200);
         c.bind_touch();
         h.roundtrip(&mut c);
         h.state.move_to(source.id, 40, 40);
@@ -653,6 +654,12 @@ mod tests {
         let ended = accept_x11_drag(&mut h, &x, xid, &["XdndDrop", "XdndLeave"]);
         assert_eq!(ended.last().map(String::as_str), Some("XdndDrop"), "{ended:?}");
         assert!(!h.state.drag_running());
+        h.state.focus_window(source.id);
+        let asks = h.map_x11(&x, "asks", 100, 60);
+        assert_eq!(h.state.focused, Some(asks), "the box it answers the drop with");
+        h.state.focus_window(source.id);
+        h.map_x11(&x, "asks", 100, 60);
+        assert_eq!(h.state.focused, Some(source.id), "one window for one drop");
     }
 
     /// Answers the next reads of `XdndSelection`, one of each type in `types`, the last asked
