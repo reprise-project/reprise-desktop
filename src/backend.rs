@@ -94,7 +94,7 @@ pub use render::{answer_frames, take_stats};
 use render::{committed, retired, vblank};
 pub use schedule::{
     Ask, cursor_outputs, draws_pointer_frames, schedule, schedule_all, schedule_capture,
-    schedule_on, schedule_pointer, schedule_shows_at, schedule_step,
+    schedule_on, schedule_pointer, schedule_shows_at, schedule_step, under_glass,
 };
 #[cfg(test)]
 pub use schedule::{take_asked_outputs, take_asks, take_scene_outputs, take_steps};

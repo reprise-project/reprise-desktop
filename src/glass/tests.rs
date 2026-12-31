@@ -1223,8 +1223,33 @@ fn a_copy_of_a_screen_that_owes_a_blur_leaves_it_owed() {
             ctx.update_screen_backdrop(&mut renderer, &scene, &output, clear, true, under);
         }
         ctx.begin(&output, settings, Quality::Full, Hold::No);
-        ctx.update_copy_backdrop(&mut renderer, &scene, &output, clear, true);
+        ctx.update_copy_backdrop(&mut renderer, &scene, &output, clear, true, Under::Nothing);
         assert!(ctx.owes(&output), "drawn by {window:?}");
+    }
+}
+
+#[test]
+fn a_copy_blurs_only_what_changed_under_glass_since_the_screens_frame() {
+    let mut renderer = reprisefx::headless::renderer();
+    let ctx = GlassCtx::new();
+    let mut scene = DeskScene::new();
+    let windows = scene.tree_create(scene.root());
+    let (window, _glass) = holed_window(&mut scene, &ctx, windows, (10, 10), CLIENT);
+    let client = scene.rect_create(window, (CLIENT.width, CLIENT.height), [1.0; 4]);
+    scene.set_position(client, CLIENT.x, CLIENT.y);
+    let output = test_output_of(320, 200);
+    let settings = Settings { streaks: false, ..Settings::default() };
+    let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
+    asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
+    let shown = ctx.blur();
+    assert!(shown.is_some());
+    let inside = drew(20, 40, 160, 100, Some(window));
+    scene.rect_set_color(client, [0.0, 0.0, 0.0, 1.0]);
+    asked_frame(&mut renderer, &ctx, &scene, inside);
+    for (under, blurs) in [(Under::Nothing, false), (inside, false), (Under::Anywhere, true)] {
+        ctx.begin(&output, settings, Quality::Full, Hold::No);
+        ctx.update_copy_backdrop(&mut renderer, &scene, &output, clear, true, under);
+        assert_eq!(ctx.blur() != shown, blurs, "{under:?}");
     }
 }
 
@@ -1879,7 +1904,7 @@ fn capture_update(renderer: &mut GlesRenderer, ctx: &GlassCtx, scene: &DeskScene
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let hold = ctx.capture_hold(output);
     ctx.begin(output, trail_settings(), Quality::Coarse, hold);
-    ctx.update_copy_backdrop(renderer, scene, output, clear, true);
+    ctx.update_copy_backdrop(renderer, scene, output, clear, true, Under::Nothing);
 }
 
 #[test]
@@ -2553,7 +2578,7 @@ fn copied_pixels(renderer: &mut GlesRenderer, h: &Heap) -> Vec<u32> {
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let (ctx, scene, output) = (&h.ctx, &h.scene, &h.output);
     ctx.begin(output, trail_settings(), Quality::Full, Hold::No);
-    ctx.update_copy_backdrop(renderer, scene, output, clear, true);
+    ctx.update_copy_backdrop(renderer, scene, output, clear, true, Under::Anywhere);
     let elements = scene.render_elements_for(renderer, output);
     let mut target = crate::offscreen::Target::new(renderer, (960, 540).into(), 1.0).unwrap();
     target.render(renderer, &elements).unwrap();
