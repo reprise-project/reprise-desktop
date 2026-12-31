@@ -3528,6 +3528,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_program_whose_launcher_ended_takes_the_keyboard_from_the_scope_of_its_start_once() {
+        const LAUNCHER: i32 = i32::MAX - 990;
+        const UNIT: &str = "app-reprise-codium-s3x1ax2x3.scope";
+        const OTHERS: &str = "app-reprise-codium-s3x1ax2x4.scope";
+        for (from, turned, takes) in
+            [(UNIT, false, true), (UNIT, true, false), (OTHERS, false, false)]
+        {
+            let (mut h, (mut other, busy)) = busy_then_record(LAUNCHER);
+            h.state.input_to_reprise();
+            let turns = h.state.turns.count();
+            crate::mapfocus::grant_on(LAUNCHER, turns, None, None, Some(UNIT.into()));
+            if turned {
+                user_click(&mut h, &mut other, busy, Corner::BottomRight);
+            }
+            // Its own process, whose parent and session name no start.
+            let mut c = h.connect_from(LAUNCHER - 1, from);
+            let first = h.map_toplevel(&mut c, "test.new", 300, 200);
+            let front = if takes { first.id } else { busy.id };
+            assert_eq!(h.state.focused, Some(front), "from {from}, turned {turned}");
+            if takes {
+                // Started by that program, it runs in the same scope.
+                let mut child = h.connect_from(LAUNCHER - 2, UNIT);
+                h.map_toplevel(&mut child, "test.child", 300, 200);
+                assert_eq!(h.state.focused, Some(front), "one window for one start");
+            }
+        }
+    }
+
+    #[test]
     fn a_program_run_starts_takes_the_keyboard_after_the_pointer_only_moved() {
         const PID: i32 = i32::MAX - 902;
         let (mut h, (mut other, busy)) = run_by_enter(PID);

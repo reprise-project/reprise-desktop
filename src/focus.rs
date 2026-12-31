@@ -781,8 +781,8 @@ impl State {
         }
         let handed = left || answer || dropped;
         let (lineage, session) = new_pid.map(mapfocus::lineage).unwrap_or_default();
-        let startup = self.win(w).and_then(|x| x.x11_startup.clone());
-        let launch = mapfocus::take_recorded_launch(&lineage, session, startup.as_deref(), turns);
+        let mark = self.start_mark(w);
+        let launch = mapfocus::take_recorded_launch(&lineage, session, mark.as_deref(), turns);
         if let Some(win) = self.win_mut(w) {
             win.launch = launch.clone();
         }
@@ -827,6 +827,16 @@ impl State {
             );
         }
         takes
+    }
+
+    /// What ties `w` to its start where its process no longer does: an X11 window's startup id, or
+    /// the app scope its Wayland client connected from.
+    pub(crate) fn start_mark(&self, w: WindowId) -> Option<String> {
+        let win = self.win(w)?;
+        win.x11_startup.clone().or_else(|| {
+            let client = win.wl_client()?;
+            client.get_data::<crate::compositor::ClientState>()?.sandbox.scope.clone()
+        })
     }
 
     /// Whether Reprise itself has the keyboard, in a dialog or the taskbar.

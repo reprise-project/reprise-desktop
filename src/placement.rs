@@ -330,8 +330,7 @@ impl State {
     fn launched_output(&self, w: WindowId) -> Option<Output> {
         let by_process = || {
             let (lineage, session) = crate::mapfocus::lineage(self.client_pid(w)?);
-            let startup = self.win(w)?.x11_startup.as_deref();
-            crate::mapfocus::launch_output(&lineage, session, startup)
+            crate::mapfocus::launch_output(&lineage, session, self.start_mark(w).as_deref())
         };
         let by_app = || {
             let app = self.desktop_id_of(&self.win(w)?.app_id())?;

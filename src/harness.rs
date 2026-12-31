@@ -883,6 +883,14 @@ impl Harness {
         self.connect_with(None, |d| stand_for(d, pid))
     }
 
+    /// [`Harness::connect_as`] for a client that connected from the app scope `unit`.
+    pub fn connect_from(&mut self, pid: i32, unit: &str) -> TestClient {
+        self.connect_with(None, |d| {
+            stand_for(d, pid);
+            d.sandbox.scope = Some(unit.into());
+        })
+    }
+
     /// A client that connected as `pid` from the process `pidfd` holds, which may be another
     /// process by now.
     pub fn connect_held(&mut self, pid: i32, pidfd: std::os::fd::OwnedFd) -> TestClient {

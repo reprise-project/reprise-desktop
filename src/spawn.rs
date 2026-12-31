@@ -1790,10 +1790,8 @@ pub fn try_spawn_held<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     if let Some(dir) = dir {
         c.current_dir(dir);
     }
-    if let Some(app) = app {
-        reprisefs::scope::hold(&mut c, app)?;
-    }
-    start_forked(c, &what, Some(&name), launch).map(Some)
+    let scope = app.map(|app| reprisefs::scope::hold(&mut c, app)).transpose()?.flatten();
+    start_forked(c, &what, Some(&name), launch, scope).map(Some)
 }
 
 /// For a dialog child the caller feeds, reads and waits on itself, not [`reap_children`]. Forks, so
@@ -2029,7 +2027,8 @@ fn start(
         c.env("JOURNAL_STREAM", stream);
     }
     let out = journal.as_ref().map(|(fd, _)| fd.as_fd());
-    started(what, name, launch, || {
+    let scope = gate.as_ref().map(|g| g.unit.clone());
+    started(what, name, launch, scope, || {
         let spawn = || spawn_detached(&c, gate.as_ref().map(|g| g.stdin.as_fd()), out);
         let pid = if nice_below_zero() {
             std::thread::scope(|s| {
@@ -2078,6 +2077,7 @@ fn start_forked(
     what: &str,
     name: Option<&str>,
     launch: Option<&Launch>,
+    scope: Option<String>,
 ) -> std::io::Result<u32> {
     detach(&mut c);
     if let Some((fd, stream)) = name.and_then(crate::journal::stream_for) {
@@ -2085,7 +2085,7 @@ fn start_forked(
         c.stdout(fd.try_clone()?);
         c.stderr(fd);
     }
-    started(what, name, launch, || c.spawn().map(|child| child.id()))
+    started(what, name, launch, scope, || c.spawn().map(|child| child.id()))
 }
 
 /// Calls `spawn` without holding [`CHILDREN`], as it may wait on a dead mount. Then raises
@@ -2094,12 +2094,14 @@ fn started(
     what: &str,
     name: Option<&str>,
     launch: Option<&Launch>,
+    scope: Option<String>,
     spawn: impl FnOnce() -> std::io::Result<u32>,
 ) -> std::io::Result<u32> {
     let made = |pid: u32| {
         crate::startfail::watch(pid, launch, name);
         if let Some(l) = launch {
-            crate::mapfocus::grant_on(pid as i32, l.turns, l.output.clone(), l.token.clone());
+            let (output, token) = (l.output.clone(), l.token.clone());
+            crate::mapfocus::grant_on(pid as i32, l.turns, output, token, scope);
         }
     };
     #[cfg(test)]
@@ -2494,7 +2496,7 @@ mod tests {
     #[test]
     fn a_start_lists_a_child_that_already_exited_before_it_raises_sigchld() {
         let mut pid = 0;
-        let started = started("true", None, None, || {
+        let started = started("true", None, None, None, || {
             let child = std::process::Command::new("true").spawn()?;
             pid = child.id() as libc::pid_t;
             // SAFETY: siginfo_t is plain data, valid as all zeroes.
@@ -4273,7 +4275,7 @@ mod tests {
         let (entered, waiting) = channel();
         let (release, released) = channel::<()>();
         let start = std::thread::spawn(move || {
-            started("hung", None, None, || {
+            started("hung", None, None, None, || {
                 entered.send(()).expect("the test waits");
                 let _ = released.recv();
                 Err(std::io::Error::from_raw_os_error(libc::EIO))
@@ -4357,10 +4359,20 @@ mod tests {
             conn
         });
         let argv = ["mv".as_ref(), scope.as_os_str(), seen.as_os_str()];
-        spawn_argv_in(&argv, Some(&app), None, &env(None), None).unwrap();
-        reprisebus::testbus::until("the program ran", || seen.exists());
-        let unit = std::fs::read_to_string(&seen).unwrap();
-        assert!(reprisefs::scope::is_app_scope(&unit, &app), "{unit}");
+        let launch = Launch::bare(0);
+        for held in [false, true] {
+            if held {
+                try_spawn_held(&argv, Some(&app), None, &env(None), Some(&launch)).unwrap();
+            } else {
+                spawn_argv_in(&argv, Some(&app), None, &env(None), Some(&launch)).unwrap();
+            }
+            reprisebus::testbus::until("the program ran", || seen.exists());
+            let unit = std::fs::read_to_string(&seen).unwrap();
+            assert!(reprisefs::scope::is_app_scope(&unit, &app), "{unit}");
+            let start = crate::mapfocus::take_recorded_launch(&[], None, Some(&unit), launch.turns);
+            assert!(start.is_some(), "the start is known by its scope; held: {held}");
+            std::fs::remove_file(&seen).unwrap();
+        }
         assert_eq!(asked.load(Ordering::Relaxed), 0, "it hands on its own look, with no call");
     }
 

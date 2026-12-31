@@ -923,7 +923,7 @@ mod tests {
             }),
             ("a startup id heard late", |h, _, t| {
                 let (id, turns) = ("late-under-a-prompt", h.state.turns.count());
-                crate::mapfocus::grant_on(OTHER_APP - 1, turns, None, Some(id.into()));
+                crate::mapfocus::grant_on(OTHER_APP - 1, turns, None, Some(id.into()), None);
                 h.state.take_launch_late(t.id, id);
             }),
         ];

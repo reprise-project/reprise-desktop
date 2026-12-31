@@ -32,6 +32,9 @@ pub struct Launch {
     /// The activation token the start was handed. An X11 window that presents it as its startup
     /// id is the start's, whatever its process descends from.
     pub token: Option<String>,
+    /// The unit of the app scope Reprise put it in. A program whose launcher detached it and ended
+    /// has neither its parent nor its session, but connects from there.
+    pub scope: Option<String>,
     /// Its window closed or hid with the keyboard ([`give_back`]).
     pub closed: bool,
 }
@@ -43,27 +46,35 @@ static LAUNCHES: Mutex<Vec<Launch>> = Mutex::new(Vec::new());
 /// Records `pid`, a process Reprise just started, or a running one it asked to act (a tray click,
 /// a notification action, a search result), at the user's turn count `turns` ([`Launch::turns`]).
 pub fn grant(pid: i32, turns: u64) {
-    grant_on(pid, turns, None, None);
+    grant_on(pid, turns, None, None, None);
 }
 
-/// [`grant`] for a start made on the screen with connector `output`, handed `token`.
-pub fn grant_on(pid: i32, turns: u64, output: Option<String>, token: Option<String>) {
+/// [`grant`] for a start made on the screen with connector `output`, handed `token`, in the app
+/// scope `scope`.
+pub fn grant_on(
+    pid: i32,
+    turns: u64,
+    output: Option<String>,
+    token: Option<String>,
+    scope: Option<String>,
+) {
     if pid <= 0 {
         return;
     }
     let mut v = lock(&LAUNCHES);
     let now = Instant::now();
     v.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE && !(l.closed && l.pid == pid));
-    v.push(Launch { pid, at: now, turns, output, token, closed: false });
+    v.push(Launch { pid, at: now, turns, output, token, scope, closed: false });
 }
 
 impl Launch {
-    /// Whether it started the process of `lineage` in `session`, or handed out the token
-    /// `startup` ([`Launch::token`]).
-    fn names(&self, lineage: &[i32], session: Option<i32>, startup: Option<&str>) -> bool {
+    /// Whether it started the process of `lineage` in `session`, or `mark` is its token or its
+    /// scope (`State::start_mark`).
+    fn names(&self, lineage: &[i32], session: Option<i32>, mark: Option<&str>) -> bool {
+        // Every start leads a session, which outlives a process between.
         lineage.contains(&self.pid)
             || session == Some(self.pid)
-            || startup.is_some_and(|id| self.names_token(id))
+            || mark.is_some_and(|m| self.names_token(m) || self.scope.as_deref() == Some(m))
     }
 
     /// Whether the session made it on its own, not the user.
@@ -93,20 +104,22 @@ pub fn recorded_token(token: &str) -> bool {
     lock(&LAUNCHES).iter().any(|l| l.token_live(token))
 }
 
-/// Drop the expired launches and take the one `lineage`, `session` or `startup` names
-/// ([`Launch::names`]), at turn count `turns`.
-/// A launch the user turned away from since is dropped by the first window that names it, so
-/// neither its process nor the processes it starts take it later. Every child Reprise starts leads
-/// its own session, so `session` still names the launch once the process between has exited.
+/// Whether a start in an app scope still waits for its window.
+pub fn scoped_start_waits() -> bool {
+    lock(&LAUNCHES).iter().any(|l| l.scope.is_some() && l.at.elapsed() < LAUNCH_GRACE)
+}
+
+/// Takes the launch that [`Launch::names`] the window. One the user turned away from since is
+/// dropped instead, so no later window of its program takes it.
 pub fn take_launch(
     launches: &mut Vec<Launch>,
     lineage: &[i32],
     session: Option<i32>,
-    startup: Option<&str>,
+    mark: Option<&str>,
     turns: u64,
     now: Instant,
 ) -> Option<Launch> {
-    let named = |l: &Launch| l.names(lineage, session, startup);
+    let named = |l: &Launch| l.names(lineage, session, mark);
     let refused = |l: &Launch| named(l) && l.turns != turns;
     launches.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE && !refused(l));
     let i = launches.iter().position(named)?;
@@ -114,16 +127,12 @@ pub fn take_launch(
 }
 
 /// The screen connector of the launch still within `LAUNCH_GRACE` that `lineage`, `session` or
-/// `startup` names, whatever the user turned to since: a window opens where it was started.
-pub fn launch_output(
-    lineage: &[i32],
-    session: Option<i32>,
-    startup: Option<&str>,
-) -> Option<String> {
+/// `mark` names, whatever the user turned to since: a window opens where it was started.
+pub fn launch_output(lineage: &[i32], session: Option<i32>, mark: Option<&str>) -> Option<String> {
     let now = Instant::now();
     (lock(&LAUNCHES).iter().rev())
         .filter(|l| now.duration_since(l.at) < LAUNCH_GRACE)
-        .find(|l| l.names(lineage, session, startup))
+        .find(|l| l.names(lineage, session, mark))
         .and_then(|l| l.output.clone())
 }
 
@@ -166,14 +175,14 @@ pub fn app_start_mapped(app: &DesktopId) {
 pub fn take_recorded_launch(
     lineage: &[i32],
     session: Option<i32>,
-    startup: Option<&str>,
+    mark: Option<&str>,
     turns: u64,
 ) -> Option<Launch> {
     let mut v = lock(&LAUNCHES);
-    take_launch(&mut v, lineage, session, startup, turns, Instant::now())
+    take_launch(&mut v, lineage, session, mark, turns, Instant::now())
 }
 
-/// The launch [`take_recorded_launch`] would take for a window without a startup id, left in place.
+/// The launch [`take_recorded_launch`] would take for a window without a mark, left in place.
 pub fn peek_launch(lineage: &[i32], session: Option<i32>, turns: u64) -> Option<Launch> {
     let now = Instant::now();
     (lock(&LAUNCHES).iter())
@@ -1151,30 +1160,31 @@ mod tests {
         assert_eq!(verdict, OnMap::Elsewhere);
     }
 
+    /// A start of process 42.
+    fn start(at: Instant) -> Launch {
+        let (output, token, scope) = (None, None, None);
+        Launch { pid: 42, at, turns: 0, output, token, scope, closed: false }
+    }
+
     #[test]
     fn a_launch_is_taken_by_its_first_window_only() {
         let t0 = Instant::now();
-        let mut v =
-            vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None, closed: false }];
+        let mut v = vec![start(t0)];
         assert_eq!(
             take_launch(&mut v, &[43, 42], None, None, 0, t0),
-            Some(Launch { pid: 42, at: t0, turns: 0, output: None, token: None, closed: false }),
+            Some(start(t0)),
             "the child matches"
         );
         assert_eq!(take_launch(&mut v, &[44, 42], None, None, 0, t0), None, "taken already");
-        v.push(Launch { pid: 42, at: t0, turns: 0, output: None, token: None, closed: false });
+        v.push(start(t0));
         assert!(take_launch(&mut v, &[43, 1], Some(42), None, 0, t0).is_some(), "by its session");
     }
 
     #[test]
     fn a_launch_names_its_token_for_30_seconds() {
         let launch = |age: Duration| Launch {
-            pid: 1,
-            at: Instant::now().checked_sub(age).unwrap(),
-            turns: 0,
-            output: None,
             token: Some("id".into()),
-            closed: false,
+            ..start(Instant::now().checked_sub(age).unwrap())
         };
         assert!(launch(Duration::ZERO).token_live("id"));
         assert!(!launch(Duration::ZERO).token_live("other"));
@@ -1198,14 +1208,7 @@ mod tests {
 
     #[test]
     fn a_launch_taken_by_its_startup_id_is_left_for_the_process_that_took_it() {
-        let launch = Launch {
-            pid: 42,
-            at: Instant::now(),
-            turns: 0,
-            output: None,
-            token: Some("id".into()),
-            closed: false,
-        };
+        let launch = Launch { token: Some("id".into()), ..start(Instant::now()) };
         let left = |lineage: &[i32], session| launch.clone().left_by(lineage, session).pid;
         assert_eq!(left(&[70, 7], Some(7)), 70, "by the id alone");
         assert_eq!(left(&[70, 42], Some(7)), 42, "a child of the start");
@@ -1216,8 +1219,7 @@ mod tests {
     #[test]
     fn a_launch_expires_after_the_grace() {
         let t0 = Instant::now();
-        let mut v =
-            vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None, closed: false }];
+        let mut v = vec![start(t0)];
         let late = t0 + LAUNCH_GRACE;
         assert_eq!(take_launch(&mut v, &[42], None, None, 0, late), None);
         assert!(v.is_empty());
@@ -1226,7 +1228,7 @@ mod tests {
     #[test]
     fn a_launch_is_taken_only_while_the_turns_are_unchanged() {
         let t0 = Instant::now();
-        let launch = Launch { pid: 42, at: t0, turns: 3, output: None, token: None, closed: false };
+        let launch = Launch { turns: 3, ..start(t0) };
         let mut v = vec![launch.clone()];
         assert_eq!(take_launch(&mut v, &[42], None, None, 3, t0), Some(launch.clone()));
         for lineage in [&[42][..], &[43, 42]] {

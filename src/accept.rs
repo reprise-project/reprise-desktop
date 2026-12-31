@@ -303,8 +303,7 @@ pub(crate) mod tests {
             process,
             app_id: app.map(Into::into),
             pid: Some(7),
-            pidfd: None,
-            comm: None,
+            ..Default::default()
         }
     }
 
