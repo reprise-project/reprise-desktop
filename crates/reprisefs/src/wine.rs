@@ -44,6 +44,12 @@ pub fn starts(app: &str) -> bool {
     format!("{app}.desktop") == ID || app == "wine" || app.starts_with("wine-")
 }
 
+/// Whether `file` is Wine's loader, which the process of a Wine program runs: `wine`, `wine64` or
+/// the `-preloader` of one, in Proton too.
+pub fn is_loader(file: &Path) -> bool {
+    file.file_name().is_some_and(|n| n.as_encoded_bytes().starts_with(b"wine"))
+}
+
 /// Wine's menu builder writes one for each program installed under Wine.
 pub fn wrote_entry(file: &apps::EntryFile) -> bool {
     apps::is_below(file, "applications/wine")
@@ -67,8 +73,8 @@ impl Shortcut {
             return None;
         };
         let prefix = PathBuf::from(prefix.strip_prefix("WINEPREFIX=")?);
-        let runs_wine = matches!(env.as_str(), "env" | "/usr/bin/env")
-            && wine.rsplit('/').next()?.starts_with("wine");
+        let runs_wine =
+            matches!(env.as_str(), "env" | "/usr/bin/env") && is_loader(Path::new(wine));
         let (drive, path) = link.split_once(":\\")?;
         let steps: Vec<String> = path.split('\\').map(String::from).collect();
         let plain = |s: &String| {
@@ -255,6 +261,14 @@ mod tests {
             ("foot", false),
         ] {
             assert_eq!(starts(app), runs, "{app}");
+        }
+        for (file, loader) in [
+            ("/usr/lib/wine/x86_64-unix/wine-preloader", true),
+            ("/s/common/Proton 10.0/files/lib/wine/i386-unix/wine64-preloader", true),
+            ("/usr/lib/jvm/java-21-openjdk/bin/java", false),
+            ("/home/user/wine/bin/xterm", false),
+        ] {
+            assert_eq!(is_loader(Path::new(file)), loader, "{file}");
         }
     }
 

@@ -15,6 +15,7 @@ mod sockets;
 mod stack;
 mod startup;
 mod states;
+mod wine;
 mod xsettings;
 
 pub use claims::Offered;
