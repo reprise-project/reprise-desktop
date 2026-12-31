@@ -250,7 +250,7 @@ fn an_x11_window_drawing_its_own_shadow_reopens_with_its_frame_at_the_work_areas
         height: area.height,
         maximized: false,
         text_size: 100,
-        client: true,
+        client: false,
         picked: false,
         asked: None,
     };
@@ -464,7 +464,8 @@ fn subject(title: &str, size: Option<(i32, i32)>) -> crate::placement::Subject {
 }
 
 #[test]
-fn a_small_window_with_no_title_of_its_own_opens_without_the_kept_frame() {
+fn a_placeholder_a_splash_screen_and_a_window_whose_frame_comes_later_open_without_the_kept_frame()
+{
     use crate::windowrules::WindowState;
     let mut h = one_screen();
     let (mut c, t) = h.client(APP, 300, 200);
@@ -488,6 +489,12 @@ fn a_small_window_with_no_title_of_its_own_opens_without_the_kept_frame() {
     assert_eq!(plan("", None, false), max, "a size not known yet is no placeholder");
     assert_eq!(plan("Notes", Some((206, 344)), true), None, "a splash screen opens where it asks");
     assert_eq!(plan("Notes", Some((206, 344)), false), max);
+    for (size, state) in [(Some((808, 734)), None), (None, max)] {
+        let mut s = subject("Notes", size);
+        s.chrome.decorated = false;
+        let want = h.state.plan_for(&s, None, None);
+        assert_eq!(want.and_then(|w| w.state), state, "bare, X11 size {size:?}");
+    }
 }
 
 #[test]
