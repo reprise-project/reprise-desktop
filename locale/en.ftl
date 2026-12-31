@@ -417,12 +417,12 @@ dlg-pin-wine-left =
 # A shortcut or menu entry opens this file.
 dlg-file-gone = Cannot open "{ $file }": the file is not there. It was moved, renamed or deleted, or its drive is not connected.
 # The box for a program that ended with an error right after its start, without a window.
-# $library is the name of a shared library (libfuse.so.2), $line the last line of its output.
+# $library is the name of a shared library (libfuse.so.2), $lines the last lines of its output.
 start-failed-library = { $name } did not start: it needs { $library }, which is not installed.
 start-failed-said =
     { $name } ended with an error right after it started:
 
-    { $line }
+    { $lines }
 # After a click on Launch Web Browser, or on a menu entry or shortcut that opens a web address.
 start-no-browser-title = Web Browser
 start-no-browser = No web browser is installed. Install one, such as Firefox, then try again.

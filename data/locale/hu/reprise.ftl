@@ -409,12 +409,12 @@ dlg-pin-wine-left =
 # A shortcut or menu entry opens this file.
 dlg-file-gone = „{ $file }” nem nyitható meg: a fájl nincs a helyén. Áthelyezték, átnevezték vagy törölték, vagy nincs csatlakoztatva a meghajtója.
 # The box for a program that ended with an error right after its start, without a window.
-# $library is the name of a shared library (libfuse.so.2), $line the last line of its output.
+# $library is the name of a shared library (libfuse.so.2), $lines the last lines of its output.
 start-failed-library = { $name } nem indult el, mert ez a szükséges programkönyvtár nincs telepítve: { $library }
 start-failed-said =
     { $name } az indítás után azonnal hibával leállt:
 
-    { $line }
+    { $lines }
 # After a click on Launch Web Browser, or on a menu entry or shortcut that opens a web address.
 start-no-browser-title = Webböngésző
 start-no-browser = Nincs telepített webböngésző. Telepítsen egyet, például a Firefoxot, majd próbálja újra.
