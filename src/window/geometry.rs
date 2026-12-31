@@ -238,6 +238,7 @@ impl State {
         };
         if let Some(win) = self.win_mut(w) {
             win.sized = true;
+            win.took_own = false;
             win.last_ask = None;
             win.x11_kept = None;
         }

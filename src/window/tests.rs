@@ -1022,7 +1022,9 @@ fn a_window_that_sized_itself_keeps_that_size_when_restored() {
     h.state.request_size(t.id, 400, 300);
     h.roundtrip(&mut c);
     assert_eq!(c.side.shells[t.shell].size, (400, 300));
-    h.resize_self(&mut c, t, 350, 250);
+    for (width, height) in [(370, 270), (350, 250)] {
+        h.resize_self(&mut c, t, width, height);
+    }
     h.state.set_minimized(t.id, true);
     h.roundtrip(&mut c);
     h.state.set_minimized(t.id, false);

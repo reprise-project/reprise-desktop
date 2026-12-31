@@ -574,11 +574,18 @@ impl State {
             return;
         }
         // xdg-shell promises a configure for a refused or repeated request too.
-        if surface.is_initial_configure_sent()
-            && surface.send_pending_configure().is_none()
-            && last_configure(surface) == before
-        {
-            surface.send_configure();
+        self.send_configure(w);
+        if last_configure(surface) == before {
+            self.send_state(w);
+        }
+    }
+
+    /// Sent also when nothing changed: a decoration object that hears no mode has its client draw a
+    /// frame of its own.
+    fn answer_mode(&self, toplevel: &ToplevelSurface, mode: DecorationMode) {
+        toplevel.with_pending_state(|s| s.decoration_mode = Some(mode));
+        if let Some(w) = self.window_for_surface(toplevel.wl_surface()) {
+            self.send_state(w);
         }
     }
 }
@@ -632,7 +639,7 @@ impl XdgDecorationHandler for State {
     /// A decoration made again after a destroy hands the frame back to Reprise.
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {
         negotiate(toplevel.wl_surface());
-        answer_mode(&toplevel, DecorationMode::ServerSide);
+        self.answer_mode(&toplevel, DecorationMode::ServerSide);
         if let Some(w) = self.window_for_surface(toplevel.wl_surface()) {
             self.set_csd(w, false);
         }
@@ -640,14 +647,14 @@ impl XdgDecorationHandler for State {
 
     fn request_mode(&mut self, toplevel: ToplevelSurface, mode: DecorationMode) {
         let csd = mode == DecorationMode::ClientSide;
-        answer_mode(&toplevel, mode);
+        self.answer_mode(&toplevel, mode);
         if let Some(w) = self.window_for_surface(toplevel.wl_surface()) {
             self.set_csd(w, csd);
         }
     }
 
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
-        answer_mode(&toplevel, DecorationMode::ServerSide);
+        self.answer_mode(&toplevel, DecorationMode::ServerSide);
         if let Some(w) = self.window_for_surface(toplevel.wl_surface()) {
             self.set_csd(w, false);
         }
@@ -712,15 +719,6 @@ impl KdeDecorationHandler for State {
         if let Some(w) = self.window_for_surface(surface) {
             self.set_csd(w, csd);
         }
-    }
-}
-
-/// Sent also when nothing changed: a decoration object that hears no mode has its client draw a
-/// frame of its own.
-fn answer_mode(toplevel: &ToplevelSurface, mode: DecorationMode) {
-    toplevel.with_pending_state(|s| s.decoration_mode = Some(mode));
-    if toplevel.is_initial_configure_sent() {
-        toplevel.send_configure();
     }
 }
 
