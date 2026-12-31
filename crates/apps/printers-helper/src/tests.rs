@@ -257,4 +257,6 @@ fn the_polkit_action_runs_this_helper() {
     assert!(policy.contains(&format!(
         "<annotate key=\"org.freedesktop.policykit.exec.path\">{PATH}</annotate>"
     )));
+    assert!(policy.contains("<allow_active>auth_admin_keep</allow_active>"));
+    assert_eq!(policy.matches(">auth_admin<").count(), 2, "no other session gets in");
 }

@@ -423,13 +423,16 @@ pub(super) mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let server = Server::of(Some(&listener.local_addr().unwrap().to_string()), None);
         let told = std::thread::spawn(move || {
-            ["426 Upgrade Required\r\nContent-Length: 0", "100 Continue"].map(|first| {
+            ["426 Upgrade Required\r\nContent-Length: 0", "100 Continue", "200 OK"].map(|first| {
                 let (s, _) = listener.accept().unwrap();
                 let mut s = BufReader::new(s);
                 while line(&mut s).unwrap() != "" {}
                 write!(s.get_mut(), "HTTP/1.1 {first}\r\n\r\n").unwrap();
+                if first == "200 OK" {
+                    std::io::copy(&mut std::io::repeat(0), s.get_mut()).unwrap_err();
+                }
                 let mut body = Vec::new();
-                s.by_ref().take(8).read_to_end(&mut body).unwrap();
+                s.by_ref().take(8).read_to_end(&mut body).ok();
                 s.get_mut().write_all(TAKEN.as_bytes()).ok();
                 body
             })
@@ -437,7 +440,8 @@ pub(super) mod tests {
         let post = || post_read(&server, "/", b"IPP", &mut &b"pages"[..], 5, "ann", TIMEOUT);
         assert_eq!(post().err(), Some(Error::Encrypted));
         assert_eq!(post().map(|r| r.status), Ok(200));
-        assert_eq!(told.join().unwrap(), [&b""[..], b"IPPpages"]);
+        assert_eq!(post().err(), Some(Error::BadReply("too long")), "an endless reply");
+        assert_eq!(told.join().unwrap(), [&b""[..], b"IPPpages", b""]);
     }
 
     /// Hands out its reply `step` bytes per read.
