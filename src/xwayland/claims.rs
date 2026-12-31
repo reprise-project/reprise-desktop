@@ -6,7 +6,8 @@
 //! ([`Claims::read`]). A reader takes the mark from the offer it reads: a file type is read
 //! through a marked offer at once, through an unmarked one after a census of its own, which
 //! refuses the read and marks the claim when it no longer clears ([`Claims::read_answered`]). A
-//! claim of text alone is marked by the focus rule and never asks for a census.
+//! claim of text alone is marked by the focus rule, or as the copy it renews
+//! ([`super::bridge::Verdict::Renew`]), and never asks for a census.
 
 use reprisefs::dropdata;
 
@@ -68,17 +69,17 @@ impl Claims {
         &mut self,
         slot: usize,
         mut mimes: Vec<String>,
-        by_focus: bool,
+        sandboxed: bool,
     ) -> (Offered, Vec<String>, bool) {
         dropdata::mark_sandboxed(&mut mimes, &dropdata::Mark::Host);
         let files = dropdata::names_files(&mimes);
-        let marked = by_focus || files;
+        let marked = sandboxed || files;
         self.last += 1;
         let id = self.last;
         let offered = offer(&mimes, marked);
         self.slots[slot] = Some(Claim { id, mimes, marked });
         let made = Offered { claim: id, marked };
-        (made, offered, files && !by_focus)
+        (made, offered, files && !sandboxed)
     }
 
     /// The X11 claim of `slot` ended; an offer of it the seat still holds reads nothing.

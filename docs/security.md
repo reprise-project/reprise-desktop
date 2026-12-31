@@ -87,14 +87,14 @@ All X11 programs, Flatpaks with X11 access too, share one Xwayland server, and n
 - Accepted: a hostile X11 program can ask in the name of the focused window, also when you paste nothing.
 - They are also offered a copied PNG as a BMP, for Windows programs. When a program that may read the copy asks for it, Reprise decodes the PNG in its own process, up to 256 MiB of pixels, as for a paste on the desktop.
 
-A copy refused by this rule stays among the X11 programs. If a Wayland program could still paste an earlier X11 copy, that copy is emptied, because the refused one may be a password manager wiping it. A paste of an earlier X11 copy also reads nothing once another X11 program has taken the selection.
+A copy refused by this rule stays among the X11 programs. If a Wayland program could still paste an earlier X11 copy, that copy is emptied, because the refused one may be a password manager wiping it. The X11 program whose copy is on the clipboard may replace or wipe it without the focus while the desktop is unlocked, as Windows programs do when they close; all programs of one Wine prefix count as one. The new copy keeps the old one's sandbox mark. Another X11 program can pass for it by naming its window. A paste of an earlier X11 copy also reads nothing once another X11 program has taken the selection.
 
-One exception: a Flatpak app that runs on Wayland may set the clipboard through X11 while its Wayland window has the focus. It can read nothing that way and not touch the primary selection. The X11 owner must be in the same `app-flatpak-<P>-<n>.scope`. X11 programs can fake owner windows, so another one can still replace the clipboard in that time.
+Another exception: a Flatpak app that runs on Wayland may set the clipboard through X11 while its Wayland window has the focus. It can read nothing that way and not touch the primary selection. The X11 owner must be in the same `app-flatpak-<P>-<n>.scope`. X11 programs can fake owner windows, so another one can still replace the clipboard in that time.
 
 **Files and links.** An X11 drag starts only from a press in an X11 window. A copy or drag that offers files or links is marked as from a sandbox ([Sandboxed programs](#sandboxed-programs)). The mark comes off only when all of these hold, and Reprise checks again before it reads the files:
 
 - Every X11 program connected is a host process that Reprise can place, and one of them made the copy.
-- The program of the focused window is not sandboxed.
+- The program of the focused window is not sandboxed, or the copy renews an unmarked one without the focus.
 
 Reprise cannot place a program that has exited, one in a pid namespace of its own, such as in a firejail sandbox, or one without a pid. So a host program's files are held to the sandbox rules while an X11 Flatpak or snap runs, while such a program runs, and while a client that outlived its process (`xclip` without `-quiet`) is connected. A copy marked then stays marked after that program quits: copy it again.
 
