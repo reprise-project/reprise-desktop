@@ -82,7 +82,7 @@ impl Band {
     fn new(s: &Scheme, h: i32) -> Band {
         let f = &s.task_group_header;
         let hf = f64::from(h);
-        let radius = f64::from(s.metrics.radii.task_group_header);
+        let radius = f64::from(s.metrics.task_group_header_radius);
         if f.down.len() <= 1 {
             return Band { h: hf, radius, kind: Kind::Flat(stops(f.across, f64::from(BAND_W))) };
         }

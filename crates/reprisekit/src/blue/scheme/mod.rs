@@ -105,47 +105,22 @@ pub const TASK_ATTENTION: Face = Face {
 /// Text on a saturated or dark face, white in every scheme and twin.
 pub const LIT_INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
-/// The frame pixel a dialog's thinner frame leaves out, per border: `left`
-/// counts outside in, `right` inside out, `bottom` and `caption` top down.
+/// The frame column a dialog's thinner side border leaves out: `left` counts outside in, `right`
+/// inside out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DialogDrop {
     pub left: usize,
     pub right: usize,
-    pub bottom: usize,
-    pub caption: usize,
 }
 
-/// Design px.
+/// Design px; a size that every scheme shares is a constant of its painter.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
-    pub frame: i32,
-    pub dialog_frame: i32,
-    pub caption_height: i32,
-    pub dialog_caption_height: i32,
-    pub max_caption_height: i32,
-    pub caption_left: i32,
-    pub caption_right: i32,
-    pub caption_button: i32,
-    pub caption_button_gap: i32,
-    pub caption_button_right: i32,
     pub title_px: i32,
-    pub bottom_corner: i32,
-    pub taskbar_height: i32,
-    pub start_left: i32,
-    pub start_middle: i32,
     pub start_right: i32,
-    pub task_height: i32,
-    pub task_left: i32,
     pub task_right: i32,
-    pub tray_edge: i32,
     pub dialog_drop: DialogDrop,
-    pub radii: Radii,
-}
-
-impl Metrics {
-    pub fn start_width(&self) -> i32 {
-        self.start_left + self.start_middle + self.start_right
-    }
+    pub task_group_header_radius: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -301,14 +276,6 @@ pub struct StartMenu {
     pub places_ink: Color,
     /// The left column's rules.
     pub rule: Color,
-}
-
-/// Design px.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Radii {
-    pub caption: f32,
-    pub tab_item: f32,
-    pub task_group_header: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -489,23 +456,6 @@ mod tests {
             for w in &Variant::ALL[..i] {
                 assert_ne!(band(v), band(*w), "{v:?} and {w:?} share a band");
             }
-        }
-    }
-
-    #[test]
-    fn the_frames_are_as_large_as_the_metrics_lay_them_out() {
-        for v in Variant::ALL {
-            let (m, st) = (v.scheme().metrics, style_for(v));
-            let size = |p| {
-                let f = st.part(p).unwrap().frame(State::Normal);
-                (f.width, f.height)
-            };
-            assert_eq!(size(Part::StartButton).0, m.start_width(), "{v:?}");
-            let task = (m.task_left + 1 + m.task_right, m.task_height);
-            assert_eq!(size(Part::TaskButton), task, "{v:?}");
-            assert_eq!(size(Part::Caption).1, m.caption_height, "{v:?}");
-            let ends = st.part(Part::Caption).unwrap().sizing;
-            assert_eq!((ends.left, ends.right), (m.caption_left, m.caption_right), "{v:?}");
         }
     }
 }
