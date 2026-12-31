@@ -6,6 +6,7 @@ use smithay::output::Output;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 
 use smithay::utils::Rectangle;
+use smithay::xwayland::X11Surface;
 
 use crate::theme::Metrics;
 use reprisekit::classic::frame::{Chrome, FrameGeometry};
@@ -92,10 +93,11 @@ impl Window {
         if live.is_empty() { self.app_seen.clone() } else { live }
     }
 
-    /// What the window's remembered frame is kept under: its app id, or `app#tag` for a window
-    /// with a [`place_tag`](Window::place_tag), so each such window of the app keeps its own.
+    /// What the window's remembered frame is kept under: its app id, or `app#tag` for one with a
+    /// [`place_tag`](Window::place_tag) or out of the taskbar, as Java's splash screens are.
     pub fn kept_key(&self) -> String {
-        match &self.place_tag {
+        let aside = self.x11().is_some_and(X11Surface::is_skip_taskbar);
+        match self.place_tag.as_deref().or(aside.then_some("aside")) {
             Some(t) => format!("{}#{t}", self.app()),
             None => self.app(),
         }
