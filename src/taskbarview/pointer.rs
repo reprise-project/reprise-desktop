@@ -3,7 +3,7 @@ use std::sync::Arc;
 use reprisescene::{Input, TreeId};
 use smithay::output::Output;
 
-use super::{Anchored, DRAG_PX, anchored, quick_icon};
+use super::{Anchored, Bar, DRAG_PX, anchored, quick_icon};
 use crate::{
     compositor::State,
     input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Hit, Interaction},
@@ -104,6 +104,19 @@ impl State {
         if self.pointer_free() {
             self.repoint_here();
         } else {
+            self.taskbar_hover(None, TaskbarHit::Nothing);
+        }
+    }
+
+    /// What a resting pointer brought up on a bar goes as a fullscreen window comes over the bar.
+    pub(crate) fn leave_covered_bars(&mut self) {
+        let covered = |b: &Bar| self.under_fullscreen(b);
+        let preview = crate::taskpreview::open_on(self);
+        let peek = self.bars.iter().any(|b| b.show_desktop_hot && covered(b));
+        if preview.is_some_and(|o| self.bar_for(&o).is_some_and(covered)) {
+            crate::taskpreview::hide(self);
+        }
+        if peek {
             self.taskbar_hover(None, TaskbarHit::Nothing);
         }
     }

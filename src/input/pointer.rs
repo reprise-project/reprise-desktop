@@ -188,6 +188,7 @@ impl State {
             return;
         }
         self.pointers.looked_at = Some(changes);
+        self.leave_covered_bars();
         let pos = self.pointer_location();
         let hit = self.scene_hit(pos);
         let unheard = std::mem::replace(&mut self.pointers.unheard, !rests);
