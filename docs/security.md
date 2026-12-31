@@ -147,7 +147,7 @@ The daemon listens on two sockets in `/run/reprise-login`. A caller it refuses h
 
 `greeter.sock` (`0660`, group `reprise-greeter`) takes one connection, from `reprise-greeter`. It can log in, turn off or restart, and switch the login screen's High Contrast, which changes only its look and at most once a second. For logins and administrator checks:
 
-- Root is refused before PAM is asked.
+- PAM refuses root before it checks a password.
 - A failure takes 2 s. After 3 failures for one account the next try waits 2 s, doubling up to 60 s, until that account's password passes.
 - Every name that NSS resolves to an account counts toward that account. A name whose look-up fails or takes over 2 s counts as typed. A name over 256 bytes fails at once like a wrong password.
 - A try cancelled after its password went out holds the next one until 3 s after its answer.
@@ -188,7 +188,7 @@ Without `reprise-login` it listens on all interfaces on its configured port. Ano
 
 The PAM service `reprise-rdp` checks passwords with `pam_unix` alone, within 30 s. It has no `pam_faillock`, so guesses from the network cannot lock the local login. A refusal comes 3 s after the check starts, so a wrong user name takes as long as a wrong password. Both count as failed logins, and the journal names the client's address.
 
-- **Per IPv4 address or IPv6 `/64`.** After 3 failures the next try waits 2 s, doubling up to 60 s. A success or 20 minutes clear this.
+- **Per IPv4 address or IPv6 `/64`.** After the fourth failure the next try waits 2 s, doubling up to 60 s. A success or 20 minutes clear this.
 - **All addresses.** 10 failures in 10 minutes pause all logins for 10 minutes.
 - **Time.** A client has 10 s for X.224 and the TLS ClientHello, then 60 s to log in. Running out of time counts as a failed login, unless the password was already checked or logins are paused.
 - **Places.** At most `max_viewers` clients connect at once, and at most 2 per IPv4 address or IPv6 `/64` log in at once. With `second_client = "replace"` one more may log in before it replaces the others.
@@ -208,7 +208,7 @@ With `[remote_desktop] laptop_screen = "lock"`, the default unless `[power] lock
 
 - **Accessibility.** Of Reprise's own surfaces, AT-SPI shows only the local lock screen. Reprise passes no key typed on either side to a screen reader or its key monitor. Programs on the remote side still publish their own accessibility trees.
 - **Capture.** Screenshots, the recorder, the colour picker and the portal take only the virtual monitors. An unsandboxed program can still capture a local monitor's lock screen, as it can any lock screen: account name and picture, clock, media controls, the client's address and the number of password characters typed.
-- **The remote lock screen.** The virtual monitors lock on their own, with PAM's `reprise-rdp` service, no PAM delay, no fingerprint and no `pam_faillock`. All clients share one throttle: after 3 failures the next try waits 2 s, doubling up to 60 s.
+- **The remote lock screen.** The virtual monitors lock on their own, with PAM's `reprise-rdp` service, no PAM delay, no fingerprint and no `pam_faillock`. All clients share one throttle: after the fourth failure the next try waits 2 s, doubling up to 60 s.
 
 ## Remote logins
 
@@ -237,7 +237,7 @@ A TLS refusal takes 3 s and does not tell the account's status. NLA refuses a wr
 
 ### Throttle
 
-TLS failures, NLA failures at the front and wrong passwords after NLA are counted apart, each per IPv4 address or IPv6 `/64`. After 3 failures the next try waits 2 s, doubling up to 60 s. A success or 20 minutes clear the count. 10 failures in 10 minutes pause all logins of that kind for 10 minutes. A failed account look-up counts for its address, not toward the pause. Restarting `reprise-login` clears the throttles.
+TLS failures, NLA failures at the front and wrong passwords after NLA are counted apart, each per IPv4 address or IPv6 `/64`. After the fourth failure the next try waits 2 s, doubling up to 60 s. A success or 20 minutes clear the count. 10 failures in 10 minutes pause all logins of that kind for 10 minutes. A failed account look-up counts for its address, not toward the pause. Restarting `reprise-login` clears the throttles.
 
 Before login the front takes 32 connections in all, 2 per IPv4 address or IPv6 `/64` and 4 per IPv6 `/48`, and reads at most 256 KiB from each.
 
@@ -386,7 +386,7 @@ Both kinds of box ignore keys, clicks, taps, pastes, drops and text from an inpu
 
 One prompt at a time has the keyboard, so a password typed for one never lands in another. A prompt that opens meanwhile waits under the one in front, whatever token or start it comes with. The same holds behind the keyring's prompt, and behind Reprise's own location, launcher and session-end boxes.
 
-- When the prompt in front is answered, closed, withdrawn, minimized or left on another desktop, the oldest waiting one comes up, with the keyboard if it is for [the program you use](#prompts-for-another-program). Its time limit starts then. Only a password box of Explorer, Document Viewer, Network Connections, User Accounts or an Open or Save box stays under a window you turned to.
+- When the prompt in front is answered, closed, withdrawn, minimized or left on another desktop, the oldest waiting one comes up, with the keyboard if it is for [the program you use](#prompts-for-another-program). Its time limit runs from the request, not from then. Only a password box of Explorer, Document Viewer, Network Connections, User Accounts or an Open or Save box stays under a window you turned to.
 - You can pick a waiting prompt at any time with a click, a touch, the taskbar or Alt+Tab. A token cannot.
 - A prompt that waited ignores input for its first half second.
 - When a box for the administrator's password, a drive's passphrase or a network's key goes by itself while you type, the rest of your keys go nowhere until you click or use a shortcut. One with no password in it yet gives the keyboard back, unless the program that draws it ended.
@@ -448,13 +448,13 @@ A program in the background can raise one window after you pick its search resul
 - A sandboxed app gets it only by its own Flatpak app ID, or for a snap its `<snap>_<app>` name. An X11 window whose process Reprise cannot place gets none.
 - It lasts 30 s and ends at your next press or key in any program, or when the desktop locks. Input to Reprise's menus and search does not end it. The first window of another process, such as a program that a tray item or your search pick starts, keeps the 30 s.
 - When a prompt of another program took the keyboard after your click, the raise only flashes the task button.
-- The unsandboxed process that heard the click, a search provider that your pick started, and what they start may also open their next new window in front within 30 s, until you turn. A lock alone does not end this.
+- The process that heard the click, a search provider that your pick started, and what they start may also open their next new window in front within 30 s, until you turn. A lock alone does not end this.
 
 Notification signals go only to the connection that sent the notification.
 
 ### Menus
 
-A program's menu (an `xdg_popup` grab) takes the keyboard only when the program has it and names your press, touch or tap of the last 3 s, with no key to another program since. A program that took your drop within 3 s may open one menu too, before any input elsewhere.
+A program's menu (an `xdg_popup` grab) takes the keyboard only when the program has it, or names your press, touch or tap on it of the last 3 s, with no key to another program since. A program that took your drop within 3 s may open one menu too, before any input elsewhere.
 
 While a prompt of another program has the keyboard, no other program's menu takes it, and an open one closes. For this rule the prompts include every window of `reprise-netagent`, the dialogs of Explorer, Network Connections and Bluetooth, and Reprise's own location, launcher and session-end boxes. A menu also closes when the keyboard moves to another window, a panel or the desktop.
 
