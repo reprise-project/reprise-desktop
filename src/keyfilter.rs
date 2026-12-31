@@ -1614,12 +1614,21 @@ mod tests {
         use x11rb::protocol::{Event, xproto::EventMask};
         type Acts = fn(&mut Harness);
         const LOCKED: Acts = |h| (0..2).for_each(|_| h.tap_key(EV_LEFTCTRL));
-        fn over_it(h: &mut Harness) {
+        /// `y` down from the top of its client area.
+        fn over_it(h: &mut Harness, y: i32) {
             let w = h.state.focused.and_then(|w| h.state.win(w)).expect("the editor");
             let c = w.geom.client;
-            h.pointer_to(f64::from(w.x + c.x + 50), f64::from(w.y + c.y + 50));
+            h.pointer_to(f64::from(w.x + c.x + 50), f64::from(w.y + c.y + y));
         }
-        let rows: [(&str, Acts, &str); 6] = [
+        fn click(h: &mut Harness) {
+            h.button(crate::input::BTN_LEFT, true);
+            h.button(crate::input::BTN_LEFT, false);
+        }
+        fn turn(h: &mut Harness) {
+            let turn = AxisFrame::new(InputTime::now()).source(AxisSource::Wheel);
+            h.state.handle_wheel(turn.value(Axis::Vertical, 15.0).v120(Axis::Vertical, 120));
+        }
+        let rows: [(&str, Acts, &str); 9] = [
             ("latched", |h| h.tap_key(EV_LEFTCTRL), "+ctrl -ctrl +ctrl +a -ctrl -a"),
             (
                 "two latched",
@@ -1638,23 +1647,47 @@ mod tests {
             (
                 "a click takes it",
                 |h| {
-                    over_it(h);
+                    over_it(h, 50);
                     h.tap_key(EV_LEFTCTRL);
-                    h.button(crate::input::BTN_LEFT, true);
-                    h.button(crate::input::BTN_LEFT, false);
+                    click(h);
                 },
                 "+ctrl -ctrl +ctrl button1 -ctrl +a -a",
             ),
             (
+                "a click leaves a locked one",
+                |h| {
+                    over_it(h, 50);
+                    LOCKED(h);
+                    click(h);
+                },
+                "+ctrl -ctrl +ctrl -ctrl +ctrl button1 -ctrl +ctrl +a -ctrl -a",
+            ),
+            (
+                "a click on the title bar",
+                |h| {
+                    over_it(h, -10);
+                    h.tap_key(EV_LEFTCTRL);
+                    click(h);
+                },
+                "+ctrl -ctrl +a -a",
+            ),
+            (
                 "a wheel turn leaves it",
                 |h| {
-                    over_it(h);
+                    over_it(h, 50);
                     h.tap_key(EV_LEFTCTRL);
-                    let turn = AxisFrame::new(InputTime::now()).source(AxisSource::Wheel);
-                    let turn = turn.value(Axis::Vertical, 15.0).v120(Axis::Vertical, 120);
-                    h.state.handle_wheel(turn);
+                    turn(h);
                 },
                 "+ctrl -ctrl +ctrl button5 -ctrl +ctrl +a -ctrl -a",
+            ),
+            (
+                "a wheel turn over the title bar",
+                |h| {
+                    over_it(h, -10);
+                    h.tap_key(EV_LEFTCTRL);
+                    turn(h);
+                },
+                "+ctrl -ctrl +ctrl +a -ctrl -a",
             ),
         ];
         for (what, acts, want) in rows {

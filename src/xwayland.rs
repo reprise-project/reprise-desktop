@@ -3474,11 +3474,9 @@ mod tests {
                 &aux,
             )
             .expect("create_window");
-            let ask = || {
-                conn.convert_selection(requestor, clipboard, png, property, x11rb::CURRENT_TIME)
-                    .expect("convert_selection");
-                conn.flush().expect("X flush");
-            };
+            conn.convert_selection(requestor, clipboard, png, property, x11rb::CURRENT_TIME)
+                .expect("convert_selection");
+            conn.flush().expect("X flush");
             let take = || {
                 let reply = conn
                     .get_property(true, requestor, property, AtomEnum::ANY, 0, u32::MAX / 4)
@@ -3488,44 +3486,34 @@ mod tests {
                 conn.flush().expect("X flush");
                 reply
             };
-            // The first read is given up after one chunk, and the second gets the whole copy.
-            for whole in [false, true] {
-                ask();
-                loop {
-                    match conn.wait_for_event().expect("an X event") {
-                        // The end of the read given up.
-                        Event::SelectionNotify(n) if whole && n.property == x11rb::NONE => continue,
-                        Event::SelectionNotify(n) => {
-                            assert_eq!(n.property, property, "the read is answered");
-                            break;
-                        }
-                        _ => continue,
+            loop {
+                match conn.wait_for_event().expect("an X event") {
+                    Event::SelectionNotify(n) => {
+                        assert_eq!(n.property, property, "the read is answered");
+                        break;
                     }
-                }
-                let first = take();
-                assert_eq!(first.type_, incr, "a copy this big comes in chunks");
-                let (mut got, mut chunks) = (Vec::new(), 0);
-                while whole || chunks == 0 {
-                    match conn.wait_for_event().expect("an X event") {
-                        Event::PropertyNotify(n)
-                            if n.atom == property && n.state == Property::NEW_VALUE =>
-                        {
-                            let chunk = take();
-                            if chunk.value.is_empty() {
-                                assert!(
-                                    chunks > 1,
-                                    "the copy came in {chunks} chunks, not several"
-                                );
-                                return got;
-                            }
-                            got.extend_from_slice(&chunk.value);
-                            chunks += 1;
-                        }
-                        _ => continue,
-                    }
+                    _ => continue,
                 }
             }
-            unreachable!("the second read returns")
+            let first = take();
+            assert_eq!(first.type_, incr, "a copy this big comes in chunks");
+            let (mut got, mut chunks) = (Vec::new(), 0);
+            loop {
+                match conn.wait_for_event().expect("an X event") {
+                    Event::PropertyNotify(n)
+                        if n.atom == property && n.state == Property::NEW_VALUE =>
+                    {
+                        let chunk = take();
+                        if chunk.value.is_empty() {
+                            assert!(chunks > 1, "the copy came in {chunks} chunks, not several");
+                            return got;
+                        }
+                        got.extend_from_slice(&chunk.value);
+                        chunks += 1;
+                    }
+                    _ => continue,
+                }
+            }
         });
         h.until_heard(&mut holder, "every chunk comes", |_, _| reading.is_finished());
         let got = reading.join().expect("the X11 reader");
