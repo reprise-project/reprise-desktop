@@ -681,7 +681,7 @@ impl State {
     /// Before a press that goes to an X11 window, where Wine counts the modifier keys alone: those
     /// of the latched modifiers go down. The caller lets go of them ([`Self::tell_client_keys`]).
     pub(crate) fn press_latched(&mut self) -> Vec<u32> {
-        let x11 = self.client_hearing_keys().is_some_and(|s| self.x11_window_of(&s).is_some());
+        let x11 = self.client_hearing_keys().is_some_and(|s| self.is_x11(&s));
         if self.key_input.aids.applied == 0 || !x11 {
             return Vec::new();
         }
