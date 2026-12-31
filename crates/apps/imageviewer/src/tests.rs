@@ -1917,21 +1917,9 @@ fn the_sheet_lies_or_stands_as_the_picture_until_page_setup_turns_it() {
     }
 }
 
-/// Points `$XDG_CACHE_HOME`, where copies out of compressed folders go, at a scratch folder once
-/// per process.
-fn scratch_cache() {
-    static SCRATCH: std::sync::Once = std::sync::Once::new();
-    SCRATCH.call_once(|| {
-        let dir = std::env::temp_dir().join(format!("imageviewer-cache-{}", std::process::id()));
-        // SAFETY: std serialises its own env access; no other test reads this variable.
-        unsafe { std::env::set_var("XDG_CACHE_HOME", dir) };
-    });
-}
-
 /// `Photos.zip` holding `a.bmp`, `b.bmp`, `notes.txt` and `sub/c.bmp`, and Explorer's copy of
 /// its `a.bmp`.
 fn zip_of_photos() -> (tempfile::TempDir, PathBuf, PathBuf) {
-    scratch_cache();
     let dir = folder(&[("b.bmp", 4, 4), ("a.bmp", 2, 2)]);
     dir.file("sub/c.bmp", bmp(3, 3));
     let zip = dir.path().join("Photos.zip");
