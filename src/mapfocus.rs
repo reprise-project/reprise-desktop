@@ -26,8 +26,8 @@ pub struct Launch {
     /// D-Bus.
     pub pid: Option<i32>,
     pub at: Instant,
-    /// The user's turn count (`activation::Turns`) when Reprise started or asked `pid`; its
-    /// windows take the launch only while the count is unchanged.
+    /// The user's turn count (`activation::Turns`) when Reprise started or asked `pid`, or as they
+    /// last used its password box ([`renew`]); its windows take the launch only while it stands.
     pub turns: u64,
     /// The connector of the screen the start was made on; its windows open there.
     pub output: Option<String>,
@@ -237,7 +237,12 @@ pub fn take_app_start(app: &DesktopId, turns: u64, inputs: u64) -> bool {
 /// Moves the starts of `app` past their grace.
 #[cfg(test)]
 pub fn age_app_start(app: &DesktopId) {
-    (lock(&LAUNCHES).iter_mut()).filter(|l| l.starts(app)).for_each(|l| l.at -= LAUNCH_GRACE);
+    age_starts(|l| l.starts(app), LAUNCH_GRACE);
+}
+
+#[cfg(test)]
+pub fn age_starts(which: impl Fn(&Launch) -> bool, by: Duration) {
+    (lock(&LAUNCHES).iter_mut()).filter(|l| which(l)).for_each(|l| l.at -= by);
 }
 
 pub fn take_recorded_launch(
@@ -266,6 +271,16 @@ pub fn waiting_launch(pid: i32, turns: u64) -> Option<Launch> {
     (lock(&LAUNCHES).iter())
         .find(|l| l.pid == Some(pid) && l.turns == turns && now.duration_since(l.at) < LAUNCH_GRACE)
         .cloned()
+}
+
+/// The launches of the process of `lineage`, which asks for a password, last anew at turn count
+/// `turns`, unless the user had turned from them by count `was`.
+pub fn renew(lineage: &[i32], session: Option<i32>, was: u64, turns: u64) {
+    let now = Instant::now();
+    (lock(&LAUNCHES).iter_mut())
+        .filter(|l| l.turns == was && now.duration_since(l.at) < LAUNCH_GRACE)
+        .filter(|l| !l.at_login() && l.names(lineage, session, None))
+        .for_each(|l| (l.turns, l.at) = (turns, now));
 }
 
 /// Hand a taken launch back at turn count `turns`, keeping its time: its window withdrew while it

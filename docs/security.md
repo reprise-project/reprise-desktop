@@ -352,7 +352,7 @@ This page uses two words for that:
 ### When a new window gets the keyboard
 
 - It has a trusted token ([Tokens and starts](#tokens-and-starts)).
-- Reprise started its program within the last 30 s, also from Explorer, and you have not turned since.
+- Reprise started its program within the last 30 s, also from Explorer, and you have not turned since. Typing into [the password box that it asks for](#tokens-and-starts) is no turn.
 - You started its program within the last 30 s and it [already ran](#tokens-and-starts), and you have not pressed, tapped or typed anything since.
 - It comes up for a [command that you typed](#tokens-and-starts) in the window in front.
 - It shares a Wayland connection, process, session or owner with the focused window, or comes from a multiplexer pane in the focused terminal.
@@ -438,8 +438,9 @@ Reprise trusts an `xdg_activation_v1` token for 30 s, when it comes from:
 What a token or a start gives:
 
 - It ends at your next turn. The press, key or drop that made it is no turn against it, nor is a password typed into `reprise-polkit` or `reprise-drives` while Reprise works on it. One exception keeps the whole 30 s: the first window of a program that got the token from another program, not from Reprise, such as one it launched slowly.
+- What you type or press in the administrator's password box is no turn against the start that the box asks for. The start has 30 s again from each such key or press, and from the box opening. It ends when you turn to anything else meanwhile, such as a password manager to copy from. Keys that a program sends give it no new time, and a start by the session itself is not kept. A panel of the program gets no key while you type there.
 - A program whose window comes after you turned opens behind. Typing on in the old window after you started a program by a key is such a turn.
-- When a started program's window closes while it has the keyboard, the program's next window has 30 s again.
+- When a started program's window closes while it has the keyboard, the program's next window may take its place within the same 30 s.
 - While a prompt of another program has the keyboard, a token for a shown window only flashes its task button.
 - A program that asks for a window before it shows it must show it within the 30 s.
 - Another connection of the same process or Flatpak app is the same program. An unsandboxed helper process is another one.
@@ -475,7 +476,7 @@ A program in the background can raise one window after you pick its search resul
 - A sandboxed app gets it only by its own Flatpak app ID, or for a snap its `<snap>_<app>` name. An X11 window whose process Reprise cannot place gets none.
 - It lasts 30 s and ends at your next press or key in any program, or when the desktop locks. Input to Reprise's menus and search does not end it. The first window of another process, such as a program that a tray item or your search pick starts, keeps the 30 s.
 - When a prompt of another program took the keyboard after your click, the raise only flashes the task button.
-- The process that heard the click, a search provider that your pick started, and what they start may also open their next new window in front within 30 s, until you turn. A lock alone does not end this.
+- The process that heard the click, a search provider that your pick started, and what they start may also open their next new window in front within 30 s, until you turn. Typing into the password box that they ask for is no turn here either. A lock alone does not end this.
 
 Notification signals go only to the connection that sent the notification.
 

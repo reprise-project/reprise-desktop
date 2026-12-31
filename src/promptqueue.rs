@@ -10,6 +10,7 @@
 //! - The prompt with the keyboard, and one that has not had it yet, lies over every other window
 //!   ([`State::prompts_layer`]).
 
+use reprisebus::asker::Asker;
 use reprisescene::TreeId;
 use smithay::reexports::wayland_server::Client;
 
@@ -50,9 +51,14 @@ impl State {
 
     /// Whether `w` is the password box the unlock of passphrase box `p` waits for.
     fn answers_unlock(&self, w: WindowId, p: WindowId) -> bool {
-        let asker = (self.win(w).and_then(|x| x.asked_by.as_ref().filter(|a| a.unlocks)?.pid))
-            .filter(|_| (self.prompt_pid(w)).is_some_and(crate::mapfocus::names_unlocker));
+        let asker = self.password_asker(w).filter(|a| a.unlocks).and_then(|a| a.pid);
         asker.is_some_and(|pid| self.unlocks(p, pid))
+    }
+
+    /// The program that `w` is for, where the password agent draws `w`.
+    fn password_asker(&self, w: WindowId) -> Option<&Asker> {
+        (self.win(w)?.asked_by.as_ref())
+            .filter(|_| self.prompt_pid(w).is_some_and(crate::mapfocus::names_unlocker))
     }
 
     /// Whether prompt `p` is a passphrase box of process `pid`.
@@ -65,11 +71,25 @@ impl State {
         x.asks && (x.password || self.prompt_pid(x.id).is_some_and(is_drives))
     }
 
-    /// A press or key goes to `to`. Only the person's own counts: a program's could pick its moment.
-    pub(crate) fn note_password_input(&mut self, to: Option<&Client>) {
+    /// What the person types or presses in the administrator's password box `w` is no turn against
+    /// the start that it asks for. `was`: the turn count before that input, or as `w` opens.
+    pub(crate) fn renew_start(&self, w: WindowId, was: u64) {
+        let asker = self.password_asker(w).and_then(|a| i32::try_from(a.pid?).ok());
+        if let Some(pid) = asker {
+            let (lineage, session) = crate::mapfocus::lineage(pid);
+            crate::mapfocus::renew(&lineage, session, was, self.turns.count());
+        }
+    }
+
+    /// A press or key goes to `to`, `was` the turn count before it. Only the person's own counts:
+    /// a program's could pick its moment.
+    pub(crate) fn note_password_input(&mut self, to: Option<&Client>, was: u64) {
         let Some(to) = to.filter(|_| self.inputproto.source.is_person()) else {
             return;
         };
+        (self.windows.iter())
+            .filter(|x| x.mapped && x.wl_client().as_ref() == Some(to))
+            .for_each(|x| self.renew_start(x.id, was));
         let pid = (to.get_data::<ClientState>()).and_then(|d| d.peer_pid());
         // The password agent's box hears what is typed on after another program's password.
         let boxes = |pid| {
@@ -1701,6 +1721,111 @@ mod tests {
     fn tap(h: &mut Harness, code: u32) {
         key(h, code, true);
         key(h, code, false);
+    }
+
+    /// The box that password agent `agent` opens for `asker`.
+    fn admin_box(h: &mut Harness, agent: i32, asker: i32) -> (TestClient, Toplevel) {
+        let mut p = h.connect_as(agent);
+        let tag = reprisebus::tagmark::PASSWORD.onto(&Asker::process(asker as u32).onto(""));
+        let t = h.map_dialog(&mut p, POLKIT, None, &tag, (300, 150));
+        (p, t)
+    }
+
+    /// Whether a window that process `pid` opens now has the keyboard.
+    fn opens_in_front(h: &mut Harness, pid: i32) -> bool {
+        let mut c = h.connect_as(pid);
+        let w = h.map_toplevel(&mut c, "started", 400, 300);
+        h.state.focused == Some(w.id)
+    }
+
+    #[test]
+    fn a_password_is_no_turn_against_the_start_that_asks_for_it() {
+        use crate::mapfocus::{LAUNCH_GRACE, age_starts, grant};
+        // Every test shares the launches, so no other one names these processes.
+        const STARTED: i32 = i32::MAX - 6101;
+        const TOO: i32 = i32::MAX - 6102;
+        const UNASKED: i32 = i32::MAX - 6103;
+        const AGENT: i32 = TEST_PROMPT_PID;
+        type During = fn(&mut Harness, &mut TestClient, Toplevel, WindowId);
+        type After = fn(&mut Harness);
+        fn age(by: std::time::Duration) {
+            age_starts(|l| l.pid == Some(STARTED), by);
+        }
+        fn picked_and_typed(h: &mut Harness, p: &mut TestClient, b: Toplevel, _: WindowId) {
+            h.state.focus_window(b.id);
+            h.click_into(p, b);
+            tap(h, KEY_D);
+        }
+        let at_once: After = |_| {};
+        let later: After = |_| age(LAUNCH_GRACE * 2 / 3);
+        let too_late: After = |_| age(LAUNCH_GRACE);
+        let types_on: After = |h| tap(h, KEY_D);
+        let typed: During = |h, _, _, _| tap(h, KEY_D);
+        let typed_late: During = |h, _, _, _| {
+            age(LAUNCH_GRACE * 2 / 3);
+            tap(h, KEY_D);
+        };
+        let clicked: During = |h, p, b, _| h.click_into(p, b);
+        let after_a_click_elsewhere: During = |h, p, b, editor| {
+            let (x, y) = h.centre(editor);
+            h.click(x - 300.0, y);
+            assert_eq!(h.state.focused, Some(editor));
+            picked_and_typed(h, p, b, editor);
+        };
+        let wrong_then_right: During = |h, _, b, _| {
+            tap(h, KEY_D);
+            tap(h, KEY_ENTER);
+            h.state.set_tag(b.id, &Asker::process(STARTED as u32).onto(""));
+            age(LAUNCH_GRACE * 2 / 3);
+            tap(h, KEY_D);
+        };
+        let withdrawn: During = |h, _, b, _| {
+            tap(h, KEY_D);
+            h.state.set_tag(b.id, reprisebus::tagmark::WITHDRAWN);
+        };
+        let by_a_program: During = |h, _, _, _| {
+            h.from(InputSource::Other, |s| {
+                s.handle_key((KEY_D + 8).into(), true, InputTime::now());
+            });
+        };
+        for (what, agent, asker, during, after, pid, front) in [
+            ("typed", AGENT, STARTED, typed, at_once, STARTED, true),
+            ("Cancel clicked", AGENT, STARTED, clicked, at_once, STARTED, true),
+            ("a wrong one first", AGENT, STARTED, wrong_then_right, at_once, STARTED, true),
+            ("late each time", AGENT, STARTED, typed_late, later, STARTED, true),
+            ("too late", AGENT, STARTED, typed, too_late, STARTED, false),
+            ("typed for another start", AGENT, TOO, typed, at_once, STARTED, false),
+            ("a program nobody started", AGENT, UNASKED, typed, at_once, UNASKED, false),
+            ("not the agent", OTHER_APP, STARTED, picked_and_typed, at_once, STARTED, false),
+            ("a click away", AGENT, STARTED, after_a_click_elsewhere, at_once, STARTED, false),
+            ("half typed", AGENT, STARTED, withdrawn, at_once, STARTED, false),
+            ("by a program", AGENT, STARTED, by_a_program, at_once, STARTED, false),
+            ("typed on in the editor", AGENT, STARTED, typed, types_on, STARTED, false),
+        ] {
+            let mut h = desk();
+            let (_e, editor) = h.client("editor", 800, 600);
+            h.state.input_to_reprise();
+            for started in [STARTED, TOO] {
+                grant(started, h.state.turns.count());
+            }
+            age(LAUNCH_GRACE * 2 / 3);
+            let (mut p, b) = admin_box(&mut h, agent, asker);
+            during(&mut h, &mut p, b, editor.id);
+            close(&mut h, &mut p, b);
+            after(&mut h);
+            assert_eq!(opens_in_front(&mut h, pid), front, "{what}");
+        }
+        for turned in [false, true] {
+            let mut h = desk();
+            let _e = h.client("editor", 800, 600);
+            grant(STARTED, crate::activation::LOGIN_TURNS);
+            let (mut p, b) = admin_box(&mut h, AGENT, STARTED);
+            if turned {
+                tap(&mut h, KEY_D);
+            }
+            close(&mut h, &mut p, b);
+            assert_eq!(opens_in_front(&mut h, STARTED), !turned, "at login, typed: {turned}");
+        }
     }
 
     #[test]

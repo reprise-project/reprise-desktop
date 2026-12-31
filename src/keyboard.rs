@@ -1285,8 +1285,9 @@ impl State {
         types: bool,
     ) {
         self.last_press.input_to(to.map(|c| c.id()).as_ref());
+        let was = self.turns.count();
         self.turns.key_to(to, types);
-        self.note_password_input(to);
+        self.note_password_input(to, was);
         crate::sessionend::used(self, to);
         self.recheck_suspended_inhibitors();
     }
