@@ -633,8 +633,11 @@ impl State {
         self.desktop_wheel = Default::default();
         self.panels.wheel = Default::default();
         let pointer = self.pointer();
+        let turns = self.over_x11(self.pointer_location());
+        let latched = if turns { self.press_latched() } else { Vec::new() };
         pointer.axis(self, frame);
         pointer.frame(self);
+        self.tell_client_keys(&latched, KeyState::Released);
     }
 
     /// Whether the shell takes `frame`: a tray icon's, the notification history's

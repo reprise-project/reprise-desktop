@@ -1,5 +1,5 @@
 use smithay::{
-    backend::input::{ButtonState, InputTime},
+    backend::input::{ButtonState, InputTime, KeyState},
     input::pointer::ButtonEvent,
     reexports::wayland_server::Resource,
     utils::{Logical, Point, SERIAL_COUNTER},
@@ -167,8 +167,11 @@ impl State {
                 self.seat_buttons.retain(|&b| b != button);
                 self.drag_refocus_before_drop(time);
             }
+            let presses = state == ButtonState::Pressed && self.over_x11(pos);
+            let latched = if presses { self.press_latched() } else { Vec::new() };
             pointer.button(self, &ButtonEvent { button, state, serial, time });
             pointer.frame(self);
+            self.tell_client_keys(&latched, KeyState::Released);
             if state == ButtonState::Pressed {
                 let heard = (pointer.current_focus())
                     .and_then(|f| f.surface().and_then(|s| s.client()))
@@ -207,7 +210,7 @@ impl State {
     }
 
     /// Xwayland gets the press there itself.
-    fn over_x11(&self, pos: Point<f64, Logical>) -> bool {
+    pub(crate) fn over_x11(&self, pos: Point<f64, Logical>) -> bool {
         matches!(
             self.scene_hit(pos),
             Hit::Surface { window: Some(w), .. } if self.win(w).is_some_and(|w| w.x11().is_some())

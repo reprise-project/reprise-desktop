@@ -12,7 +12,9 @@
 use std::time::Duration;
 
 use smithay::{
-    backend::input::InputTime, input::keyboard::Keycode, reexports::calloop::RegistrationToken,
+    backend::input::{InputTime, KeyState},
+    input::keyboard::Keycode,
+    reexports::calloop::RegistrationToken,
 };
 
 use reprisekit::keycap::shown_chord;
@@ -20,6 +22,7 @@ use reprisekit::tr;
 
 use crate::compositor::State;
 use crate::config::AccessibilityConfig;
+use crate::eis::evdev_key;
 use crate::inputproto::{AppSession, InputSource};
 use crate::keyroute::{KeyPress, modifier_key};
 use crate::keys::*;
@@ -673,6 +676,24 @@ impl State {
             mask.latched = latched;
             self.set_xkb_mask(mask);
         }
+    }
+
+    /// Before a press that goes to an X11 window, where Wine counts the modifier keys alone: those
+    /// of the latched modifiers go down. The caller lets go of them ([`Self::tell_client_keys`]).
+    pub(crate) fn press_latched(&mut self) -> Vec<u32> {
+        let x11 = self.client_hearing_keys().is_some_and(|s| self.x11_window_of(&s).is_some());
+        if self.key_input.aids.applied == 0 || !x11 {
+            return Vec::new();
+        }
+        let (mask, indexes) = self.xkb_mask();
+        // A key that the person holds is down already.
+        let on = self.key_input.aids.applied & !mask.depressed;
+        let latched = |bit: &u32| xkb_mask(&indexes, *bit) & on != 0;
+        let mods = [MOD_CTRL, MOD_ALT, MOD_SHIFT, MOD_LOGO].into_iter().filter(latched).sum();
+        let keys = self.modifier_keys(mods).into_iter().map(|c| evdev_key(c).raw());
+        let keys: Vec<u32> = keys.collect();
+        self.tell_client_keys(&keys, KeyState::Pressed);
+        keys
     }
 
     fn arm_aids(&mut self) {
@@ -1583,6 +1604,88 @@ mod tests {
     ) -> Vec<(u32, bool)> {
         h.roundtrip(c);
         std::mem::take(&mut c.side.keys)
+    }
+
+    #[test]
+    fn a_sticky_modifiers_key_goes_down_around_the_next_press_in_an_x11_window_alone() {
+        use crate::harness::{Harness, x11::await_x, x11::x_once};
+        use smithay::backend::input::{Axis, AxisSource};
+        use smithay::input::pointer::AxisFrame;
+        use x11rb::protocol::{Event, xproto::EventMask};
+        type Acts = fn(&mut Harness);
+        const LOCKED: Acts = |h| (0..2).for_each(|_| h.tap_key(EV_LEFTCTRL));
+        fn over_it(h: &mut Harness) {
+            let w = h.state.focused.and_then(|w| h.state.win(w)).expect("the editor");
+            let c = w.geom.client;
+            h.pointer_to(f64::from(w.x + c.x + 50), f64::from(w.y + c.y + 50));
+        }
+        let rows: [(&str, Acts, &str); 6] = [
+            ("latched", |h| h.tap_key(EV_LEFTCTRL), "+ctrl -ctrl +ctrl +a -ctrl -a"),
+            (
+                "two latched",
+                |h| [EV_LEFTCTRL, EV_LEFTSHIFT].into_iter().for_each(|k| h.tap_key(k)),
+                "+ctrl -ctrl +shift -shift +ctrl +shift +a -ctrl -shift -a",
+            ),
+            ("locked", LOCKED, "+ctrl -ctrl +ctrl -ctrl +ctrl +a -ctrl -a"),
+            (
+                "locked, and the person holds it too",
+                |h| {
+                    LOCKED(h);
+                    h.key(EV_LEFTCTRL, true);
+                },
+                "+ctrl -ctrl +ctrl -ctrl +ctrl +a -a",
+            ),
+            (
+                "a click takes it",
+                |h| {
+                    over_it(h);
+                    h.tap_key(EV_LEFTCTRL);
+                    h.button(crate::input::BTN_LEFT, true);
+                    h.button(crate::input::BTN_LEFT, false);
+                },
+                "+ctrl -ctrl +ctrl button1 -ctrl +a -a",
+            ),
+            (
+                "a wheel turn leaves it",
+                |h| {
+                    over_it(h);
+                    h.tap_key(EV_LEFTCTRL);
+                    let turn = AxisFrame::new(InputTime::now()).source(AxisSource::Wheel);
+                    let turn = turn.value(Axis::Vertical, 15.0).v120(Axis::Vertical, 120);
+                    h.state.handle_wheel(turn);
+                },
+                "+ctrl -ctrl +ctrl button5 -ctrl +ctrl +a -ctrl -a",
+            ),
+        ];
+        for (what, acts, want) in rows {
+            let (mut h, mut wayland) = focused_with(|a| a.sticky_keys = true);
+            h.tap_key(EV_LEFTCTRL);
+            h.tap_key(EV_A);
+            let plain = [(EV_LEFTCTRL, true), (EV_LEFTCTRL, false), (EV_A, true), (EV_A, false)];
+            assert_eq!(heard(&mut h, &mut wayland), plain, "a Wayland window");
+            let x = h.connect_x11();
+            let mask = EventMask::KEY_PRESS | EventMask::KEY_RELEASE | EventMask::BUTTON_PRESS;
+            h.focus_x11(&x, mask);
+            acts(&mut h);
+            h.tap_key(EV_A);
+            let name = |code: u8| match u32::from(code) - 8 {
+                EV_LEFTCTRL => "ctrl",
+                EV_LEFTSHIFT => "shift",
+                EV_A => "a",
+                other => panic!("key {other}"),
+            };
+            let n = want.split(' ').count();
+            let got = x_once(&mut h, &x, |c| {
+                let one = |e: &Event| match e {
+                    Event::KeyPress(k) => Some(format!("+{}", name(k.detail))),
+                    Event::KeyRelease(k) => Some(format!("-{}", name(k.detail))),
+                    Event::ButtonPress(b) => Some(format!("button{}", b.detail)),
+                    _ => None,
+                };
+                (0..n).map(|_| await_x(c, one)).collect::<Vec<_>>().join(" ")
+            });
+            assert_eq!(got, want, "{what}");
+        }
     }
 
     #[test]
