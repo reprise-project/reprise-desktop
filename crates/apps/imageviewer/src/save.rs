@@ -190,8 +190,7 @@ fn faced(c: &Canvas, by: Orient) -> Canvas {
 
 /// `c` as straight RGBA.
 fn rgba(c: &Canvas) -> RgbaImage {
-    let mut px = c.to_argb_be();
-    px.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.rotate_left(1));
+    let px = reprisekit::raster::straight_rgba(c);
     RgbaImage::from_raw(c.width, c.height, px).expect("4 bytes a pixel")
 }
 

@@ -340,15 +340,7 @@ mod tests {
     }
 
     fn frame(img: &PartImage, i: usize) -> Canvas {
-        let n = img.states.len() as u32;
-        let h = img.atlas.height / n;
-        let mut c = Canvas::new(img.atlas.width, h);
-        for y in 0..h as i32 {
-            for x in 0..img.atlas.width as i32 {
-                c.put_raw(x, y, img.atlas.get(x, y + i as i32 * h as i32));
-            }
-        }
-        c
+        img.atlas.copy_rect(img.frame(img.states[i]))
     }
 
     #[test]

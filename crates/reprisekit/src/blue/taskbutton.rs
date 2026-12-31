@@ -122,6 +122,7 @@ pub fn stacks(v: Tone, d: i32) -> PartImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::raster::Rect;
 
     fn fnv(img: &PartImage) -> u64 {
         crate::pins::fnv(&img.atlas)
@@ -130,14 +131,8 @@ mod tests {
     /// `states` lead the atlas in its order.
     fn leading(img: &PartImage, states: &[State]) -> PartImage {
         let f = img.frame(State::Normal);
-        let h = f.height * states.len() as i32;
-        let mut c = crate::raster::Canvas::new(f.width as u32, h as u32);
-        for y in 0..h {
-            for x in 0..f.width {
-                c.put_raw(x, y, img.atlas.get(x, y));
-            }
-        }
-        PartImage::new(c, states, 1)
+        let lead = Rect::new(0, 0, f.width, f.height * states.len() as i32);
+        PartImage::new(img.atlas.copy_rect(lead), states, 1)
     }
 
     #[test]

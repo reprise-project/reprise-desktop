@@ -661,9 +661,9 @@ fn resample_box_uneven_upscale_repeats_each_pixel_over_the_columns_its_box_cover
 }
 
 #[test]
-fn argb_be_is_big_endian_straight_alpha() {
+fn straight_rgba_undoes_the_premultiplied_alpha() {
     let c = Canvas::from_pixels(3, 1, vec![0xFF60_6060, 0, 0x8040_2000]);
-    assert_eq!(c.to_argb_be(), vec![0xFF, 0x60, 0x60, 0x60, 0, 0, 0, 0, 0x80, 0x80, 0x40, 0]);
+    assert_eq!(straight_rgba(&c), [0x60, 0x60, 0x60, 0xFF, 0, 0, 0, 0, 0x80, 0x40, 0, 0x80]);
 }
 
 #[test]

@@ -383,23 +383,13 @@ fn art(cs: &ColorScheme, s: i32, u: TextUnits) -> Vec<Canvas> {
 
 fn rgba_png(c: &Canvas) -> Vec<u8> {
     let (w, h) = c.device_size();
-    let rgba: Vec<u8> = c
-        .pixels
-        .iter()
-        .flat_map(|&p| {
-            let a = p >> 24;
-            // Premultiplied to straight; a clear pixel stays zero.
-            let un = |v: u32| ((v & 0xff) * 255).checked_div(a).unwrap_or(0) as u8;
-            [un(p >> 16), un(p >> 8), un(p), a as u8]
-        })
-        .collect();
     let mut bytes = Vec::new();
     let mut enc = png::Encoder::new(&mut bytes, w, h);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     // Writing into a Vec cannot fail.
     let mut wr = enc.write_header().expect("png header");
-    wr.write_image_data(&rgba).expect("png data");
+    wr.write_image_data(&crate::raster::straight_rgba(c)).expect("png data");
     wr.finish().expect("png end");
     bytes
 }

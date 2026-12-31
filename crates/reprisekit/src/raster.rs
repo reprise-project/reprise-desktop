@@ -862,22 +862,6 @@ impl Canvas {
         Rect::new(0, 0, self.width as i32, self.height as i32)
     }
 
-    /// A StatusNotifierItem `IconPixmap` buffer: big-endian ARGB32, straight alpha, at the device
-    /// size.
-    pub fn to_argb_be(&self) -> Vec<u8> {
-        self.pixels
-            .iter()
-            .flat_map(|&p| {
-                let a = p >> 24;
-                let straight = |shift: u32| match a {
-                    0 => 0,
-                    _ => (((p >> shift) & 0xFF) * 255 + a / 2) / a,
-                };
-                (a << 24 | straight(16) << 16 | straight(8) << 8 | straight(0)).to_be_bytes()
-            })
-            .collect()
-    }
-
     /// The top-left device px of logical (x, y); 0 out of bounds.
     pub fn get(&self, x: i32, y: i32) -> u32 {
         if !self.bounds().contains(x, y) {
