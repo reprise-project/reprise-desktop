@@ -206,12 +206,6 @@ impl Ctx {
         self.theme.text.base_px(self.theme.fonts.size_px)
     }
 
-    /// Returns the number `Event::HeadsApplied` answers with. Fails without
-    /// [`Extended::output_management`](crate::Extended::output_management) or the protocol.
-    pub fn configure_head(&mut self, name: &str, cfg: heads::HeadConfig) -> u32 {
-        self.heads.configure(name, cfg)
-    }
-
     /// Run `draw` with the look's style built for a canvas at `scale`. The theme's metrics stay at
     /// 1: a program lays out in logical px.
     pub fn at_scale<T>(&mut self, scale: i32, draw: impl FnOnce(&Ctx) -> T) -> T {

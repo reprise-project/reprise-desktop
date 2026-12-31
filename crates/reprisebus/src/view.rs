@@ -19,12 +19,6 @@ pub struct View {
     pub locked: bool,
 }
 
-impl View {
-    pub fn seen_unlocked(&self) -> bool {
-        self.viewed && !self.locked
-    }
-}
-
 /// The session bus name of the compositor serving logind session `session`. None for an id with a
 /// byte other than a letter or digit, which logind never gives.
 pub fn name(session: &str) -> Option<String> {

@@ -1223,7 +1223,7 @@ fn mime_globs_pick_the_heaviest_longest_match() {
         (folded, "main.C", Some("text/x-c++src"), "the exact case before the folded one"),
         (folded, "MAIN.c", Some("text/x-csrc"), "the exact case before the folded one"),
     ] {
-        assert_eq!(mime_from_globs(globs, name).as_deref(), mime, "{name}: {what}");
+        assert_eq!(MimeDb::parse([globs]).mime_of_name(name).as_deref(), mime, "{name}: {what}");
     }
 }
 

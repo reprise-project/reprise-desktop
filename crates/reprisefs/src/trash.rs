@@ -78,10 +78,6 @@ pub fn recyclable_in(root: &Path, path: &Path) -> bool {
         .is_some_and(|bin| bin.dev() == item.dev())
 }
 
-pub fn recyclable(path: &Path) -> bool {
-    Bins::system().is_some_and(|b| b.recyclable(path))
-}
-
 /// [`Bins::trash`] into the session's trashes.
 pub fn trash(path: &Path) -> io::Result<Trashed> {
     Trashing::begin().trash(path, None)

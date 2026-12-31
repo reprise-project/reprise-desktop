@@ -161,11 +161,8 @@ pub trait Extended {
     fn draw_failed(&mut self, _error: &str) -> Reply {
         Reply::none()
     }
-    /// Whether the program sets the outputs: the host then binds
-    /// wlr-output-management and `reprise_output_trial_v1`, sends `Event::Heads` and carries out
-    /// [`Ctx::configure_head`] and the trials of
-    /// [`HeadRequests::configure_on_trial`](crate::heads::HeadRequests::configure_on_trial). Read
-    /// once, at start.
+    /// Whether the program sets the outputs: the host sends `Event::Heads` and carries out what
+    /// [`Ctx::heads`] is asked. Read once, at start.
     fn output_management(&self) -> bool {
         false
     }
@@ -473,16 +470,13 @@ impl Child {
     }
 }
 
-/// A panel popped up over everything at a point on screen: the tray's flyout. `at` is in global
-/// layout coordinates (what an SNI `Activate` carries). The host gives it an overlay layer surface
-/// covering the whole output that holds `at`, taskbar included, with the keyboard; the program
-/// draws its panel into that canvas from `Ctx::anchor`, `at` in the canvas's coordinates, and
-/// leaves the rest transparent, so a press there is a click outside. An `at` on no output, such as
-/// [`Flyout::UNDER_POINTER`], leaves the output to the compositor, which takes the one under the
-/// pointer.
+/// The tray's flyout: an overlay with the keyboard over the whole output that holds `at`, taskbar
+/// included. The program draws its panel at [`Ctx::flyout`] and leaves the rest clear.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Flyout {
     pub id: WinId,
+    /// In global layout coordinates, as an SNI `Activate` has them. On no output, the compositor
+    /// takes the one under the pointer.
     pub at: (i32, i32),
     /// What a screen reader calls the flyout's window.
     pub title: String,
@@ -491,10 +485,6 @@ pub struct Flyout {
     pub panel: Option<Rect>,
     /// A key opened it (the tray icon's `Activate` was by key): its keyboard cues show at once.
     pub by_key: bool,
-}
-
-impl Flyout {
-    pub const UNDER_POINTER: (i32, i32) = (i32::MIN, i32::MIN);
 }
 
 /// The `n`th window a program opens as it runs ([`Extended::parent`]); never a named one.

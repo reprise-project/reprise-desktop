@@ -114,19 +114,7 @@ impl Shown {
     }
 }
 
-/// [`event`] for a message box. What moves the focus moves `fields.default` with it, as the next
-/// form is built from `fields`.
-pub fn msgbox_event(
-    ev: &Event,
-    text: &TextRenderer,
-    theme: &Theme,
-    fields: &mut Fields,
-    shown: &Shown,
-) -> Step {
-    let (px, u) = (theme.fonts.size_px, theme.text);
-    box_event(ev, text, theme, fields, shown, |f| msgbox::form(f, text, px, u))
-}
-
+/// What moves the focus moves `fields.default` with it, as the next form is built from `fields`.
 fn box_event(
     ev: &Event,
     text: &TextRenderer,

@@ -337,10 +337,6 @@ impl<R: Renderer, D> Scene<R, D> {
         matches!(self.node(node)?.content, Content::Tree(_)).then_some(TreeId(node))
     }
 
-    pub fn as_custom(&self, node: NodeId) -> Option<CustomId> {
-        matches!(self.node(node)?.content, Content::Custom(_)).then_some(CustomId(node))
-    }
-
     pub fn parent(&self, node: impl Into<NodeId>) -> Option<TreeId> {
         self.node(node.into())?.parent
     }

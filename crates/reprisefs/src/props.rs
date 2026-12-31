@@ -1854,11 +1854,6 @@ pub fn with_default(text: &str, mime: &str, id: &str) -> String {
     s
 }
 
-pub fn default_in_list(text: &str, mime: &str) -> Option<String> {
-    let list = MimeList::parse(text);
-    list.ids("Default Applications", mime).first().cloned()
-}
-
 /// Three significant digits, rounded up, then the count: "1.24 KB (1,260 bytes)".
 pub fn format_size(bytes: u64) -> String {
     if bytes < 1024 {

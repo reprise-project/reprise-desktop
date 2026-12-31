@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use reprisebus::offline::{After, Status};
+use reprisebus::offline::Status;
 use reprisekit::powerpanel::Updates;
 
 use crate::compositor::State;
@@ -24,7 +24,7 @@ pub type Answer = Result<(), Option<String>>;
 pub trait Bus: Send + Sync {
     /// None when PackageKit does not answer.
     fn status(&self) -> Option<Status>;
-    fn trigger(&self, after: After, interactive: bool) -> Answer;
+    fn trigger(&self, interactive: bool) -> Answer;
     fn cancel(&self, interactive: bool) -> Answer;
     fn shutting_down(&self) -> bool;
     /// Withdraw the password prompts polkit shows for Reprise, and those on their way when the
@@ -38,8 +38,8 @@ impl Bus for PackageKit {
     fn status(&self) -> Option<Status> {
         reprisebus::offline::read()
     }
-    fn trigger(&self, after: After, interactive: bool) -> Answer {
-        reprisebus::offline::trigger_now(after, interactive)
+    fn trigger(&self, interactive: bool) -> Answer {
+        reprisebus::offline::trigger_now(interactive)
             .map_err(|e| e.map(|told| reprisebus::told_text!(told)))
     }
     fn cancel(&self, interactive: bool) -> Answer {
@@ -175,8 +175,7 @@ fn set<F>(bus: &dyn Bus, interactive: bool, still: &dyn Fn() -> bool) -> Result<
         }
         _ => {}
     }
-    bus.trigger(After::Reboot, interactive)
-        .map_err(|why| why.map_or(Held::Dismissed, Held::NotSet))?;
+    bus.trigger(interactive).map_err(|why| why.map_or(Held::Dismissed, Held::NotSet))?;
     log::info!("triggered");
     // Over a status that did not come, the trigger may be another program's.
     Ok(status.is_some())
