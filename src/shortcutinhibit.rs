@@ -5,7 +5,7 @@
 
 use smithay::{
     reexports::wayland_server::{
-        DisplayHandle, Resource, Weak, backend::ClientId, protocol::wl_surface::WlSurface,
+        DisplayHandle, Resource, backend::ClientId, protocol::wl_surface::WlSurface,
     },
     input::Seat,
     reexports::wayland_protocols::xwayland::keyboard_grab::zv1::server::zwp_xwayland_keyboard_grab_v1::ZwpXwaylandKeyboardGrabV1,
@@ -38,9 +38,8 @@ pub struct Inhibit {
     grabs: Vec<(ZwpXwaylandKeyboardGrabV1, WlSurface, Option<Taker>)>,
     /// Grabs of any program count together.
     x11_holding: Option<X11Holding>,
-    /// The surface with the keyboard. Weak: a client that hangs up clears the seat's focus with no
-    /// focus change, so nothing would refresh it.
-    focus: Option<Weak<WlSurface>>,
+    /// The surface that hears the keys.
+    focus: Option<WlSurface>,
     suspended: Option<Suspended>,
     /// `focus`'s inhibitor and grab stay off.
     off: bool,
@@ -99,11 +98,7 @@ impl Inhibit {
 
     fn grab_holds(&self) -> bool {
         let live = (self.grabs.iter()).filter(|(g, s, _)| g.is_alive() && s.is_alive());
-        grab_holds(live.map(|(_, s, _)| s), self.focus().as_ref(), self.off)
-    }
-
-    fn focus(&self) -> Option<WlSurface> {
-        self.focus.as_ref().and_then(|f| f.upgrade().ok())
+        grab_holds(live.map(|(_, s, _)| s), self.focus.as_ref(), self.off)
     }
 }
 
@@ -144,7 +139,7 @@ impl KeyboardShortcutsInhibitHandler for State {
     fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
         self.prune_told();
         self.key_input.inhibit.tracked.push(inhibitor);
-        let focus = self.keyboard().current_focus();
+        let focus = self.client_hearing_keys();
         self.refresh_inhibitors(focus.as_ref());
     }
 
@@ -157,7 +152,7 @@ impl KeyboardShortcutsInhibitHandler for State {
 impl State {
     /// `focus` is an argument because `SeatHandler::focus_changed` runs before the seat holds it.
     pub fn refresh_inhibitors(&mut self, focus: Option<&WlSurface>) {
-        self.key_input.inhibit.focus = focus.map(Resource::downgrade);
+        self.key_input.inhibit.focus = focus.cloned();
         let mut off = false;
         if let Some(mut s) = self.key_input.inhibit.suspended.take() {
             off = !s.turned || self.released(&mut s, focus);
@@ -209,7 +204,7 @@ impl State {
         let Some(mut s) = self.key_input.inhibit.suspended.take() else {
             return;
         };
-        let focus = self.key_input.inhibit.focus();
+        let focus = self.key_input.inhibit.focus.clone();
         let client = focus.as_ref().and_then(|f| f.client()).map(|c| c.id());
         let used = client.is_some()
             && self.turns.last_to() == Some(client.as_ref())
@@ -277,9 +272,8 @@ impl State {
             return;
         }
         let now = Instant::now();
-        let focus = inhibit.focus();
         let holder = (inhibit.grabs.iter())
-            .find(|(_, s, _)| grab_holds(std::iter::once(s), focus.as_ref(), inhibit.off));
+            .find(|(_, s, _)| grab_holds(std::iter::once(s), inhibit.focus.as_ref(), inhibit.off));
         let Some((_, surface, taker)) = holder else {
             if let Some(h) = &mut self.key_input.inhibit.x11_holding
                 && now - *h.none_since.get_or_insert(now) >= X11_GRAB_TOLD_AFTER
@@ -351,7 +345,7 @@ impl State {
         let inhibit = &mut self.key_input.inhibit;
         let mut held = None;
         if inhibit.grab_holds() {
-            held = inhibit.focus();
+            held = inhibit.focus.clone();
             log::info!("xwayland keyboard grab on {held:?} suspended");
         }
         for i in &inhibit.tracked {
@@ -640,7 +634,7 @@ mod tests {
         let w = h.map_x11(&x, "test.paint", 300, 200);
         let held = surface(h, w);
         h.until("the keyboard on the X11 window", |s| {
-            s.key_input.inhibit.focus().as_ref() == Some(&held)
+            s.key_input.inhibit.focus.as_ref() == Some(&held)
         });
         (x, h.x11_id(w))
     }
@@ -780,6 +774,48 @@ mod tests {
         assert!(!balloon_up(&h), "no balloon before the cap");
         h.run_for(1100);
         assert!(balloon_up(&h), "the balloon at it");
+    }
+
+    #[test]
+    fn a_program_has_the_shortcuts_only_while_it_hears_the_keys() {
+        for x11 in [false, true] {
+            let mut h = Harness::new();
+            let mut c = h.connect();
+            let mut held = None;
+            if x11 {
+                let (x, xid) = x11_window_with_keyboard(&mut h);
+                grab_x11_keyboard(&mut h, &x, xid);
+                held = Some(x);
+            } else {
+                h.output("TEST-1", 1024, 768);
+                let window = h.map_toplevel(&mut c, "test.vm", 300, 200);
+                h.state.toggle_start_from_keys();
+                h.dispatch();
+                let _inhibitor = c.inhibit_shortcuts(window);
+                h.roundtrip(&mut c);
+                let told = balloon_up(&h);
+                assert!(!h.state.key_input.inhibit.active() && !told, "Start has the keys");
+                h.tap_key(KEY_ESC);
+            }
+            let window = h.state.focused.expect("the window");
+            let taken = |h: &Harness| h.state.key_input.inhibit.active();
+            let start = |h: &Harness| h.state.key_modes().up(crate::popups::Popup::Menu);
+            assert!(taken(&h) && !start(&h), "x11 {x11}");
+
+            h.state.toggle_start_from_keys();
+            h.tap_key(KEY_LEFTMETA);
+            assert!(!start(&h), "x11 {x11}: Super closes Start");
+            assert!(taken(&h), "x11 {x11}: the window has the keys back");
+
+            h.click(900.0, 600.0);
+            assert!(!taken(&h), "x11 {x11}: nobody has the keyboard");
+            h.tap_key(KEY_LEFTMETA);
+            assert!(start(&h), "x11 {x11}: Super opens Start");
+            h.tap_key(KEY_LEFTMETA);
+            h.state.focus_window(window);
+            assert!(taken(&h), "x11 {x11}: the window took the keyboard");
+            drop(held);
+        }
     }
 
     #[test]
