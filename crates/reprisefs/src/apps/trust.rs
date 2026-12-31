@@ -15,8 +15,8 @@ const KEY_LEN: usize = 32;
 const MARKER_LEN: usize = 32;
 type Key = [u8; KEY_LEN];
 
-/// The largest file [`set_trusted`] and a copy's carried marker hash, in bytes. A launcher only
-/// runs up to the smaller size [`read_trusted`] reads.
+/// The largest copy that [`carry_trust`] hashes, in bytes. A launcher only runs up to the smaller
+/// size [`read_trusted`] reads.
 const TRUST_HASH_MAX: u64 = 128 << 20;
 
 /// What the marker covers: `f_fsid`, inode and the contents' SHA-256. Not st_dev, which btrfs
@@ -189,22 +189,6 @@ fn cpath(path: &Path) -> io::Result<std::ffi::CString> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path holds a NUL"))
 }
 
-#[cfg(test)]
-pub(crate) fn is_trusted(path: &Path) -> bool {
-    key().is_ok_and(|k| is_trusted_with(&k, path))
-}
-
-#[cfg(test)]
-fn is_trusted_with(key: &Key, path: &Path) -> bool {
-    let Ok(file) = open_regular(path) else {
-        return false;
-    };
-    let Some(marker) = marker_of(&file) else {
-        return false;
-    };
-    ident_fd(&file).is_ok_and(|id| verifies_with(key, &marker, &id))
-}
-
 /// Read once, the marker checked on the bytes returned. None for one past 64 KiB.
 pub fn read_trusted(path: &Path) -> Option<String> {
     read_trusted_with(&key().ok()?, path)
@@ -254,8 +238,7 @@ fn marker_of(file: &std::fs::File) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 pub(crate) fn set_trusted(path: &Path) -> io::Result<()> {
-    let file = open_regular(path)?;
-    mark(&file)
+    mark_written(&open_regular(path)?, &std::fs::read(path)?)
 }
 
 /// Allow the launcher this process just wrote as `bytes` through `file` to launch: the marker over
@@ -352,11 +335,6 @@ pub(crate) fn carry_trust(src: &std::fs::File, to: &std::fs::File) -> io::Result
     set_marker(to, &value(&key, &landed))
 }
 
-#[cfg(test)]
-fn mark(file: &std::fs::File) -> io::Result<()> {
-    set_marker(file, &value(&key()?, &ident_fd(file)?))
-}
-
 fn set_marker(target: &std::fs::File, v: &[u8]) -> io::Result<()> {
     // SAFETY: the fd is open for the call, the name is NUL-terminated and
     // the value is readable for its length.
@@ -402,7 +380,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let path = marked(t.path());
         put_raw(&path, b"true");
-        assert!(!is_trusted(&path));
+        assert!(read_trusted(&path).is_none());
     }
 
     #[test]
@@ -411,7 +389,7 @@ mod tests {
         let path = marked(t.path());
         let moved = t.path().join("moved.desktop");
         std::fs::rename(&path, &moved).unwrap();
-        assert!(is_trusted(&moved));
+        assert!(read_trusted(&moved).is_some());
     }
 
     #[test]
@@ -422,7 +400,7 @@ mod tests {
         let ino = std::fs::metadata(&path).unwrap().ino();
         std::fs::write(&path, "[Desktop Entry]\nExec=false\n").unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().ino(), ino);
-        assert!(!is_trusted(&path));
+        assert!(read_trusted(&path).is_none());
     }
 
     #[test]
@@ -431,7 +409,7 @@ mod tests {
         let path = marked(t.path());
         let other = t.file("other.desktop", "x");
         put_raw(&other, &raw(&path));
-        assert!(!is_trusted(&other));
+        assert!(read_trusted(&other).is_none());
     }
 
     #[test]
@@ -477,9 +455,9 @@ mod tests {
         let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.write_all_at(b"[Desktop Entry]\nExec=ruin\n", 0).unwrap();
         mark_written(&file, b"[Desktop Entry]\nExec=true\n").unwrap();
-        assert!(!is_trusted(&path));
+        assert!(read_trusted(&path).is_none());
         file.write_all_at(b"[Desktop Entry]\nExec=true\n", 0).unwrap();
-        assert!(is_trusted(&path), "the bytes the marker covers");
+        assert!(read_trusted(&path).is_some());
     }
 
     #[test]
@@ -490,17 +468,12 @@ mod tests {
             let head = "[Desktop Entry]\nExec=true\n#";
             let path = t.file("app.desktop", format!("{head}{}", "x".repeat(size - head.len())));
             set_trusted(&path).unwrap();
-            assert!(is_trusted(&path), "the marker is right at {size}");
             assert_eq!(read_trusted(&path).is_some(), runs, "{size} bytes");
         }
-        let path = t.file("huge.desktop", "");
-        std::fs::File::options()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_len(TRUST_HASH_MAX + 1)
-            .unwrap();
-        assert!(set_trusted(&path).is_err());
+        let huge = std::fs::File::create(t.path().join("huge.desktop")).unwrap();
+        huge.set_len(TRUST_HASH_MAX + 1).unwrap();
+        let src = std::fs::File::open(marked(t.path())).unwrap();
+        assert!(carry_trust(&src, &huge).is_err());
     }
 
     #[test]

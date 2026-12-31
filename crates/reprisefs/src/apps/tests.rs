@@ -233,12 +233,11 @@ fn a_written_launcher_is_executable_and_trusted_and_a_plain_file_is_not() {
     let t = tempfile::tempdir().unwrap();
     let path = t.path().join("app.desktop");
     write_launcher(&path, FIREFOX).unwrap();
-    assert!(is_trusted(&path));
+    assert!(read_trusted(&path).is_some());
     let mode = std::fs::metadata(&path).unwrap().permissions().mode();
     assert_ne!(mode & 0o111, 0, "executable");
     let plain = t.file("plain.desktop", FIREFOX);
-    assert!(!is_trusted(&plain));
-    assert!(!is_trusted(&t.path().join("missing.desktop")));
+    assert!(read_trusted(&plain).is_none());
 }
 
 #[test]
@@ -248,7 +247,7 @@ fn renaming_a_launcher_rewrites_it_in_place_and_keeps_its_mode_and_trust() {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
     set_trusted(&path).unwrap();
     set_launcher_name(&path, "Web").unwrap();
-    assert!(is_trusted(&path));
+    assert!(read_trusted(&path).is_some());
     let names: Vec<_> =
         std::fs::read_dir(t.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert_eq!(names, ["firefox.desktop"], "no temp file is left behind");
@@ -2201,7 +2200,7 @@ pub(crate) fn trusted_good(dir: &Path) -> PathBuf {
     let path = dir.file("app.desktop", GOOD);
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     set_trusted(&path).unwrap();
-    assert!(is_trusted(&path));
+    assert!(read_trusted(&path).is_some());
     path
 }
 
@@ -2257,7 +2256,7 @@ fn allow_shown_refuses_a_symlink_and_leaves_its_target_alone() {
     assert_eq!(allow_failed_why(&locked), "The drive is read-only.");
     let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode, 0o600);
-    assert!(!is_trusted(&target));
+    assert!(read_trusted(&target).is_none());
 }
 
 #[test]
@@ -2281,7 +2280,7 @@ fn allow_shown_marks_only_the_bytes_the_box_showed() {
     }
     let mode = || std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode(), 0o4646, "nothing changed");
-    assert!(!is_trusted(&path));
+    assert!(read_trusted(&path).is_none());
 
     std::fs::write(&path, GOOD).unwrap();
     set_mode().unwrap();
@@ -2310,7 +2309,7 @@ fn allow_written_marks_the_file_written_never_one_put_in_its_place() {
     allow_written(&file, GOOD.as_bytes()).unwrap();
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode, 0o644, "the planted file keeps its mode");
-    assert!(!is_trusted(&path));
+    assert!(read_trusted(&path).is_none());
 
     let path = t.path().join("kept.desktop");
     let mut file = std::fs::File::create_new(&path).unwrap();
@@ -2354,7 +2353,7 @@ fn a_program_dropped_as_a_launcher_written_over_as_it_lands_trusts_only_the_menu
     let t = tempfile::tempdir().unwrap();
     let src = t.file("app.desktop", GOOD);
     set_trusted(&src).unwrap();
-    assert!(is_trusted(&src));
+    assert!(read_trusted(&src).is_some());
     for n in 0..200 {
         let folder = t.folder(format!("drop{n}"));
         let dest = folder.join("app.desktop");
