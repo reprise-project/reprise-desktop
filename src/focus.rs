@@ -272,6 +272,7 @@ impl State {
         if client.is_some() {
             self.desktop_pressed = false;
             self.send_owed();
+            self.press_again_for_client();
         }
         use smithay::reexports::wayland_server::Resource;
         // A tap on the on-screen keyboard types on.

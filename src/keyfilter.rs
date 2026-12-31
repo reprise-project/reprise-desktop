@@ -553,11 +553,10 @@ impl State {
     /// too. After true, route it, then call `aids_after_key`.
     pub fn aids_key(&mut self, code: u32, k: &KeyPress) -> bool {
         let modifier = k.syms.iter().find_map(|&s| modifier_key(s));
-        let group_switch =
-            k.syms.iter().any(|s| (KEY_ISO_Next_Group..=KEY_ISO_Last_Group_Lock).contains(s));
         // StickyKeys still sees the layout switch, so only the shortcuts read its first level.
-        let first_level =
-            (modifier.is_none() && group_switch).then(|| self.first_level_modifier(code)).flatten();
+        let first_level = (modifier.is_none() && switches_group(&k.syms))
+            .then(|| self.first_level_modifier(code))
+            .flatten();
         if k.pressed && first_level.is_some() {
             self.key_input.aids.switched = Some((code, self.active_layout()));
         }
@@ -633,7 +632,7 @@ impl State {
 
     /// For a key the held ones made a layout switch: with a `grp:` option the second of left Alt
     /// and left Shift is one.
-    fn first_level_modifier(&mut self, code: u32) -> Option<(u32, u32)> {
+    pub(crate) fn first_level_modifier(&mut self, code: u32) -> Option<(u32, u32)> {
         self.with_xkb(|state, keymap| {
             let code = Keycode::new(code);
             let layout = state.key_get_layout(code);
@@ -763,6 +762,11 @@ impl State {
         crate::configwrite::save_flag(&self.config_path, key, on);
         self.redraw_taskbars();
     }
+}
+
+/// Whether a key with `syms` is a layout switch of xkb's own (a `grp:` option).
+pub fn switches_group(syms: &[u32]) -> bool {
+    syms.iter().any(|s| (KEY_ISO_Next_Group..=KEY_ISO_Last_Group_Lock).contains(s))
 }
 
 pub(crate) fn xkb_mask(indexes: &[u32], bits: u32) -> u32 {
