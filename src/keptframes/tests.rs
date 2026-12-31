@@ -510,6 +510,20 @@ fn a_window_whose_parent_has_not_mapped_yet_opens_without_the_kept_frame() {
 }
 
 #[test]
+fn an_x11_box_opens_at_its_own_size_beside_its_owner_at_the_kept_one() {
+    let mut h = one_screen();
+    let mut c = h.connect();
+    leave_at(&mut h, &mut c, (400, 300), (900, 700));
+    let x = h.connect_x11();
+    let main = h.map_x11(&x, APP, 600, 400);
+    let kind = x.atom("_NET_WM_WINDOW_TYPE_DIALOG");
+    let (owner, kind) = (h.x11_id(main), ("_NET_WM_WINDOW_TYPE", &[kind][..]));
+    let find = h.map_x11_owned_set(&x, APP, (500, 300), owner, kind);
+    let asked = |w| h.state.win(w).unwrap().x11().unwrap().last_configure().size;
+    assert_eq!((asked(main), asked(find)), ((900, 700).into(), (500, 300).into()));
+}
+
+#[test]
 fn an_x11_window_asking_a_new_user_size_keeps_it_and_the_same_one_takes_the_kept_size() {
     use crate::windowrules::Position;
     let mut h = one_screen();
