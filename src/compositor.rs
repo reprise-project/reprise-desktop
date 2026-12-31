@@ -1124,6 +1124,7 @@ impl State {
         crate::cursor::arm_next(self);
         crate::cursor::read_wanted(self);
         self.refresh_x11_stack();
+        self.xwayland.settle_focus();
         if let Err(e) = self.dh.flush_clients() {
             log::warn!("flush: {e}");
         }

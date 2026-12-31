@@ -151,6 +151,8 @@ pub struct Xwayland {
     told_frames: frames::Told,
     /// The stacking order the running window manager was last given.
     told_stack: stack::Told,
+    /// The focused X11 window lost the focus, and no other has it yet ([`Self::settle_focus`]).
+    let_go: bool,
     /// Where the X clients' processes are read: `/proc` outside tests.
     pub(crate) proc: std::path::PathBuf,
 }
@@ -220,6 +222,7 @@ impl Xwayland {
             told_desktops: None,
             told_frames: frames::Told::default(),
             told_stack: stack::Told::default(),
+            let_go: false,
             proc: "/proc".into(),
         }
     }
@@ -251,18 +254,28 @@ impl Xwayland {
     }
 
     /// While the window manager holds the server, the helper's connection waits and the keys do not.
-    fn focus(&self, x: &X11Surface, focus: helper::Focus) {
+    fn focus(&mut self, x: &X11Surface, focus: helper::Focus) {
         let (Some(wm), Some(h)) = (&self.wm, &self.helper) else {
             return;
         };
+        self.let_go = false;
         h.focused.store(focus.window, SeqCst);
         tell("focus", wm.set_input_focus(Some(x)));
         h.send(helper::Req::Focus(focus));
     }
 
-    fn unfocus(&self, window: X11Window) {
-        if let (Some(wm), Some(h)) = (&self.wm, &self.helper)
-            && h.focused.compare_exchange(window, x11rb::NONE, SeqCst, SeqCst).is_ok()
+    fn unfocus(&mut self, window: X11Window) {
+        if let Some(h) = &self.helper {
+            let gone = h.focused.compare_exchange(window, x11rb::NONE, SeqCst, SeqCst);
+            self.let_go |= gone.is_ok();
+        }
+    }
+
+    /// Before the turn's keys go out. Within the turn another window of X11 may take over, and Wine
+    /// would tell its program of the moment between.
+    pub fn settle_focus(&mut self) {
+        if std::mem::take(&mut self.let_go)
+            && let Some(wm) = &self.wm
         {
             tell("unfocus", wm.set_input_focus(None));
         }
@@ -965,9 +978,10 @@ impl State {
 
     /// Focused `w` goes: were it an X11 window, its X window is not to be given the X input focus
     /// again.
-    pub(crate) fn x11_focus_gone(&self, w: WindowId) {
+    pub(crate) fn x11_focus_gone(&mut self, w: WindowId) {
         if let Some(x) = self.win(w).and_then(crate::window::Window::x11) {
-            self.xwayland.unfocus(x.window_id());
+            let x = x.window_id();
+            self.xwayland.unfocus(x);
         }
     }
 
