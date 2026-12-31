@@ -169,6 +169,7 @@ impl State {
             unasked: false,
             withdrawn: false,
             asks: false,
+            opened_locked: false,
             waits: false,
             held: None,
             asked_by: None,
@@ -821,6 +822,9 @@ impl State {
                 self.place_waiting(w);
             }
             OnMap::Locked => {
+                if let Some(win) = self.win_mut(w) {
+                    win.opened_locked = true;
+                }
                 self.place_behind_focus(w);
                 self.raise_children(w);
             }

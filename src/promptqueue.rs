@@ -761,11 +761,17 @@ mod tests {
 
     #[test]
     fn a_late_box_of_the_prompts_own_program_opens_under_it() {
-        for of in TYPED_INTO {
+        for (of, locked) in TYPED_INTO.into_iter().flat_map(|of| [(of, false), (of, true)]) {
             let mut h = desk();
             let (mut c, main, b) = typed_into(&mut h, of);
+            if locked {
+                crate::lockview::lock(&mut h.state);
+            }
             let late = h.map_modal(&mut c, "typed", main, (200, 100));
-            assert_eq!(h.state.focused, Some(b.id), "{of:?}");
+            if locked {
+                crate::lockview::unlock(&mut h.state);
+            }
+            assert_eq!(h.state.focused, Some(b.id), "{of:?}, locked {locked}");
             assert!(above(&h, b.id, late.id), "{of:?}");
             let own = h.map_modal(&mut c, "typed", b, (100, 50));
             assert_eq!(h.state.focused, Some(own.id), "{of:?}: a box it owns");

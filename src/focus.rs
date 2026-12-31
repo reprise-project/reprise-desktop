@@ -971,6 +971,27 @@ impl State {
         mapfocus::holder(self.reprise_types() || self.desktop_holds(), window)
     }
 
+    /// The newest window opened under the lock that takes the keyboard from `front` at the unlock,
+    /// as it would have at its map: one of `front`'s program or one that `front` owns.
+    pub(crate) fn take_opened_locked(&mut self, front: Option<WindowId>) -> Option<WindowId> {
+        let opened: Vec<WindowId> = (self.windows.iter_mut())
+            .filter_map(|x| std::mem::take(&mut x.opened_locked).then_some(x.id))
+            .collect();
+        front?;
+        let from_program = |w: WindowId| {
+            let (lineage, session) = self.client_pid(w).map(mapfocus::lineage).unwrap_or_default();
+            let client = self.connection_key(w);
+            let new =
+                mapfocus::Arrival { client, lineage: &lineage, session, ..Default::default() };
+            mapfocus::takes_focus(&new, self.holder_in(front, w))
+        };
+        (opened.into_iter())
+            .filter(|&w| self.falls_to(w) && !self.x11_shown_unfocused(w))
+            .filter(|&w| !self.win(w).is_some_and(Window::refuses_input))
+            .filter(|&w| !self.held_under_prompt(w) && from_program(w))
+            .max_by_key(|&w| self.win(w).map(|x| x.map_seq))
+    }
+
     /// The focused window, where X11 window `w` is another one of its program: of its process, or
     /// of its family where a process is unknown.
     pub(crate) fn focused_beside(&self, w: WindowId) -> Option<WindowId> {
@@ -2116,6 +2137,110 @@ pub(crate) mod tests {
         term.destroy(terminal);
         h.roundtrip(&mut term);
         assert_eq!(h.state.focused, Some(late.id), "the keyboard falls to it");
+    }
+
+    #[test]
+    fn after_the_lock_the_newest_window_of_the_program_in_front_has_the_keyboard() {
+        use crate::harness::{Harness, TestClient, Toplevel};
+        // Its last two: the program's main window and the one with the keyboard.
+        type Under = fn(&mut Harness, &mut TestClient, Toplevel, Toplevel) -> WindowId;
+        fn open(h: &mut Harness, c: &mut TestClient, owner: Option<Toplevel>) -> Toplevel {
+            h.map_dialog(c, "editor", owner, "", (200, 100))
+        }
+        fn close(h: &mut Harness, c: &mut TestClient, t: Toplevel) {
+            c.destroy(t);
+            h.roundtrip(c);
+        }
+        let rows: [(&str, bool, Under); 9] = [
+            ("its box", false, |h, c, a, _| open(h, c, Some(a)).id),
+            ("a window of its own", false, |h, c, _, _| open(h, c, None).id),
+            ("two", false, |h, c, a, _| {
+                open(h, c, Some(a));
+                open(h, c, None).id
+            }),
+            ("a modal box, then another", false, |h, c, a, _| {
+                let modal = h.map_modal(c, "editor", a, (100, 60));
+                open(h, c, Some(a));
+                modal.id
+            }),
+            ("two, the newer minimized", false, |h, c, a, _| {
+                let (b, n) = (open(h, c, Some(a)), open(h, c, None));
+                h.state.set_minimized(n.id, true);
+                b.id
+            }),
+            ("two, the newer on another desktop", false, |h, c, a, _| {
+                let (b, n) = (open(h, c, Some(a)), open(h, c, None));
+                h.state.move_to_desktop(&[n.id], 1);
+                b.id
+            }),
+            ("its box and another program's window", false, |h, c, a, _| {
+                let b = open(h, c, Some(a));
+                let mut other = h.connect_as(OTHER);
+                h.map_toplevel(&mut other, "other", 400, 300);
+                b.id
+            }),
+            ("a box after the one with the keyboard closed", true, |h, c, a, had| {
+                close(h, c, had);
+                open(h, c, Some(a)).id
+            }),
+            ("a box before the one with the keyboard closed", true, |h, c, a, had| {
+                let b = open(h, c, Some(a));
+                close(h, c, had);
+                b.id
+            }),
+        ];
+        for (what, box_had, under) in rows {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect_as(TERMINAL);
+            let front = h.map_toplevel(&mut c, "editor", 400, 300);
+            let had = if box_had { open(&mut h, &mut c, Some(front)) } else { front };
+            assert_eq!(h.state.focused, Some(had.id), "{what}");
+            crate::lockview::lock(&mut h.state);
+            let want = under(&mut h, &mut c, front, had);
+            assert!(h.state.keyboard().current_focus().is_none(), "{what}, locked");
+            crate::lockview::unlock(&mut h.state);
+            assert_eq!(h.state.focused, Some(want), "{what}");
+            h.state.focus_window(front.id);
+            let held = h.state.focused;
+            crate::lockview::lock(&mut h.state);
+            crate::lockview::unlock(&mut h.state);
+            assert_eq!(h.state.focused, held, "{what}, locked again");
+        }
+    }
+
+    #[test]
+    fn after_the_lock_an_x11_program_s_newest_window_has_the_keyboard_unless_it_wants_none() {
+        type Mark = fn(&mut crate::harness::Harness, &X11Client, WindowId);
+        const SHOWN: (&str, &[u32]) = ("_NET_WM_USER_TIME", &[1]);
+        let none: Mark = |_, _, _| {};
+        let refuses: Mark = |h, x, w| {
+            x.refuse_input(h.x11_id(w));
+            h.until("it refuses input", |s| s.win(w).is_some_and(Window::refuses_input));
+        };
+        for (what, owned, mark, comes) in [
+            ("a box", Some(SHOWN), none, true),
+            ("a box whose owner is hidden", None, none, true),
+            ("shown unfocused", Some(UNFOCUSED), none, false),
+            ("takes no input", Some(SHOWN), refuses, false),
+            ("of another process", None, |h, _, w| set_x11_pid(h, w, Some(OTHER)), false),
+        ] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let x = h.connect_x11();
+            let front = h.map_x11(&x, "editor", 400, 300);
+            h.state.focus_window(front);
+            crate::lockview::lock(&mut h.state);
+            let (class, size, owner) = ("editor", (200, 100), h.x11_id(front));
+            let new = match owned {
+                Some(prop) => h.map_x11_owned_set(&x, class, size, owner, prop),
+                None => h.map_x11(&x, class, size.0, size.1),
+            };
+            mark(&mut h, &x, new);
+            h.x11_settle(new);
+            crate::lockview::unlock(&mut h.state);
+            assert_eq!(h.state.focused, Some(if comes { new } else { front }), "{what}");
+        }
     }
 
     #[test]
