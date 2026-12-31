@@ -667,14 +667,14 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Whether a run's table changes what `plan` said, with the same access.
-fn as_planned(rows: &[Row], gains: &[BTreeSet<Access>], plan: &[Op]) -> bool {
+/// Whether a run's table, read whole, changes what `plan` said, with the same access.
+fn as_planned(said: &Follow, gains: &[BTreeSet<Access>], plan: &[Op]) -> bool {
     let planned = |(row, gets): (&Row, &BTreeSet<Access>)| {
         (plan.iter()).any(|op| {
             (&op.id, &op.branch, op.change, &op.access) == (&row.id, &row.branch, row.change, gets)
         })
     };
-    rows.len() == plan.len() && rows.iter().zip(gains).all(planned)
+    !said.unread && said.rows.len() == plan.len() && said.rows.iter().zip(gains).all(planned)
 }
 
 /// Last parts of an extension's id that say what kind it is, not whose: such an id is shown whole.
@@ -775,7 +775,7 @@ pub fn install(
     let mut before = None;
     let mut go = |said: &Follow| {
         let now = reader.before(&said.rows);
-        if said.unread || !as_planned(&said.rows, &reader.gains(&said.rows, &now.had), plan) {
+        if !as_planned(said, &reader.gains(&said.rows, &now.had), plan) {
             return Err(Stop::Changed);
         }
         before = Some(now);
@@ -1372,21 +1372,24 @@ mod tests {
 
     #[test]
     fn a_run_goes_on_only_with_the_rows_and_the_access_of_its_plan() {
-        let rows = said(PLAN_OUT).rows;
-        let mut plan = parse_plan(&said(PLAN_OUT), Install::User, &HashMap::new());
-        let mut gains = vec![BTreeSet::new(); rows.len()];
-        assert!(as_planned(&rows, &gains, &plan));
+        let mut run = said(PLAN_OUT);
+        let mut plan = parse_plan(&run, Install::User, &HashMap::new());
+        let mut gains = vec![BTreeSet::new(); run.rows.len()];
+        assert!(as_planned(&run, &gains, &plan));
         gains[3].insert(Access::Files);
-        assert!(!as_planned(&rows, &gains, &plan), "access nobody was told");
+        assert!(!as_planned(&run, &gains, &plan), "access nobody was told");
         plan[1].access.insert(Access::Files);
-        assert!(!as_planned(&rows, &gains, &plan), "told of another app");
+        assert!(!as_planned(&run, &gains, &plan), "told of another app");
         gains[1].insert(Access::Files);
         plan[3].access.insert(Access::Files);
-        assert!(as_planned(&rows, &gains, &plan));
-        assert!(!as_planned(&rows[..3], &gains[..3], &plan), "one row less");
-        let mut swapped = rows;
-        swapped[3].change = Change::Uninstall;
-        assert!(!as_planned(&swapped, &gains, &plan));
+        assert!(as_planned(&run, &gains, &plan));
+        let odd = said(&format!("{PLAN_OUT}\n 9.\t   \tq\n"));
+        assert_eq!(odd.rows, run.rows);
+        assert!(!as_planned(&odd, &gains, &plan), "row 9");
+        let last = run.rows.pop().unwrap();
+        assert!(!as_planned(&run, &gains[..3], &plan), "one row less");
+        run.rows.push(Row { change: Change::Uninstall, ..last });
+        assert!(!as_planned(&run, &gains, &plan));
     }
 
     #[test]
