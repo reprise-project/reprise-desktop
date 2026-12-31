@@ -4,7 +4,7 @@ use crate::raster::{Canvas, fit_size, grown_size};
 use image::ImageFormat;
 use image::error::ImageFormatHint;
 use repriseaudio::sounds::Sound;
-use reprisebus::notify::ART_HINT;
+use reprisebus::notify::{ART_HINT, CONSENT_HINT};
 use reprisefs::apps::AppId;
 use reprisefs::names::shown_line;
 use reprisekit::icon::{IconSource, centred};
@@ -210,6 +210,8 @@ pub struct Hints<'a> {
     pub action_icons: bool,
     /// [`ART_HINT`]: the tray picture a Reprise program's balloon is about.
     pub art: Option<TrayArt>,
+    /// [`CONSENT_HINT`].
+    pub consent: bool,
 }
 
 impl Hints<'_> {
@@ -261,6 +263,7 @@ pub fn hints(mut raw: HashMap<String, Hint<'_>>) -> Hints<'_> {
         suppress_sound,
         action_icons,
         art,
+        consent: flag(take(&[CONSENT_HINT])),
     }
 }
 

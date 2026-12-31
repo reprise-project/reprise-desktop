@@ -288,7 +288,7 @@ impl DrivesApp {
         self.asks.insert(tag, (a, v));
         if let Some(t) = &self.tray {
             let buttons = buttons.each_ref().map(String::as_str);
-            t.notify_ask(&tr!("new-drive", name = name), &body, tag, &buttons, ASK_STAYS);
+            t.notify_ask(&tr!("new-drive", name = name), &body, tag, &buttons, ASK_STAYS, false);
         }
     }
 
@@ -383,6 +383,7 @@ impl DrivesApp {
                     tag,
                     &thunderbolt::buttons().each_ref().map(String::as_str),
                     ASK_STAYS,
+                    true,
                 );
             }
         }
@@ -1223,7 +1224,12 @@ mod tests {
             ask(&mut app);
             // Only a resident one can be withdrawn after a press.
             let asked = sent.stream();
-            assert!(matches!(asked.last(), Some(Seen::Resident(_))), "{what}");
+            let gives = match asked.last() {
+                Some(Seen::Consent(_)) => true,
+                Some(Seen::Resident(_)) => false,
+                other => panic!("{what}: {other:?}"),
+            };
+            assert_eq!(gives, what == "Thunderbolt", "{what}");
             answer(&mut app);
             assert_eq!(sent.stream(), [Seen::Withdrawn(0)], "{what}");
         }

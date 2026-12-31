@@ -234,6 +234,8 @@ pub struct Notification {
     /// The tray picture a Reprise program's balloon is about, shown in place of the app icon; see
     /// [`NoticeIcon::at`].
     pub art: Option<TrayArt>,
+    /// A button gives a permission, says the sender: [`State::consent_refuses_answer`] checks who.
+    pub consent: bool,
 }
 
 /// An icon as a notice sent it, with the tray picture it is about.
@@ -291,6 +293,7 @@ impl Notification {
             reply: None,
             sound: None,
             art: None,
+            consent: false,
         }
     }
 

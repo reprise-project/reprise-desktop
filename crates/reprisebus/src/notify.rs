@@ -19,6 +19,9 @@ pub const DEFAULT_ACTION: &str = "default";
 /// balloon is about.
 pub const ART_HINT: &str = "x-reprise-art";
 
+/// The vendor hint on a balloon whose buttons give a permission.
+pub const CONSENT_HINT: &str = "x-reprise-consent";
+
 /// The hints of a balloon from the tray program `id` about tray picture `art`. `resident`: a click
 /// leaves it open. `urgent`: Do Not Disturb and full-screen windows do not hold it back.
 pub fn tray_hints(

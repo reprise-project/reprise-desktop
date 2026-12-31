@@ -994,7 +994,7 @@ impl State {
                 let in_front = mapfocus::takes_focus(&new, Some(holder))
                     || holder.pid.is_some_and(|f| mapfocus::serves_multiplexer(&lineage, f));
                 // The mount after an unlock, whose passphrase box closed.
-                let goes_on = mapfocus::asks_passphrases(pid)
+                let goes_on = mapfocus::is_drives(pid)
                     && last.is_some_and(|l| l == own || l == pid)
                     && self.password_typed_at(pid).is_some();
                 started || picked || itself && in_front || goes_on

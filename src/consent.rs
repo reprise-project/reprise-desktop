@@ -39,6 +39,8 @@ impl State {
             // Nothing tells which program asked for the session's end.
             At::Dialog(id) => (self.dialogs.views.iter().find(|v| v.id == id))
                 .and_then(|v| crate::location::asker(&v.dialog)),
+            // A device asks there, no program.
+            At::Notices => None,
             At::Pick => (self.panels.region.as_ref())
                 .map_or_else(|| self.panels.colorpick.as_ref()?.asker_app(), |v| v.asker_app()),
         };
@@ -279,6 +281,24 @@ impl State {
         }
     }
 
+    /// Whether an answer now to notification `id`, from its balloon or the history, is refused: the
+    /// drives program, known by its connection, asks for a permission there.
+    pub fn consent_refuses_answer(&mut self, id: u32) -> bool {
+        let asks = (self.notify.log.get(id))
+            .is_some_and(|e| e.n.consent && e.n.pid.is_some_and(crate::mapfocus::is_drives));
+        if !asks {
+            return false;
+        }
+        if self.app_input() && !self.app_may_answer(At::Notices) {
+            promptnotice::show(self, At::Notices);
+            return true;
+        }
+        let moved = self.notify.moved;
+        crate::wake::awaits_picture(self)
+            || self.aim_lost(At::Notices)
+            || moved.is_some_and(|at| at.elapsed() < self.aim_wait())
+    }
+
     /// Whether text typed as a whole (an emoji pick, a remote client's text or Unicode key) stays
     /// away from the keyring's prompt, as a key does while its arm is shut.
     pub fn keyring_refuses_text(&mut self) -> bool {
@@ -344,14 +364,19 @@ impl State {
             .is_some_and(|at| at.elapsed() < reprisekit::controls::form::CONSENT_ARM)
     }
 
+    /// How long the press being handled may still be aimed at what lay there before.
+    fn aim_wait(&self) -> std::time::Duration {
+        let arm = reprisekit::controls::form::CONSENT_ARM;
+        if self.second_press() { arm.max(self.double_click()) } else { arm }
+    }
+
     /// Whether the press being handled may have been aimed at something other than `what`: that
     /// came under the pointer, or a program moved it, just now. A reader's press names its spot.
     fn aim_lost(&self, what: At) -> bool {
         if self.access.click_at.is_some() {
             return false;
         }
-        let arm = reprisekit::controls::form::CONSENT_ARM;
-        let within = if self.second_press() { arm.max(self.double_click()) } else { arm };
+        let within = self.aim_wait();
         let presser = self.inputproto.session;
         (self.pointers.slid).is_some_and(|(w, at)| w == what && at.elapsed() < within)
             || (self.pointers.led.iter())
@@ -402,6 +427,7 @@ impl State {
     /// `wl_keyboard.leave` and `enter` on its own surface, its xdg popups and every menu grab
     /// closed first; no other window hears a keyboard event.
     pub fn rearm_consent(&mut self) {
+        self.notify.moved = Some(Instant::now());
         self.panels.over = None;
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
@@ -619,6 +645,28 @@ pub(crate) mod tests {
             h.button(LEFT, false);
             h.roundtrip(&mut p);
             assert_eq!(p.side.buttons.len(), heard, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_balloon_over_a_prompt_that_just_moved_does_not_end_its_wait() {
+        let mut h = Harness::new();
+        let ((mut p, prompt), _app) = prompt_and_window(&mut h);
+        h.pointer_to(700.0, 520.0);
+        crate::harness::clock::advance(CONSENT_ARM);
+        h.state.move_to(prompt.id, 480, 420);
+        h.dispatch();
+        let note = crate::tray::Notification::new(7, "Mail".into(), String::new());
+        crate::notifyview::show(&mut h.state, note);
+        h.dispatch();
+        assert_eq!(h.state.pointers.under.map(|u| u.what), Some(super::At::Notices));
+        h.pointer_to(500.0, 500.0);
+        for heard in [0, 2] {
+            h.button(LEFT, true);
+            h.button(LEFT, false);
+            h.roundtrip(&mut p);
+            assert_eq!(p.side.buttons.len(), heard);
+            crate::harness::clock::advance(CONSENT_ARM * 2);
         }
     }
 

@@ -16,6 +16,7 @@ use crate::text::TextRenderer;
 use crate::theme::Theme;
 use crate::tray::{NoticeIcon, TrayEvent};
 use reprisekit::anim::{Ease, Tween};
+use reprisekit::controls::form::CONSENT_ARM;
 use reprisekit::controls::notifysheet::{
     SheetIcons, SheetLayout, WarmLayers, build_warm, place_stack,
 };
@@ -1255,12 +1256,17 @@ fn glass_counts_what_waits_on_a_chip_and_hiding_takes_leaving_sheets_down_too() 
 
 #[test]
 fn a_droplet_with_an_open_reply_stays_open_without_the_pointer() {
-    let config = format!("{GLASS_STILL}[glass]\nnotification_style = \"droplet\"\n");
+    let config = format!(
+        "{GLASS_STILL}[glass]\nnotification_style = \"droplet\"\n[taskbar]\nposition = \"top\"\n"
+    );
     let mut h = crate::harness::Harness::with_toml(&config);
     h.output("TEST-1", 1024, 768);
     show(&mut h.state, reply_note(1, "Chat"));
     assert_eq!(h.state.notify.stack[0].motion.open.target(), 0.0);
+    crate::harness::clock::advance(CONSENT_ARM);
     start_reply(&mut h.state, 1);
+    let moved = h.state.notify.moved.unwrap();
+    assert!(moved.elapsed() < CONSENT_ARM, "it grew down, and its new buttons wait");
     assert!(!h.state.notify.stack[0].pointer_in);
     assert_eq!(h.state.notify.stack[0].motion.open.target(), 1.0);
 }
@@ -2804,6 +2810,156 @@ fn a_timed_out_balloon_leaves_its_notification_open_and_a_button_on_its_row_runs
     crate::notifycenter::release(&mut h.state, x, y);
     assert_eq!(signals_to(&heard, 1), ["later", "closed 2"]);
     assert!(!crate::notifycenter::is_open(&h.state));
+}
+
+/// Question 1, `consent` when its buttons give a permission.
+fn question(pid: i32, consent: bool) -> Notification {
+    let mut n = note(1, "Drives");
+    n.actions = vec![("once".into(), "Once".into()), ("always".into(), "Always".into())];
+    (n.pid, n.consent, n.resident) = (Some(pid), consent, true);
+    n
+}
+
+/// Opens the history on question 1, points at its row and gives the spot of Always.
+fn always_in_history(h: &mut crate::harness::Harness, out: &Output) -> (f64, f64) {
+    crate::harness::clock::advance(CONSENT_ARM);
+    crate::notifycenter::toggle(&mut h.state, out, Rect::new(1000, 740, 16, 28));
+    assert!(h.state.notify.moved.is_some_and(|t| t.elapsed() < CONSENT_ARM), "its rows are new");
+    let row = crate::notifycenter::row_spot(&h.state, 1).expect("its row");
+    h.pointer_to(row.0, row.1);
+    crate::notifycenter::action_spot(&h.state, 1, 1).expect("Always")
+}
+
+#[test]
+fn a_press_that_brings_the_buttons_of_a_question_out_does_not_answer_it() {
+    use crate::harness::{Harness, clock};
+    for mouse in [false, true] {
+        let mut h = Harness::new();
+        let out = h.output("TEST-1", 1024, 768);
+        let (_, heard) = crate::tray::headless(&mut h.state);
+        show(&mut h.state, question(crate::mapfocus::TEST_DRIVES_PID, true));
+        let (x, y) = always_in_history(&mut h, &out);
+        if mouse {
+            h.pointer_to(x, y);
+            // Its row is no longer the pointed one until the pointer moves.
+            crate::notifycenter::refresh(&mut h.state);
+        } else {
+            h.pointer_to(10.0, 10.0);
+        }
+        for (presses, want) in [(2, &[][..]), (1, &["always"])] {
+            clock::advance(CONSENT_ARM);
+            for _ in 0..presses {
+                if mouse {
+                    h.button(crate::input::BTN_LEFT, true);
+                    h.button(crate::input::BTN_LEFT, false);
+                } else {
+                    h.tap(x, y);
+                }
+            }
+            assert_eq!(signals_to(&heard, 1), want, "mouse {mouse}");
+        }
+    }
+}
+
+#[test]
+fn a_permission_asked_in_a_balloon_is_answered_only_as_a_prompt_is() {
+    use crate::harness::{Harness, LEFT, clock};
+    use crate::inputproto::InputSource::{self, App, Physical};
+    use smithay::backend::input::{ButtonState, InputTime};
+    type Case = (&'static str, i32, bool, InputSource, fn(&mut Harness), Duration, bool);
+    let drives = crate::mapfocus::TEST_DRIVES_PID;
+    let waited = |_: &mut Harness| clock::advance(CONSENT_ARM);
+    let at_once = |_: &mut Harness| {};
+    let cases: [Case; 8] = [
+        ("after the wait", drives, true, Physical, waited, Duration::ZERO, true),
+        ("just up", drives, true, Physical, at_once, Duration::ZERO, false),
+        ("pressed as it came, let go later", drives, true, Physical, at_once, CONSENT_ARM, false),
+        ("an app's session", drives, true, App, waited, Duration::ZERO, false),
+        (
+            "a program moved the pointer",
+            drives,
+            true,
+            Physical,
+            |h| {
+                clock::advance(CONSENT_ARM);
+                h.state.note_led(None);
+            },
+            Duration::ZERO,
+            false,
+        ),
+        (
+            "the second of a slow double click, the first on what lay over it",
+            drives,
+            true,
+            Physical,
+            |h| {
+                h.state.config.theme.metrics.double_click_ms = 900;
+                clock::advance(2 * CONSENT_ARM);
+                let mut c = h.connect();
+                let mut cover = None;
+                if crate::notifycenter::is_open(&h.state) {
+                    let at = h.state.pointer_location();
+                    crate::notifycenter::select_at(&mut h.state, at.x, at.y);
+                    crate::notifydnd::open_at(&mut h.state, (at.x as i32 - 130, at.y as i32 - 12));
+                    h.dispatch();
+                } else {
+                    cover = Some(h.map_flyout(&mut c));
+                }
+                assert_eq!(h.state.pointers.under, None);
+                h.button(LEFT, true);
+                h.button(LEFT, false);
+                cover.inspect(|cover| cover.destroy());
+                h.roundtrip(&mut c);
+                assert!(h.state.menus.is_empty());
+                clock::advance(CONSENT_ARM);
+            },
+            Duration::ZERO,
+            false,
+        ),
+        ("another question of drives", drives, false, App, at_once, Duration::ZERO, true),
+        ("another program's mark", 1, true, App, at_once, Duration::ZERO, true),
+    ];
+    for (what, pid, consent, source, before, held, answered) in cases {
+        for history in [false, true] {
+            let what = format!("{what}, history: {history}");
+            let mut h = Harness::new();
+            let out = h.output("TEST-1", 1024, 768);
+            let (_, heard) = crate::tray::headless(&mut h.state);
+            show(&mut h.state, question(pid, consent));
+            let (x, y) = if history {
+                always_in_history(&mut h, &out)
+            } else {
+                button_spot(&h.state.notify, 0, 1)
+            };
+            h.pointer_to(x, y);
+            before(&mut h);
+            for (state, wait) in [(ButtonState::Pressed, held), (ButtonState::Released, held)] {
+                h.from(source, |s| s.handle_button(LEFT, state, InputTime::now()));
+                clock::advance(wait);
+            }
+            let want: &[&str] = if answered { &["always"] } else { &[] };
+            assert_eq!(signals_to(&heard, 1), want, "{what}");
+            let left = balloon_up(&h.state) || crate::notifycenter::is_open(&h.state);
+            assert_eq!(left, !answered, "{what}");
+            if held.is_zero() {
+                let by_key = h.from(source, |s| invoke(s, 1, "always"));
+                assert_eq!(by_key, answered, "{what}, from a menu or by a key");
+            }
+            let told = crate::promptnotice::is_up(&h.state);
+            assert_eq!(told, source == App && !answered, "{what}");
+        }
+    }
+    let mut h = Harness::new();
+    h.output("o", 1024, 768);
+    let (_, heard) = crate::tray::headless(&mut h.state);
+    show(&mut h.state, question(drives, true));
+    clock::advance(CONSENT_ARM);
+    let (x, y) = button_spot(&h.state.notify, 0, 1);
+    let mut portal = crate::consent::answering::Portal::new(&mut h);
+    let keys = portal.session(&mut h, "org.example.Desk", true);
+    portal.click(&mut h, &keys, (x as i32, y as i32));
+    assert_eq!(signals_to(&heard, 1), Vec::<String>::new(), "one that may answer prompts");
+    assert!(crate::promptnotice::is_up(&h.state));
 }
 
 #[test]

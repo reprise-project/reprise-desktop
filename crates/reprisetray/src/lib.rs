@@ -311,6 +311,7 @@ struct Balloon {
     /// A click leaves it open in the server's list.
     resident: bool,
     urgent: bool,
+    consent: bool,
 }
 
 impl Balloon {
@@ -386,8 +387,8 @@ impl TrayHandle {
         self.balloon(summary, body, Balloon::asking(tag, buttons));
     }
 
-    /// For a balloon asking a decision, kept up for `expire` in place of the server's default, and
-    /// resident ([`TrayHandle::notify_resident`]): the asker withdraws it once it is answered.
+    /// For a decision: up for `expire`, and resident ([`TrayHandle::notify_resident`]), which
+    /// its asker withdraws. `consent`: a button gives a permission.
     pub fn notify_ask(
         &self,
         summary: &str,
@@ -395,9 +396,10 @@ impl TrayHandle {
         tag: u32,
         buttons: &[&str],
         expire: Duration,
+        consent: bool,
     ) {
         let expire = Some(expire);
-        let rest = Balloon { expire, resident: true, ..Balloon::asking(tag, buttons) };
+        let rest = Balloon { expire, resident: true, consent, ..Balloon::asking(tag, buttons) };
         self.balloon(summary, body, rest);
     }
 
@@ -426,6 +428,8 @@ pub enum Seen {
     Balloon(String),
     /// A resident balloon, which a withdraw still reaches after a click.
     Resident(String),
+    /// A resident one whose buttons give a permission.
+    Consent(String),
     Withdrawn(u32),
 }
 
@@ -445,6 +449,7 @@ impl Sent {
         std::iter::from_fn(|| self.0.try_recv().ok())
             .map(|c| match c {
                 Cmd::Set(shown) => Seen::State(shown.art.id()),
+                Cmd::Notify(b) if b.consent => Seen::Consent(b.summary),
                 Cmd::Notify(b) if b.resident => Seen::Resident(b.summary),
                 Cmd::Notify(b) => Seen::Balloon(b.summary),
                 Cmd::Withdraw(tag) => Seen::Withdrawn(tag),
@@ -869,13 +874,15 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
                 // The item's `Set`s ahead of this balloon have landed: it shows their art.
                 let shown = lock(&state).shown.art.id();
                 let (icon, art) = balloon_look(&config, b.icon, b.art, shown);
+                let mut hints = tray_hints(config.id, art, b.resident, b.urgent);
+                hints.extend(b.consent.then(|| (notify::CONSENT_HINT, Variant::from(true))));
                 let balloon = notify::Balloon {
                     app: config.id,
                     icon: &icon,
                     summary: &b.summary,
                     body: &b.body,
                     actions: &actions,
-                    hints: tray_hints(config.id, art, b.resident, b.urgent),
+                    hints,
                     expire: b.expire,
                     ..Default::default()
                 };
@@ -1133,7 +1140,7 @@ mod tests {
     #[test]
     fn an_ask_balloon_sends_its_time_and_other_balloons_leave_it_to_the_server() {
         let (tray, sent) = TrayHandle::recording();
-        tray.notify_ask("New drive", "", 1, &["Unlock"], Duration::from_secs(30));
+        tray.notify_ask("New drive", "", 1, &["Unlock"], Duration::from_secs(30), false);
         tray.notify_buttons("Received", "", 2, &["Open"]);
         tray.notify("Plain", "");
         let times: Vec<_> = sent.balloons().into_iter().map(|(_, expire)| expire).collect();
