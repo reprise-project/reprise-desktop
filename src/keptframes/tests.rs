@@ -498,6 +498,18 @@ fn a_placeholder_a_splash_screen_and_a_window_whose_frame_comes_later_open_witho
 }
 
 #[test]
+fn a_window_whose_parent_has_not_mapped_yet_opens_without_the_kept_frame() {
+    let mut h = one_screen();
+    let mut c = h.connect();
+    leave_at(&mut h, &mut c, (400, 300), (900, 700));
+    let main = h.open_toplevel(&mut c, APP, |_| {});
+    let parent = c.side.shells[main.shell].toplevel.clone();
+    let panel = h.open_toplevel(&mut c, APP, |t| t.set_parent(Some(&parent)));
+    let asked = |t: Toplevel| c.side.shells[t.shell].asked();
+    assert_eq!((asked(main), asked(panel)), ((900, 700), (0, 0)));
+}
+
+#[test]
 fn an_x11_window_asking_a_new_user_size_keeps_it_and_the_same_one_takes_the_kept_size() {
     use crate::windowrules::Position;
     let mut h = one_screen();
