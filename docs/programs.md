@@ -90,7 +90,7 @@ Copies for Undo are under `~/.cache/reprise/zip-undo`. A file from an archive th
 
 ### Shortcuts and AppImages
 
-- `New > Shortcut...` makes a launcher for a program, a command line or a web address. Its Properties change the command, the start folder and the icon, and `Edit as Text` opens the file in Notepad. Put the path of a Windows program in double quotes.
+- `New > Shortcut...` makes a launcher for a program, a command line or a web address. Its Properties change the command, the start folder and the icon, and `Edit as Text` opens the file in Notepad. Put the path of a Wine program in double quotes.
 - `Add to Start Menu` works for an AppImage, a script or another program file. `Remove from Start Menu` takes it away again.
 - When a shortcut's program is gone, opening it offers to remove it.
 - `Ctrl+V` saves a picture from the clipboard as a file. `Send To > Mail Recipient` attaches files to a new message.

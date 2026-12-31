@@ -84,6 +84,6 @@ Autostart honours `OnlyShowIn`, `NotShowIn`, `Hidden`, `X-GNOME-Autostart-enable
 
 `reprise-bluetooth`, `reprise-power` and `reprise-printers` start once the computer has a Bluetooth adapter, a battery or a printer. A print server named in `CUPS_SERVER` or `client.conf` counts as a printer. A copy of such an entry in `~/.config/autostart` always starts at login.
 
-In `Exec=`, a backslash outside double quotes takes the next character as it is. Put the path of a Windows program in double quotes: `wine "C:\Games\a.exe"`.
+In `Exec=`, a backslash outside double quotes takes the next character as it is. Put the path of a Wine program in double quotes: `wine "C:\Games\a.exe"`.
 
 The session puts `~/.local/bin` first on `PATH` when the folder exists, so programs installed for one user (pipx) start from the Start menu, Run and autostart.
