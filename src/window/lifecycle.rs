@@ -740,6 +740,7 @@ impl State {
             win.over_dialog = over_dialog;
         }
         self.refresh_prompt(w);
+        self.renew_start(w, turns);
         let waits = self.gives_way(w, in_time);
         if waits {
             self.start_waiting(w);

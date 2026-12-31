@@ -300,9 +300,10 @@ impl State {
         // A tap on the on-screen keyboard types on.
         let im = self.ime.im.as_ref().and_then(|im| im.client());
         self.keys_nowhere &= client.is_some() && client == im.as_ref();
+        let was = self.turns.count();
         self.turns.pressed(at);
         self.turns.input_to(client);
-        self.note_password_input(client);
+        self.note_password_input(client, was);
         crate::sessionend::used(self, client);
         self.pressed_for_inhibitors();
     }

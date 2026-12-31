@@ -698,14 +698,18 @@ pub fn focus_layer(state: &mut State, wl: &WlSurface) {
 }
 
 /// `wl` asks for the keyboard outright. A prompt keeps it, unless the user just used or started the
-/// surface's program.
+/// surface's program. Typing into the prompt may keep the start, but then it gives no key.
 fn focus_exclusive(state: &mut State, wl: &WlSurface) {
+    let front = state.front_prompt();
     let used = || {
         let now = std::time::Instant::now();
+        let asks = front.and_then(|p| state.win(p)?.wl_client()).map(|c| c.id());
+        let typed = state.keys_nowhere
+            || asks.is_some() && state.turns.last_to().flatten() == asks.as_ref();
         wl.client().is_some_and(|c| state.turns.just_used(&c.id(), now))
-            || state.started_by_user(state.surface_pid(wl))
+            || !typed && state.started_by_user(state.surface_pid(wl))
     };
-    if state.front_prompt().is_none() && !state.keys_nowhere || used() {
+    if front.is_none() && !state.keys_nowhere || used() {
         return focus_layer(state, wl);
     }
     log::info!("a layer surface that opened by itself gets no keyboard");
@@ -884,23 +888,47 @@ mod tests {
 
     #[test]
     fn a_prompt_keeps_the_keyboard_from_a_surface_the_user_neither_used_nor_started() {
-        use crate::harness::{Harness, TestClient};
+        use crate::harness::{Harness, TestClient, Toplevel, keys::KEY_S};
         use zwlr_layer_surface_v1::KeyboardInteractivity as Keys;
         const PANEL: i32 = i32::MAX - 871;
-        type Then = fn(&mut Harness, &TestClient);
-        let rows: [(&str, Then, bool); 3] = [
-            ("opened by itself", |_, _| {}, false),
-            ("clicked", |h, c| h.state.pressed_into(Some(&c.server), Default::default()), true),
-            ("started", |h, _| crate::mapfocus::grant(PANEL, h.state.turns.count()), true),
+        type Then = fn(&mut Harness, &TestClient, &mut TestClient, Toplevel);
+        fn started(h: &mut Harness, _: &TestClient, _: &mut TestClient, _: Toplevel) {
+            h.state.input_to_reprise();
+            crate::mapfocus::grant(PANEL, h.state.turns.count());
+        }
+        fn typed(h: &mut Harness, c: &TestClient, p: &mut TestClient, prompt: Toplevel) {
+            started(h, c, p, prompt);
+            h.tap_key(KEY_S);
+            assert!(h.state.started_by_user(Some(PANEL)), "the start stands");
+        }
+        fn half_typed(h: &mut Harness, c: &TestClient, p: &mut TestClient, prompt: Toplevel) {
+            typed(h, c, p, prompt);
+            h.state.set_tag(prompt.id, reprisebus::tagmark::WITHDRAWN);
+            p.destroy(prompt);
+            h.roundtrip(p);
+            assert!(h.state.keys_nowhere);
+        }
+        let rows: [(&str, Then, bool); 5] = [
+            ("opened by itself", |_, _, _, _| {}, false),
+            (
+                "clicked",
+                |h, c, _, _| h.state.pressed_into(Some(&c.server), Default::default()),
+                true,
+            ),
+            ("started", started, true),
+            ("started, and typed into its box", typed, false),
+            ("started, and its box gone half typed", half_typed, false),
         ];
         for (what, then, takes) in rows {
             let mut h = Harness::new();
             h.output("TEST-1", 1024, 768);
             let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
-            let prompt = h.map_toplevel(&mut p, "reprise.polkit", 300, 150);
-            let held = h.state.win(prompt.id).map(|w| w.wl_surface().clone());
+            let asker = reprisebus::asker::Asker::process(PANEL as u32).onto("");
+            let tag = reprisebus::tagmark::PASSWORD.onto(&asker);
+            let prompt = h.map_dialog(&mut p, "reprise.polkit", None, &tag, (300, 150));
             let mut c = h.connect_as(PANEL);
-            then(&mut h, &c);
+            then(&mut h, &c, &mut p, prompt);
+            let held = h.state.keyboard().current_focus();
             let overlay = zwlr_layer_shell_v1::Layer::Overlay;
             let (surface, layer) = h.map_exclusive_layer_on(&mut c, None, overlay);
             let kept = |h: &Harness| h.state.keyboard().current_focus() == held;
@@ -911,7 +939,7 @@ mod tests {
                 h.roundtrip(&mut c);
             }
             assert_eq!(kept(&h), !takes, "{what}, asking later");
-            if takes {
+            if takes || held.is_none() {
                 continue;
             }
             let mut menu = h.connect();
