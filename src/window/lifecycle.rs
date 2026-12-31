@@ -380,6 +380,7 @@ impl State {
             })
         });
         crate::taskpreview::window_mapped(self, w);
+        self.x11_early_move(w);
     }
 
     /// The dialogs of `owner` that mapped before it ([`Window::alone_at`]) go over it.
