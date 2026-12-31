@@ -152,7 +152,7 @@ pub struct Xwayland {
     told_frames: frames::Told,
     /// The stacking order the running window manager was last given.
     told_stack: stack::Told,
-    /// The focused X11 window lost the focus, and no other has it yet ([`Self::settle_focus`]).
+    /// No X11 window has the focus, and X was not told ([`Self::settle_focus`]).
     let_go: bool,
     /// Where the X clients' processes are read: `/proc` outside tests.
     pub(crate) proc: std::path::PathBuf,
@@ -427,6 +427,7 @@ fn spawn(state: &mut State) {
                 Ok(wm) => {
                     log::info!("xwayland ready on DISPLAY=:{display_number}");
                     state.xwayland.wm = Some(wm);
+                    state.xwayland.let_go = true;
                     state.xwayland.pid = (state.xwayland.pidfd.as_ref())
                         .and_then(|fd| reprisebus::pidfd::pid_of(fd).ok().flatten())
                         .and_then(|p| i32::try_from(p).ok())
@@ -724,6 +725,48 @@ impl State {
         let ask = self.take_raise(w, sandboxed);
         if !self.raise_by(w, ask) {
             self.restore_on_request(w);
+        }
+    }
+
+    /// X11 does not say who asks. Wine shows a window without the keyboard and asks for it to be
+    /// active then, which is weighed once per map, as a map without that wish.
+    fn x11_asks_to_be_active(&mut self, window: &X11Surface) {
+        if let Some(w) = self.mapped_x11(window) {
+            crate::tray::restore::asked(self, w);
+            if self.win(w).is_some_and(|x| x.minimized) {
+                return self.x11_comes_back(w);
+            }
+        }
+        let first =
+            window.user_time() == Some(0) && self.xwayland.called.insert(window.window_id());
+        let asks = (self.mapped_x11(window))
+            .filter(|&w| self.win(w).is_some_and(|x| x.wants_focus() && !x.opens_keyless()));
+        let Some(w) = asks else {
+            return;
+        };
+        let sandboxed = !self.x11_from_host(w);
+        let ask = self.take_raise(w, sandboxed);
+        if ask.is_some() {
+            return self.raise_or_flag(w, ask);
+        }
+        if !self.shown_here(w) || self.desktop_locked() {
+            return;
+        }
+        let waits = first && self.win(w).is_some_and(|x| x.keyboard_seq.is_none());
+        if waits && self.takes_focus_on_map(w, false) || self.x11_program_in_front(w) {
+            match self.held_under_prompt(w) {
+                true => self.place_under_prompt(w),
+                false => self.focus_window(w),
+            }
+        }
+    }
+
+    /// X11 window `w` mapped or its program asked for it to be active. Wine takes a window it asked
+    /// for as the active one until the property is written, so behind another program it is.
+    pub(crate) fn x11_stays_behind(&mut self, w: WindowId) {
+        let asked = self.win(w).is_some_and(|x| x.x11().is_some()) && !self.x11_shown_unfocused(w);
+        if asked && self.focused != Some(w) && self.focused_beside(w).is_none() {
+            self.xwayland.send(helper::Req::TellActive);
         }
     }
 
@@ -1615,8 +1658,6 @@ impl XwmHandler for State {
         self.x11_demands_attention(&window, false);
     }
 
-    /// X11 does not say who asks. Wine shows a window without the keyboard and asks for it to be
-    /// active then, which is weighed once per map, as a map without that wish.
     fn active_window_request(
         &mut self,
         _xwm: XwmId,
@@ -1624,33 +1665,9 @@ impl XwmHandler for State {
         _timestamp: u32,
         _active: Option<X11Surface>,
     ) {
+        self.x11_asks_to_be_active(&window);
         if let Some(w) = self.mapped_x11(&window) {
-            crate::tray::restore::asked(self, w);
-            if self.win(w).is_some_and(|x| x.minimized) {
-                return self.x11_comes_back(w);
-            }
-        }
-        let first =
-            window.user_time() == Some(0) && self.xwayland.called.insert(window.window_id());
-        let asks = (self.mapped_x11(&window))
-            .filter(|&w| self.win(w).is_some_and(|x| x.wants_focus() && !x.opens_keyless()));
-        let Some(w) = asks else {
-            return;
-        };
-        let sandboxed = !self.x11_from_host(w);
-        let ask = self.take_raise(w, sandboxed);
-        if ask.is_some() {
-            return self.raise_or_flag(w, ask);
-        }
-        if !self.shown_here(w) || self.desktop_locked() {
-            return;
-        }
-        let waits = first && self.win(w).is_some_and(|x| x.keyboard_seq.is_none());
-        if waits && self.takes_focus_on_map(w, false) || self.x11_program_in_front(w) {
-            match self.held_under_prompt(w) {
-                true => self.place_under_prompt(w),
-                false => self.focus_window(w),
-            }
+            self.x11_stays_behind(w);
         }
     }
 

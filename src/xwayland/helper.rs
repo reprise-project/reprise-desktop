@@ -57,6 +57,8 @@ pub enum Req {
     /// The window with the X input focus loses it and gets it back, which tells its program the
     /// keys that are down (`KeymapNotify`).
     Renew,
+    /// Writes `_NET_ACTIVE_WINDOW` again as it is, the answer to a program refused for it.
+    TellActive,
     /// The X input focus moved (the event thread's): it goes back to the focused window unless
     /// that window's program has it ([`FocusKeeper`]).
     FocusMoved,
@@ -302,6 +304,8 @@ fn run(
     // and once more where no event may tell.
     let (mut given, mut look_at, mut later_at) = (Instant::now(), None, None);
     let mut looks = Looks::default();
+    // When to tell the active window again, as paced as the looks: a program may ask each time.
+    let (mut tell_at, mut tells) = (None, Looks::default());
     // The `Xft.dpi` value the resources had before the first `Req::Dpi(Some)` wrote one.
     let mut user_dpi: Option<Option<String>> = None;
     let wm_window = conn
@@ -352,8 +356,12 @@ fn run(
                 Held::Awaited => later_at = Some(given + FOCUS_ANSWER),
             }
         }
+        if due(&mut tell_at) {
+            tells.note(now);
+            keeper.tell_active()?;
+        }
         let mut wait = every.saturating_sub(counted.elapsed());
-        if let Some(at) = look_at.into_iter().chain(later_at).min() {
+        if let Some(at) = look_at.into_iter().chain(later_at).chain(tell_at).min() {
             wait = wait.min(at.saturating_duration_since(Instant::now()));
         }
         let req = match rx.recv_timeout(wait) {
@@ -393,6 +401,7 @@ fn run(
                 focused = Some(f);
             }
             Req::Renew => keeper.renew()?,
+            Req::TellActive => tell_at = tell_at.or_else(|| Some(tells.next(Instant::now()))),
             Req::FocusMoved => {
                 if focused.is_some() {
                     let next = looks.next(Instant::now());
@@ -516,7 +525,8 @@ fn run(
     }
 }
 
-/// The last looks at where the X input focus went, oldest first, [`FOCUS_LOOKS`] at most.
+/// The last looks at where the X input focus went, or the last [`Req::TellActive`] answered,
+/// oldest first, [`FOCUS_LOOKS`] at most.
 #[derive(Default)]
 struct Looks(std::collections::VecDeque<Instant>);
 
@@ -591,6 +601,13 @@ impl FocusKeeper<'_> {
                 &[window],
             )
             .map(drop)
+    }
+
+    /// Appends nothing, so the event cannot bring back a window that was active before.
+    fn tell_active(&self) -> Result<(), ConnectionError> {
+        let (property, kind) = (self.net_active_window, AtomEnum::WINDOW);
+        self.conn.change_property32(PropMode::APPEND, self.root, property, kind, &[])?;
+        self.conn.flush()
     }
 
     /// The server's time. It refuses a focus change with that time once the focus moved later.
