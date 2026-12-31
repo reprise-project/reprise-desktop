@@ -56,6 +56,7 @@ use smithay::{
     },
 };
 
+use reprisefs::dropdata::marked_secret;
 use x11rb::properties::{WmSizeHints, WmSizeHintsSpecification};
 
 use crate::clipboard::Owner;
@@ -1025,7 +1026,7 @@ impl State {
         for target in [SelectionTarget::Clipboard, SelectionTarget::Primary] {
             if std::mem::take(&mut self.xwayland.refused[slot(target)])
                 && let Some(mimes) = self.xwayland.selections[slot(target)].clone()
-                && !crate::cliphistory::hinted(&mimes)
+                && !marked_secret(&mimes)
             {
                 self.own_x11_selection(target, Some(mimes));
             }
@@ -1034,7 +1035,7 @@ impl State {
 
     /// Whether X11 programs see a copy with a password manager's hint as `selection`.
     fn x11_sees_secret(&self, selection: SelectionTarget) -> bool {
-        self.xwayland.selections[slot(selection)].as_deref().is_some_and(crate::cliphistory::hinted)
+        self.xwayland.selections[slot(selection)].as_deref().is_some_and(marked_secret)
     }
 
     /// Whether the person's last press or key went into an X11 window and the focused one is of the

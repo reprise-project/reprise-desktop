@@ -171,6 +171,32 @@ impl Mark {
     }
 }
 
+/// KDE's mark on a copy that holds a password.
+pub const SECRET_HINT: &str = "x-kde-passwordManagerHint";
+/// The marks on a secret copy, each with the value that says that it is none after all.
+/// Wine on X11 passes on every one but KDE's.
+const SECRET_MARKS: [(&str, Option<&[u8]>); 4] = [
+    (SECRET_HINT, Some(b"public")),
+    ("CanIncludeInClipboardHistory", Some(&[1, 0, 0, 0])),
+    ("ExcludeClipboardContentFromMonitorProcessing", None),
+    ("Clipboard Viewer Ignore", None),
+];
+
+/// Those of the marks on a secret copy that `offered` holds.
+pub fn secret_marks<S: AsRef<str>>(offered: &[S]) -> impl Iterator<Item = &'static str> {
+    (SECRET_MARKS.into_iter().map(|(m, _)| m)).filter(|m| offered.iter().any(|o| o.as_ref() == *m))
+}
+
+/// A copy may be marked and still no secret: only the marks' values, which take a read, tell.
+pub fn marked_secret<S: AsRef<str>>(offered: &[S]) -> bool {
+    secret_marks(offered).next().is_some()
+}
+
+/// Whether `value` of `mark` says that the copy is no secret. An empty or unknown one does not.
+pub fn unmarks_secret(mark: &str, value: &[u8]) -> bool {
+    SECRET_MARKS.contains(&(mark, Some(value.trim_ascii())))
+}
+
 pub fn is_mark(mime: &str) -> bool {
     mime == SANDBOXED || mime.starts_with(SANDBOXED_APP)
 }

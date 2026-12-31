@@ -134,6 +134,14 @@ const RULES: &[Rule] = &[
         instead: "reprisefs::dropdata::portal_files, which refuses a file behind a link",
     },
     Rule {
+        banned: &["passwordManagerHint\"", "CanIncludeInClipboardHistory\""],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisefs/src/dropdata.rs",
+        right: &[],
+        instead: "reprisefs::dropdata::marked_secret, which knows every mark on a secret copy",
+    },
+    Rule {
         banned: &["thread::spawn("],
         part: Part::Product,
         under: "src/",

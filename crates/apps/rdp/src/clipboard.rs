@@ -11,6 +11,7 @@ use ironrdp_cliprdr::pdu::{
     OwnedFormatDataResponse,
 };
 use ironrdp_server::{CliprdrServerFactory, ServerEvent, ServerEventSender};
+use reprisefs::dropdata::{SECRET_HINT, marked_secret};
 use reprisefs::pipe::PASTE_TIMEOUT;
 use std::collections::VecDeque;
 use std::io::Cursor;
@@ -39,12 +40,7 @@ pub const PNG_MIME: &str = "image/png";
 const PNG_ID: ClipboardFormatId = ClipboardFormatId(0xC0A0);
 const PNG_NAME: &str = "PNG";
 
-/// A password manager's mark on a copy; Reprise's history skips a copy whose hint reads `secret`.
-const HINT_MIME: &str = "x-kde-passwordManagerHint";
 const SECRET: &[u8] = b"secret";
-/// The registered formats a client lists to keep its copy out of its clipboard history.
-const EXCLUDE_NAME: &str = "ExcludeClipboardContentFromMonitorProcessing";
-const HISTORY_NAME: &str = "CanIncludeInClipboardHistory";
 
 /// A clipboard format both sides can carry, named for its bytes on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +49,7 @@ pub enum Kind {
     Text,
     Dib,
     Png,
-    /// [`HINT_MIME`]'s value, passed as is.
+    /// [`SECRET_HINT`]'s value, passed as is.
     Mark,
 }
 
@@ -136,8 +132,8 @@ struct ClientFormats {
     text: Option<ClipboardFormatId>,
     dib: Option<ClipboardFormatId>,
     png: Option<ClipboardFormatId>,
-    /// The copy lists the exclude or history format. Its presence is enough: asking the
-    /// history format's DWORD would send a request before any paste.
+    /// The copy lists a mark. Its presence is enough: asking for its value would send a request
+    /// before any paste.
     secret: bool,
 }
 
@@ -149,11 +145,13 @@ impl ClientFormats {
                 .find(|f| f.name.as_ref().is_some_and(|n| n.value() == name))
                 .map(|f| f.id)
         };
+        let names: Vec<&str> =
+            (formats.iter()).filter_map(|f| Some(f.name.as_ref()?.value())).collect();
         ClientFormats {
             text: has(ClipboardFormatId::CF_UNICODETEXT),
             dib: has(ClipboardFormatId::CF_DIB),
             png: named(PNG_NAME),
-            secret: named(EXCLUDE_NAME).or(named(HISTORY_NAME)).is_some(),
+            secret: marked_secret(&names),
         }
     }
 
@@ -166,7 +164,7 @@ impl ClientFormats {
             mimes.push(PNG_MIME);
         }
         if self.secret && !mimes.is_empty() {
-            mimes.push(HINT_MIME);
+            mimes.push(SECRET_HINT);
         }
         mimes
     }
@@ -195,11 +193,6 @@ fn formats_for(mimes: &[String]) -> Vec<ClipboardFormat> {
         );
     }
     formats
-}
-
-/// Any hint counts, so its value is never read.
-fn marked(mimes: &[String]) -> bool {
-    mimes.iter().any(|m| m == HINT_MIME)
 }
 
 fn text_mime(mimes: &[String]) -> Option<&'static str> {
@@ -275,7 +268,7 @@ impl<S> Clipboard<S> {
     /// `mimes` is empty when the desktop's clipboard was cleared. A password-marked copy reaches
     /// the client as a cleared clipboard: a client may keep any copy in a history of its own.
     pub fn desktop_copied(&mut self, mut mimes: Vec<String>) {
-        if marked(&mimes) {
+        if marked_secret(&mimes) {
             log::debug!("clipboard: a password-marked copy is not offered to the client");
             mimes.clear();
         }
@@ -358,7 +351,7 @@ impl<S> Clipboard<S> {
     }
 
     pub fn desktop_pastes(&mut self, mime: &str, sink: S, d: &mut impl Desktop<Sink = S>) {
-        if mime == HINT_MIME && self.client.secret {
+        if mime == SECRET_HINT && self.client.secret {
             let secret = self.locked.is_none().then(|| SECRET.to_vec());
             d.deliver(sink, Kind::Mark, secret);
             return;
@@ -1062,7 +1055,7 @@ mod tests {
         assert_eq!(answers(&mut rx), [(true, vec![])]);
 
         c.lock(&mut d);
-        c.desktop_copied(mimes(&["image/png", "x-kde-passwordManagerHint"]));
+        c.desktop_copied(mimes(&["image/png", "Clipboard Viewer Ignore"]));
         c.unlock(&mut d);
         assert_eq!(lists(&mut rx), [vec![]], "nor one copied while locked");
     }
@@ -1076,6 +1069,7 @@ mod tests {
         let marks = [
             named(0xC1A4, "ExcludeClipboardContentFromMonitorProcessing"),
             named(0xC1A7, "CanIncludeInClipboardHistory"),
+            named(0xC1AA, "Clipboard Viewer Ignore"),
         ];
         for mark in marks {
             let (mut c, mut d, mut rx) = session();
