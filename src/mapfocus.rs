@@ -241,7 +241,7 @@ pub const JUST_TYPED: Duration = Duration::from_secs(10);
 pub const CLOSE_ANSWER: Duration = Duration::from_secs(5);
 
 /// Whose next window may take the keyboard from `heir`, which has it meanwhile: the Wayland
-/// connection or X11 process `client`, whose window left with it or was asked to close.
+/// connection or X11 process `client`: its window left with it, was asked to close or took a drop.
 #[derive(Clone, Debug)]
 pub struct Handover {
     pub client: usize,
