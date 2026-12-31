@@ -1622,8 +1622,8 @@ const RUN_TYPES: [&str; 11] = [
     "application/x-msdos-program",
 ];
 
-/// Name suffixes that run whatever type the MIME database gives them, as an interpreter or a
-/// Windows layer registered for them would.
+/// Name suffixes that run whatever type the MIME database gives them, as an interpreter or Wine
+/// registered for them would.
 const RUN_SUFFIXES: [&str; 22] = [
     "desktop", "sh", "py", "rb", "pl", "jnlp", "exe", "com", "scr", "pif", "bat", "cmd", "vbs",
     "vbe", "msi", "msp", "lnk", "reg", "url", "hta", "jar", "appimage",

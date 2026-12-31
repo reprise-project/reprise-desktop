@@ -85,9 +85,9 @@ All X11 programs, Flatpaks with X11 access too, share one Xwayland server, and n
 - One that asked too early hears of the copy again, so a clipboard manager may read it then.
 - A copy with a [mark of a secret](#the-clipboard-history) is not announced again. A program that asks for it in its own name gets it only as the program of the focused window, while your last press or key went into an X11 window. One that pastes through another process (Wine, `xclip`) gets nothing.
 - Accepted: a hostile X11 program can ask in the name of the focused window, also when you paste nothing.
-- They are also offered a copied PNG as a BMP, for Windows programs. When a program that may read the copy asks for it, Reprise decodes the PNG in its own process, up to 256 MiB of pixels, as for a paste on the desktop.
+- They are also offered a copied PNG as a BMP, for Wine programs. When a program that may read the copy asks for it, Reprise decodes the PNG in its own process, up to 256 MiB of pixels, as for a paste on the desktop.
 
-A copy refused by this rule stays among the X11 programs. If a Wayland program could still paste an earlier X11 copy, that copy is emptied, because the refused one may be a password manager wiping it. The X11 program whose copy is on the clipboard may replace or wipe it without the focus while the desktop is unlocked, as Windows programs do when they close; all programs of one Wine prefix count as one. The new copy keeps the old one's sandbox mark. Another X11 program can pass for it by naming its window. A paste of an earlier X11 copy also reads nothing once another X11 program has taken the selection.
+A copy refused by this rule stays among the X11 programs. If a Wayland program could still paste an earlier X11 copy, that copy is emptied, because the refused one may be a password manager wiping it. The X11 program whose copy is on the clipboard may replace or wipe it without the focus while the desktop is unlocked, as Wine programs do when they close; all programs of one Wine prefix count as one. The new copy keeps the old one's sandbox mark. Another X11 program can pass for it by naming its window. A paste of an earlier X11 copy also reads nothing once another X11 program has taken the selection.
 
 Another exception: a Flatpak app that runs on Wayland may set the clipboard through X11 while its Wayland window has the focus. It can read nothing that way and not touch the primary selection. The X11 owner must be in the same `app-flatpak-<P>-<n>.scope`. X11 programs can fake owner windows, so another one can still replace the clipboard in that time.
 
@@ -621,7 +621,7 @@ One link of yours is accepted, drive C of your own Wine prefix (`PREFIX/dosdevic
 
 - `#!` scripts and ELF binaries.
 - `.exe`, `.msi`, `.msp`, `.bat`, `.lnk`, `.reg`, `.url`, `.hta`, `.vbs`, `.vbe`, `.jar`, `.apk`, `.aab` and `.appimage`, and types that descend from one of these, such as `.efi`, `.ocx` and `.sys`.
-- Types that Wine registers for extensions Windows runs as code, such as `.pif`, `.cpl` or `.wsf`, and any type whose default program is a handler Wine wrote.
+- Types that Wine registers for extensions it runs as code, such as `.pif`, `.cpl` or `.wsf`, and any type whose default program is a handler Wine wrote.
 
 Run is never remembered. The box names the file a link leads to, and Run refuses with a box when the file or the link has changed since the question. Accepted: a change after that check still reaches the program, and so does one that a network or FUSE file system hides behind the same inode, size and time.
 

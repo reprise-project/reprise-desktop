@@ -75,7 +75,7 @@ use crate::windowrules::Want;
 
 const BMP: &str = "image/bmp";
 
-/// Whether X11 programs are offered a copied PNG as a BMP too: Wine hands most Windows programs a
+/// Whether X11 programs are offered a copied PNG as a BMP too: Wine hands most of its programs a
 /// picture only from one.
 fn lacks_bmp(selection: SelectionTarget, mimes: &[String]) -> bool {
     let has = |mime: &str| mimes.iter().any(|m| m == mime);
