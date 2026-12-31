@@ -6,6 +6,10 @@ use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, Stops, centre, draw};
 use crate::style::{PartImage, State};
 
+/// Design px.
+pub const TASKBAR_HEIGHT: i32 = 30;
+const TRAY_EDGE: i32 = 3;
+
 /// Atlas width in design px: one stretched column would do, a few leave the stretch room.
 const BAND_WIDTH: i32 = 4;
 
@@ -22,7 +26,7 @@ fn band(down: &Stops, h: i32, y: i32, d: i32) -> Px {
 
 /// One frame, stretched to the screen's width; a top bar draws it turned over.
 pub fn taskbar(s: &Scheme, d: i32) -> PartImage {
-    let h = s.metrics.taskbar_height;
+    let h = TASKBAR_HEIGHT;
     let down = stops(s.taskbar.down);
     let down = Stops(&down);
     let c = draw(BAND_WIDTH, h, d, |_, y| band(&down, h, y as i32, d));
@@ -54,11 +58,10 @@ fn edges(face: &Face, edge: i32) -> Vec<Edge> {
         .collect()
 }
 
-/// One frame: its left edge (`Metrics::tray_edge` design px) stays put, and the column right of it
+/// One frame: its left edge ([`TRAY_EDGE`]) stays put, and the column right of it
 /// stretches to the tray's width. The highlights leave the top and foot lines whole.
 pub fn tray_area(s: &Scheme, d: i32) -> PartImage {
-    let h = s.metrics.taskbar_height;
-    let edge = s.metrics.tray_edge;
+    let (h, edge) = (TASKBAR_HEIGHT, TRAY_EDGE);
     let face = &s.tray_area;
     let down = stops(face.down);
     let down = Stops(&down);

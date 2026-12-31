@@ -239,7 +239,7 @@ fn build(v: Tone, scale: i32) -> Style {
         .with_painted(Part::Taskbar, move || bar::taskbar(v.scheme(), scale))
         .with_painted(Part::StartButton, move || start::start_button(v.scheme(), scale))
         .with_start_pill(
-            v.scheme().metrics.start_width() - crate::style::taskbar::START_LABEL_X,
+            start::width(v.scheme()) - crate::style::taskbar::START_LABEL_X,
             move |w, h| start::start_button_sized(v.scheme(), scale, w, h),
         )
         .with_painted(Part::TaskButton, move || taskbutton::task_button(v, scale))
@@ -287,15 +287,15 @@ fn caption_tabs(title: &crate::style::TextSpec) -> crate::style::CaptionTabLook 
 
 fn metrics(v: Tone) -> Metrics {
     Metrics {
-        frame_width: 4,
+        frame_width: frame::FRAME,
         dialog_frame_width: 3,
-        caption_height: 26,
+        caption_height: frame::MAX_CAPTION_HEIGHT,
         caption_button_width: 21,
         caption_button_height: 21,
         caption_button_right_margin: 2,
         caption_button_gap: 2,
-        taskbar_height: 30,
-        start_button_width: v.scheme().metrics.start_width(),
+        taskbar_height: bar::TASKBAR_HEIGHT,
+        start_button_width: start::width(v.scheme()),
         task_button_max_width: 160,
         resize_border: 4,
         ..Metrics::default()
@@ -381,7 +381,7 @@ fn start_text(v: Tone) -> TextSpec {
 /// for any 12-hour time.
 fn taskbar_shape() -> TaskbarShape {
     TaskbarShape {
-        start: Rect::new(0, 0, 0, 30),
+        start: Rect::new(0, 0, 0, bar::TASKBAR_HEIGHT),
         button_top: 3,
         start_gap: 7,
         well_full_height: true,
@@ -484,7 +484,7 @@ mod tests {
         use Part::*;
         let mut broken = Vec::new();
         for t in Tone::ALL {
-            let flat = t.scheme().metrics.radii.task_group_header == 0.0;
+            let flat = t.scheme().metrics.task_group_header_radius == 0.0;
             let square =
                 |p| square(p) || flat && matches!(p, TaskGroupHeader | TaskCollapse | TaskExpand);
             let but = Exceptions {

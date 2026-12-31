@@ -1,10 +1,15 @@
 //! Reprise Blue's Start pill: flat on the left, its right end rounded, shaded down and across by
 //! its scheme's faces.
 
-use crate::blue::scheme::{Face, Metrics, Scheme, stops};
+use crate::blue::bar::TASKBAR_HEIGHT;
+use crate::blue::scheme::{Face, Scheme, stops};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, CLEAR, Px, Stops};
 use crate::style::{PartImage, State};
+
+/// Design px.
+const LEFT: i32 = 10;
+const MIDDLE: i32 = 67;
 
 /// How far in and down each right corner's curve reaches on a 20 px cap, design px.
 const END_NARROW: (f64, f64) = (5.5, 15.0);
@@ -12,46 +17,50 @@ const END_NARROW: (f64, f64) = (5.5, 15.0);
 /// On a 22 px right cap: a short straight run is left in the middle.
 const END_WIDE: (f64, f64) = (6.0, 12.0);
 
-fn end(m: &Metrics) -> (f64, f64) {
-    if m.start_right > 20 { END_WIDE } else { END_NARROW }
+fn end(s: &Scheme) -> (f64, f64) {
+    if s.metrics.start_right > 20 { END_WIDE } else { END_NARROW }
 }
 
 const STATES: [State; 3] = [State::Normal, State::Hot, State::Pressed];
 
-/// One [`Metrics::start_width`] x `taskbar_height` frame per state, at `d` device px per design px.
+/// The pill's width in design px.
+pub fn width(s: &Scheme) -> i32 {
+    LEFT + MIDDLE + s.metrics.start_right
+}
+
+/// One [`width`] x [`TASKBAR_HEIGHT`] frame per state, at `d` device px per design px.
 pub fn start_button(s: &Scheme, d: i32) -> PartImage {
-    start_button_sized(s, d, s.metrics.start_width(), s.metrics.taskbar_height)
+    start_button_sized(s, d, width(s), TASKBAR_HEIGHT)
 }
 
 /// `w` x `h` design px, for a bar grown with the text: the middle takes the extra width; the
 /// rounded end and the shading grow with the height.
 pub fn start_button_sized(s: &Scheme, d: i32, w: i32, h: i32) -> PartImage {
-    let m = s.metrics;
-    let (rx, ry) = end(&m);
-    let k = f64::from(h) / f64::from(m.taskbar_height);
+    let (rx, ry) = end(s);
+    let k = f64::from(h) / f64::from(TASKBAR_HEIGHT);
     let end = (rx * k, ry * k);
     let faces = [&s.start_button.normal, &s.start_button.hot, &s.start_button.pressed];
-    let frames = faces.map(|f| frame(f, &m, (w, h), end, d));
+    let frames = faces.map(|f| frame(f, width(s), (w, h), end, d));
     PartImage::new(Canvas::stacked(&frames), &STATES, d).sizing(Insets::new(
-        m.start_left,
+        LEFT,
         0,
-        m.start_right,
+        s.metrics.start_right,
         0,
     ))
 }
 
-/// `(rx, ry)` is the end's curve. The caps shade across as they do at `m`'s own width; the middle
-/// takes the extra width.
-fn frame(f: &Face, m: &Metrics, (w, h): (i32, i32), (rx, ry): (f64, f64), d: i32) -> Canvas {
-    let w0 = f64::from(m.start_width());
+/// `(rx, ry)` is the end's curve. The caps shade across as they do at the pill's own width `w0`;
+/// the middle takes the extra width.
+fn frame(f: &Face, w0: i32, (w, h): (i32, i32), (rx, ry): (f64, f64), d: i32) -> Canvas {
+    let w0 = f64::from(w0);
     let extra = f64::from(w) - w0;
     let k = f64::from(d);
     let (down, across) = (stops(f.down), stops(f.across));
     let (down, across) = (Stops(&down), Stops(&across));
     // `across` shades the face relative to the middle, so the middle stays `down` alone.
-    let mid = f64::from(m.start_left + m.start_middle / 2) + 0.5;
+    let mid = f64::from(LEFT + MIDDLE / 2) + 0.5;
     let level = across.at(mid / w0);
-    let (left, right) = (f64::from(m.start_left), f64::from(m.start_left + m.start_middle) + extra);
+    let (left, right) = (f64::from(LEFT), f64::from(LEFT + MIDDLE) + extra);
     let rim = shape::premul(f.rim, 255);
     let (fw, fh) = (f64::from(w) * k, f64::from(h) * k);
     shape::draw(w, h, d, |x, y| {
@@ -131,15 +140,14 @@ mod tests {
     #[test]
     fn start_pill_middle_stretches_cleanly() {
         for v in Variant::ALL {
-            let m = v.scheme().metrics;
             for d in [1, 2] {
                 let img = start_button(v.scheme(), d);
                 for st in STATES {
                     let (w, h, px) = frame_of(&img, st);
                     for y in 0..h {
                         let row = &px[(y * w) as usize..((y + 1) * w) as usize];
-                        let first = row[(m.start_left * d) as usize];
-                        for x in m.start_left * d..(m.start_left + m.start_middle) * d {
+                        let first = row[(LEFT * d) as usize];
+                        for x in LEFT * d..(LEFT + MIDDLE) * d {
                             assert_eq!(row[x as usize], first, "{v:?} {st:?} d={d} ({x}, {y})");
                         }
                     }

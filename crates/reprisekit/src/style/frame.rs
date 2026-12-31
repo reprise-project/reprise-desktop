@@ -634,7 +634,6 @@ mod tests {
         use crate::blue::Variant;
         use crate::interfaces::blue_theme;
         for v in Variant::ALL {
-            let drop = v.scheme().metrics.dialog_drop.caption;
             let mut theme = blue_theme(v);
             let style = theme.look.style().unwrap();
             let text = TextRenderer::load(&style.caption_text.font());
@@ -651,7 +650,7 @@ mod tests {
                     let st = FrameState { title: "", ..state(true, false) };
                     draw_frame(&mut c, style, &theme, &text, &g, &st);
                     let rows: Vec<usize> = if top == 29 {
-                        (0..30).filter(|&r| r != drop).collect()
+                        (0..30).filter(|&r| r != 11).collect()
                     } else {
                         (0..top).map(|y| (y * 30 / top) as usize).collect()
                     };

@@ -9,6 +9,10 @@ use crate::style::{PartImage, State};
 
 const RADIUS: f64 = 2.0;
 
+/// Design px.
+const HEIGHT: i32 = 25;
+const LEFT: i32 = 13;
+
 /// In the glossy schemes one pixel of the bar shows round the button's left, top and right.
 const GLOSS_INSET: [i32; 4] = [1, 1, 1, 0];
 
@@ -83,18 +87,18 @@ fn frame(face: &Face, w: i32, h: i32, left: i32, [l, t, r, b]: [i32; 4], d: i32)
 /// It never stretches vertically, so the sizing insets carry no top or bottom margin.
 pub fn task_button(v: Tone, d: i32) -> PartImage {
     let s = v.scheme();
-    let m = s.metrics;
+    let right = s.metrics.task_right;
     let f = &s.task_button;
-    let (w, h) = (m.task_left + 1 + m.task_right, m.task_height);
+    let (w, h) = (LEFT + 1 + right, HEIGHT);
     let faces = [&f.normal, &f.hot, &f.checked, &f.checked_hot, &f.checked, &TASK_ATTENTION];
     let frames: Vec<Vec<Px>> =
-        faces.iter().map(|face| frame(face, w, h, m.task_left, inset(v), d)).collect();
+        faces.iter().map(|face| frame(face, w, h, LEFT, inset(v), d)).collect();
     let (dw, dh) = (w * d, h * d);
     let atlas = shape::draw(w, h * faces.len() as i32, d, |x, y| {
         let (x, y) = (x as i32, y as i32);
         frames[(y / dh) as usize][((y % dh) * dw + x) as usize]
     });
-    PartImage::new(atlas, &STATES, d).sizing(Insets::new(m.task_left, 0, m.task_right, 0))
+    PartImage::new(atlas, &STATES, d).sizing(Insets::new(LEFT, 0, right, 0))
 }
 
 /// Width of the edge a task button for two or more windows shows of the one behind it, design px.
@@ -103,10 +107,10 @@ pub const STACK_W: i32 = 3;
 /// The right [`STACK_W`] px of the button behind; a held or flashing button's edge draws checked.
 pub fn stacks(v: Tone, d: i32) -> PartImage {
     let s = v.scheme();
-    let m = s.metrics;
+    let right = s.metrics.task_right;
     let f = &s.task_button;
-    let (w, h) = (m.task_left + 1 + m.task_right, m.task_height);
-    let frames = [&f.normal, &f.checked].map(|face| frame(face, w, h, m.task_left, inset(v), d));
+    let (w, h) = (LEFT + 1 + right, HEIGHT);
+    let frames = [&f.normal, &f.checked].map(|face| frame(face, w, h, LEFT, inset(v), d));
     let (dw, dh, sw) = (w * d, h * d, STACK_W * d);
     let atlas = shape::draw(STACK_W, 2 * h, d, |x, y| {
         let (x, y) = (x as i32, y as i32);

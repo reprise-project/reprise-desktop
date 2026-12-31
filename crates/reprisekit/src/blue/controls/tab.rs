@@ -12,6 +12,7 @@ const TAB_RIGHT: i32 = 6;
 const TAB_W: i32 = TAB_LEFT + 1 + TAB_RIGHT;
 const TAB_H: i32 = 18;
 const TAB_TOP: i32 = 3;
+const TAB_RADIUS: f64 = 3.0;
 const LIT_ROWS: f64 = 3.0;
 
 const PANE_LEFT: i32 = 4;
@@ -29,16 +30,15 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
         (State::Hot, &s.tab_item.hot),
         (State::Checked, &s.tab_item.checked),
     ];
-    let r = f64::from(s.metrics.radii.tab_item);
-    vec![(Part::TabItem, tab_item(&faces, r, d)), (Part::TabPane, tab_pane(&s.tab_pane, d))]
+    vec![(Part::TabItem, tab_item(&faces, d)), (Part::TabPane, tab_pane(&s.tab_pane, d))]
 }
 
 fn tinted(body: Px, tint: Px) -> Px {
     (body.0, std::array::from_fn(|i| body.1[i] * tint.1[i] / 255.0))
 }
 
-fn tab_item(faces: &[(State, &Face)], r: f64, d: i32) -> PartImage {
-    let k = f64::from(d);
+fn tab_item(faces: &[(State, &Face)], d: i32) -> PartImage {
+    let (r, k) = (TAB_RADIUS, f64::from(d));
     let frames: Vec<_> = faces
         .iter()
         .map(|&(state, f)| {

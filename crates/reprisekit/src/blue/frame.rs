@@ -6,6 +6,20 @@ use crate::raster::{Canvas, Fill, Insets};
 use crate::shape::{self, Px, Stops, opaque};
 use crate::style::{PartImage, State};
 
+/// Design px, as each size here.
+pub const FRAME: i32 = 4;
+const CAPTION_HEIGHT: i32 = 30;
+const DIALOG_CAPTION_HEIGHT: i32 = 29;
+pub const MAX_CAPTION_HEIGHT: i32 = 26;
+const CAPTION_LEFT: i32 = 28;
+const CAPTION_RIGHT: i32 = 36;
+const CAPTION_RADIUS: f64 = 7.5;
+const BOTTOM_CORNER: i32 = 5;
+
+/// The rows a dialog leaves out, top down.
+const DIALOG_CAPTION_DROP: usize = 11;
+const DIALOG_BOTTOM_DROP: usize = 1;
+
 /// The caption atlas's stretchable middle, design px; flat along x, so any width works.
 const BAND_MIDDLE: i32 = 3;
 
@@ -65,11 +79,10 @@ impl Band {
     }
 }
 
-fn band(s: &Scheme, faces: [&Face; 2], h: i32, radius: Option<f64>, d: i32) -> PartImage {
-    let m = s.metrics;
-    let w = m.caption_left + BAND_MIDDLE + m.caption_right;
+fn band(faces: [&Face; 2], h: i32, radius: Option<f64>, d: i32) -> PartImage {
+    let w = CAPTION_LEFT + BAND_MIDDLE + CAPTION_RIGHT;
     let frames = faces.map(|f| {
-        let b = Band::new(f, w, h, m.caption_left, m.caption_right);
+        let b = Band::new(f, w, h, CAPTION_LEFT, CAPTION_RIGHT);
         match radius {
             None => shape::draw(w, h, d, |x, y| {
                 b.body(shape::centre(x as i32, d), shape::centre(y as i32, d))
@@ -88,7 +101,7 @@ fn band(s: &Scheme, faces: [&Face; 2], h: i32, radius: Option<f64>, d: i32) -> P
         }
     });
     PartImage::new(Canvas::stacked(&frames), &[State::Normal, State::Inactive], d)
-        .sizing(Insets::new(m.caption_left, 0, m.caption_right, 0))
+        .sizing(Insets::new(CAPTION_LEFT, 0, CAPTION_RIGHT, 0))
 }
 
 /// Sizing margins along an axis `n` px long that leave out pixel `drop` at `n - 1` px: the
@@ -98,21 +111,19 @@ fn dropping(drop: usize, n: i32) -> (i32, i32) {
 }
 
 /// The caption band of a restored window. A dialog's caption is a row shorter and leaves out the
-/// row the scheme's dialog drop names.
+/// [`DIALOG_CAPTION_DROP`] row.
 pub fn caption(s: &Scheme, d: i32) -> PartImage {
-    let m = s.metrics;
-    let h = m.caption_height;
-    let (top, bottom) = dropping(m.dialog_drop.caption, h);
-    band(s, [&s.caption.normal, &s.caption.inactive], h, Some(f64::from(m.radii.caption)), d)
+    let (top, bottom) = dropping(DIALOG_CAPTION_DROP, CAPTION_HEIGHT);
+    band([&s.caption.normal, &s.caption.inactive], CAPTION_HEIGHT, Some(CAPTION_RADIUS), d)
         .sizing_at_height(
-            m.dialog_caption_height,
-            Insets::new(m.caption_left, top, m.caption_right, bottom),
+            DIALOG_CAPTION_HEIGHT,
+            Insets::new(CAPTION_LEFT, top, CAPTION_RIGHT, bottom),
         )
 }
 
 /// Square to the screen's edges: the band's rows and shaded ends, no rim.
 pub fn max_caption(s: &Scheme, d: i32) -> PartImage {
-    band(s, [&s.max_caption.normal, &s.max_caption.inactive], s.metrics.max_caption_height, None, d)
+    band([&s.max_caption.normal, &s.max_caption.inactive], MAX_CAPTION_HEIGHT, None, d)
 }
 
 fn side_column(f: &Face, col: i32, n: i32, inward: bool) -> Px {
@@ -136,21 +147,18 @@ fn side(faces: [&Face; 2], n: i32, inward: bool, drop: usize, d: i32) -> PartIma
 
 pub fn frame_left(s: &Scheme, d: i32) -> PartImage {
     let f = &s.frame_left;
-    let m = s.metrics;
-    side([&f.normal, &f.inactive], m.frame, true, m.dialog_drop.left, d)
+    side([&f.normal, &f.inactive], FRAME, true, s.metrics.dialog_drop.left, d)
 }
 
 pub fn frame_right(s: &Scheme, d: i32) -> PartImage {
     let f = &s.frame_right;
-    let m = s.metrics;
-    side([&f.normal, &f.inactive], m.frame, false, m.dialog_drop.right, d)
+    side([&f.normal, &f.inactive], FRAME, false, s.metrics.dialog_drop.right, d)
 }
 
 /// The side borders' columns turn into the bottom rows, mitred on the diagonal from the outer
-/// corner. A dialog's border leaves out the dialog drop's row, corners and all.
+/// corner. A dialog's border leaves out its [`DIALOG_BOTTOM_DROP`] row, corners and all.
 pub fn frame_bottom(s: &Scheme, d: i32) -> PartImage {
-    let m = s.metrics;
-    let (n, corner) = (m.frame, m.bottom_corner);
+    let (n, corner) = (FRAME, BOTTOM_CORNER);
     let w = corner + BOTTOM_MIDDLE + corner;
     let states = [
         (&s.frame_bottom.normal, &s.frame_left.normal, &s.frame_right.normal),
@@ -176,7 +184,7 @@ pub fn frame_bottom(s: &Scheme, d: i32) -> PartImage {
             }
         })
     });
-    let (top, bottom) = dropping(m.dialog_drop.bottom, n);
+    let (top, bottom) = dropping(DIALOG_BOTTOM_DROP, n);
     PartImage::new(Canvas::stacked(&frames), &[State::Normal, State::Inactive], d)
         .sizing(Insets::new(corner, top, corner, bottom))
         .fill(Fill::StretchCentred)
@@ -230,18 +238,17 @@ mod tests {
         use crate::style::Part;
         for v in Variant::ALL {
             let s = v.scheme();
-            let m = s.metrics;
             for (part, img, h) in [
-                (Part::Caption, caption(s, 1), m.caption_height),
-                (Part::MaxCaption, max_caption(s, 1), m.max_caption_height),
+                (Part::Caption, caption(s, 1), CAPTION_HEIGHT),
+                (Part::MaxCaption, max_caption(s, 1), MAX_CAPTION_HEIGHT),
             ] {
                 let st = one_part_style(part, img);
                 for w in [120, 400] {
                     let mut c = Canvas::new(w as u32, h as u32);
                     st.draw(&mut c, Rect::new(0, 0, w, h), part, State::Normal, 1);
                     for y in 0..h {
-                        let mid = c.get(m.caption_left, y);
-                        for x in m.caption_left..w - m.caption_right {
+                        let mid = c.get(CAPTION_LEFT, y);
+                        for x in CAPTION_LEFT..w - CAPTION_RIGHT {
                             assert_eq!(c.get(x, y), mid, "{v:?} {part:?} {w} px ({x}, {y})");
                         }
                     }
@@ -254,7 +261,7 @@ mod tests {
     fn borders_are_whole_columns_and_rows_mitred_at_the_corners() {
         for v in Variant::ALL {
             let s = v.scheme();
-            let n = s.metrics.frame;
+            let n = FRAME;
             for paint in [frame_left as Painter, frame_right] {
                 let c = frame_of(&paint(s, 2), State::Normal);
                 for x in 0..n {
