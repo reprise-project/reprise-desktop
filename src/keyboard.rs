@@ -545,8 +545,8 @@ impl State {
             keyboard.advertise_modifier_state(self);
         }
         // The input method's grab hears it too, unless the key told it: one made since the press
-        // gets no release.
-        if keyboard.modifier_state() != mods_before {
+        // gets no release. A change by a key that it sent itself would come back over a newer one.
+        if keyboard.modifier_state() != mods_before && !self.input_method_types() {
             self.ime_grab_modifiers();
         }
         self.follow_layout();

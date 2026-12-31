@@ -2194,6 +2194,7 @@ impl TestClient {
             grab_keys: Vec::new(),
             grab_mods: Vec::new(),
             grab_group: 0,
+            echo: None,
         });
         i
     }
@@ -2522,9 +2523,11 @@ pub struct InputMethod {
     grab: Option<ZwpInputMethodKeyboardGrabV2>,
     /// Each key its keyboard grab heard: its evdev code and whether it went down.
     pub grab_keys: Vec<(u32, bool)>,
-    /// The depressed modifiers of each modifiers event its keyboard grab heard.
+    /// The depressed and latched modifiers of each modifiers event its keyboard grab heard.
     pub grab_mods: Vec<u32>,
     pub grab_group: u32,
+    /// The virtual keyboard it sends all its grab hears back through at once, as fcitx5 does.
+    pub echo: Option<usize>,
 }
 
 impl InputMethod {
@@ -2897,14 +2900,21 @@ heard!(ClientSide, ZwpInputMethodV2, usize, |st, _, ev, &i| {
 });
 
 heard!(ClientSide, ZwpInputMethodKeyboardGrabV2, usize, |st, _, ev, &i| {
+    let echo = st.ims[i].echo.map(|vk| st.vks[vk].clone());
     match ev {
-        im_grab::Event::Key { key, state, .. } => {
+        im_grab::Event::Key { time, key, state, .. } => {
             let down = state == wc::WEnum::Value(wl_keyboard::KeyState::Pressed);
             st.ims[i].grab_keys.push((key, down));
+            if let Some(vk) = echo {
+                vk.key(time, key, u32::from(down));
+            }
         }
-        im_grab::Event::Modifiers { mods_depressed, group, .. } => {
-            st.ims[i].grab_mods.push(mods_depressed);
+        im_grab::Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
+            st.ims[i].grab_mods.push(mods_depressed | mods_latched);
             st.ims[i].grab_group = group;
+            if let Some(vk) = echo {
+                vk.modifiers(mods_depressed, mods_latched, mods_locked, group);
+            }
         }
         _ => {}
     }
