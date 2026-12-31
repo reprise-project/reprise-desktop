@@ -2594,7 +2594,7 @@ mod tests {
                 true => h.state.new_activation_token(),
                 false => {
                     let id = format!("start-of-{pid}");
-                    crate::mapfocus::grant_on(i32::MAX - 706, turns, None, Some(id.clone()));
+                    crate::mapfocus::grant_on(i32::MAX - 706, turns, None, Some(id.clone()), None);
                     id
                 }
             };
@@ -2660,7 +2660,7 @@ mod tests {
         let turns = h.state.turns.count();
         let start = |h: &mut crate::harness::Harness, pid| {
             let token = h.state.new_activation_token();
-            crate::mapfocus::grant_on(pid, turns, None, Some(token.clone()));
+            crate::mapfocus::grant_on(pid, turns, None, Some(token.clone()), None);
             token
         };
         // Pids no process has: the windows match by the token alone.

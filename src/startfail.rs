@@ -446,7 +446,7 @@ mod tests {
     fn start(pid: u32, name: &str, turns: u64) {
         let mut launch = Launch::bare(turns);
         launch.tells = Some(Told::file(Path::new(name)));
-        crate::mapfocus::grant_on(pid as i32, turns, None, None);
+        crate::mapfocus::grant_on(pid as i32, turns, None, None, None);
         watch(pid, Some(&launch), None);
     }
 

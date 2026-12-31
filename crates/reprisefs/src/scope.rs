@@ -62,7 +62,7 @@ pub struct Gate {
     /// For the start's stdin.
     pub stdin: PipeReader,
     go: PipeWriter,
-    unit: String,
+    pub unit: String,
 }
 
 /// `argv` in a shell that waits on the gate, for a spawn that must not fork as [`hold`]'s does.
@@ -103,11 +103,12 @@ const HOLD_LIMIT: Duration = Duration::from_secs(5);
 /// The child first closes every close-on-exec fd above 2: a `pre_exec` that hands it one must
 /// clear the flag in a hook added before `hold`. A spawn on another thread meanwhile returns only
 /// once this child execs, as its exec-error socket stays open here till then.
-pub fn hold(c: &mut std::process::Command, app: &AppId) -> std::io::Result<()> {
-    match new_unit(app) {
-        Some(unit) => hold_with(c, HOLD_LIMIT, move |pid| enter(pid, &unit)),
-        None => Ok(()),
+pub fn hold(c: &mut std::process::Command, app: &AppId) -> std::io::Result<Option<String>> {
+    let unit = new_unit(app);
+    if let Some(unit) = unit.clone() {
+        hold_with(c, HOLD_LIMIT, move |pid| enter(pid, &unit))?;
     }
+    Ok(unit)
 }
 
 fn enter(pid: u32, unit: &str) {

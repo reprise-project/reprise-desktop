@@ -123,6 +123,9 @@ pub struct ClientSandbox {
     pub pidfd: Option<OwnedFd>,
     /// As it connected.
     pub comm: Option<String>,
+    /// The unit of the app scope it connected from, read while a start waits for its window. A
+    /// Chromium program moves to a scope of its own before it maps one.
+    pub scope: Option<String>,
 }
 
 impl ClientSandbox {
@@ -137,8 +140,12 @@ impl ClientSandbox {
             (Some(p), Some(fd)) => inspect(fd.as_fd(), p),
             _ => (Process::Unknown, None),
         };
-        let mut sandbox = ClientSandbox { context, process, app_id, pid, pidfd, comm: None };
+        let mut sandbox =
+            ClientSandbox { context, process, app_id, pid, pidfd, comm: None, scope: None };
         sandbox.comm = sandbox.read_live(|pid| reprisebus::procfile::comm(format!("/proc/{pid}")));
+        if crate::mapfocus::scoped_start_waits() {
+            sandbox.scope = sandbox.read_live(app_scope);
+        }
         sandbox
     }
 
@@ -201,6 +208,12 @@ impl ClientSandbox {
             |exe| is_portal_exe(std::os::unix::ffi::OsStrExt::as_bytes(exe.as_os_str())),
         )
     }
+}
+
+/// The unit of the app scope process `pid` runs in.
+fn app_scope(pid: i32) -> Option<String> {
+    let cgroup = reprisebus::procfile::text(format!("/proc/{pid}/cgroup")).ok()?;
+    Some(crate::startfail::scope_of(&cgroup)?.file_name()?.to_str()?.to_string())
 }
 
 /// What the process shows of a sandbox ([`reprisebus::peer::placement`]), with its Flatpak app id
@@ -543,8 +556,7 @@ mod tests {
             process: Process::Host,
             app_id: None,
             pid: None,
-            pidfd: None,
-            comm: None,
+            ..Default::default()
         }
     }
 
