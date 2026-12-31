@@ -718,6 +718,8 @@ fn on_state(stream: &pipewire::stream::Stream, d: &mut Data, new: StreamState) {
     }
     match &new {
         StreamState::Paused => {
+            // PipeWire drops a picture that went out just before.
+            d.whole = true;
             if let Some(tx) = d.reported.take() {
                 let serial = stream_serial(stream);
                 let _ = tx.send(Ok(Node {
