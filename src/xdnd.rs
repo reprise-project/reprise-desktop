@@ -713,7 +713,14 @@ mod tests {
         let ended = accept_x11_drag(&mut h, &x, xid, &["XdndDrop", "XdndLeave"]);
         assert_eq!(ended.last().map(String::as_str), Some("XdndDrop"), "{ended:?}");
         assert!(!h.state.drag_running());
-        h.state.focus_window(source.id);
+        let taken = h.state.drop_handover.clone();
+        for (front, what) in [(target, "an open window that it asks to raise"), (source.id, "once")]
+        {
+            h.state.focus_window(source.id);
+            crate::focus::tests::ask_active(&mut h, &x, xid);
+            assert_eq!(h.state.focused, Some(front), "{what}");
+        }
+        h.state.drop_handover = taken;
         let asks = h.map_x11(&x, "asks", 100, 60);
         assert_eq!(h.state.focused, Some(asks), "the box it answers the drop with");
         h.state.focus_window(source.id);

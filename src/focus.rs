@@ -761,26 +761,32 @@ impl State {
     /// Whether `w`, mapping at `now`, is handed the keyboard: by its program's window that left
     /// with it or a drop its program took, and as the answer to a close asked from outside.
     pub(crate) fn handed(&self, w: WindowId, now: std::time::Instant) -> (bool, bool) {
-        let key = self.program_key(w);
-        let typing = self.reprise_types();
-        let reprise = typing || self.desktop_holds();
-        let front = self.keyed_window();
-        let hands_on = |h: &mapfocus::Handover| {
-            let same_start = h.wine.is_some() && h.wine == self.wine_scope(w);
-            let key = if same_start { Some(h.client) } else { key };
-            h.hands_to(key, front, &self.turns, now)
-        };
-        let hands = |h: &mapfocus::Handover| !reprise && hands_on(h);
-        // A drag off the desktop leaves the keyboard with it. A sticky note, not a box of one,
-        // still needs a token.
-        let note = self.win(w).is_some_and(|x| x.is_note() && x.parent_handle().is_none());
-        let dropped = !typing && !note && self.drop_handover.as_ref().is_some_and(hands_on);
+        let reprise = self.reprise_types() || self.desktop_holds();
+        let hands = |h: &mapfocus::Handover| !reprise && self.hands_on(h, w, now);
         // The session end's box leaves the keyboard to a question it waits for.
         let boxed = crate::sessionend::box_has_keys(self);
+        let key = self.program_key(w);
         let answers =
             |h: &mapfocus::Handover| hands(h) || boxed && h.hands_to(key, h.heir, &self.turns, now);
         let left = self.focus_handover.as_ref().is_some_and(hands);
-        (left || dropped, self.close_answers.iter().any(answers))
+        (left || self.dropped_on(w, now), self.close_answers.iter().any(answers))
+    }
+
+    /// Whether `h` hands the keyboard to `w` at `now`, whatever box of Reprise's has the keys.
+    fn hands_on(&self, h: &mapfocus::Handover, w: WindowId, now: std::time::Instant) -> bool {
+        let same_start = h.wine.is_some() && h.wine == self.wine_scope(w);
+        let key = if same_start { Some(h.client) } else { self.program_key(w) };
+        h.hands_to(key, self.keyed_window(), &self.turns, now)
+    }
+
+    /// Whether the drop that the program of `w` took gives `w` the keyboard.
+    pub(crate) fn dropped_on(&self, w: WindowId, now: std::time::Instant) -> bool {
+        // A drag off the desktop leaves the keyboard with it. A sticky note, not a box of one,
+        // still needs a token.
+        let note = self.win(w).is_some_and(|x| x.is_note() && x.parent_handle().is_none());
+        !self.reprise_types()
+            && !note
+            && self.drop_handover.as_ref().is_some_and(|h| self.hands_on(h, w, now))
     }
 
     /// Whether `w`, mapping, takes the keyboard (`mapfocus::takes_focus`);

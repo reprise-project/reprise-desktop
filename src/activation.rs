@@ -847,7 +847,8 @@ impl State {
         }
     }
 
-    /// Uses up the grant ([`State::grant_raise`]) that window `w` asks to be raised by.
+    /// Uses up the grant ([`State::grant_raise`]), the drop or the start that window `w` asks to be
+    /// raised by.
     pub(crate) fn take_raise(
         &mut self,
         w: crate::window::WindowId,
@@ -858,14 +859,19 @@ impl State {
         let window = Asking { app: app.as_ref(), pid, sandboxed, mapped };
         let (turns, now) = (self.turns.count(), Instant::now());
         let granted = self.raises.take(&window, turns, now);
-        // One yet to map is weighed by the start then, with the input made meanwhile.
-        granted.or_else(|| {
-            let id = app.filter(|_| mapped)?;
-            crate::mapfocus::take_app_start(&id, turns, self.turns.inputs()).then_some(Ask {
-                made: now,
-                hold: Hold::own(turns),
-                drop: None,
-            })
+        // One yet to map is weighed by the drop or the start then, with the input made meanwhile.
+        if granted.is_some() || !mapped {
+            return granted;
+        }
+        let dropped = self.dropped_on(w, now);
+        if dropped {
+            self.drop_handover = None;
+        }
+        let started = |id| crate::mapfocus::take_app_start(&id, turns, self.turns.inputs());
+        (dropped || app.is_some_and(started)).then_some(Ask {
+            made: now,
+            hold: Hold::own(turns),
+            drop: None,
         })
     }
 
@@ -5670,15 +5676,20 @@ pub(crate) mod tests {
         );
 
         let (mut h, _a, mut b, target) = drop_from_a_onto_b();
-        h.state.last_press.age_drop(PICK_GRACE);
-        let token = drop_token(&mut h, &mut b, target);
-        assert!(!raised(&mut h, &mut b, &token, target), "minted past the grace");
+        let source = h.state.focused.expect("the source");
+        let first = drop_token(&mut h, &mut b, target);
+        for (rises, what) in [(true, "without a token of the drop"), (false, "a second time")] {
+            h.state.focus_window(source);
+            let token = drop_token(&mut h, &mut b, target);
+            assert_eq!(raised(&mut h, &mut b, &token, target), rises, "{what}");
+        }
+        assert!(raised(&mut h, &mut b, &first, target), "by the drop's token");
 
         let (mut h, _a, mut b, target) = drop_from_a_onto_b();
-        let first = drop_token(&mut h, &mut b, target);
-        let second = drop_token(&mut h, &mut b, target);
-        assert!(!raised(&mut h, &mut b, &second, target), "a second token on the same drop");
-        assert!(raised(&mut h, &mut b, &first, target));
+        h.state.last_press.age_drop(PICK_GRACE);
+        h.state.drop_handover.as_mut().expect("a drop").at -= crate::mapfocus::LAUNCH_GRACE;
+        let token = drop_token(&mut h, &mut b, target);
+        assert!(!raised(&mut h, &mut b, &token, target), "past both graces");
 
         let (mut h, _a, mut b, target) = crate::harness::drop_from_a_onto_b_taking(false);
         let token = drop_token(&mut h, &mut b, target);
