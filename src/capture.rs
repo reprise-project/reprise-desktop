@@ -637,7 +637,11 @@ fn render_scene_into(
         scene_elements(renderer, copy_frames, parts, shown, origin, with_cursor, clear);
     let scale = output.current_scale().fractional_scale();
     let at = (size, scale, transform);
-    draw_stream(renderer, readbacks, at, (&elements, clear), target, stream)
+    let drawn = draw_stream(renderer, readbacks, at, (&elements, clear), target, stream)?;
+    if drawn.is_some() {
+        crate::virtualout::glass_drawn(state, drawn_from);
+    }
+    Ok(drawn)
 }
 
 /// Draws as much of `elements` as `stream` needs and reports what changed. None when the frame
@@ -2149,7 +2153,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::{Instant, Kept, SessionDamage, View, expire};
-    use crate::harness::{Harness, Presented, descriptors_of};
+    use crate::harness::{CaptureClient, ExtSession, Harness, Presented, descriptors_of};
     use crate::render::{OutputElement, Parts, output_elements};
     use smithay::backend::renderer::{Frame, Renderer};
 
@@ -2927,6 +2931,70 @@ mod tests {
     }
 
     #[test]
+    fn a_virtual_screens_glass_blurs_in_the_first_capture_after_a_change_beneath_it_and_in_no_other()
+     {
+        const SIZE: (i32, i32) = (640, 480);
+        let mut h = Harness::with_toml(
+            "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n",
+        );
+        h.state.captures.renderer = Some(reprisefx::headless::renderer());
+        let o = remote_screen_of(&mut h, SIZE);
+        let (mut below, lower) = h.client("below", 400, 300);
+        let (mut above, upper) = h.client("above", 100, 60);
+        h.state.move_to(lower.id, 40, 40);
+        h.state.move_to(upper.id, 140, 140);
+        let frame = h.state.win(upper.id).unwrap().frame_rect();
+        let border = ((frame.y + frame.height / 2) * SIZE.0 + frame.x + 3) as usize;
+        let mut client = h.connect_capture(SIZE);
+        let [mut one, mut other] = [0; 2].map(|_| client.ext_session(&mut h));
+        let shown = |h: &mut Harness, client: &mut CaptureClient, s: &mut ExtSession| {
+            let (buffer, memory) = client.filled_buffer(0);
+            client.ext_frame_into(h, s, &buffer);
+            crate::virtualout::tick_now(&mut h.state, &o);
+            land(h);
+            CaptureClient::pixels(&memory)[border] & 0xff
+        };
+        let [_, first, last] = [1, 2, 3].map(|drawn| {
+            // The second frame makes a share of the capture, which the tray shows.
+            h.draw_self(&mut above, upper, 0xff12_3450 + drawn);
+            (shown(&mut h, &mut client, &mut one), h.state.glass.blur())
+        });
+        assert_eq!(last, first, "a window drew inside its own frame");
+
+        let mut before = None;
+        for (i, since) in
+            ["nothing", "a tick", "a capture that failed", "another's capture", "a resize"]
+                .into_iter()
+                .enumerate()
+        {
+            let bright = i % 2 == 0;
+            h.draw_self(&mut below, lower, if bright { 0xffff_ffff } else { 0xff00_0000 });
+            match since {
+                "a tick" => crate::virtualout::tick_now(&mut h.state, &o),
+                "a capture that failed" => {
+                    let renderer = h.state.captures.renderer.take();
+                    client.ext_frame(&mut h, &mut one);
+                    crate::virtualout::tick_now(&mut h.state, &o);
+                    h.state.captures.renderer = renderer;
+                }
+                "another's capture" => _ = shown(&mut h, &mut client, &mut other),
+                "a resize" => {
+                    for size in [(600, 400), SIZE] {
+                        crate::virtualout::resize(&mut h.state, &o, size, 1.0);
+                        crate::virtualout::tick_now(&mut h.state, &o);
+                    }
+                }
+                _ => {}
+            }
+            let now = shown(&mut h, &mut client, &mut one);
+            if let Some(before) = before.replace(now) {
+                let (dark, light) = if bright { (before, now) } else { (now, before) };
+                assert!(light > dark + 60, "{now:x} after {before:x}: {since} since the change");
+            }
+        }
+    }
+
+    #[test]
     fn a_waiting_copy_is_let_go_once_its_frame_or_its_client_goes() {
         let mut h = drawing();
         h.output("TEST-1", 64, 48);
@@ -2955,8 +3023,12 @@ mod tests {
 
     /// 64x48, its first frames over.
     fn remote_screen(h: &mut Harness) -> smithay::output::Output {
+        remote_screen_of(h, (64, 48))
+    }
+
+    fn remote_screen_of(h: &mut Harness, size: (i32, i32)) -> smithay::output::Output {
         let spec = crate::virtualout::Spec {
-            size: (64, 48),
+            size,
             refresh: 60_000,
             scale: 1.0,
             transform: Transform::Normal,
