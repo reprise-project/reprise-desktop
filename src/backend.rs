@@ -70,7 +70,7 @@ use smithay::{
         input::Libinput,
         rustix::fs::OFlags,
         udev::{EventType, MonitorBuilder},
-        wayland_server::backend::GlobalId,
+        wayland_server::{Client, DisplayHandle, backend::GlobalId},
     },
     utils::DeviceFd,
     wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlobal, DmabufState},
@@ -418,6 +418,20 @@ fn renderer(context: EGLContext, software: bool) -> Result<GlesRenderer, GlesErr
     unsafe { GlesRenderer::with_capabilities(context, capabilities) }
 }
 
+/// In `software` to the portal alone, which allocates on the display device: a program does on the
+/// render node, which makes no buffer without a 3D driver.
+fn offer_dmabuf(
+    dh: &DisplayHandle,
+    feedback: &DmabufFeedback,
+    software: bool,
+) -> (DmabufState, DmabufGlobal) {
+    let mut dmabuf = DmabufState::new();
+    let sees = move |client: &Client| !software || crate::sandbox::is_portal_client(client);
+    let global =
+        dmabuf.create_global_with_filter_and_default_feedback::<State, _>(dh, feedback, sees);
+    (dmabuf, global)
+}
+
 pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     let (mut session, notifier) = LibSeatSession::new()?;
     let seat = session.seat();
@@ -496,9 +510,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     let feedback =
         DmabufFeedbackBuilder::new(render_node.dev_id(), feedback::render_formats(&renderer))
             .build()?;
-    let mut dmabuf_state = DmabufState::new();
-    let dmabuf_global =
-        dmabuf_state.create_global_with_default_feedback::<State>(&state.dh, &feedback);
+    let dmabuf = Some(offer_dmabuf(&state.dh, &feedback, software));
 
     let input_fds = inputfds::Held::default();
     let mut libinput =
@@ -631,7 +643,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         surfaces: HashMap::new(),
         parked: HashMap::new(),
         scanning: false,
-        dmabuf: Some((dmabuf_state, dmabuf_global)),
+        dmabuf,
         default_feedback: feedback,
         shm_textures,
         uploads,
