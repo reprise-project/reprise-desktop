@@ -1,3 +1,5 @@
+//! Other schemes take from here what they do not set, so a change here moves them too.
+
 use super::*;
 use crate::theme::Color;
 
