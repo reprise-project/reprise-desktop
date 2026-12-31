@@ -245,6 +245,7 @@ fn leave(state: &mut State) {
     on_end(state);
     state.console.clients.clear();
     apply(state, Vec::new());
+    homes::land_held(state);
     pointer::end(state);
     // The desktop's lock is the console's again.
     crate::idle::inhibition_changed(state);

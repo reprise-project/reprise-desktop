@@ -4799,14 +4799,14 @@ pub(crate) mod tests {
         let mut h = Harness::new();
         h.output("eDP-1", 1920, 1080);
         let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
-        h.remote_pointer_to(2400.0, 400.0);
+        h.remote_pointer_to(480.0, 400.0);
         let (mut app, target) = h.client("test.app", 300, 200);
         let (mut other, busy) = h.client("test.busy", 300, 200);
         let mut launcher = h.connect();
         h.map_panel(&mut launcher);
         h.state.focus_window(busy.id);
         h.roundtrip(&mut other);
-        h.remote_pointer_to(2020.0, 15.0);
+        h.remote_pointer_to(100.0, 15.0);
         h.from(InputSource::Remote, |s| {
             s.handle_button(crate::harness::LEFT, ButtonState::Pressed, InputTime::now())
         });

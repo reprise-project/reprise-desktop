@@ -69,9 +69,9 @@ pub struct Home {
     pub snapped_rel: Option<RelRect>,
 }
 
-/// The Remote outputs are placed: each window takes its relative place on the client screen it left
-/// last, else its paired one ([`console_outputs`]), else the primary.
-pub fn send_all(state: &mut State) {
+/// Each window, still where the console's outputs were `before`, takes its relative place on the
+/// client screen it left last, else its paired one ([`console_outputs`]), else the primary.
+pub fn send_all(state: &mut State, before: &[Placed]) {
     if !crate::console::remote_side(state) {
         return;
     }
@@ -85,8 +85,10 @@ pub fn send_all(state: &mut State) {
         let i = (left.iter().find(|(l, _)| *l == w)).map(|(_, i)| *i);
         (i.or(paired).and_then(|i| remotes.get(i))).unwrap_or(&primary).clone()
     };
-    let outs = console_outputs(state);
-    let ids = crate::outputlayouts::monitor_ids(&outs.iter().collect::<Vec<_>>());
+    let outs: Vec<Placed> = (console_outputs(state).iter())
+        .filter_map(|o| before.iter().find(|(b, _)| b == o).cloned())
+        .collect();
+    let ids = crate::outputlayouts::monitor_ids(&outs.iter().map(|(o, _)| o).collect::<Vec<_>>());
     for w in movable(state) {
         if let Some(h) = held.iter().find(|h| h.w == w) {
             if let Some(win) = state.win_mut(w) {
@@ -98,8 +100,9 @@ pub fn send_all(state: &mut State) {
         let Some(i) = under(state, w, &outs) else {
             continue;
         };
-        let from = state.usable_area(Some(&outs[i]));
-        let home = home_of(state, w, (&ids[i], &outs[i].name()), from);
+        let (on, stood) = &outs[i];
+        let from = state.usable_area_at(Some(on), *stood);
+        let home = home_of(state, w, (&ids[i], &on.name()), from);
         if let Some(win) = state.win_mut(w) {
             win.home = home;
         }
@@ -127,17 +130,19 @@ pub struct Held {
     home: Option<Home>,
 }
 
-/// Runs before the Remote outputs go: each window goes home, else to the console primary at its
-/// relative place, else waits in `console.held`. The caller lays out.
+/// Runs before the Remote outputs go: each window waits in `console.held` till the caller has laid
+/// out, which moves the console's outputs too, and has them [`land_held`].
 pub fn bring_back(state: &mut State) {
-    let remotes = remote_outputs(state);
+    let remotes: Vec<Placed> = (remote_outputs(state).into_iter())
+        .map(|o| (o.clone(), state.layout_box(Some(&o))))
+        .collect();
     let mut left = Vec::new();
     let held = (movable(state).into_iter())
         .filter_map(|w| {
             let r = under(state, w, &remotes)?;
             left.push((w, r));
             let home = state.win(w)?.home.clone();
-            let from = state.usable_area(Some(&remotes[r]));
+            let from = state.usable_area(Some(&remotes[r].0));
             Some(Held { w, from, home })
         })
         .collect();
@@ -148,11 +153,10 @@ pub fn bring_back(state: &mut State) {
     state.console.held = held;
     // Every way and the last pass's layout were read against the Remote outputs.
     state.forget_layout();
-    land(state, console_outputs(state));
 }
 
-/// Runs at a turn's end with no scan or enable due. Only an active session takes the standby; an
-/// inactive one waits for a monitor.
+/// Runs as lock mode ends and at a turn's end, with no scan or enable due. Only an active session
+/// takes the standby; an inactive one waits for a monitor.
 pub fn land_held(state: &mut State) {
     if state.console.held.is_empty()
         || crate::console::remote_side(state)
@@ -194,7 +198,7 @@ fn land(state: &mut State, outs: Vec<Output>) {
 }
 
 /// With its layout box.
-type Placed = (Output, Rect);
+pub type Placed = (Output, Rect);
 
 /// The Remote outputs went from `before` to `after`: a window keeps its relative place in the work
 /// area ([`carried`]), or goes to the remote primary when its output left. Each restore rect goes
@@ -365,10 +369,12 @@ fn movable(state: &State) -> Vec<WindowId> {
     (state.windows.iter()).filter(|w| w.mapped && !w.override_redirect).map(|w| w.id).collect()
 }
 
-/// Which of `outs` has `w`'s [`anchor`].
-fn under(state: &State, w: WindowId, outs: &[Output]) -> Option<usize> {
+/// Which of `outs` has `w`'s [`anchor`], or is nearest to it.
+fn under(state: &State, w: WindowId, outs: &[Placed]) -> Option<usize> {
     let (x, y) = anchor(state.win(w)?);
-    (outs.iter()).position(|o| state.layout_box(Some(o)).contains(x, y))
+    let boxes: Vec<Rect> = outs.iter().map(|(_, b)| *b).collect();
+    let (x, y) = crate::output::closest_point(&boxes, (f64::from(x), f64::from(y)))?;
+    boxes.iter().position(|b| b.contains(x as i32, y as i32))
 }
 
 /// The point that says which output a window is on: its frame's centre, or the origin of a

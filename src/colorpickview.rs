@@ -679,23 +679,23 @@ mod tests {
     #[test]
     fn in_lock_mode_the_color_picker_reads_and_reaches_the_remote_screen_only() {
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
-        h.remote_pointer_to(1920.0, 300.0);
+        h.remote_pointer_to(1279.0, 300.0);
         let remote = crate::virtualout::remote_outputs(&h.state)[0].name();
         assert_eq!(open_over_flat(&mut h), [remote]);
         let pick = |h: &crate::harness::Harness| {
             let v = h.state.panels.colorpick.as_ref().expect("open");
             (v.pick.area, v.pick.model.point())
         };
-        let screen = Rect::new(1920, 0, 1280, 720);
-        assert_eq!(pick(&h), (screen, Some((1920.0, 300.0))));
-        h.state.color_pick_key(keysym::LEFT);
-        assert_eq!(pick(&h).1, Some((1920.0, 300.0)), "eDP-1 is left of it");
+        let screen = Rect::new(0, 0, 1280, 720);
+        assert_eq!(pick(&h), (screen, Some((1279.0, 300.0))));
         h.state.color_pick_key(keysym::RIGHT);
-        assert_eq!(pick(&h).1, Some((1921.5, 300.5)));
+        assert_eq!(pick(&h).1, Some((1279.0, 300.0)), "eDP-1 is right of it");
+        h.state.color_pick_key(keysym::LEFT);
+        assert_eq!(pick(&h).1, Some((1278.5, 300.5)));
         h.pointer_to(500.0, 500.0);
-        assert_eq!(pick(&h).1, Some((1921.5, 300.5)), "the computer's own pointer leaves it alone");
+        assert_eq!(pick(&h).1, Some((1278.5, 300.5)), "the computer's own pointer leaves it alone");
         let v = h.state.panels.colorpick.as_ref().expect("open");
-        assert_eq!(sample(&v.pick.stills, (500.0, 500.0)), None);
+        assert_eq!(sample(&v.pick.stills, (1780.0, 500.0)), None);
     }
 
     #[test]

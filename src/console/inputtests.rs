@@ -15,7 +15,7 @@ const KP6: u32 = 77;
 /// On REMOTE-1 with the keyboard, its client's key log cleared.
 fn remote_window(h: &mut Harness) -> (TestClient, WindowId) {
     let (mut c, t) = h.client("test.app", 400, 300);
-    h.state.move_to(t.id, 2100, 200);
+    h.state.move_to(t.id, 180, 200);
     let s = h.state.win(t.id).unwrap().wl_surface().clone();
     h.state.enter_keyboard(Some(s));
     h.roundtrip(&mut c);
@@ -40,7 +40,7 @@ fn a_physical_key_held_across_lock_mode_start_never_reaches_the_remote() {
     h.key(KEY_LEFTSHIFT, true);
     h.roundtrip(&mut c);
     let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
-    h.state.move_to(t.id, 2100, 200);
+    h.state.move_to(t.id, 180, 200);
     h.state.enter_keyboard(Some(s));
     h.roundtrip(&mut c);
     assert!(c.side.enter_keys.is_empty());
@@ -107,19 +107,26 @@ fn in_lock_mode_an_apps_keys_reach_the_remote_window_until_the_remote_side_locks
 
 #[test]
 fn in_lock_mode_the_physical_pointer_stays_on_the_physical_outputs() {
-    let (mut h, _portal, _lock) = in_lock_mode();
+    let (mut h, mut portal, lock) = in_lock_mode();
     let seat = h.state.pointer_location();
-    h.pointer_to(2500.0, 300.0);
-    assert_eq!(h.state.console.pointer, (1919.0, 300.0).into());
+    h.pointer_to(100.0, 300.0);
+    assert_eq!(h.state.console.pointer, (1280.0, 300.0).into());
     assert_eq!(h.state.pointer_location(), seat);
+    h.pointer_to(1300.0, 300.0);
+    lock.set_layout(&[(0, 0, 1600, 900, 100)]);
+    h.roundtrip(&mut portal);
+    assert_eq!(h.state.console.pointer, (1620.0, 300.0).into(), "it goes with its screen");
+    lock.object.destroy();
+    h.roundtrip(&mut portal);
+    assert_eq!(h.state.pointer_location(), (20.0, 300.0).into());
 }
 
 #[test]
 fn in_lock_mode_the_remote_pointer_stays_on_the_remote_screens() {
     let (mut h, _portal, _lock) = in_lock_mode();
     let console = h.state.console.pointer;
-    h.remote_pointer_to(100.0, 100.0);
-    assert_eq!(h.state.pointer_location(), (1920.0, 100.0).into());
+    h.remote_pointer_to(2500.0, 100.0);
+    assert_eq!(h.state.pointer_location(), (1279.0, 100.0).into());
     assert_eq!(h.state.console.pointer, console, "the computer's pointer stays");
 }
 
@@ -192,7 +199,7 @@ fn in_lock_mode_the_remote_wheel_switches_desktops_and_the_physical_one_does_not
         },
         ..Default::default()
     });
-    h.remote_pointer_to(2500.0, 300.0);
+    h.remote_pointer_to(580.0, 300.0);
     h.from(InputSource::Physical, |s| s.handle_axis(notch()));
     assert_eq!(h.state.desktops.current, 0, "the first desktop stays");
     h.from(InputSource::Remote, |s| s.handle_axis(notch()));
@@ -204,11 +211,11 @@ fn in_lock_mode_the_remote_hot_corner_opens_the_overview_and_the_physical_one_do
     let (mut h, _portal, _lock) = in_lock_mode();
     let (_c, _) = remote_window(&mut h);
     h.state.config.hot_corner = crate::config::HotCorner::TopLeft;
-    h.pointer_to(5.0, 5.0);
-    h.pointer_to(0.0, 0.0);
+    h.pointer_to(1285.0, 5.0);
+    h.pointer_to(1280.0, 0.0);
     assert!(h.state.overview.view.is_none());
-    h.remote_pointer_to(1925.0, 5.0);
-    h.remote_pointer_to(1920.0, 0.0);
+    h.remote_pointer_to(5.0, 5.0);
+    h.remote_pointer_to(0.0, 0.0);
     assert!(h.state.overview.view.is_some(), "the remote side's corner opens it");
 }
 
@@ -216,7 +223,7 @@ fn in_lock_mode_the_remote_hot_corner_opens_the_overview_and_the_physical_one_do
 fn in_lock_mode_a_remote_click_reaches_the_window_and_a_physical_one_the_lock() {
     let (mut h, _portal, _lock) = in_lock_mode();
     let (mut c, _) = remote_window(&mut h);
-    h.remote_click(2200.0, 300.0);
+    h.remote_click(280.0, 300.0);
     h.roundtrip(&mut c);
     assert_eq!(c.side.buttons, [(BTN_LEFT, true), (BTN_LEFT, false)]);
     click_lock_cancel(&mut h);
@@ -299,7 +306,7 @@ fn a_button_held_under_the_console_lock_is_released_when_lock_mode_starts() {
     let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     h.button(BTN_LEFT, false);
     let (mut c, _) = remote_window(&mut h);
-    h.remote_click(2200.0, 300.0);
+    h.remote_click(280.0, 300.0);
     h.roundtrip(&mut c);
     assert_eq!(c.side.buttons, [(BTN_LEFT, true), (BTN_LEFT, false)]);
 }
@@ -311,10 +318,10 @@ fn in_lock_mode_a_wlr_virtual_pointer_moves_the_remote_pointer_not_the_console()
     let vp = c.virtual_pointer(None);
     let seat = h.state.pointer_location();
     let console = h.state.console.pointer;
-    vp.motion(0, 50.0, 20.0);
+    vp.motion(0, -50.0, 20.0);
     vp.frame();
     h.roundtrip(&mut c);
-    assert_eq!(h.state.pointer_location(), (seat.x + 50.0, seat.y + 20.0).into());
+    assert_eq!(h.state.pointer_location(), (seat.x - 50.0, seat.y + 20.0).into());
     assert_eq!(h.state.console.pointer, console, "the computer's pointer stays");
 }
 

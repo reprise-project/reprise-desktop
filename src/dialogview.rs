@@ -102,9 +102,9 @@ pub struct DialogView {
     pulse: Option<reprisekit::anim::Pulse>,
     /// Its last draw had a pulse at rest, waiting for input ([`State::stir_dialog_pulse`]).
     rests: bool,
-    /// A Welcome panel's outputs as it opened ([`State::move_dialogs_off_scene`]); empty for
-    /// any other dialog.
-    screens: Vec<(Rect, f64)>,
+    /// The side it opened on, with that one's outputs for a Welcome panel
+    /// ([`State::move_dialogs_off_scene`]).
+    screens: (crate::console::Side, Vec<(Rect, f64)>),
 }
 
 impl DialogView {

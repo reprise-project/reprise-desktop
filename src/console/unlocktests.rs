@@ -15,8 +15,6 @@ use crate::inputproto::{DEVICE_KEYBOARD, DEVICE_POINTER, InputSource};
 use crate::raster::Rect;
 use crate::window::WindowId;
 
-const EDP: Rect = Rect::new(0, 0, 1920, 1080);
-
 /// eDP-1 with the password "hunter2" and no fingerprint conversation.
 fn computer() -> Harness {
     let mut h = Harness::with_config(Config::default());
@@ -44,9 +42,14 @@ fn frame(h: &Harness, w: WindowId) -> Rect {
     h.state.win(w).expect("the window").frame_rect()
 }
 
+/// Where eDP-1 is shown.
+fn edp(h: &Harness) -> Rect {
+    h.state.layout_box(Some(&h.state.scene.outputs()[0]))
+}
+
 fn on_edp(h: &Harness, w: WindowId) -> bool {
     let r = frame(h, w);
-    EDP.contains(r.x + r.width / 2, r.y + r.height / 2)
+    edp(h).contains(r.x + r.width / 2, r.y + r.height / 2)
 }
 
 fn centre(h: &Harness, w: WindowId) -> (f64, f64) {
@@ -325,7 +328,10 @@ fn a_log_off_or_turn_off_box_left_open_goes_to_the_remote_client_and_comes_back(
             true
         });
         let still = h.state.scene.children(h.state.dialogs.views[0].tree())[0];
-        let place = |h: &Harness| h.state.scene.coords(still).unwrap().0;
+        let place = |h: &Harness| {
+            let at = h.state.scene.coords(still).unwrap().0;
+            (at.x - edp(h).x, at.y - edp(h).y)
+        };
         let first = |h: &Harness| match &h.state.dialogs.views[0].dialog.style {
             crate::dialog::Style::Welcome(w) => w.panel.bigs[0].choice,
             other => panic!("{other:?}"),

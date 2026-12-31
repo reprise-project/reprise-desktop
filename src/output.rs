@@ -1017,8 +1017,8 @@ impl State {
         }
     }
 
-    /// The physical outputs, the leftmost and topmost shown at 0 wherever their places begin, then
-    /// the remote screens beside them. Returns those that had another box before.
+    /// The remote screens from 0,0 on, then the physical outputs beside them, wherever their places
+    /// begin. Returns those that had another box before.
     fn place_outputs(&mut self) -> Vec<Output> {
         let outputs = self.scene.outputs().to_vec();
         let before: Vec<(Output, Rect)> =
@@ -1028,19 +1028,20 @@ impl State {
         self.output_places.sort(&mut physical);
         let covered = !crate::power::held_out(self).is_empty();
         let places = stand(&physical, self.saved_layouts.loose || covered);
-        // X11 has no coordinate below 0: its programs' windows get no pointer there. Wine counts a
-        // window's place from the leftmost and topmost output as if that stood at 0.
-        let shown = place_block((0, 0), &places);
-        for ((o, at), shown) in physical.iter().zip(places).zip(shown) {
-            spot(o).place.set(at.into());
-            move_output(o, shown);
+        for (o, at) in physical.iter().zip(&places) {
+            spot(o).place.set((*at).into());
         }
         let asked: Vec<(i32, i32)> = (remote.iter())
             .map(|o| spot(o).placement.get().map_or((0, 0), |p| (p.x, p.y)))
             .collect();
-        let origin = crate::virtualout::remote_origin(self);
-        for (o, at) in remote.iter().zip(place_block(origin, &asked)) {
-            move_output(o, at);
+        // X11 programs get no pointer below 0. Wine counts from the primary and never anew
+        // (`xwayland::wine`), so lock mode leaves the primary where it was.
+        let mut right = 0;
+        for (side, places) in [(&remote, &asked), (&physical, &places)] {
+            for (o, at) in side.iter().zip(place_block((right, 0), places)) {
+                move_output(o, at);
+                right = right.max(at.0.saturating_add(reprisescene::output_rect(o).size.w));
+            }
         }
         self.sync_copies();
         let after: Vec<(Output, Rect)> =
@@ -1048,6 +1049,7 @@ impl State {
         for (o, r) in &after {
             spot(o).laid_out.set(Some(*r));
         }
+        crate::console::pointer::carry(self, &before, &after);
         self.carry_windows(&before, &after);
         let moved: Vec<(Output, (i32, i32))> = (before.into_iter())
             .filter_map(|(o, was)| {
@@ -1067,7 +1069,7 @@ impl State {
             (before.iter()).filter(|(o, _)| crate::virtualout::is_remote(o)).cloned().collect();
         crate::console::homes::refit_remote(self, &remote, after);
         if remote.is_empty() {
-            crate::console::homes::send_all(self);
+            crate::console::homes::send_all(self, before);
         }
     }
 

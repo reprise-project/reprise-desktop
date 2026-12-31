@@ -509,7 +509,9 @@ mod per_bar {
         let remotes = crate::virtualout::remote_outputs(&h.state);
         assert_eq!(remotes.len(), 2);
         assert_eq!(bar_outputs(&h), ["TEST-1".to_string(), remotes[0].name()]);
-        assert_eq!(h.state.usable_area(Some(&one)), area, "TEST-1's work area stays");
+        let now = h.state.usable_area(Some(&one));
+        let (dx, size) = (h.state.layout_box(Some(&one)).x, (now.width, now.height));
+        assert_eq!((now.x - dx, now.y, size), (area.x, area.y, (area.width, area.height)));
         let two = output(&h, "TEST-2");
         let bar = |o: &smithay::output::Output| h.state.bar_for(o).map(|b| b.output.name());
         assert_eq!(bar(&remotes[1]), Some(remotes[0].name()), "the remote side's bar");
