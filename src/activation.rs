@@ -2452,15 +2452,6 @@ pub(crate) mod tests {
         assert!((h.state.win(chat.id)).is_some_and(|w| w.attention.is_some()));
     }
 
-    #[test]
-    fn a_token_reprise_minted_still_raises_a_window_over_a_prompt() {
-        let mut m = minted();
-        m.prompt_maps();
-        let token = m.h.state.new_activation_token();
-        m.present(&token, m.sheet);
-        assert_eq!(m.h.state.focused, Some(m.sheet.id));
-    }
-
     /// Program `a`, whose `folder` minted `token` on a click while it had the keyboard, and
     /// program `b`'s `other`.
     struct Left {

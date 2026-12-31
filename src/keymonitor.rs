@@ -204,16 +204,30 @@ mod tests {
     }
 
     #[test]
-    fn under_the_lock_nothing_is_reported_or_grabbed() {
-        let (mut h, _c, _grabs, reports) = reader_over("notepad");
-        let chord = crate::keyboard::key_press(vec![XK_S], CTRL, true);
-        let code = Keycode::new(KEY_S + 8);
-        assert_eq!(key(&h.state, code, &chord, CTRL, 0), Verdict::Grabbed);
-        assert_eq!(reports.try_iter().count(), 1);
-        crate::lockview::lock(&mut h.state);
-        assert_eq!(key(&h.state, code, &chord, CTRL, 10), Verdict::Pass);
-        keys(&mut h, &[(KEY_S, true), (KEY_S, false)]);
-        assert!(reports.try_recv().is_err(), "a key typed into the lock is not reported");
+    fn a_key_for_the_lock_a_window_with_the_shortcuts_or_a_capture_is_not_reported_or_grabbed() {
+        for keys_go_to in ["the lock", "a window with the shortcuts", "a capture"] {
+            let (mut h, mut c, _grabs, reports) = reader_over("notepad");
+            let chord = crate::keyboard::key_press(vec![XK_S], CTRL, true);
+            let code = Keycode::new(KEY_S + 8);
+            assert_eq!(key(&h.state, code, &chord, CTRL, 0), Verdict::Grabbed);
+            assert_eq!(reports.try_iter().count(), 1);
+            match keys_go_to {
+                "the lock" => crate::lockview::lock(&mut h.state),
+                "a capture" => {
+                    let capture = h.state.inputproto.capture.next_id();
+                    h.state.inputproto.capture.active =
+                        Some(crate::inputcapture::Active { capture, activation_id: 1 });
+                }
+                _ => {
+                    let game = h.map_toplevel(&mut c, "game", 300, 200);
+                    c.inhibit_shortcuts(game);
+                    h.roundtrip(&mut c);
+                }
+            }
+            assert_eq!(key(&h.state, code, &chord, CTRL, 10), Verdict::Pass, "{keys_go_to}");
+            keys(&mut h, &[(KEY_S, true), (KEY_S, false)]);
+            assert_eq!(heard(&reports), [], "{keys_go_to}");
+        }
     }
 
     #[test]
@@ -451,13 +465,19 @@ mod tests {
     }
 
     #[test]
-    fn a_window_of_a_listed_prompt_program_is_a_password_prompt() {
+    fn a_window_of_a_listed_prompt_program_or_of_the_keyrings_is_a_password_prompt() {
+        use crate::mapfocus::{TEST_LISTED_PROMPT_PID, TEST_PROMPTER_PID};
         let mut h = Harness::new();
         h.output("eDP-1", 1920, 1080);
-        let mut kiod = h.connect_as(crate::mapfocus::TEST_LISTED_PROMPT_PID);
+        let mut kiod = h.connect_as(TEST_LISTED_PROMPT_PID);
         h.map_toplevel(&mut kiod, "org.kde.kiod6", 300, 200);
         h.roundtrip(&mut kiod);
         assert_eq!(secret_prompt(&h.state), Some(Prompt::Other), "in [focus] prompts by default");
+        h.state.config.focus.prompts.clear();
+        assert_eq!(secret_prompt(&h.state), None);
+        let mut gcr = h.connect_as(TEST_PROMPTER_PID);
+        h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(secret_prompt(&h.state), Some(Prompt::Other), "whatever the list says");
     }
 
     #[test]

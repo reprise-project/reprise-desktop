@@ -787,6 +787,8 @@ pub fn runs_listed_prompt<S: AsRef<str>>(pid: i32, prompts: impl IntoIterator<It
     let exe = match pid {
         #[cfg(test)]
         TEST_LISTED_PROMPT_PID => std::path::PathBuf::from("/usr/lib/kf6/kiod6"),
+        #[cfg(test)]
+        TEST_PROMPTER_PID => std::path::PathBuf::from(KEYRING_PROMPTERS[0]),
         _ => match std::fs::read_link(format!("/proc/{pid}/exe")) {
             Ok(exe) => exe,
             Err(_) => return false,
@@ -1287,6 +1289,11 @@ mod tests {
             h.map_toplevel(&mut other, "gcr-prompter", 300, 200);
             assert_eq!(h.state.focused, Some(editor.id), "another program's window");
         }
+        let x = h.connect_x11();
+        let fake = h.map_x11(&x, "gcr-prompter", 300, 200);
+        h.state.win_mut(fake).unwrap().x11_pid = Some(TEST_PROMPTER_PID);
+        assert_eq!(h.state.client_pid(fake), Some(TEST_PROMPTER_PID));
+        assert_eq!(h.state.prompt_pid(fake), None, "an X11 window is no prompt");
 
         let mut gcr = h.connect_as(TEST_PROMPTER_PID);
         for armed in [true, false] {
@@ -1603,6 +1610,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let (editor, [_c, mut kio]) = typed_into_editor(&mut h);
         h.state.turns.age_client_input(PROMPT_INPUT);
+        h.state.input_to_reprise();
         h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
         assert_eq!(h.state.focused, Some(editor));
     }
