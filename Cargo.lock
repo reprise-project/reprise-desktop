@@ -5635,6 +5635,7 @@ dependencies = [
  "repriseaudio",
  "reprisebus",
  "repriseconf",
+ "repriseconfine",
  "reprisefs",
  "repriselogin",
  "reprisetls",

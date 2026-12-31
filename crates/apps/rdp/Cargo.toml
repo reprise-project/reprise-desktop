@@ -53,6 +53,7 @@ tokio-rustls.workspace = true
 image.workspace = true
 
 [dev-dependencies]
+repriseconfine = { path = "../../repriseconfine" }
 ironrdp-acceptor.workspace = true
 ironrdp-ainput.workspace = true
 ironrdp-connector.workspace = true

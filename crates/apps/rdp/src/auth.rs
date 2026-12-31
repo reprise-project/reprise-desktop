@@ -202,6 +202,11 @@ impl PasswordLogins {
     pub fn sharing(user: String, throttle: Arc<Mutex<Throttle>>) -> PasswordLogins {
         PasswordLogins { throttle, ..PasswordLogins::new(user) }
     }
+
+    #[cfg(test)]
+    pub fn asking(user: String, helper: PathBuf) -> PasswordLogins {
+        PasswordLogins { helper, ..PasswordLogins::new(user) }
+    }
 }
 
 impl Logins for PasswordLogins {
@@ -647,7 +652,7 @@ pub(crate) mod tests {
 
     /// A helper that records its arguments and two variables in `args` and accepts the password
     /// `secret`.
-    fn helper(dir: &Path) -> PathBuf {
+    pub(crate) fn helper(dir: &Path) -> PathBuf {
         script(
             dir,
             &format!(
@@ -921,13 +926,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn pam_unix_adds_no_delay_of_its_own() {
+    fn pam_unix_alone_checks_the_password_and_adds_no_delay_of_its_own() {
         let service = include_str!("../../../../data/pam.d/reprise-rdp");
-        let auth: Vec<_> = (service.lines())
-            .filter(|l| l.starts_with("auth") && l.contains("pam_unix.so"))
+        let stack: Vec<Vec<_>> = (service.lines())
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| l.split_whitespace().collect())
             .collect();
-        assert_eq!(auth.len(), 1, "{service}");
-        assert!(auth[0].ends_with("pam_unix.so nodelay"), "{}", auth[0]);
+        let auth = vec!["auth", "required", "pam_unix.so", "nodelay"];
+        assert_eq!(stack, [auth, vec!["account", "required", "pam_unix.so"]]);
     }
 
     #[tokio::test(start_paused = true)]
