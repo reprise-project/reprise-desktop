@@ -3193,11 +3193,7 @@ mod tests {
             fn status(&self) -> Option<reprisebus::offline::Status> {
                 Some(reprisebus::offline::Status { prepared: true, triggered: true })
             }
-            fn trigger(
-                &self,
-                _: reprisebus::offline::After,
-                _: bool,
-            ) -> crate::offlineupdate::Answer {
+            fn trigger(&self, _: bool) -> crate::offlineupdate::Answer {
                 Err(Some("no".into()))
             }
             fn cancel(&self, _: bool) -> crate::offlineupdate::Answer {

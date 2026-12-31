@@ -1620,10 +1620,6 @@ impl MimeDb {
     }
 }
 
-pub fn mime_from_globs(text: &str, name: &str) -> Option<String> {
-    MimeDb::parse([text]).mime_of_name(name)
-}
-
 /// The pick that stands for `default` first, then the rest of the programs Choose Program
 /// recommends ([`chooser_groups_in`]).
 pub fn open_with_in(

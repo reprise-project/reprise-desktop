@@ -14,23 +14,6 @@ pub const OFFLINE: &str = "org.freedesktop.PackageKit.Offline";
 /// The polkit action PackageKit checks before it triggers or cancels.
 pub const TRIGGER_ACTION: &str = "org.freedesktop.packagekit.trigger-offline-update";
 
-/// What the computer does once the update is installed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum After {
-    PowerOff,
-    Reboot,
-}
-
-impl After {
-    /// `Trigger`'s action argument.
-    pub fn action(self) -> &'static str {
-        match self {
-            After::PowerOff => "power-off",
-            After::Reboot => "reboot",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
     pub prepared: bool,
@@ -62,14 +45,12 @@ async fn offline(conn: &Connection) -> zbus::Result<Proxy<'static>> {
     Proxy::new(conn, NAME, PATH, OFFLINE).await
 }
 
-/// Install the prepared update at the next boot, then do `after`. polkit may ask for a password
+/// Install the prepared update at the next boot, then restart. polkit may ask for a password
 /// through the session's agent when `interactive`.
-pub async fn trigger(conn: &Connection, after: After, interactive: bool) -> zbus::Result<()> {
-    offline(conn)
-        .await?
-        .call_with_flags::<_, _, ()>("Trigger", flags(interactive), &(after.action(),))
-        .await
-        .map(|_| ())
+pub async fn trigger(conn: &Connection, interactive: bool) -> zbus::Result<()> {
+    let proxy = offline(conn).await?;
+    proxy.call_with_flags::<_, _, ()>("Trigger", flags(interactive), &("reboot",)).await?;
+    Ok(())
 }
 
 /// Take back a trigger, leaving the update prepared.
@@ -104,11 +85,11 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// [`trigger`] on a system bus connection of its own, waiting [`CALL_TIMEOUT`] at most. The error
 /// is what to tell the user; None when the prompt was dismissed.
-pub fn trigger_now(after: After, interactive: bool) -> Result<(), Option<Told>> {
-    let call = async { trigger(&timed().await?, after, interactive).await };
+pub fn trigger_now(interactive: bool) -> Result<(), Option<Told>> {
+    let call = async { trigger(&timed().await?, interactive).await };
     let answer = zbus::block_on(crate::polkit::asking(CALL_TIMEOUT, interactive, call));
     answer.map_err(|e| {
-        log::warn!("offline update: Trigger({}): {e}", after.action());
+        log::warn!("offline update: Trigger: {e}");
         crate::polkit::told(&e, refused, crate::polkit::dismissed)
     })
 }
@@ -175,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn a_prepared_update_is_triggered_for_power_off_and_cancelled() {
+    fn a_prepared_update_is_triggered_and_cancelled() {
         let bus = bus();
         zbus::block_on(async move {
             let action = Arc::new(Mutex::new(None));
@@ -188,16 +169,15 @@ mod tests {
             let conn = connect(&bus.1).await;
             let ready = Status { prepared: true, triggered: false };
             assert_eq!(status(&conn).await, Some(ready));
-            trigger(&conn, After::PowerOff, true).await.unwrap();
+            trigger(&conn, true).await.unwrap();
             assert!(*may_ask.lock().unwrap());
-            assert_eq!(action.lock().unwrap().as_deref(), Some("power-off"));
+            assert_eq!(action.lock().unwrap().as_deref(), Some("reboot"));
             assert!(status(&conn).await.unwrap().triggered);
             cancel(&conn, true).await.unwrap();
             assert!(*may_ask.lock().unwrap());
             assert_eq!(status(&conn).await, Some(ready));
-            trigger(&conn, After::Reboot, false).await.unwrap();
+            trigger(&conn, false).await.unwrap();
             assert!(!*may_ask.lock().unwrap());
-            assert_eq!(action.lock().unwrap().as_deref(), Some("reboot"));
         });
     }
 

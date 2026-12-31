@@ -176,10 +176,12 @@ fn text_with_a_program_pictures_and_pdf_print() {
 fn a_types_default_is_the_first_id_of_its_line_among_the_defaults() {
     let list = "[Added Associations]\ntext/plain=nvim.desktop;\n[Default Applications]\n\
                 text/plain=micro.desktop;vim.desktop\nimage/png=\n";
+    let list = MimeList::parse(list);
     for (mime, id) in
         [("text/plain", Some("micro.desktop")), ("image/png", None), ("text/html", None)]
     {
-        assert_eq!(default_in_list(list, mime).as_deref(), id, "{mime}");
+        let ids = list.ids("Default Applications", mime);
+        assert_eq!(ids.first().map(String::as_str), id, "{mime}");
     }
     let out = with_default("", "text/html", "firefox.desktop");
     assert!(out.starts_with("[Default Applications]\ntext/html=firefox.desktop\n"));
@@ -228,9 +230,9 @@ fn edits_keep_the_rest_of_the_list() {
         ]),
     );
     assert_eq!(dropped, list);
-    assert_eq!(default_in_list(&without_default(list, SHEET), SHEET), None);
+    assert!(!without_default(list, SHEET).contains("calc.desktop"));
     let restored = without_default(list, "text/plain");
-    assert_eq!(default_in_list(&restored, "text/plain"), None);
+    assert!(!restored.contains("micro.desktop"));
     assert_eq!(
         restored.lines().filter(|l| l.starts_with("text/plain=")).count(),
         2,
@@ -1759,8 +1761,9 @@ fn a_default_set_while_another_writer_edits_mimeapps_list_keeps_both() {
     edit_defaults_in(&path, &edit).unwrap();
     slow.join().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(default_in_list(&text, "text/plain").as_deref(), Some("zed.desktop"));
-    assert_eq!(default_in_list(&text, "image/png").as_deref(), Some("viewer.desktop"));
+    for line in ["text/plain=zed.desktop", "image/png=viewer.desktop"] {
+        assert!(text.lines().any(|l| l == line), "{line} in {text}");
+    }
 }
 
 #[test]

@@ -1048,7 +1048,7 @@ fn the_flyout_goes_on_the_output_under_its_point() {
     let (i, p) = FlyoutPoint::place(&below, (100, 1110));
     assert_eq!((i, p.anchor((1920, 1080))), (Some(1), (100, 30)));
     let left = [(-1920, -1080, 1920, 1080)];
-    assert_eq!(FlyoutPoint::place(&left, Flyout::UNDER_POINTER).0, None);
+    assert_eq!(FlyoutPoint::place(&left, (5, 5)).0, None);
 }
 
 #[test]

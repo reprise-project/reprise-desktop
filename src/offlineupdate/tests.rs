@@ -50,8 +50,8 @@ impl Bus for Fake {
         self.call("status");
         self.status
     }
-    fn trigger(&self, after: After, _: bool) -> Answer {
-        self.call(after.action());
+    fn trigger(&self, _: bool) -> Answer {
+        self.call("trigger");
         self.answer.clone()
     }
     fn cancel(&self, _: bool) -> Answer {
@@ -90,11 +90,11 @@ fn run_on(
 fn install_triggers_just_before_the_power_action_and_takes_it_back_when_that_fails() {
     let fake = Fake::new(false, Ok(()));
     assert_eq!(run(&fake, Updates::Install, &|| true, false), (Ok(None), true));
-    assert_eq!(fake.calls(), ["status", "reboot"]);
+    assert_eq!(fake.calls(), ["status", "trigger"]);
     let fake = Fake::new(false, Ok(()));
     let failed = run(&fake, Updates::Install, &|| true, true);
     assert_eq!(failed, (Ok(Some("refused")), true));
-    assert_eq!(fake.calls(), ["status", "reboot", "down", "cancel"]);
+    assert_eq!(fake.calls(), ["status", "trigger", "down", "cancel"]);
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn a_status_that_does_not_come_counts_a_trigger_as_another_programs() {
     let fake = Fake::with(None, Ok(()), Ok(()));
     let failed = run(&fake, Updates::Install, &|| true, true);
     assert_eq!(failed, (Ok(Some("refused")), true));
-    assert_eq!(fake.calls(), ["status", "reboot"], "not taken back");
+    assert_eq!(fake.calls(), ["status", "trigger"], "not taken back");
     let fake = Fake::with(None, Ok(()), Ok(()));
     assert_eq!(run(&fake, Updates::Skip, &|| true, false), (Ok(None), true));
     assert_eq!(fake.calls(), ["status", "cancel"], "an untick still cancels");
@@ -130,7 +130,7 @@ fn a_trigger_that_will_not_come_back_after_a_failed_action_is_told() {
     let fake = Fake::with(ready, Ok(()), Err(Some("Not allowed.".into())));
     let failed = run(&fake, Updates::Install, &|| true, true);
     assert_eq!(failed, (Err(Held::Stays("refused")), true));
-    assert_eq!(fake.calls(), ["status", "reboot", "down", "cancel"]);
+    assert_eq!(fake.calls(), ["status", "trigger", "down", "cancel"]);
 }
 
 #[test]
@@ -147,12 +147,12 @@ fn a_trigger_goes_with_an_attempt_given_up_on_unless_its_action_had_begun() {
     assert_eq!(given_up_after(0), (dismissed.clone(), calls(&["status"])));
     assert_eq!(
         given_up_after(1),
-        (dismissed, calls(&["status", "reboot", "down", "cancel"])),
+        (dismissed, calls(&["status", "trigger", "down", "cancel"])),
         "during Trigger"
     );
     assert_eq!(
         given_up_after(2),
-        ((Err(Held::Stays("refused")), true), calls(&["status", "reboot"])),
+        ((Err(Held::Stays("refused")), true), calls(&["status", "trigger"])),
         "a newer attempt may count on it"
     );
 }
@@ -166,7 +166,7 @@ fn a_power_command_the_shutdown_kills_keeps_its_trigger() {
     };
     let failed = run_on(&fake, Updates::Install, &|| true, killed);
     assert_eq!(failed, (Err(Held::Stays("signal 15")), true));
-    assert_eq!(fake.calls(), ["status", "reboot", "down"]);
+    assert_eq!(fake.calls(), ["status", "trigger", "down"]);
 }
 
 #[test]
@@ -254,7 +254,7 @@ fn nothing_prepared_leaves_the_panel_and_the_log_off_panel_alone() {
         fn status(&self) -> Option<Status> {
             Some(Status::default())
         }
-        fn trigger(&self, _: After, _: bool) -> Answer {
+        fn trigger(&self, _: bool) -> Answer {
             Ok(())
         }
         fn cancel(&self, _: bool) -> Answer {
@@ -291,7 +291,7 @@ fn a_turn_off_that_installs_triggers_at_its_power_action_and_runs_the_poweroff_c
     let install = Updates::Install;
     crate::sessionend::begin_updates(&mut h.state, Goal::TurnOff, "false".into(), install);
     answered(&mut h);
-    assert_eq!(fake.calls(), ["status", "reboot", "down", "cancel"]);
+    assert_eq!(fake.calls(), ["status", "trigger", "down", "cancel"]);
     let d = &h.state.dialogs.views.last().unwrap().dialog;
     assert_eq!(d.title, "Turn Off Computer", "the poweroff command's refusal");
 }
@@ -358,7 +358,7 @@ fn a_session_end_that_gives_up_the_power_action_withdraws_its_prompts_and_runs_n
         fn status(&self) -> Option<Status> {
             None
         }
-        fn trigger(&self, _: After, _: bool) -> Answer {
+        fn trigger(&self, _: bool) -> Answer {
             Ok(())
         }
         fn cancel(&self, _: bool) -> Answer {

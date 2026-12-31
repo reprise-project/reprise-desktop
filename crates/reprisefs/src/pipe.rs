@@ -20,10 +20,6 @@ pub const MAX_PASTE_BYTES: usize = 8 << 20;
 
 pub const PASTE_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub fn paste_fits(have: usize, more: usize) -> bool {
-    have.saturating_add(more) <= MAX_PASTE_BYTES
-}
-
 /// Any client may be pasting a password, so no buffer that held a paste is freed unwiped: growth
 /// moves to a bigger one and zeroizes the old, and drop zeroizes.
 #[derive(Default)]
@@ -583,14 +579,11 @@ mod tests {
 
     #[test]
     fn a_paste_stops_at_the_cap() {
-        assert!(paste_fits(MAX_PASTE_BYTES - 1, 1));
-        assert!(!paste_fits(MAX_PASTE_BYTES, 1));
-        assert!(!paste_fits(usize::MAX, 1));
         let mut text = PasteBuf::default();
         assert!(!text.push(&vec![0; MAX_PASTE_BYTES + 1]));
-        let mut picture = PasteBuf::capped(MAX_PASTE_BYTES + 2);
+        let mut picture = PasteBuf::capped(MAX_PASTE_BYTES + 1);
         assert!(picture.push(&vec![0; MAX_PASTE_BYTES + 1]));
-        assert!(!picture.push(&[0, 0]), "a capped buffer stops at its own cap");
+        assert!(!picture.push(&[0]), "a capped buffer stops at its own cap");
         assert_eq!(picture.read_some(&b"ab"[..]), Got::TooLarge);
     }
 

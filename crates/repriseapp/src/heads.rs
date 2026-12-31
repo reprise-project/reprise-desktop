@@ -94,8 +94,8 @@ pub struct HeadConfig {
 
 pub type HeadSet = Vec<(String, HeadConfig)>;
 
-/// What a program asked for during one event (`Ctx::configure_head`), each configuration with the
-/// number its answer carries.
+/// What a program asked for during one event, each configuration with the number that
+/// `Event::HeadsApplied` answers with.
 #[derive(Debug, Default)]
 pub struct HeadRequests {
     next: u32,
@@ -917,12 +917,12 @@ mod tests {
     }
 
     #[test]
-    fn ctx_queues_what_the_program_asks_numbered_until_taken() {
-        let mut ctx = crate::tests::test_ctx(reprisekit::theme::Theme::default());
-        let [a, b] = [(); 2].map(|()| ctx.configure_head("DP-1", HeadConfig::default()));
+    fn what_the_program_asks_is_numbered_and_taken_once() {
+        let mut req = HeadRequests::default();
+        let [a, b] = [(); 2].map(|()| req.configure("DP-1", HeadConfig::default()));
         assert_ne!(a, b);
         let asked = vec![("DP-1".to_string(), HeadConfig::default())];
-        assert_eq!(ctx.heads.take(), vec![(a, asked.clone()), (b, asked)]);
-        assert!(ctx.heads.take().is_empty(), "taken once");
+        assert_eq!(req.take(), vec![(a, asked.clone()), (b, asked)]);
+        assert!(req.take().is_empty());
     }
 }
