@@ -625,6 +625,65 @@ mod tests {
     }
 
     #[test]
+    fn an_x11_target_that_answers_twice_hears_the_place_and_action_of_the_drag_and_one_drop() {
+        use wayland_client::protocol::wl_data_device_manager::DndAction;
+        use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
+        let (mut h, x, mut c, source, target) = x11_beside_wayland();
+        let xid = h.x11_id(target);
+        takes_x11_drags(&mut h, &x, xid);
+        let (sx, sy) = h.centre(source.id);
+        h.pointer_to(sx, sy);
+        h.button(LEFT, true);
+        h.roundtrip(&mut c);
+        let data = c.data_source(&["text/plain"], b"x");
+        data.set_actions(DndAction::Copy | DndAction::Move);
+        let (origin, serial) = (c.side.shells[source.shell].surface.clone(), c.side.button_serial);
+        c.data_device().start_drag(Some(&data), &origin, None, serial);
+        h.roundtrip(&mut c);
+
+        let names = ["XdndStatus", "XdndPosition", "XdndDrop", "XdndActionMove", "XdndActionCopy"];
+        let [status, position, dropped, mv, copy] = names.map(|n| x.atom(n));
+        let mut turn = 0;
+        // The last place and action heard, and the drops. As Java crossing into a component: a
+        // move of its own choice first, then what it is asked.
+        let mut heard = |h: &mut Harness, crossing: bool| {
+            h.state.flush_motion();
+            let (mut own, mut last, mut drops) = (crossing.then_some(mv), None, 0);
+            for _ in 0..8 {
+                let events = x_once(h, &x, |c| {
+                    c.get_input_focus().unwrap().reply().unwrap();
+                    std::iter::from_fn(|| c.poll_for_event().unwrap()).collect::<Vec<_>>()
+                });
+                for e in events {
+                    let Event::ClientMessage(m) = e else { continue };
+                    let [from, _, at, _, asked] = m.data.as_data32();
+                    drops += u32::from(m.type_ == dropped);
+                    if m.type_ == position {
+                        last = Some((at >> 16, at & 0xffff, asked));
+                        for action in own.take().into_iter().chain([asked]) {
+                            let say = [xid, 1, 0, 0, action];
+                            let answer = ClientMessageEvent::new(32, from, status, say);
+                            x.conn().send_event(false, from, EventMask::NO_EVENT, answer).unwrap();
+                        }
+                    }
+                }
+                turn += 1;
+                h.x11_handled(&x, target, &format!("turn {turn}"));
+            }
+            (last, drops)
+        };
+        let (tx, ty) = h.centre(target);
+        let place = |x: f64| Some((x as u32, ty as u32, copy));
+        h.pointer_to(tx - 100.0, ty);
+        assert_eq!(heard(&mut h, false), (place(tx - 100.0), 0));
+        h.pointer_to(tx, ty);
+        assert_eq!(heard(&mut h, true), (place(tx), 0));
+        h.pointer_to(tx + 100.0, ty);
+        h.button(LEFT, false);
+        assert_eq!(heard(&mut h, true), (place(tx + 100.0), 1));
+    }
+
+    #[test]
     fn a_wayland_drag_held_by_a_finger_drops_on_an_x11_window() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
