@@ -88,7 +88,8 @@ pub struct Ime {
     heard: Option<SerializedMods>,
     cursors: HashMap<ObjectId, TiState>,
     pub vk: VkKeymap,
-    vk_key: bool,
+    /// While a virtual keyboard's key is routed: whether it is the input method's own.
+    vk_key: Option<bool>,
     /// The surface whose field was on as the keyboard was withheld from it, and the text that waits
     /// for the program to turn one on again.
     pub owed: Option<(WlSurface, String)>,
@@ -146,7 +147,7 @@ impl Ime {
             heard: None,
             cursors: HashMap::new(),
             vk: VkKeymap::default(),
-            vk_key: false,
+            vk_key: None,
             owed: None,
             paste: None,
             compose: None,
@@ -314,7 +315,7 @@ impl VirtualKeyboardHandler for State {
                 } else {
                     self.ime.vk.echoed.remove(&echo)
                 };
-                self.ime.vk_key = true;
+                self.ime.vk_key = Some(self.input_methods_own(&device));
                 let as_app = (app.map(|k| k.session))
                     .or((from_im && self.ime.vk.app_turn).then_some(self.ime.vk.turn_session));
                 self.ime.vk.app_answered |= from_im && self.ime.vk.app_turn;
@@ -358,7 +359,7 @@ impl VirtualKeyboardHandler for State {
                 if key_state == KeyState::Released && app.is_some_and(|k| !k.held) {
                     self.ime.vk.app_keys.remove(&code);
                 }
-                self.ime.vk_key = false;
+                self.ime.vk_key = None;
             }
             InputEvent::DeviceRemoved { device } => {
                 if let Some(source) = self.ime.vk.sources.remove(&device) {
@@ -388,8 +389,7 @@ impl VirtualKeyboardHandler for State {
                 self.vk_keymap(&device);
                 let before = self.ime.vk.active.is_none().then(|| self.xkb_mask());
                 let mods_before = keyboard.modifier_state();
-                let from_im = (self.ime.im.as_ref())
-                    .is_some_and(|im| im.client().is_some_and(|c| Some(c) == device.client()));
+                let from_im = self.input_methods_own(&device);
                 match before {
                     // The input method echoes the group its grab heard before the seat's switch.
                     Some((now, _)) if from_im => self.set_xkb_mask(crate::keyboard::XkbMask {
@@ -418,6 +418,16 @@ impl VirtualKeyboardHandler for State {
 }
 
 impl State {
+    fn input_methods_own(&self, device: &VirtualKeyboardDevice) -> bool {
+        let client = self.ime.im.as_ref().and_then(|im| im.client());
+        client.is_some_and(|c| Some(c) == device.client())
+    }
+
+    /// Whether the key being routed is one the input method sent.
+    pub(crate) fn input_method_types(&self) -> bool {
+        self.ime.vk_key == Some(true)
+    }
+
     fn vk_keymap(&mut self, device: &VirtualKeyboardDevice) {
         let Some(keymap) = device.keymap() else {
             self.vk_restore();
@@ -884,7 +894,7 @@ impl KeyboardGrab<State> for SplitGrab {
         {
             k.held = false;
         }
-        if !data.ime.vk_key && self.split.goes_to_grab(keycode.raw(), pressed, grab) {
+        if data.ime.vk_key.is_none() && self.split.goes_to_grab(keycode.raw(), pressed, grab) {
             if pressed && app {
                 let im = self.handle.keyboard_grab_client().map(|c| c.id());
                 if data.ime.vk.app_im != im {
