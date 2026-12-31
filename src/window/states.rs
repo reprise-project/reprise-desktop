@@ -1,5 +1,8 @@
+use reprisebus::mutex::lock;
 use reprisekit::classic::frame::FrameGeometry;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::wayland::compositor::with_states;
+use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
 
 use smithay::output::Output;
 
@@ -26,8 +29,8 @@ impl State {
                     s.states.unset(xdg_toplevel::State::Activated)
                 }
             });
-            if changed && t.is_initial_configure_sent() {
-                t.send_pending_configure();
+            if changed {
+                self.send_configure(w);
             }
         }
     }
@@ -267,12 +270,34 @@ impl State {
         self.way_at(w, frame, sent);
     }
 
+    /// Sends `w`'s state if it changed.
     pub fn send_configure(&self, w: WindowId) {
-        if let Some(t) = self.win(w).and_then(Window::xdg)
-            && t.is_initial_configure_sent()
-        {
-            t.send_pending_configure();
+        if self.win(w).and_then(Window::xdg).is_some_and(ToplevelSurface::has_pending_changes) {
+            self.send_state(w);
         }
+    }
+
+    /// Sends `w`'s state, changed or not. Where it asks for no new size it names the one `w` has:
+    /// kept in the pending state, that size would go out later and call the program back to it.
+    pub(crate) fn send_state(&self, w: WindowId) {
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let Some(t) = win.xdg().filter(|t| t.is_initial_configure_sent()) else {
+            return;
+        };
+        if win.took_own {
+            let heard = with_states(t.wl_surface(), |s| {
+                lock(s.data_map.get::<XdgToplevelSurfaceData>()?).current_server_state().size
+            });
+            let own = win.client_size();
+            t.with_pending_state(|s| {
+                if heard.is_some() && s.size == heard {
+                    s.size = Some(own.into());
+                }
+            });
+        }
+        t.send_configure();
     }
 
     pub fn fit_maximized(&mut self, w: WindowId) {
@@ -560,10 +585,9 @@ impl State {
         self.redraw_taskbars();
     }
 
-    /// A normal window that took a size of its own after acking every configure keeps it in its
-    /// pending state, so a later state-only configure (activation, bounds) does not ask it back
-    /// to the size last sent, and its size is the program's again (`Window::sized`).
-    pub(super) fn keep_own_size(&mut self, w: WindowId) {
+    /// The size of a normal window that took one of its own after acking every configure is the
+    /// program's again (`Window::sized`).
+    pub(super) fn sized_itself(&mut self, w: WindowId) {
         let Some(win) = self.win(w) else {
             return;
         };
@@ -578,23 +602,12 @@ impl State {
         let Some(t) = win.xdg().filter(|t| !t.has_pending_changes()) else {
             return;
         };
-        let own = win.client_size();
         let acked = t.with_committed_state(|s| s.cloned());
-        let took = t.with_pending_state(|s| {
-            if acked.as_ref() != Some(&*s) {
-                return false;
-            }
-            match s.size {
-                Some(z) if (z.w, z.h) != own => {
-                    s.size = Some(own.into());
-                    true
-                }
-                Some(_) => false,
-                None => true,
-            }
-        });
+        let own = Some(win.client_size().into());
+        let took = t.with_pending_state(|s| acked.as_ref() == Some(&*s) && s.size != own);
         if took && let Some(win) = self.win_mut(w) {
             win.sized = false;
+            win.took_own = true;
         }
     }
 
@@ -616,8 +629,8 @@ impl State {
         }
     }
 
-    /// A drag starts at the size `w` has: one it took itself may never have reached the pending
-    /// state (`keep_own_size`), whose older size a client gives in to once it is resizing.
+    /// A drag starts at the size `w` has: the pending state may hold an older one
+    /// ([`State::send_state`]), which a client gives in to once it is resizing.
     pub fn set_resizing(&mut self, w: WindowId, on: bool) {
         if let Some(win) = self.win_mut(w).filter(|_| on) {
             win.bare_restore = false;
@@ -705,6 +718,7 @@ impl Window {
                 self.way = None;
                 self.restore_ways = Default::default();
                 self.last_ask = None;
+                self.took_own = false;
                 self.ask_open = false;
                 None
             }

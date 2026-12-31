@@ -316,6 +316,8 @@ pub struct Window {
     /// Reprise asked it for its client size (a kept frame, a rule, the user's resize or snap) and
     /// it has not taken one of its own since. A program's own size is left out of its kept frame.
     pub sized: bool,
+    /// It drew another size than the one last asked of it, which a hidden window acks undrawn.
+    pub took_own: bool,
     /// Its last normal client size and the `[accessibility] text_size` it took that size at: a
     /// text size change alone resizes no window, so the kept size is stamped with this one. A
     /// layout change's cut is no size of its own ([`way::Way::cut`]).

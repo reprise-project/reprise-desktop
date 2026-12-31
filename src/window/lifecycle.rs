@@ -125,6 +125,7 @@ impl State {
             own_size: false,
             asked_size: None,
             sized: false,
+            took_own: false,
             sized_at: None,
             way: None,
             restore_ways: Default::default(),
@@ -331,7 +332,7 @@ impl State {
             }
             let sizing = self.interaction.is_resize_of(w) || self.wm.snap.follows_drag(w);
             self.follow_tabs(w, !sizing);
-            self.keep_own_size(w);
+            self.sized_itself(w);
             self.follow_task_screen(w);
             self.refresh_kept_screens();
         }

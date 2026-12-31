@@ -976,6 +976,27 @@ fn a_program_that_grew_past_the_work_area_is_not_cut_by_another_setting() {
     assert!(pending.is_none_or(|s| (s.w, s.h) == (900, 600)), "no cut is asked: {pending:?}");
 }
 
+#[test]
+fn a_hidden_window_is_asked_for_the_cut_size_again_when_it_is_shown() {
+    let (mut h, mut c) = glass_two();
+    h.pointer_to(500.0, 500.0);
+    let t = open(&mut h, &mut c, 900, 600, (2000, 100));
+    h.resize_self(&mut c, t, 880, 580);
+    h.state.set_minimized(t.id, true);
+    h.roundtrip(&mut c);
+    // It acks each size, commits, and draws only once it is seen.
+    c.side.shells[t.shell].paused = true;
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let cut = c.side.shells[t.shell].asked();
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    assert!(cut.0 > 0 && cut.0 < area.width && cut.1 < area.height, "{cut:?} in {area:?}");
+    c.side.shells[t.shell].surface.commit();
+    h.roundtrip(&mut c);
+    h.state.set_minimized(t.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(c.side.shells[t.shell].asked(), cut);
+}
+
 /// V-2 above V-1, its place below 0: it is shown at y 0 and V-1 under it.
 const STACKED: &str = "[[outputs]]\nname = \"V-1\"\nposition = [0, 0]\n\
                        [[outputs]]\nname = \"V-2\"\nposition = [240, -900]\n";

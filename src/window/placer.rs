@@ -664,6 +664,7 @@ impl State {
             return false;
         }
         win.last_ask = Some((size, area));
+        win.took_own = false;
         win.x11_kept = None;
         win.x11_unkept = None;
         win.fit_on_hints = false;
@@ -681,15 +682,16 @@ impl State {
     /// Send `w` the configure a pass left pending: its bounds, and the size it was asked
     /// (`asked`), whose serial an ack then answers.
     pub(crate) fn send_placed(&mut self, w: WindowId, asked: bool) {
+        if !asked {
+            return self.send_configure(w);
+        }
         let Some(t) = self.win(w).and_then(Window::xdg) else {
             return;
         };
         if !t.is_initial_configure_sent() {
             return;
         }
-        let sent = t.send_pending_configure();
-        if asked
-            && let Some(serial) = sent
+        if let Some(serial) = t.send_pending_configure()
             && let Some(win) = self.win_mut(w)
         {
             win.size_serial = Some(serial);
