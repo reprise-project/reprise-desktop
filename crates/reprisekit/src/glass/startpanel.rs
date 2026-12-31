@@ -1026,8 +1026,6 @@ mod tests {
             ),
             (place, None, None, Part::StartRuleRight, State::Normal, &[(10, 0), (10, 1)]),
         ];
-        let segoe = TextRenderer::load(&font()).has_face("Segoe UI");
-        let cases = cases.iter().filter(|c| segoe || c.2 != shut);
         let ruby = super::super::SWATCHES.iter().find(|w| w.name == "ruby").unwrap();
         for (color, intensity) in [
             (Settings::default().color, Settings::default().intensity),
@@ -1037,7 +1035,7 @@ mod tests {
                 let s = Settings { color, intensity, material, ..Settings::default() };
                 let style = super::super::style(&s);
                 let what = format!("{color:?} {material:?} at {intensity}");
-                for &(hot, pressed, spot, part, state, points) in cases.clone() {
+                for &(hot, pressed, spot, part, state, points) in &cases {
                     p.pointer(Some(hot));
                     let d = render_in(&s, &p, pressed);
                     let o = d.l.canvas;
