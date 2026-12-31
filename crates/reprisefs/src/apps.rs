@@ -19,7 +19,7 @@ pub struct AppEntry {
     pub name: String,
     /// `Name` as written, when `name` is a translation of it.
     pub plain_name: Option<String>,
-    /// `Exec=` as written, field codes and all.
+    /// `Exec=`, field codes and all; ` %f` is added where the entry names types and no file code.
     pub exec_line: String,
     pub terminal: bool,
     pub id: DesktopId,
