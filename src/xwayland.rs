@@ -70,6 +70,7 @@ use crate::raster::Rect;
 use crate::theme::Metrics;
 use crate::window::{
     DialogTag, Kind, SizeLimits, Window, WindowId, chrome_for, client_limits, first_configure_size,
+    keep_inside,
 };
 use crate::windowrules::Want;
 
@@ -1194,12 +1195,29 @@ impl State {
         }
         let frame = win.frame_rect();
         let to = Rect::new(to.0 - client.x, to.1 - client.y, frame.width, frame.height);
+        let to = if opening && !dragged { self.opens_inside(w, to) } else { to };
         let (x, y) = self.caption_held(win, to);
         self.drag_to(w, x, y);
         if dragged {
             self.user_placed(w);
         } else if let Some(win) = self.win_mut(w) {
             win.way = None;
+        }
+    }
+
+    /// Frame `r`, where `w`'s program opens it, moved into the work area under it. A side longer
+    /// than the area stays, as on a window across two screens; so do a dock and an [`own_place`].
+    pub(crate) fn opens_inside(&self, w: WindowId, r: Rect) -> Rect {
+        let held = (self.win(w))
+            .is_some_and(|x| x.x11_kind() == Managed::Normal && !x.x11().is_some_and(own_place));
+        let Some(area) = self.work_area_under(w, r).filter(|_| held) else {
+            return r;
+        };
+        let (x, y) = keep_inside((r.x, r.y), (r.width, r.height), area);
+        Rect {
+            x: if r.width <= area.width { x } else { r.x },
+            y: if r.height <= area.height { y } else { r.y },
+            ..r
         }
     }
 
@@ -2126,18 +2144,27 @@ mod tests {
             h.state.set_maximized(w, true);
             w
         };
+        // How much of the frame stays in the work area.
+        #[derive(PartialEq)]
+        enum Moves {
+            No,
+            Whole,
+            Grip,
+        }
+        use Moves::{Grip, No, Whole};
         let middle = (400, 300);
         for (what, config, before, asked, moves) in [
-            ("as it opens", "", nothing, middle, true),
-            ("off every screen", "", nothing, (5000, 5000), true),
-            ("a second later", "", late, middle, false),
-            ("where a rule put it", RULE, nothing, middle, false),
-            ("on the screen a rule names", SCREEN, nothing, middle, false),
-            ("where window memory put it", "", again, middle, false),
-            ("under the person's hand", "", held, middle, false),
-            ("where the person let it go", "", dropped, middle, false),
-            ("in another window's tabs", "", tabbed, middle, false),
-            ("maximized", "", maximized, middle, false),
+            ("as it opens", "", nothing, middle, Whole),
+            ("over the screen's corner", "", nothing, (860, 650), Whole),
+            ("off every screen", "", nothing, (5000, 5000), Grip),
+            ("a second later", "", late, middle, No),
+            ("where a rule put it", RULE, nothing, middle, No),
+            ("on the screen a rule names", SCREEN, nothing, middle, No),
+            ("where window memory put it", "", again, middle, No),
+            ("under the person's hand", "", held, middle, No),
+            ("where the person let it go", "", dropped, middle, No),
+            ("in another window's tabs", "", tabbed, middle, No),
+            ("maximized", "", maximized, middle, No),
         ] {
             let mut h = Harness::with_toml(config);
             h.output("TEST-1", 1024, 768);
@@ -2154,9 +2181,14 @@ mod tests {
             let (win, area) = (h.state.win(w).unwrap(), h.state.usable_area(None));
             let (frame, grip) = (win.frame_rect(), h.state.config.theme.metrics.caption_height);
             let (dx, dy) = (win.client_origin().0 - win.x, win.client_origin().1 - win.y);
-            let held = (area.right() - grip + dx, area.bottom() - grip + dy);
+            let kept = if moves == Whole { (frame.width, frame.height) } else { (grip, grip) };
+            let held = (area.right() - kept.0 + dx, area.bottom() - kept.1 + dy);
             let want = (asked.0.min(held.0), asked.1.min(held.1));
-            assert_eq!(win.client_origin(), if moves { want } else { was }, "{what}: {frame:?}");
+            assert_eq!(
+                win.client_origin(),
+                if moves == No { was } else { want },
+                "{what}: {frame:?}"
+            );
         }
     }
 

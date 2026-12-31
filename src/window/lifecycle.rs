@@ -618,10 +618,8 @@ impl State {
                 self.opened_clear(w, at, total, self.layout_box(out.as_ref()), area)
             }
         };
-        // An X11 client that placed itself away from the origin keeps that place unless a rule
-        // places it, or it has a size not its own and is off every output, or lock mode finds it
-        // off the Remote ones. Asked to fit the work area, it is held inside it; a title bar above
-        // every output, on a frame whose bottom is on one, comes down to the area's top.
+        // An X11 client's own place counts, held inside the work area, unless a rule places it. Off
+        // every output it counts only at a size of its own and outside lock mode.
         if position.is_none()
             && remap.is_none()
             && let Some(at) = x11_at
@@ -629,7 +627,7 @@ impl State {
         {
             let frame =
                 Rect::new(at.x - win.geom.client.x, at.y - win.geom.client.y, total.0, total.1);
-            let frame = self.caption_clear(frame);
+            let frame = self.opens_inside(w, self.caption_clear(frame));
             let free = !sized && !crate::console::remote_side(self);
             if free || self.centre_on_an_output(frame) {
                 let cx = frame.x + frame.width / 2;
@@ -1129,7 +1127,7 @@ impl State {
 
     /// The work area, less `w`'s own shadow, of the output under the centre of frame `r`; None
     /// when the centre is on no output.
-    fn work_area_under(&self, w: WindowId, r: Rect) -> Option<Rect> {
+    pub(crate) fn work_area_under(&self, w: WindowId, r: Rect) -> Option<Rect> {
         if !self.centre_on_an_output(r) {
             return None;
         }

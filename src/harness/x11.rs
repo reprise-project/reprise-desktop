@@ -334,7 +334,7 @@ impl Harness {
     }
 
     /// The X window [`Harness::map_x11_with`] maps, still unmapped.
-    fn create_x11(
+    pub fn create_x11(
         x: &X11Client,
         class: &str,
         (w, h): (i32, i32),
