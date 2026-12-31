@@ -603,6 +603,8 @@ fn render_scene_into(
 ) -> Result<Option<Drawn>, String> {
     let pointer = state.pointer_location();
     let fitted = state.fitted_source(output);
+    let drawn_from = fitted.as_ref().unwrap_or(output);
+    let under = crate::backend::under_glass(state, drawn_from);
     let State {
         backend,
         scene,
@@ -620,7 +622,6 @@ fn render_scene_into(
     let (renderer, readbacks) = capture_renderer(backend, captures)?;
     crate::gpufence::ready(renderer)?;
     // A capture shows the blur its screen shows, also one held for `[glass] blur_rate`.
-    let drawn_from = fitted.as_ref().unwrap_or(output);
     glass.begin(
         drawn_from,
         config.glass,
@@ -629,7 +630,7 @@ fn render_scene_into(
     );
     let clear = clear_color(&config.theme.colors);
     let wanted = crate::glass::wanted(config);
-    glass.update_copy_backdrop(renderer, scene, drawn_from, clear, wanted);
+    glass.update_copy_backdrop(renderer, scene, drawn_from, clear, wanted, under);
     let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
     let shown = (output, fitted.as_ref());
     let (elements, clear) =

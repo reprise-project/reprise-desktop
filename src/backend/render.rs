@@ -395,6 +395,7 @@ fn render_copy(
         s.pending.asked.pointer_only = false;
         s.asked_at = None;
     }
+    let under = super::under_glass(state, source);
     let (pointer, own) = crate::console::pointer::drawn_on(state, source, state.pointer_location());
     let (fade, fade_next) = crate::sessionfade::element(state, output);
     let State {
@@ -417,7 +418,7 @@ fn render_copy(
     let clear = crate::render::clear_color(&config.theme.colors);
     let wanted = crate::glass::wanted(config);
     glass.begin(source, config.glass, crate::glass::quality(interaction, &config.glass), Hold::No);
-    glass.update_copy_backdrop(&mut b.renderer, scene, source, clear, wanted);
+    glass.update_copy_backdrop(&mut b.renderer, scene, source, clear, wanted, under);
     let view = magnifier.zoom_of(source);
     let picture = crate::magnifier::output_elements(
         magnifier,

@@ -79,6 +79,17 @@ impl Pending {
     }
 }
 
+/// What changed beneath `output`'s glass since its last frame, for a frame that copies it.
+pub fn under_glass(state: &State, output: &Output) -> Under {
+    let head = match screen_of(output) {
+        Some(Screen::Monitor(head)) => head,
+        Some(Screen::Virtual) | None => return Under::Anywhere,
+    };
+    (state.backend.as_ref())
+        .and_then(|b| b.surfaces.get(&head))
+        .map_or(Under::Anywhere, |s| s.pending.asked.backdrop)
+}
+
 #[cfg(test)]
 thread_local! {
     static ASKED: std::cell::RefCell<Vec<(String, Ask)>> = const { std::cell::RefCell::new(Vec::new()) };

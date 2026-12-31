@@ -980,8 +980,8 @@ impl GlassCtx {
         b.picture.source()
     }
 
-    /// `under`: what the frame's asks changed beneath glass. A held blur, and a program drawing
-    /// where no glass reads, show the pictures as they stand.
+    /// `under`: what the frame's asks changed beneath glass. A held blur, and a change that no
+    /// glass reads, show the pictures as they stand.
     pub fn update_screen_backdrop(
         &self,
         renderer: &mut GlesRenderer,
@@ -1038,15 +1038,19 @@ impl GlassCtx {
             self.show_pictures(&name, b);
             return;
         }
+        let unread = |under: Under| match under {
+            Under::Nothing => true,
+            Under::Within(d) => self.readers(scene, output, d) == Readers::Nobody,
+            Under::Anywhere => false,
+        };
         if wanted
-            && let Under::Within(d) = under
             && let Some(b) = self.backdrops.borrow().get(&name)
             && !b.hidden
             && !uncovers
             && b.drawn
             && same(b)
             && !self.owes_blur(&name, b)
-            && self.readers(scene, output, d) == Readers::Nobody
+            && unread(under)
             && self.reads_drawn(scene, output, b)
         {
             self.show_pictures(&name, b);
@@ -1081,7 +1085,7 @@ impl GlassCtx {
     }
 
     /// For a frame that copies `output` (a capture, a mirror): what the screen's glass owes stays
-    /// owed, as the screen showed none of it.
+    /// owed, as the screen showed none of it. `under`: as `backend::under_glass` says.
     pub fn update_copy_backdrop(
         &self,
         renderer: &mut GlesRenderer,
@@ -1089,10 +1093,11 @@ impl GlassCtx {
         output: &Output,
         clear: Color32F,
         wanted: bool,
+        under: Under,
     ) {
         let name = output.name();
         let owed = (self.backdrops.borrow().get(&name)).is_some_and(|b| self.owes_blur(&name, b));
-        self.update_screen_backdrop(renderer, scene, output, clear, wanted, Under::Anywhere);
+        self.update_screen_backdrop(renderer, scene, output, clear, wanted, under);
         if let Some(b) = self.backdrops.borrow_mut().get_mut(&name) {
             b.owed |= owed;
         }
