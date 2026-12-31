@@ -55,9 +55,9 @@ pub use lists::{
 pub use login::LOGIN_OTHER_MANAGER;
 pub use login::{
     AutoUser, LOGIN_BACKGROUND, LOGIN_BROWSE, LOGIN_INTERFACE, LOGIN_PORT, LOGIN_PRINT,
-    LOGIN_REMOTE, LOGIN_RESET_DISPLAYS, LOGIN_SCHEME, LOGIN_SHOW_USERS, LOGIN_USE_DISPLAYS,
-    Picture as LoginPicture, Prints, follow_login, login_manager, read_login,
-    read_login_background, show_login, show_other_manager,
+    LOGIN_REMOTE, LOGIN_RESET_DISPLAYS, LOGIN_SCHEME, LOGIN_USE_DISPLAYS, Picture as LoginPicture,
+    Prints, follow_login, login_manager, read_login, read_login_background, show_login,
+    show_other_manager,
 };
 pub use network::{AIRPLANE, grey_proxy, is_proxy, network, read_proxy, show_airplane, show_proxy};
 #[cfg(test)]
