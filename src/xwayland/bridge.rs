@@ -1,5 +1,5 @@
 //! The clipboard bridge's rules: docs/security.md, "X11 programs". Each event is ruled from the
-//! focus and the X11 owner at that moment, never from an earlier event.
+//! focus and the X11 owner at that moment.
 
 use smithay::wayland::selection::SelectionTarget;
 
@@ -19,6 +19,7 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Focus {
     None,
+    Locked,
     X11,
     /// A Wayland window, with the app id of the Flatpak security context its client came in on.
     Wayland(Option<String>),
@@ -28,6 +29,9 @@ pub enum Focus {
 pub enum Verdict {
     /// The X11 copy becomes the seat's, or the X11 client reads the seat's.
     Allow,
+    /// [`Verdict::Allow`] without the focus: the new copy keeps the sandbox mark of the one it
+    /// replaces.
+    Renew,
     /// The seat takes nothing from X11 and gives it nothing. An X11 copy it holds when
     /// [`Event::Targets`] is refused is no longer X11's to read: the host ends it.
     Refuse,
@@ -46,23 +50,25 @@ fn base_verdict(event: Event, focus: &Focus, x11_holds: bool) -> Verdict {
 }
 
 /// [`base_verdict`], but a clipboard take is allowed while a Wayland window of `owner_app`'s
-/// Flatpak app is focused. `owner_app` reads the owner window creator's scope, only for that take.
+/// Flatpak app is focused, and to the client whose copy it `renews` while the desktop is unlocked.
 pub fn verdict(
     event: Event,
     selection: SelectionTarget,
     focus: &Focus,
     x11_holds: bool,
+    renews: bool,
     owner_app: impl FnOnce() -> Option<String>,
 ) -> Verdict {
     let base = base_verdict(event, focus, x11_holds);
-    let Focus::Wayland(Some(app)) = focus else {
+    let take = event == Event::Targets && selection == SelectionTarget::Clipboard;
+    if base != Verdict::Refuse || !take {
         return base;
-    };
-    let candidate = event == Event::Targets && selection == SelectionTarget::Clipboard;
-    if base == Verdict::Refuse && candidate && owner_app().as_ref() == Some(app) {
-        return Verdict::Allow;
     }
-    base
+    match focus {
+        Focus::Wayland(Some(app)) if owner_app().as_ref() == Some(app) => Verdict::Allow,
+        Focus::None | Focus::Wayland(_) if renews => Verdict::Renew,
+        _ => base,
+    }
 }
 
 #[cfg(test)]
@@ -127,6 +133,7 @@ mod tests {
     fn every_event_is_ruled_from_the_focus_the_owner_and_the_holder() {
         let focuses = [
             Focus::None,
+            Focus::Locked,
             Focus::X11,
             Focus::Wayland(None),
             Focus::Wayland(Some(PASS.into())),
@@ -142,7 +149,8 @@ mod tests {
             Owner::Unnamed,
         ]
         .map(|o| (o, procs.app(o)));
-        let rule = |event, selection, focus: &Focus, x11_holds, (owner, app): &(Owner, _)| {
+        let rule = |event, selection, focus: &Focus, held, (owner, app): &(Owner, _)| {
+            let (x11_holds, renews) = held;
             let clipboard = selection == SelectionTarget::Clipboard;
             let want = match (event, focus) {
                 (Event::Cleared, _) if x11_holds => Verdict::Clear,
@@ -152,14 +160,17 @@ mod tests {
                 {
                     Verdict::Allow
                 }
+                (Event::Targets, Focus::None | Focus::Wayland(_)) if clipboard && renews => {
+                    Verdict::Renew
+                }
                 _ => Verdict::Refuse,
             };
             let read = std::cell::Cell::new(false);
-            let got = verdict(event, selection, focus, x11_holds, || {
+            let got = verdict(event, selection, focus, x11_holds, renews, || {
                 read.set(true);
                 Option::clone(app)
             });
-            let at = format!("{event:?} {selection:?} {focus:?} {owner:?} X11 holds {x11_holds}");
+            let at = format!("{event:?} {selection:?} {focus:?} {owner:?} holds, renews {held:?}");
             assert_eq!(got, want, "{at}");
             let takes = event == Event::Targets && clipboard;
             let reads = takes && matches!(focus, Focus::Wayland(Some(_)));
@@ -169,8 +180,9 @@ mod tests {
             for selection in [SelectionTarget::Clipboard, SelectionTarget::Primary] {
                 for focus in &focuses {
                     for owner in &owners {
-                        rule(event, selection, focus, false, owner);
-                        rule(event, selection, focus, true, owner);
+                        for held in [(false, false), (true, false), (true, true)] {
+                            rule(event, selection, focus, held, owner);
+                        }
                     }
                 }
             }

@@ -41,12 +41,11 @@ use smithay::{
         selection::{
             SelectionTarget,
             data_device::{
-                clear_data_device_selection, current_data_device_selection_userdata,
-                request_data_device_client_selection, set_data_device_selection,
+                clear_data_device_selection, request_data_device_client_selection,
+                set_data_device_selection,
             },
             primary_selection::{
-                clear_primary_selection, current_primary_selection_userdata,
-                request_primary_client_selection, set_primary_selection,
+                clear_primary_selection, request_primary_client_selection, set_primary_selection,
             },
         },
         xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
@@ -913,28 +912,29 @@ impl State {
 
     /// Put X11 claim `from` of `selection` on the seat offering `mimes`.
     fn x11_offer(&mut self, selection: SelectionTarget, from: Offered, mimes: Vec<String>) {
-        let Some(xwm) = self.xwayland.wm_id() else {
+        let Some(wm) = self.xwayland.wm.as_ref() else {
             return;
         };
+        let owner = Owner::X11(wm.id(), from, wm.selection_owner_client(selection));
         match selection {
             SelectionTarget::Clipboard => {
                 self.clip.offered.clone_from(&mimes);
                 self.clip.mark = reprisefs::dropdata::Mark::of(&mimes);
-                set_data_device_selection(&self.dh, &self.seat, mimes, Owner::X11(xwm, from));
+                set_data_device_selection(&self.dh, &self.seat, mimes, owner);
                 self.clipboard_changed();
             }
             SelectionTarget::Primary => {
                 self.clip.primary_offered.clone_from(&mimes);
-                set_primary_selection(&self.dh, &self.seat, mimes, Owner::X11(xwm, from));
+                set_primary_selection(&self.dh, &self.seat, mimes, owner);
             }
         }
     }
 
-    /// The focused window, as the clipboard bridge sees it: none while the desktop is locked, as
-    /// the lock leaves the window it covers focused.
+    /// The focused window, as the clipboard bridge sees it. The lock leaves the window it covers
+    /// focused.
     fn bridge_focus(&self) -> bridge::Focus {
         if self.desktop_locked() {
-            return bridge::Focus::None;
+            return bridge::Focus::Locked;
         }
         match self.focused.and_then(|w| self.win(w)) {
             None => bridge::Focus::None,
@@ -943,13 +943,12 @@ impl State {
         }
     }
 
-    /// Whether the seat's `selection` is an X11 copy.
-    fn x11_holds(&self, xwm: XwmId, selection: SelectionTarget) -> bool {
-        let held = match selection {
-            SelectionTarget::Clipboard => current_data_device_selection_userdata(&self.seat),
-            SelectionTarget::Primary => current_primary_selection_userdata(&self.seat),
-        };
-        held.is_some_and(|o| o.is_x11(xwm))
+    /// The X11 copy that is the seat's `selection`, as offered, and the client that made it.
+    fn x11_copy(&self, xwm: XwmId, selection: SelectionTarget) -> Option<(Offered, Option<u32>)> {
+        match self.holder(selection)? {
+            Owner::X11(id, from, client) if id == xwm => Some((from, client)),
+            _ => None,
+        }
     }
 
     /// The bridge refused a copy that took X11's `selection` from the X11 copy on the seat. A read
@@ -982,12 +981,16 @@ impl State {
         event: bridge::Event,
         selection: SelectionTarget,
     ) -> bridge::Verdict {
-        let x11_holds = self.x11_holds(xwm, selection);
+        let copy = self.x11_copy(xwm, selection);
+        let holder = copy.and_then(|(_, client)| client);
+        let wm = self.xwayland.wm.as_ref();
+        let renews =
+            holder.is_some() && holder == wm.and_then(|wm| wm.selection_owner_client(selection));
         let owner_app = || {
-            let pid = self.xwayland.wm.as_ref()?.selection_owner_pid(selection)?;
+            let pid = wm?.selection_owner_pid(selection)?;
             crate::sandbox::x11_owner_app(pid, &self.xwayland.proc)
         };
-        bridge::verdict(event, selection, &self.bridge_focus(), x11_holds, owner_app)
+        bridge::verdict(event, selection, &self.bridge_focus(), copy.is_some(), renews, owner_app)
     }
 
     /// Give X11 window `x` the X input focus and the top of the X stacking order until
@@ -1808,7 +1811,7 @@ impl XwmHandler for State {
     fn selection_owner_changed(&mut self, xwm: XwmId, selection: SelectionTarget) {
         self.xwayland.refused[slot(selection)] = false;
         self.xwayland.claims.gone(slot(selection));
-        if selection == SelectionTarget::Clipboard && self.x11_holds(xwm, selection) {
+        if selection == SelectionTarget::Clipboard && self.x11_copy(xwm, selection).is_some() {
             self.abandon_history_read();
             self.panels.history.live = None;
         }
@@ -1817,16 +1820,20 @@ impl XwmHandler for State {
     /// An X11 client took a selection and listed its targets: Wayland clients get it as the
     /// bridge rules.
     fn new_selection(&mut self, xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
-        if self.bridge_verdict(xwm, bridge::Event::Targets, selection) != bridge::Verdict::Allow {
-            if self.x11_holds(xwm, selection) {
-                self.x11_copy_replaced(selection);
+        let copy = self.x11_copy(xwm, selection);
+        let sandboxed = match self.bridge_verdict(xwm, bridge::Event::Targets, selection) {
+            bridge::Verdict::Allow => self.clip_owner_sandboxed(),
+            bridge::Verdict::Renew => copy.is_some_and(|(from, _)| from.marked),
+            bridge::Verdict::Refuse | bridge::Verdict::Clear => {
+                if copy.is_some() {
+                    self.x11_copy_replaced(selection);
+                }
+                return;
             }
-            return;
-        }
+        };
         self.xwayland.selections[slot(selection)] = None;
-        let by_focus = self.clip_owner_sandboxed();
         let (from, offered, census) =
-            self.xwayland.claims.take(slot(selection), mime_types, by_focus);
+            self.xwayland.claims.take(slot(selection), mime_types, sandboxed);
         self.x11_offer(selection, from, offered);
         if let (true, Some(c)) = (census, self.xwayland.census()) {
             let id = from.claim;
@@ -2919,7 +2926,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bridge_sees_no_focus_while_the_desktop_is_locked() {
+    fn the_bridge_sees_the_lock_and_not_the_window_under_it() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let pass = "org.example.Pass";
@@ -2927,7 +2934,7 @@ mod tests {
         h.map_toplevel(&mut app, pass, 300, 200);
         crate::lockview::lock(&mut h.state);
         assert!(h.state.desktop_locked());
-        assert_eq!(h.state.bridge_focus(), bridge::Focus::None);
+        assert_eq!(h.state.bridge_focus(), bridge::Focus::Locked);
     }
 
     #[test]
@@ -3668,8 +3675,8 @@ mod tests {
         let x = h.connect_x11();
         let window = h.map_x11(&x, "test.owner", 300, 200);
         h.state.focus_window(window);
-        let claim = |s: &State| match current_data_device_selection_userdata(&s.seat).as_deref() {
-            Some(Owner::X11(_, from)) => Some(from.claim),
+        let claim = |s: &State| match s.holder(SelectionTarget::Clipboard) {
+            Some(Owner::X11(_, from, _)) => Some(from.claim),
             _ => None,
         };
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -3710,8 +3717,7 @@ mod tests {
         let mut app = h.connect_in_flatpak("org.example.App");
         app.data_device();
         h.until("the first copy is on the seat", |s| {
-            current_data_device_selection_userdata(&s.seat)
-                .is_some_and(|o| matches!(*o, Owner::X11(..)))
+            matches!(s.holder(SelectionTarget::Clipboard), Some(Owner::X11(..)))
         });
         h.map_toplevel(&mut app, "org.example.App", 300, 200);
         h.roundtrip(&mut app);
@@ -3821,10 +3827,8 @@ mod tests {
         let x = h.connect_x11();
         let window = h.map_x11(&x, "test.owner", 300, 200);
         h.state.focus_window(window);
-        let from_x11 = |s: &State| {
-            current_data_device_selection_userdata(&s.seat)
-                .is_some_and(|o| matches!(*o, Owner::X11(..)))
-        };
+        let from_x11 =
+            |s: &State| matches!(s.holder(SelectionTarget::Clipboard), Some(Owner::X11(..)));
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let first = x11_owner(&mut h, b"first".to_vec(), done.clone());
         h.until("the first copy is on the seat and recorded", |s| {
@@ -3870,6 +3874,86 @@ mod tests {
     #[test]
     fn an_x11_copy_refused_under_the_lock_empties_the_clipboard() {
         a_refused_copy_empties_the_clipboard(true);
+    }
+
+    /// `x`'s program takes the clipboard with a new window and lists `types`.
+    fn x11_copies(h: &mut crate::harness::Harness, x: &x11::X11Client, types: &[&str]) {
+        use x11rb::protocol::xproto::{
+            AtomEnum, EventMask, PropMode, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent,
+        };
+        use x11rb::wrapper::ConnectionExt as _;
+
+        let window = crate::harness::Harness::create_x11_override(x, (0, 0), (10, 10), None);
+        x11::x_once(h, x, |c| {
+            let taken = c.set_selection_owner(window, atom(c, b"CLIPBOARD"), x11rb::CURRENT_TIME);
+            taken.expect("set_selection_owner").check().expect("the clipboard");
+            let r = x11::await_x(c, |e| match e {
+                Event::SelectionRequest(r) if r.owner == window => Some(*r),
+                _ => None,
+            });
+            let listed: Vec<u32> = types.iter().map(|t| atom(c, t.as_bytes())).collect();
+            c.change_property32(
+                PropMode::REPLACE,
+                r.requestor,
+                r.property,
+                AtomEnum::ATOM,
+                &listed,
+            )
+            .expect("the types");
+            let notify = SelectionNotifyEvent {
+                response_type: SELECTION_NOTIFY_EVENT,
+                sequence: 0,
+                time: r.time,
+                requestor: r.requestor,
+                selection: r.selection,
+                target: r.target,
+                property: r.property,
+            };
+            c.send_event(false, r.requestor, EventMask::NO_EVENT, notify).expect("the answer");
+            sync(c);
+        });
+    }
+
+    #[test]
+    fn only_the_x11_program_whose_copy_is_on_the_clipboard_renews_it_without_the_focus() {
+        const NEW: &str = "text/x-new";
+        let host = || crate::sandbox::test_proc("app-reprise-tool-1.scope", None);
+        let snap = || crate::sandbox::test_proc("snap.love.love-1.scope", None);
+        for (what, proc, flatpak_focused, stranger, locked, want) in [
+            ("a host's, beside a Flatpak", host(), true, false, false, Some(false)),
+            ("a snap's, beside a host window", snap(), false, false, false, Some(true)),
+            ("a stranger that takes it twice", host(), false, true, false, None),
+            ("under the lock", host(), false, false, true, None),
+        ] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let (x, y) = (h.connect_x11(), h.connect_x11());
+            h.state.xwayland.proc = proc;
+            let window = h.map_x11(&x, "test.owner", 300, 200);
+            h.state.focus_window(window);
+            x11_copies(&mut h, &x, &[HELD_AS]);
+            h.until("the copy is on the seat", |s| s.clip.offered.iter().any(|m| m == HELD_AS));
+
+            let mut app = match flatpak_focused {
+                true => h.connect_in_flatpak("org.example.App"),
+                false => h.connect(),
+            };
+            h.map_toplevel(&mut app, "org.example.App", 300, 200);
+            if locked {
+                crate::lockview::lock(&mut h.state);
+            }
+            if stranger {
+                let first =
+                    crate::harness::Harness::create_x11_override(&y, (0, 0), (10, 10), None);
+                let clipboard = atom(y.conn(), b"CLIPBOARD");
+                (y.conn().set_selection_owner(first, clipboard, x11rb::CURRENT_TIME)).unwrap();
+            }
+            x11_copies(&mut h, if stranger { &y } else { &x }, &[NEW]);
+            h.x11_handled(&x, window, "taken");
+            let new = h.state.clip_offered().iter().any(|m| m == NEW);
+            assert_eq!(new.then(|| h.state.clip.mark.sandboxed()), want, "{what}");
+            assert!(new || h.state.clip_offered().is_empty(), "{what}: the old copy is gone");
+        }
     }
 
     #[test]

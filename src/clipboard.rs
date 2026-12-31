@@ -40,14 +40,8 @@ pub type Offers = Arc<[Offer]>;
 #[derive(Clone, Debug)]
 pub enum Owner {
     Reprise(Offers),
-    /// As the seat offered it (`xwayland::claims`).
-    X11(XwmId, crate::xwayland::Offered),
-}
-
-impl Owner {
-    pub fn is_x11(&self, xwm: XwmId) -> bool {
-        matches!(self, Owner::X11(id, _) if *id == xwm)
-    }
+    /// As the seat offered it (`xwayland::claims`), and the id base of the client that made it.
+    X11(XwmId, crate::xwayland::Offered, Option<u32>),
 }
 
 /// Runs once a paste's files are in.
@@ -215,7 +209,7 @@ impl SelectionHandler for State {
                     reprisefs::pipe::write_detached(fd, bytes.clone());
                 }
             }
-            Owner::X11(_, from) => self.x11_selection_to_wayland(ty, *from, mime_type, fd),
+            Owner::X11(_, from, _) => self.x11_selection_to_wayland(ty, *from, mime_type, fd),
         }
     }
 }
@@ -491,7 +485,7 @@ impl State {
     }
 
     /// None unless Reprise or an X11 program holds it.
-    fn holder(&self, ty: SelectionTarget) -> Option<Owner> {
+    pub(crate) fn holder(&self, ty: SelectionTarget) -> Option<Owner> {
         match ty {
             SelectionTarget::Clipboard => {
                 current_data_device_selection_userdata(&self.seat).map(|o| o.clone())
@@ -634,7 +628,7 @@ impl State {
         mime: &str,
         fd: std::os::fd::OwnedFd,
     ) -> Result<(), String> {
-        if let Some(Owner::X11(_, from)) = self.holder(ty) {
+        if let Some(Owner::X11(_, from, _)) = self.holder(ty) {
             self.x11_selection_to_wayland(ty, from, mime.into(), fd);
             return Ok(());
         }
