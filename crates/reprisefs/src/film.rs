@@ -151,5 +151,8 @@ pub(crate) mod tests {
             assert_eq!(film(&whole[..cut]), None, "{cut}");
         }
         assert_eq!(film(&b"RIFF\0\0\0\0AVI LIST"[..]), None);
+        for damaged in crate::imagesize::tests::mangled(&whole) {
+            let _ = film(&damaged[..]);
+        }
     }
 }
