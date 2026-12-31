@@ -59,7 +59,7 @@ The `[login]` table:
 | Key | Purpose | Default |
 | --- | --- | --- |
 | `interface` | `"classic"`, `"blue"` or `"glass"` ([features.md](features.md#login-screen)) | Last session's interface (`"classic"` first) |
-| `show_users` | User tiles on Blue and Glass, and full names accepted on Classic. `false` asks for the user name | `true` |
+| `show_users` | User tiles on Blue and Glass, and full names accepted on Classic. `false` names no one, the last user included, and asks for the user name | `true` |
 | `autologin_user` | Log this user in when `reprise-login` starts and no session runs | unset |
 | `greeter_socket` | A Wayland socket for tests. It lets any process of `reprise-greeter` capture and control the login screen | `false` |
 | `animation` | Animate login and lock screen transitions | `true` |

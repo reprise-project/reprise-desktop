@@ -476,14 +476,15 @@ fn an_account_added_or_removed_while_the_screen_shows_reaches_it() {
 #[test]
 fn show_users_off_greets_with_no_users_and_a_typed_name_still_resumes() {
     let config = LoginConfig { show_users: false, ..LoginConfig::default() };
-    let mut run = Run::new(config, Remembered::default());
+    let bert = Remembered { last_user: Some("bert".into()), ..Remembered::default() };
+    let mut run = Run::new(config, bert);
     run.recover(vec![anna_on_7()]);
     assert_eq!(run.start(), vec![]);
     assert_eq!(run.session("c1", SessionRequest::SwitchUser), greeter_spawn(1));
     let greeting = run.greeting();
     assert_eq!(
-        (greeting.show_users, greeting.users, greeting.notice),
-        (false, vec![], Some(Notice::SwitchUser))
+        (greeting.show_users, greeting.users, greeting.last_user, greeting.notice),
+        (false, vec![], None, Some(Notice::SwitchUser))
     );
     assert_eq!(run.greeter(create("anna")), spawn(2, Mode::Reauth, "anna"));
 }

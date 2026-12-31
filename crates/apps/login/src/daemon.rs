@@ -1195,9 +1195,8 @@ impl Daemon {
             .collect()
     }
 
-    /// The last user is named only while they have no session: after their Switch User, the next
-    /// person's password would go to their account. The recent user only picks a listed tile, so it
-    /// is named either way.
+    /// With `show_users` off nobody is named. The last user is also left out while their session
+    /// runs: after their Switch User, the next person's password would go to their account.
     fn greeting(&mut self, world: &World) -> Greeting {
         let notes = self.notes();
         let listed = self.listed(world);
@@ -1216,7 +1215,7 @@ impl Daemon {
                 .map(|u| UserEntry { note: notes.get(&u.name).copied(), ..u.clone() })
                 .collect(),
             last_user: (self.remembered.last_user.clone())
-                .filter(|u| self.sessions.by_user(u).is_none()),
+                .filter(|u| show_users && self.sessions.by_user(u).is_none()),
             recent_user: (self.remembered.last_user.clone())
                 .filter(|u| listed.iter().any(|e| e.name == *u)),
             keyboard: world.keyboard.clone(),
