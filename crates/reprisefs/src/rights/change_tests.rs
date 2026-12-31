@@ -564,7 +564,7 @@ fn a_copy_that_an_overlay_makes_of_an_item_as_it_is_written_is_still_that_item()
     // The temp folder of a container is an overlay, which cannot be the upper one of another.
     crate::testfs::sh(&format!("mount -t tmpfs none {}", t.path().display()));
     let at = |name: &str| t.path().join(name);
-    for dir in ["low", "up", "work", "low/Docs", "low/Pics"] {
+    for dir in ["low", "up", "work", "low/Docs", "low/Docs/stick", "low/Pics"] {
         folder(&at(dir), 0o700);
     }
     file(&at("low/plan"), 0o400);
@@ -572,6 +572,8 @@ fn a_copy_that_an_overlay_makes_of_an_item_as_it_is_written_is_still_that_item()
     let born = |name: &str| std::fs::metadata(at("low").join(name)).unwrap().created().unwrap();
     let lower = ["plan", "Docs", "Pics"].map(born);
     crate::testfs::mount_overlay(&at("low"), &at("up"), &at("work"));
+    crate::testfs::mount_tmpfs(&at("low/Docs/stick"));
+    chmod(&at("low/Docs/stick"), 0o700);
     let picked = |name: &str, inside| {
         let rights = Rights::read(&at("low").join(name)).unwrap();
         rights.choices().unwrap().picked(both(Access::Open), inside)
@@ -594,10 +596,13 @@ fn a_copy_that_an_overlay_makes_of_an_item_as_it_is_written_is_still_that_item()
             let failed = inside.write(&m).failed;
             assert!(failed.is_none(), "{name}: {failed:?}");
         }
-        super::allow_inside(&w.whole[0], &choice, true, &m).unwrap();
+        let done = super::allow_inside(&w.whole[0], &choice, true, &m).unwrap();
+        let other = [(PathBuf::from("Docs/stick"), Kept::OtherDrive)];
+        assert_eq!(done.kept, if tree { &other[..] } else { &[] }, "{name}");
     }
-    let modes = ["plan", "Docs", "Docs/in", "Pics"].map(|name| mode(&at("low").join(name)));
-    assert_eq!(modes, [0o644, 0o755, 0o644, 0o755]);
+    let modes = ["plan", "Docs", "Docs/in", "Docs/stick", "Pics"];
+    let modes = modes.map(|name| mode(&at("low").join(name)));
+    assert_eq!(modes, [0o644, 0o755, 0o644, 0o700, 0o755]);
     let copies = ["plan", "Docs", "Pics"].map(born);
     assert!(lower.iter().zip(copies).all(|(was, now)| *was < now));
 }

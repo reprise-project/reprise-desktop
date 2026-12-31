@@ -303,6 +303,7 @@ mod tests {
         assert_eq!(policy.matches(&exec_path).count(), 2);
         assert!(policy.contains(&format!("<action id=\"{END_ACTION}\">")));
         assert!(policy.contains(&format!("<action id=\"{INSPECT_ACTION}\">")));
+        assert_eq!(policy.matches(">auth_admin<").count(), 6, "each asks each time");
     }
 
     /// Forms pkexec still runs the helper for: its options, and a program found on PATH.

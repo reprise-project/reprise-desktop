@@ -3408,14 +3408,16 @@ pub(crate) mod tests {
         if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
-        let core = || {
+        let soft = |name: &str| {
             let mut cat = Command::new("cat");
             limit(cat.arg("/proc/self/limits"), 60, None);
             let said = String::from_utf8(cat.output().unwrap().stdout).unwrap();
-            let line = said.lines().find_map(|l| l.strip_prefix("Max core file size")).unwrap();
+            let line = said.lines().find_map(|l| l.strip_prefix(name)).unwrap();
             line.split_whitespace().next().unwrap().to_owned()
         };
+        let core = || soft("Max core file size");
         assert_eq!(core(), "1");
+        assert_eq!(soft("Max address space"), CHILD_MEMORY.to_string());
         let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         // SAFETY: setrlimit reads the struct it is given and nothing else.
         assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) }, 0);
