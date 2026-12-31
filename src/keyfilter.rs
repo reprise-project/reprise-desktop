@@ -164,6 +164,8 @@ pub struct Effects {
     pub accept: Vec<u32>,
     pub notice: Option<Notice>,
     pub mods_changed: bool,
+    /// Modifiers that lasted for another held key end before this press.
+    pub latch_over: bool,
     /// The modifiers held for the MouseKeys or High Contrast shortcut make no chord of their own.
     pub chord_taken: bool,
 }
@@ -191,6 +193,8 @@ pub struct KeyFilter {
     /// StickyKeys: `MOD_*` bits held for the next key, and locked.
     latched: u32,
     locked: u32,
+    /// The key that uses them while it is down, as its repeats need them, and the latched bits.
+    using: Option<(u32, u32)>,
     /// That StickyKeys saw go down: (keycode, `MOD_*` bit).
     held: Vec<(u32, u32)>,
     /// A key went down while a modifier was held, so letting go of it latches nothing.
@@ -227,6 +231,11 @@ impl KeyFilter {
 
     pub fn locked(&self) -> u32 {
         self.locked
+    }
+
+    /// The `MOD_*` bits in force: for the next key, locked, or for the key that is down.
+    fn in_force(&self) -> u32 {
+        self.latched | self.locked | self.using.map_or(0, |u| u.1)
     }
 
     pub fn key(&mut self, k: Key, now: u64) -> (Verdict, Effects) {
@@ -451,16 +460,17 @@ impl KeyFilter {
 
     /// Keeps the settings. True when the latched or locked modifiers changed.
     pub fn reset(&mut self) -> bool {
-        let had = self.latched | self.locked != 0;
+        let had = self.in_force() != 0;
         let cfg = std::mem::take(&mut self.cfg);
         *self = KeyFilter { cfg, ..Default::default() };
         had
     }
 
     fn clear_sticky(&mut self) -> bool {
-        let had = self.latched | self.locked != 0;
+        let had = self.in_force() != 0;
         self.latched = 0;
         self.locked = 0;
+        self.using = None;
         self.held.clear();
         self.used = false;
         had
@@ -471,6 +481,9 @@ impl KeyFilter {
             return;
         }
         if k.pressed {
+            if k.modifier.is_none() {
+                fx.latch_over = self.using.take().is_some_and(|u| u.1 != 0);
+            }
             if self.held.iter().any(|h| h.0 != k.code) {
                 self.used = true;
                 if self.cfg.sticky_two_keys_off {
@@ -485,13 +498,17 @@ impl KeyFilter {
                         self.held.push((k.code, bit));
                     }
                 }
-                None if self.latched != 0 => {
-                    self.latched = 0;
-                    fx.mods_changed = true;
+                None => {
+                    if self.in_force() != 0 {
+                        self.using = Some((k.code, self.latched));
+                    }
+                    fx.mods_changed = self.button();
                 }
-                None => {}
             }
             return;
+        }
+        if let Some((_, latched)) = self.using.take_if(|u| u.0 == k.code) {
+            fx.mods_changed = latched != 0;
         }
         let Some(i) = self.held.iter().position(|h| h.0 == k.code) else {
             return;
@@ -522,6 +539,8 @@ pub struct KeyAids {
     pub filter: KeyFilter,
     timer: Option<RegistrationToken>,
     applied: u32,
+    /// Keys of modifiers that an X11 window was told are down ([`State::press_latched`]).
+    told: Vec<u32>,
     /// The modifiers changed on a key still being routed; `aids_after_key` hands them over once it
     /// has been.
     resync: bool,
@@ -553,7 +572,7 @@ impl State {
     }
 
     /// `k` is the key decoded. False means it is swallowed: the keyboard's xkb state must skip it
-    /// too. After true, route it, then call `aids_after_key`.
+    /// too. After true, decode it again, route it, then call `aids_after_key`.
     pub fn aids_key(&mut self, code: u32, k: &KeyPress) -> bool {
         let modifier = k.syms.iter().find_map(|&s| modifier_key(s));
         // StickyKeys still sees the layout switch, so only the shortcuts read its first level.
@@ -593,6 +612,9 @@ impl State {
             }
         }
         self.key_input.aids.resync |= fx.mods_changed;
+        if fx.latch_over {
+            self.sync_aids();
+        }
         if fx.chord_taken {
             self.key_input.chord.spoil();
             if let Some((_, layout)) = self.key_input.aids.switched.take()
@@ -644,8 +666,7 @@ impl State {
         })
     }
 
-    /// For lock mode, the session leaving the seat and the start of the lock screen. Clients hear
-    /// no release from this; the seat sends its own.
+    /// For lock mode, the session leaving the seat and the start of the lock screen.
     pub fn aids_reset(&mut self) {
         let aids = &mut self.key_input.aids;
         aids.held_from.clear();
@@ -666,8 +687,8 @@ impl State {
 
     /// Keeps what xkb latched itself.
     pub fn sync_aids(&mut self) {
-        let f = &self.key_input.aids.filter;
-        let bits = f.latched() | f.locked();
+        self.let_go_latched();
+        let bits = self.key_input.aids.filter.in_force();
         let (mut mask, indexes) = self.xkb_mask();
         let want = xkb_mask(&indexes, bits);
         let latched = (mask.latched & !self.key_input.aids.applied) | want;
@@ -678,12 +699,26 @@ impl State {
         }
     }
 
+    /// Key `code` that Reprise takes for itself uses the latched modifiers at its press alone.
+    pub(crate) fn latch_taken(&mut self, code: u32) {
+        let aids = &mut self.key_input.aids;
+        aids.resync |= aids.filter.using.take_if(|u| u.0 == code).is_some_and(|u| u.1 != 0);
+    }
+
+    /// Key `code`, a screen reader's own, leaves the latched modifiers to the key pressed with it.
+    pub(crate) fn latch_passed_on(&mut self, code: u32) {
+        let filter = &mut self.key_input.aids.filter;
+        filter.latched |= filter.using.take_if(|u| u.0 == code).map_or(0, |u| u.1);
+    }
+
     /// Before a press that goes to an X11 window, where Wine counts the modifier keys alone: those
-    /// of the latched modifiers go down. The caller lets go of them ([`Self::tell_client_keys`]).
-    pub(crate) fn press_latched(&mut self) -> Vec<u32> {
+    /// of the latched modifiers go down until [`Self::let_go_latched`].
+    pub(crate) fn press_latched(&mut self) {
+        let told = std::mem::take(&mut self.key_input.aids.told);
+        self.tell_client_keys(&told, KeyState::Released);
         let x11 = self.client_hearing_keys().is_some_and(|s| self.is_x11(&s));
         if self.key_input.aids.applied == 0 || !x11 {
-            return Vec::new();
+            return;
         }
         let (mask, indexes) = self.xkb_mask();
         // A key that the person holds is down already.
@@ -693,7 +728,15 @@ impl State {
         let keys = self.modifier_keys(mods).into_iter().map(|c| evdev_key(c).raw());
         let keys: Vec<u32> = keys.collect();
         self.tell_client_keys(&keys, KeyState::Pressed);
-        keys
+        self.key_input.aids.told = keys;
+    }
+
+    /// After the press; those that a held key uses go up after it.
+    pub(crate) fn let_go_latched(&mut self) {
+        if self.key_input.aids.filter.using.is_none() {
+            let told = std::mem::take(&mut self.key_input.aids.told);
+            self.tell_client_keys(&told, KeyState::Released);
+        }
     }
 
     fn arm_aids(&mut self) {
@@ -926,10 +969,9 @@ mod tests {
         let (v, fx) = f.key(key(A, true), 100);
         assert_eq!(v, Verdict::Pass);
         assert!(fx.mods_changed);
-        assert_eq!(f.latched(), 0);
-        f.key(key(A, false), 150);
-        f.key(key(B, true), 200);
-        assert_eq!(f.latched(), 0, "b is plain");
+        assert_eq!((f.latched(), f.in_force()), (0, MOD_SHIFT));
+        assert!(f.key(key(A, false), 150).1.mods_changed);
+        assert_eq!(f.in_force(), 0, "b is plain");
     }
 
     #[test]
@@ -1008,8 +1050,10 @@ mod tests {
         tap(&mut f, CTRL, 0);
         tap(&mut f, ALT, 100);
         tap(&mut f, ALT, 200);
+        f.key(key(A, true), 250);
+        tap(&mut f, LSHIFT, 260);
         assert!(f.configure(&AccessibilityConfig::default()));
-        assert_eq!((f.latched(), f.locked()), (0, 0));
+        assert_eq!(f.in_force(), 0);
         tap(&mut f, CTRL, 300);
         assert_eq!(f.latched(), 0);
     }
@@ -1607,6 +1651,38 @@ mod tests {
     }
 
     #[test]
+    fn a_latch_lasts_in_a_program_until_its_key_goes_up_or_another_goes_down() {
+        use crate::harness::KeyHeard::{Key, Mods};
+        const CTRL: u32 = 4;
+        const EV_KP8: u32 = 72;
+        let bound = "[[keybinds]]\nkeys = \"Ctrl+s\"\naction = \"center\"\n";
+        let bound = crate::config::Config::parse(bound).unwrap().keybinds;
+        let (mut h, mut c) = focused_with(|a| {
+            (a.sticky_keys, a.mouse_keys, a.mouse_keys_num_lock) = (true, true, false);
+        });
+        h.state.mousekeys_configured();
+        h.state.config.keybinds = bound;
+        for (what, keys, want) in [
+            ("its key goes up", [(EV_A, true), (EV_A, false)].as_slice(), {
+                [Key(EV_A, true), Key(EV_A, false), Mods(0)].as_slice()
+            }),
+            ("another goes down", &[(EV_A, true), (EV_S, true), (EV_S, false), (EV_A, false)], {
+                &[Key(EV_A, true), Mods(0), Key(EV_S, true), Key(EV_S, false), Key(EV_A, false)]
+            }),
+            ("a shortcut of Reprise's", &[(EV_S, true)], &[Mods(0)]),
+            ("a key of MouseKeys", &[(EV_KP8, true)], &[Mods(0)]),
+        ] {
+            h.tap_key(EV_LEFTCTRL);
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.key_log.last(), Some(&Mods(CTRL)), "{what}");
+            c.side.key_log.clear();
+            keys.iter().for_each(|&(code, down)| h.key(code, down));
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.key_log, want, "{what}");
+        }
+    }
+
+    #[test]
     fn a_sticky_modifiers_key_goes_down_around_the_next_press_in_an_x11_window_alone() {
         use crate::harness::{Harness, x11::await_x, x11::x_once};
         use smithay::backend::input::{Axis, AxisSource};
@@ -1628,14 +1704,30 @@ mod tests {
             let turn = AxisFrame::new(InputTime::now()).source(AxisSource::Wheel);
             h.state.handle_wheel(turn.value(Axis::Vertical, 15.0).v120(Axis::Vertical, 120));
         }
-        let rows: [(&str, Acts, &str); 9] = [
-            ("latched", |h| h.tap_key(EV_LEFTCTRL), "+ctrl -ctrl +ctrl +a -ctrl -a"),
+        let rows: [(&str, Acts, &str); 11] = [
+            ("latched", |h| h.tap_key(EV_LEFTCTRL), "+ctrl -ctrl +ctrl +a -a -ctrl"),
             (
                 "two latched",
                 |h| [EV_LEFTCTRL, EV_LEFTSHIFT].into_iter().for_each(|k| h.tap_key(k)),
-                "+ctrl -ctrl +shift -shift +ctrl +shift +a -ctrl -shift -a",
+                "+ctrl -ctrl +shift -shift +ctrl +shift +a -a -ctrl -shift",
             ),
-            ("locked", LOCKED, "+ctrl -ctrl +ctrl -ctrl +ctrl +a -ctrl -a"),
+            ("locked", LOCKED, "+ctrl -ctrl +ctrl -ctrl +ctrl +a -a -ctrl"),
+            (
+                "another key is down",
+                |h| {
+                    h.tap_key(EV_LEFTCTRL);
+                    h.key(EV_S, true);
+                },
+                "+ctrl -ctrl +ctrl +s -ctrl +a -a",
+            ),
+            (
+                "locked, another key is down",
+                |h| {
+                    LOCKED(h);
+                    h.key(EV_S, true);
+                },
+                "+ctrl -ctrl +ctrl -ctrl +ctrl +s -ctrl +ctrl +a -a -ctrl",
+            ),
             (
                 "locked, and the person holds it too",
                 |h| {
@@ -1660,7 +1752,7 @@ mod tests {
                     LOCKED(h);
                     click(h);
                 },
-                "+ctrl -ctrl +ctrl -ctrl +ctrl button1 -ctrl +ctrl +a -ctrl -a",
+                "+ctrl -ctrl +ctrl -ctrl +ctrl button1 -ctrl +ctrl +a -a -ctrl",
             ),
             (
                 "a click on the title bar",
@@ -1678,7 +1770,7 @@ mod tests {
                     h.tap_key(EV_LEFTCTRL);
                     turn(h);
                 },
-                "+ctrl -ctrl +ctrl button5 -ctrl +ctrl +a -ctrl -a",
+                "+ctrl -ctrl +ctrl button5 -ctrl +ctrl +a -a -ctrl",
             ),
             (
                 "a wheel turn over the title bar",
@@ -1687,7 +1779,7 @@ mod tests {
                     h.tap_key(EV_LEFTCTRL);
                     turn(h);
                 },
-                "+ctrl -ctrl +ctrl +a -ctrl -a",
+                "+ctrl -ctrl +ctrl +a -a -ctrl",
             ),
         ];
         for (what, acts, want) in rows {
@@ -1705,6 +1797,7 @@ mod tests {
                 EV_LEFTCTRL => "ctrl",
                 EV_LEFTSHIFT => "shift",
                 EV_A => "a",
+                EV_S => "s",
                 other => panic!("key {other}"),
             };
             let n = want.split(' ').count();
@@ -1751,15 +1844,20 @@ mod tests {
 
     #[test]
     fn locking_the_session_drops_a_latched_ctrl() {
-        let (mut h, _c) = focused_with(|a| a.sticky_keys = true);
-        h.tap_key(EV_LEFTCTRL);
-        assert_eq!(h.state.key_input.aids.filter.latched(), MOD_CTRL);
-        crate::lockview::lock(&mut h.state);
-        assert_eq!(h.state.key_input.aids.filter.latched(), 0);
-        assert_eq!(h.state.xkb_mask().0.latched, 0, "the seat's too");
-        h.tap_key(EV_A);
-        let l = h.state.lock.on(crate::console::Side::Console);
-        assert_eq!(l.expect("locked").input(), "a", "the first letter types");
+        for used_by_a_held_key in [false, true] {
+            let (mut h, _c) = focused_with(|a| a.sticky_keys = true);
+            h.tap_key(EV_LEFTCTRL);
+            if used_by_a_held_key {
+                h.key(EV_S, true);
+            }
+            assert_ne!(h.state.xkb_mask().0.latched, 0);
+            crate::lockview::lock(&mut h.state);
+            assert_eq!(h.state.key_input.aids.filter.in_force(), 0);
+            assert_eq!(h.state.xkb_mask().0.latched, 0, "the seat's too");
+            h.tap_key(EV_A);
+            let l = h.state.lock.on(crate::console::Side::Console);
+            assert_eq!(l.expect("locked").input(), "a", "the first letter types");
+        }
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use smithay::{
-    backend::input::{ButtonState, InputTime, KeyState},
+    backend::input::{ButtonState, InputTime},
     input::pointer::ButtonEvent,
     reexports::wayland_server::Resource,
     utils::{Logical, Point, SERIAL_COUNTER},
@@ -167,11 +167,12 @@ impl State {
                 self.seat_buttons.retain(|&b| b != button);
                 self.drag_refocus_before_drop(time);
             }
-            let presses = state == ButtonState::Pressed && self.over_x11(pos);
-            let latched = if presses { self.press_latched() } else { Vec::new() };
+            if state == ButtonState::Pressed && self.over_x11(pos) {
+                self.press_latched();
+            }
             pointer.button(self, &ButtonEvent { button, state, serial, time });
             pointer.frame(self);
-            self.tell_client_keys(&latched, KeyState::Released);
+            self.let_go_latched();
             if state == ButtonState::Pressed {
                 let heard = (pointer.current_focus())
                     .and_then(|f| f.surface().and_then(|s| s.client()))
