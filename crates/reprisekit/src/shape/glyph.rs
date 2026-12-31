@@ -1,6 +1,6 @@
 //! Glyphs drawn from geometry at any scale, each in a `size` x `size` design px box.
 
-use super::cover::{ellipse, polygon, segments};
+use super::cover::{polygon, segments};
 use super::{Px, scale};
 use crate::raster::Canvas;
 
@@ -13,10 +13,7 @@ pub enum Glyph {
     ChevronUp,
     ChevronDown,
     Cross,
-    Bullet,
     Plus,
-    Minus,
-    Dash,
     Speaker,
     SpeakerMuted,
     ChevronsLeft,
@@ -35,12 +32,7 @@ const REFRESH_HEAD: f64 = 0.2;
 
 struct Shape {
     lines: Vec<Vec<Pt>>,
-    solid: Option<Solid>,
-}
-
-enum Solid {
-    Polygon(Vec<Pt>),
-    Disc(Pt, f64),
+    solid: Option<Vec<Pt>>,
 }
 
 fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
@@ -49,12 +41,7 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
     let mid = if odd { f64::from((size - 1) / 2) + 0.5 } else { f64::from(size / 2) };
     let lines = |lines: Vec<Vec<Pt>>| Shape { lines, solid: None };
     match g {
-        Glyph::Minus => lines(vec![vec![(0.0, mid), (s, mid)]]),
         Glyph::Plus => lines(vec![vec![(0.0, mid), (s, mid)], vec![(mid, 0.0), (mid, s)]]),
-        Glyph::Dash => {
-            let q = f64::from(size / 4);
-            lines(vec![vec![(q, mid), (s - q, mid)]])
-        }
         Glyph::Cross => lines(vec![vec![(0.0, 0.0), (s, s)], vec![(s, 0.0), (0.0, s)]]),
         Glyph::ChevronUp | Glyph::ChevronDown => {
             let (cx, h) = (s / 2.0, s / 2.0);
@@ -83,14 +70,14 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
             };
             Shape {
                 lines,
-                solid: Some(Solid::Polygon(at(&[
+                solid: Some(at(&[
                     (1.0, 5.0),
                     (4.0, 5.0),
                     (8.0, 1.0),
                     (8.0, 15.0),
                     (4.0, 11.0),
                     (1.0, 11.0),
-                ]))),
+                ])),
             }
         }
         Glyph::ChevronsLeft => {
@@ -118,15 +105,12 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
             let k = s * REFRESH_HEAD;
             Shape {
                 lines: vec![arc],
-                solid: Some(Solid::Polygon(vec![
+                solid: Some(vec![
                     (base.0 + nx * k, base.1 + ny * k),
                     tip,
                     (base.0 - nx * k, base.1 - ny * k),
-                ])),
+                ]),
             }
-        }
-        Glyph::Bullet => {
-            Shape { lines: Vec::new(), solid: Some(Solid::Disc((s / 2.0, s / 2.0), s / 4.0)) }
         }
         Glyph::ArrowUp | Glyph::ArrowDown | Glyph::ArrowLeft | Glyph::ArrowRight => {
             let n = f64::from(size / 2);
@@ -139,15 +123,12 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
                 Glyph::ArrowLeft => (y, x),
                 _ => (s - y, x),
             };
-            Shape {
-                lines: Vec::new(),
-                solid: Some(Solid::Polygon(up.into_iter().map(turn).collect())),
-            }
+            Shape { lines: Vec::new(), solid: Some(up.into_iter().map(turn).collect()) }
         }
     }
 }
 
-/// `weight` (1.0 or 2.0 for lines whole at scale 1) is ignored by the arrows and the bullet.
+/// `weight` (1.0 or 2.0 for lines whole at scale 1) is ignored by the arrows.
 pub fn glyph(g: Glyph, size: i32, d: i32, weight: f64, ink: Px) -> Canvas {
     let k = f64::from(d);
     let sh = shape(g, size, weight);
@@ -169,17 +150,10 @@ pub fn glyph(g: Glyph, size: i32, d: i32, weight: f64, ink: Px) -> Canvas {
         }
         segs.extend(arms);
     }
-    let solid = sh.solid.map(|s| match s {
-        Solid::Polygon(pts) => Solid::Polygon(pts.into_iter().map(at).collect()),
-        Solid::Disc(c, r) => Solid::Disc(at(c), r * k),
-    });
+    let solid = sh.solid.map(|pts| pts.into_iter().map(at).collect::<Vec<_>>());
     super::draw(size, size, d, |x, y| {
         let lines = segments(x, y, segs.iter().copied(), joins.iter().copied());
-        let solid = match &solid {
-            Some(Solid::Polygon(pts)) => polygon(x, y, pts),
-            Some(Solid::Disc((cx, cy), r)) => ellipse(x, y, *cx, *cy, *r, *r),
-            None => 0.0,
-        };
+        let solid = solid.as_ref().map_or(0.0, |pts| polygon(x, y, pts));
         scale(ink, lines.max(solid))
     })
 }
@@ -190,7 +164,7 @@ mod tests {
 
     const BLACK: Px = (255.0, [0.0; 3]);
 
-    const ALL: [Glyph; 12] = [
+    const ALL: [Glyph; 9] = [
         Glyph::ArrowUp,
         Glyph::ArrowDown,
         Glyph::ArrowLeft,
@@ -198,10 +172,7 @@ mod tests {
         Glyph::ChevronUp,
         Glyph::ChevronDown,
         Glyph::Cross,
-        Glyph::Bullet,
         Glyph::Plus,
-        Glyph::Minus,
-        Glyph::Dash,
         Glyph::ChevronsLeft,
     ];
 
@@ -241,19 +212,19 @@ mod tests {
     }
 
     #[test]
-    fn a_minus_of_weight_1_is_one_whole_row_at_1_and_two_at_2() {
-        let one = glyph(Glyph::Minus, 9, 1, 1.0, BLACK);
-        let rows: Vec<u32> = (0..9).map(|y| alpha(&one, 4, y)).collect();
+    fn a_plus_of_weight_1_is_one_whole_row_at_1_and_two_at_2() {
+        let one = glyph(Glyph::Plus, 9, 1, 1.0, BLACK);
+        let rows: Vec<u32> = (0..9).map(|y| alpha(&one, 2, y)).collect();
         assert_eq!(rows, [0, 0, 0, 0, 255, 0, 0, 0, 0]);
-        let two = glyph(Glyph::Minus, 9, 2, 1.0, BLACK);
-        let rows: Vec<u32> = (0..18).map(|y| alpha(&two, 8, y)).collect();
+        let two = glyph(Glyph::Plus, 9, 2, 1.0, BLACK);
+        let rows: Vec<u32> = (0..18).map(|y| alpha(&two, 4, y)).collect();
         assert_eq!(rows.iter().filter(|&&a| a == 255).count(), 2);
         assert_eq!(rows.iter().filter(|&&a| a != 0 && a != 255).count(), 0);
     }
 
     #[test]
     fn diagonals_are_smooth_at_2() {
-        for g in [Glyph::Cross, Glyph::ChevronDown, Glyph::ArrowUp, Glyph::Bullet] {
+        for g in [Glyph::Cross, Glyph::ChevronDown, Glyph::ArrowUp] {
             let c = glyph(g, 13, 2, 1.0, BLACK);
             assert_eq!((c.width, c.height), (26, 26));
             assert!(

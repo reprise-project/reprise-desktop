@@ -126,9 +126,7 @@ impl Explorer {
     /// The strip laid out, while the window has more than one tab.
     pub(crate) fn tab_layout(&self, ctx: &Ctx) -> Option<DocLayout> {
         let area = self.layout(ctx).tabs?;
-        let px = ctx.theme.fonts.size_px;
-        let strip = &self.tabs.strip;
-        Some(tabstrip::doc_layout(&ctx.text, px, strip, area, ctx.theme.text))
+        Some(tabstrip::doc_layout(&self.tabs.strip, area, ctx.theme.text))
     }
 
     pub(crate) fn draw_tabs(&self, c: &mut Canvas, ctx: &Ctx) {

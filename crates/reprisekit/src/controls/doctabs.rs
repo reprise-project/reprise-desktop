@@ -84,8 +84,7 @@ mod tests {
     use super::*;
     use crate::controls::tabstrip::{self, Drag};
     use crate::raster::Rect;
-    use crate::text::TextRenderer;
-    use crate::theme::{FontConfig, TextUnits};
+    use crate::theme::TextUnits;
 
     fn three() -> Tabs<&'static str> {
         let mut t = Tabs::new();
@@ -158,9 +157,8 @@ mod tests {
     fn a_drag_reorders_the_list_with_the_strip() {
         let mut t = three();
         t.select(0);
-        let text = TextRenderer::load(&FontConfig::default());
         let area = Rect::new(0, 0, 600, tabstrip::doc_height(TextUnits::ONE));
-        let l = tabstrip::doc_layout(&text, 11, &t.strip, area, TextUnits::ONE);
+        let l = tabstrip::doc_layout(&t.strip, area, TextUnits::ONE);
         let r = l.tabs[0];
         t.strip.dragging = Some(Drag { tab: 0, grab: 5, x: r.x + 5 });
         assert!(t.drag_to(&l, l.tabs[1].x + 15), "its middle passes the next tab's");

@@ -307,14 +307,9 @@ pub fn skipped(reason: &str) {
     eprintln!("skipped: {reason}");
 }
 
-/// [`skipped`], then returns from the calling test. `skip!(face "Segoe UI")` is for a font CI does
-/// not install: it returns even under `REPRISE_TEST_STRICT`.
+/// [`skipped`], then returns from the calling test.
 #[cfg(test)]
 macro_rules! skip {
-    (face $face:expr) => {{
-        eprintln!("skipped: no {} installed", $face);
-        return;
-    }};
     ($reason:expr) => {{
         $crate::pins::skipped($reason);
         return;

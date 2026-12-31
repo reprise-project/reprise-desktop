@@ -90,7 +90,6 @@ pub fn render(s: i32) -> Canvas {
     for (i, (name, base, on_glass)) in looks.iter().enumerate() {
         let y = 20 + i as i32 * row_h;
         label(&mut c, s, Rect::new(4, y, label_w - 8, 22), name);
-        let one = TextRenderer::load(&base.fonts);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
@@ -110,7 +109,7 @@ pub fn render(s: i32) -> Canvas {
             }
             let term = Rect::new(x, area.bottom(), strip_w, client.bottom() - area.bottom());
             c.fill_rect(term.scaled(s), Color::rgb(0x0C, 0x0C, 0x0C));
-            let l = tabstrip::doc_layout(&one, base.fonts.size_px, strip, area, base.text);
+            let l = tabstrip::doc_layout(strip, area, base.text);
             tabstrip::doc_draw(&mut c, &text, &p, strip, &l, *on_glass, theme.fonts.size_px);
         }
     }
