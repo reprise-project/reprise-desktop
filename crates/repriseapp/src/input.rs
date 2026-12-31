@@ -73,6 +73,37 @@ impl Withheld {
         }
         secret || (held && !pressed)
     }
+
+    /// What the accessibility registry is told of `event`; `secret` in a password field, where
+    /// what is typed stays in the program, `pasting` while keys wait behind a paste.
+    fn note(
+        &mut self,
+        event: &KeyEvent,
+        pressed: bool,
+        mods: u32,
+        secret: bool,
+        pasting: bool,
+    ) -> Option<reprisebus::a11y::KeyNote> {
+        let typed =
+            event.utf8.as_deref().filter(|t| t.chars().all(|c| !c.is_control()) && !t.is_empty());
+        let made = spells(event.keysym.raw(), typed.is_some(), pressed);
+        if self.key(event.raw_code, pressed, secret && made, pasting && made) {
+            return None;
+        }
+        let text = match typed {
+            Some(t) => t.to_string(),
+            None => event.keysym.name().unwrap_or_default().trim_start_matches("XK_").to_string(),
+        };
+        Some(reprisebus::a11y::KeyNote {
+            pressed,
+            keysym: event.keysym.raw(),
+            keycode: event.raw_code + 8,
+            mods,
+            time: event.time,
+            text: text.into(),
+            is_text: typed.is_some(),
+        })
+    }
 }
 
 fn pressed(input: KeyInput, logo: bool) -> Event {
@@ -108,27 +139,10 @@ impl Host {
             | u32::from(m.alt) << 3
             | u32::from(m.num_lock) << 4
             | u32::from(m.logo) << 6;
-        let typed =
-            event.utf8.as_deref().filter(|t| t.chars().all(|c| !c.is_control()) && !t.is_empty());
-        // What goes into a password field stays in the program.
-        let made = spells(event.keysym.raw(), typed.is_some(), pressed);
-        let waits = made && self.paste_wait.holding();
-        if (self.withheld).key(event.raw_code, pressed, secret && made, waits) {
-            return;
+        let pasting = self.paste_wait.holding();
+        if let Some(note) = self.withheld.note(event, pressed, mods, secret, pasting) {
+            echo.send(note);
         }
-        let text = match typed {
-            Some(t) => t.to_string(),
-            None => event.keysym.name().unwrap_or_default().trim_start_matches("XK_").to_string(),
-        };
-        echo.send(reprisebus::a11y::KeyNote {
-            pressed,
-            keysym: event.keysym.raw(),
-            keycode: event.raw_code + 8,
-            mods,
-            time: event.time,
-            text: text.into(),
-            is_text: typed.is_some(),
-        });
     }
 
     /// A key press; a `repeat` while input waits on a paste is dropped.
@@ -657,7 +671,9 @@ impl Dispatch2<zwp_text_input_v3::ZwpTextInputV3, Host> for TextInputOf {
 
 #[cfg(test)]
 mod tests {
-    use super::{DownSyms, Rect, Withheld, precedes, pressed, spells, turns_across};
+    use super::{
+        DownSyms, KeyEvent, Keysym, Rect, Withheld, precedes, pressed, spells, turns_across,
+    };
     use crate::{Event, KeyInput, Mods};
 
     #[test]
@@ -722,6 +738,18 @@ mod tests {
         assert!(!w.key(N, false, false, false));
         assert!(w.key(N, true, false, true), "typed behind a paste");
         assert!(w.key(N, false, false, false));
+        let event = |raw_code, keysym, utf8: Option<&str>| KeyEvent {
+            time: 0,
+            raw_code,
+            keysym,
+            utf8: utf8.map(Into::into),
+        };
+        let typed =
+            [(N, Keysym::n, Some("n")), (42, Keysym::Shift_L, None), (15, Keysym::Tab, Some("\t"))];
+        let told = typed.map(|(code, sym, text)| {
+            w.note(&event(code, sym, text), true, 0, true, false).map(|n| n.keysym)
+        });
+        assert_eq!(told, [None, None, Some(0xff09)], "in a password field");
     }
 
     #[test]
