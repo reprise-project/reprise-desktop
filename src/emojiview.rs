@@ -224,8 +224,11 @@ impl State {
         self.send_text(text);
     }
 
-    /// The text that waits for its field goes out: the field is on, or a key or a press comes next.
+    /// What waits for the program goes out: its field is on, or a key or a press comes next.
     pub(crate) fn send_owed(&mut self) {
+        if self.ime.paste.take().is_some() {
+            self.press_paste();
+        }
         if let Some((_, text)) = self.ime.owed.take_if(|(_, text)| !text.is_empty()) {
             self.send_text(&text);
         }
@@ -390,14 +393,28 @@ mod tests {
             on_screen(h);
             h.state.type_text("☀");
         }
+        fn paste(h: &mut Harness) {
+            h.state.send_paste();
+            // Its answer to a ping that a moving pointer sent.
+            let xid = h.x11_id(h.state.focused.unwrap());
+            h.state.x11_pong(xid);
+            assert!(h.state.ime.paste.is_some(), "the paste waits");
+        }
+        fn hastened(h: &mut Harness) {
+            paste(h);
+            h.tap_key(crate::harness::keys::KEY_A);
+        }
         let mut picked = vec![keys::KEY_Shift_L, 0x0100_2600, 0x0100_fe0f];
         picked.resize(3 + X11_CODES.len(), 0xe9);
         // After the pick the layout's keymap is back, and the first codes are Escape and 1 in it.
         let after = vec![keys::KEY_Escape, keys::KEY_1, 0x0100_2600];
-        let ways: [(&str, Vec<u32>, Way); 3] = [
+        let pasted = vec![keys::KEY_Control_L, keys::KEY_v];
+        let ways: [(&str, Vec<u32>, Way); 5] = [
             ("an on-screen keyboard", vec![keys::KEY_BackSpace, keys::KEY_a], on_screen),
             ("a pick right after it", after, both),
             ("picks with Shift held", picked, picks),
+            ("a paste", pasted.clone(), paste),
+            ("a key right after a paste", [pasted, vec![keys::KEY_a]].concat(), hastened),
         ];
         for (what, typed, enter) in ways {
             let (mut h, mut c, _) = Harness::new().screen_and_window("test.app", 300, 200);
@@ -416,7 +433,9 @@ mod tests {
                     |code| c.get_keyboard_mapping(code, 1).unwrap().reply().unwrap().keysyms[0];
                 presses.into_iter().map(|(code, mods)| (sym(code), mods)).collect::<Vec<_>>()
             });
-            assert_eq!(read, typed.into_iter().map(|k| (k, 0)).collect::<Vec<_>>(), "{what}");
+            let mods = |k| if [keys::KEY_Control_L, keys::KEY_v].contains(&k) { 4 } else { 0 };
+            let typed: Vec<_> = typed.into_iter().map(|k| (k, mods(k))).collect();
+            assert_eq!(read, typed, "{what}");
             h.roundtrip(&mut c);
             assert_eq!(c.side.keymap_text(), own, "{what}: a Wayland client");
         }

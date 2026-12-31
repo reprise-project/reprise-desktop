@@ -3,6 +3,8 @@
 //! entry back on the clipboard and sends the focused window its paste key: Ctrl+V, or Ctrl+Shift+V
 //! for an app id in `[clipboard] terminal_apps`.
 
+use std::time::Duration;
+
 use reprisekit::access::ROOT;
 use reprisekit::controls::cliphistory::{self, ClipHistory, Event, Hit, Row};
 use reprisekit::controls::metrics::ControlMetrics;
@@ -11,15 +13,20 @@ use reprisekit::text::TextRenderer;
 use reprisekit::textedit::Preedit;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
+use smithay::backend::input::KeyState;
 use smithay::input::keyboard::{Keycode, xkb};
 
 use crate::caret::Editor;
 use crate::compositor::{SceneOwner, State};
 use crate::dialogview::DialogKey;
+use crate::eis::evdev_key;
+use crate::keyboard::XkbMask;
+use crate::keyfilter::xkb_mask;
 use crate::keys;
 use crate::panels::{Flyout, Panels, Picker, PickerModel};
 use crate::raster::{Canvas, Rect};
 use crate::textedit::EditKey;
+use crate::window::WindowId;
 
 impl PickerModel for ClipHistory {
     const PICKER: Picker = Picker::Clip;
@@ -59,12 +66,11 @@ fn key_of(k: &DialogKey) -> Option<Key> {
     k.panel_key(|k| matches!(k, Up | Down | PageUp | PageDown | Enter | Escape))
 }
 
+/// Wine takes a new clipboard over on a thread of its own, and nothing in X tells when.
+const X11_PASTE_WAIT: Duration = Duration::from_millis(100);
+
 /// evdev's code for the V key, for a layout without a v.
 const EVDEV_V: u32 = 47;
-
-fn mod_bit(i: u32) -> u32 {
-    if i < 32 { 1 << i } else { 0 }
-}
 
 impl State {
     /// Does nothing with the history off or under the lock.
@@ -191,22 +197,44 @@ impl State {
             .is_some_and(|w| self.config.clipboard.terminal_apps.contains(&w.app_id()))
     }
 
-    /// Sends the focused client its paste key past any input method, then gives it back the
-    /// keyboard's real modifiers.
+    /// The paste key for the focused client, once a Wayland one has answered a ping: Qt drops a key
+    /// that comes before its window has the focus back.
     pub(crate) fn send_paste(&mut self) {
         // Before the keyring check and the mask: the enter may rearm the keyring prompt.
         self.follow_client_keyboard();
+        let Some(client) = self.client_hearing_keys().filter(|_| !self.keyring_refuses_text())
+        else {
+            return;
+        };
+        let Some(w) = self.window_for_surface(&client) else {
+            return self.press_paste();
+        };
+        self.ime.paste = Some(w);
+        if self.is_x11(&client) {
+            crate::timers::once(&self.handle, X11_PASTE_WAIT, move |s| s.paste_into(&[w]));
+        } else {
+            self.ping(w);
+        }
+    }
+
+    /// The paste that waits for one of `windows` goes out.
+    pub(crate) fn paste_into(&mut self, windows: &[WindowId]) {
+        if self.ime.paste.take_if(|w| windows.contains(w)).is_some() {
+            self.press_paste();
+        }
+    }
+
+    /// Past any input method; the client has the keyboard's real modifiers back after it.
+    pub(crate) fn press_paste(&mut self) {
         if self.client_hearing_keys().is_none() || self.keyring_refuses_text() {
             return;
         }
+        let mods = match self.focused_is_terminal() {
+            true => keys::MOD_CTRL | keys::MOD_SHIFT,
+            false => keys::MOD_CTRL,
+        };
         let (real, index) = self.xkb_mask();
-        let (shift, ctrl) = (mod_bit(index[0]), mod_bit(index[2]));
-        let mut held = real;
-        held.depressed = ctrl;
-        if self.focused_is_terminal() {
-            held.depressed |= shift;
-        }
-        held.latched = 0;
+        let held = XkbMask { depressed: xkb_mask(&index, mods), latched: 0, ..real };
         let code = self
             .with_xkb(|s, km| {
                 let layout = s.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE);
@@ -217,8 +245,16 @@ impl State {
                 })
             })
             .unwrap_or(EVDEV_V + 8);
+        // Wine reads the modifiers from their keys alone.
+        let mods = self.modifier_keys(mods).into_iter();
+        let mut mods: Vec<u32> = mods.map(|m| evdev_key(m).raw()).collect();
         self.set_xkb_mask(held);
+        self.tell_client_keys(&mods, KeyState::Pressed);
         self.tap_past_ime([code]);
+        // A key that the person holds for the client goes up with the person's.
+        let down = self.keyboard().pressed_keys();
+        mods.retain(|&m| !down.contains(&Keycode::new(m)) || self.key_input.held.is_taken(m));
+        self.tell_client_keys(&mods, KeyState::Released);
         self.set_xkb_mask(real);
     }
 
@@ -280,16 +316,16 @@ mod tests {
         let (mut h, mut c) = crate::harness::Harness::on_second_layout();
         h.state.send_paste();
         h.roundtrip(&mut c);
-        assert_eq!(c.side.keys, [(EVDEV_V, true), (EVDEV_V, false)]);
+        assert_eq!(c.side.keys[1..3], [(EVDEV_V, true), (EVDEV_V, false)]);
         assert_eq!(h.layout_heard(&mut c), (1, 1, 1), "de, and the client hears it");
     }
 
     #[test]
     fn a_paste_holds_ctrl_for_its_v_alone_and_an_input_methods_grab_hears_none_of_it() {
         use crate::harness::KeyHeard::{Key, Mods};
-        for ime in [false, true] {
-            let (mut h, mut c, _) =
-                crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
+        use crate::harness::keys::{KEY_LEFTCTRL, KEY_LEFTSHIFT};
+        for (app, ime) in [("test.app", false), ("test.app", true), ("foot", false)] {
+            let (mut h, mut c, _) = crate::harness::Harness::new().screen_and_window(app, 300, 200);
             let mut m = ime.then(|| h.grabbing_input_method());
             if let Some(m) = m.as_mut() {
                 h.roundtrip(m);
@@ -299,11 +335,19 @@ mod tests {
             c.side.key_log.clear();
             h.state.send_paste();
             h.roundtrip(&mut c);
-            assert_eq!(
-                c.side.key_log,
-                [Mods(0b100), Key(EVDEV_V, true), Key(EVDEV_V, false), Mods(0)],
-                "Control held for V alone (input method: {ime})"
-            );
+            let terminal = app == "foot";
+            let mut want = vec![
+                Mods(0b100 | u32::from(terminal)),
+                Key(KEY_LEFTCTRL, true),
+                Key(KEY_LEFTSHIFT, true),
+                Key(EVDEV_V, true),
+                Key(EVDEV_V, false),
+                Key(KEY_LEFTCTRL, false),
+                Key(KEY_LEFTSHIFT, false),
+                Mods(0),
+            ];
+            want.retain(|k| terminal || !matches!(k, Key(KEY_LEFTSHIFT, _)));
+            assert_eq!(c.side.key_log, want, "{app}, input method: {ime}");
             if let Some(m) = m.as_mut() {
                 h.roundtrip(m);
                 let im = &m.side.ims[0];
@@ -311,12 +355,6 @@ mod tests {
                 assert!(im.grab_mods.is_empty(), "the grab heard {:?}", im.grab_mods);
             }
         }
-    }
-
-    #[test]
-    fn a_modifier_the_keymap_lacks_sets_no_bit() {
-        assert_eq!(mod_bit(2), 0b100);
-        assert_eq!(mod_bit(u32::MAX), 0);
     }
 
     #[test]

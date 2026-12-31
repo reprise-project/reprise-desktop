@@ -336,7 +336,7 @@ impl State {
 
     /// An X11 client without `_NET_WM_PING` gets none, so never End Program. One whose last ping
     /// timed out still has it out (Smithay sends one at a time); the wait starts again on that one.
-    fn ping(&mut self, w: WindowId) {
+    pub(crate) fn ping(&mut self, w: WindowId) {
         let Some(target) = self.ping_target(w) else {
             return;
         };
@@ -387,6 +387,9 @@ impl State {
         }
         let ws = self.windows_of(target);
         self.recovered(&ws);
+        if matches!(target, Target::Client(_)) {
+            self.paste_into(&ws);
+        }
     }
 
     fn windows_of(&mut self, target: Target) -> Vec<WindowId> {

@@ -224,6 +224,7 @@ impl SeatHandler for State {
         (self.keyboard_turn).entered(client.as_ref().map(|c| c.id()), enter);
         self.text_inputs_entered();
         self.ime.owed.take_if(|(surface, _)| Some(&*surface) != focused);
+        self.ime.paste.take_if(|w| Some(*w) != window);
         set_data_device_focus(&self.dh, seat, client.clone());
         set_primary_focus(&self.dh, seat, client);
         self.refresh_inhibitors(focused);

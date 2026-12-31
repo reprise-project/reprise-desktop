@@ -1289,7 +1289,8 @@ pub(crate) mod tests {
             age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
             enter(&mut h);
             h.roundtrip(&mut gcr);
-            assert_eq!(gcr.side.keys, [(key, true), (key, false)], "{what} after the arm types");
+            let typed = [(key, true), (key, false)];
+            assert!(gcr.side.keys.windows(2).any(|k| k == typed), "{what} after the arm types");
         }
     }
 

@@ -23,8 +23,7 @@ use smithay::reexports::input::{
 use crate::compositor::State;
 use crate::config::{Action, parse_keybind};
 use crate::inputproto::InputSource;
-use crate::keys::{KEY_Alt_L, KEY_Control_L, KEY_Shift_L, KEY_Super_L};
-use crate::keys::{MOD_ALT, MOD_CTRL, MOD_LOGO, MOD_SHIFT};
+use crate::keys::MOD_SHIFT;
 
 /// Degrees per step, unless the entry says `ring_step`.
 const RING_STEP: f64 = 15.0;
@@ -422,13 +421,6 @@ pub fn event(state: &mut State, e: TabletPadEvent) {
     }
 }
 
-const CHORD_MODS: [(u32, u32); 4] = [
-    (MOD_CTRL, KEY_Control_L),
-    (MOD_ALT, KEY_Alt_L),
-    (MOD_SHIFT, KEY_Shift_L),
-    (MOD_LOGO, KEY_Super_L),
-];
-
 impl State {
     /// A chord stays down with the button; an action or a mode switch runs on the press.
     fn pad_press(
@@ -513,11 +505,7 @@ impl State {
             return Vec::new();
         };
         let mods = if level == 1 { mods | MOD_SHIFT } else { mods };
-        let mut codes: Vec<u32> = CHORD_MODS
-            .iter()
-            .filter(|(bit, _)| mods & bit != 0)
-            .filter_map(|&(_, sym)| self.key_for_sym(sym, 0).map(|(c, _)| c))
-            .collect();
+        let mut codes = self.modifier_keys(mods);
         codes.push(code);
         self.with_source(InputSource::Physical, |s| {
             for &c in &codes {
@@ -539,7 +527,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keys::{KEY_plus, KEY_z};
+    use crate::keys::{KEY_plus, KEY_z, MOD_CTRL};
 
     fn parse(text: &str) -> Vec<PadConfig> {
         #[derive(Deserialize)]

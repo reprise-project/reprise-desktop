@@ -73,6 +73,7 @@ use crate::{
     imefield::TapGlobal,
     inputproto::{AppSession, InputSource},
     raster::Rect,
+    window::WindowId,
 };
 
 pub struct Ime {
@@ -91,6 +92,8 @@ pub struct Ime {
     /// The surface whose field was on as the keyboard was withheld from it, and the text that waits
     /// for the program to turn one on again.
     pub owed: Option<(WlSurface, String)>,
+    /// The window whose paste key waits (`State::send_paste`).
+    pub paste: Option<WindowId>,
     /// The focused client's compose sequence, from its first composed-for press.
     compose: Option<Compose>,
     /// The compose sequence of Reprise's own field with the keyboard, and that field.
@@ -145,6 +148,7 @@ impl Ime {
             vk: VkKeymap::default(),
             vk_key: false,
             owed: None,
+            paste: None,
             compose: None,
             own_compose: None,
         }

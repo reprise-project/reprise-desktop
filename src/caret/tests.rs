@@ -187,11 +187,11 @@ fn a_keyboard_bound_under_the_switcher_hears_one_enter_when_it_closes() {
     assert_eq!(c.side.enters, enters + 2, "one enter for each keyboard");
 }
 
-/// `open` shows a picker over a window with the keyboard; the window hears `want` after Enter.
-fn picked_reaches_the_window(open: fn(&mut Harness), want: [(u32, bool); 2]) {
+#[test]
+fn an_emoji_picked_over_a_window_reaches_it() {
     let (mut h, mut c, _) = Harness::new().screen_and_window("test.app", 300, 200);
     settle(&mut h, &mut c);
-    open(&mut h);
+    h.state.toggle_emoji();
     settle(&mut h, &mut c);
     assert_eq!(c.side.keyboard_focus, None, "the window hears a leave");
 
@@ -199,12 +199,7 @@ fn picked_reaches_the_window(open: fn(&mut Harness), want: [(u32, bool); 2]) {
     keys(&mut h, &[(KEY_ENTER, true), (KEY_ENTER, false)]);
     settle(&mut h, &mut c);
     assert!(c.side.keyboard_focus.is_some(), "the window has the keyboard back");
-    assert_eq!(c.keys_heard(), want);
-}
-
-#[test]
-fn an_emoji_picked_over_a_window_reaches_it() {
-    picked_reaches_the_window(|h| h.state.toggle_emoji(), [(KEY_Q, true), (KEY_Q, false)]);
+    assert_eq!(c.keys_heard(), [(KEY_Q, true), (KEY_Q, false)]);
 }
 
 /// The client turns its field on or off.
@@ -264,24 +259,85 @@ fn an_emoji_picked_over_a_field_waits_until_that_is_on_again() {
     }
 }
 
+const PASTE: [(u32, bool); 4] =
+    [(KEY_LEFTCTRL, true), (KEY_V, true), (KEY_V, false), (KEY_LEFTCTRL, false)];
+
 #[test]
-fn a_clipboard_history_pick_over_a_window_pastes_into_it() {
-    picked_reaches_the_window(
-        |h| {
-            h.state.config.clipboard.history = true;
-            let text: std::sync::Arc<[u8]> = std::sync::Arc::from(&b"x"[..]);
-            let offers = vec![("text/plain;charset=utf-8".to_string(), text.clone())];
-            let kind = crate::cliphistory::Kind::Text("x".into());
-            h.state.panels.history.history.push(
-                kind,
-                text,
-                offers,
-                reprisefs::dropdata::Mark::Host,
-            );
-            h.state.toggle_clipview();
-        },
-        [(KEY_V, true), (KEY_V, false)],
-    );
+fn a_clipboard_history_pick_reaches_the_window_once_after_its_programs_pong() {
+    type Way<'a> = (&'a str, fn(&mut Harness), &'a [(u32, bool)]);
+    let typed = [&PASTE[..], &[(KEY_A, true), (KEY_A, false)]].concat();
+    let click = |h: &mut Harness| {
+        let (x, y) = h.centre(h.state.focused.unwrap());
+        h.click(x, y)
+    };
+    let lock = |h: &mut Harness| {
+        crate::lockview::lock(&mut h.state);
+        h.dispatch();
+        crate::lockview::unlock(&mut h.state);
+    };
+    let ways: [Way; 7] = [
+        ("nothing", |_| {}, &PASTE),
+        ("a key", |h| h.tap_key(KEY_A), &typed),
+        ("a click", click, &PASTE),
+        (
+            "a second pick",
+            |h| {
+                h.open_history();
+                h.tap_key(KEY_ENTER)
+            },
+            &PASTE,
+        ),
+        ("a hang", |h| h.state.ping_runs_out(h.state.focused.unwrap()), &PASTE),
+        ("another window", |h| h.state.focus_window(h.state.windows[0].id), &[]),
+        ("the lock", lock, &[]),
+    ];
+    for (what, between, heard) in ways {
+        let (mut h, mut c, _) = Harness::new().screen_and_window("test.a", 300, 200);
+        let mut b = h.connect();
+        h.map_toplevel(&mut b, "test.b", 300, 200);
+        settle(&mut h, &mut b);
+        h.open_history();
+        settle(&mut h, &mut b);
+        assert_eq!(b.side.keyboard_focus, None, "{what}: the window hears a leave");
+        b.side.key_log.clear();
+        h.tap_key(KEY_ENTER);
+        h.dispatch();
+        // Another program's.
+        h.state.ping(h.state.windows[0].id);
+        settle(&mut h, &mut c);
+        b.hear();
+        assert!(b.side.keyboard_focus.is_some(), "{what}: it has the keyboard back");
+        assert_eq!(b.keys_heard(), [], "{what}: before its pong");
+        between(&mut h);
+        settle(&mut h, &mut b);
+        settle(&mut h, &mut c);
+        assert_eq!(b.keys_heard(), heard, "{what}");
+        assert_eq!(c.keys_heard(), [], "{what}: the other window");
+    }
+}
+
+#[test]
+fn a_paste_lets_go_of_a_ctrl_only_for_a_person_who_does_not_hold_it() {
+    for (held, heard) in [(false, 4), (true, 3)] {
+        let (mut h, mut c, _) = Harness::new().screen_and_window("test.a", 300, 200);
+        if held {
+            h.key(KEY_LEFTCTRL, true);
+        }
+        h.open_history();
+        if !held {
+            // The panel has the keys, so the window never hears of this one.
+            h.key(KEY_LEFTCTRL, true);
+        }
+        settle(&mut h, &mut c);
+        c.side.key_log.clear();
+        h.state.close_picker::<reprisekit::controls::cliphistory::ClipHistory>();
+        h.state.send_paste();
+        settle(&mut h, &mut c);
+        assert_eq!(c.keys_heard(), PASTE[..heard], "held before: {held}");
+        h.key(KEY_LEFTCTRL, false);
+        settle(&mut h, &mut c);
+        assert_eq!(c.keys_heard(), PASTE, "held before: {held}, after its release");
+    }
 }
 
 #[test]

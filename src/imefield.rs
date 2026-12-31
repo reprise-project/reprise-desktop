@@ -788,17 +788,7 @@ mod harness_tests {
             let vk = m.virtual_keyboard();
             h.roundtrip(&mut m);
             if clip {
-                h.state.config.clipboard.history = true;
-                let text: std::sync::Arc<[u8]> = std::sync::Arc::from(&b"x"[..]);
-                let offers = vec![("text/plain;charset=utf-8".to_string(), text.clone())];
-                let kind = crate::cliphistory::Kind::Text("x".into());
-                (h.state.panels.history.history).push(
-                    kind,
-                    text,
-                    offers,
-                    reprisefs::dropdata::Mark::Host,
-                );
-                h.state.toggle_clipview();
+                h.open_history();
             } else {
                 h.state.toggle_emoji();
             }
@@ -817,7 +807,8 @@ mod harness_tests {
             h.roundtrip(&mut c);
             let open = h.state.panels.clipview.is_some() || h.state.panels.emojiview.is_some();
             assert!(!open, "clip {clip}: Enter picked");
-            let want: &[_] = if clip { &[(47, true), (47, false)] } else { &[] };
+            let paste = [(29, true), (47, true), (47, false), (29, false)];
+            let want: &[_] = if clip { &paste } else { &[] };
             assert_eq!(c.side.keys, want, "clip {clip}: the window hears the pasted one");
             assert!(c.side.text_input_entered[ti], "clip {clip}");
             m.side.ims[0].events.clear();

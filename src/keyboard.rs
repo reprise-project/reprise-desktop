@@ -1258,6 +1258,17 @@ impl State {
         self.recheck_suspended_inhibitors();
     }
 
+    /// The xkb keycodes `codes` go down or up for the focused client, past any input method; the
+    /// seat's own keys and modifiers stay as they are.
+    pub fn tell_client_keys(&mut self, codes: &[u32], state: KeyState) {
+        let keyboard = self.keyboard();
+        for &code in codes {
+            let serial = SERIAL_COUNTER.next_serial();
+            let (code, now) = (Keycode::new(code), InputTime::now());
+            keyboard.input_forward_bypassing_grab(self, code, state, serial, now, false);
+        }
+    }
+
     /// Press and release each xkb keycode of `codes` in turn for the focused client alone. An
     /// input method's keyboard grab hears none of them: it would forward them later, under
     /// whatever mask the seat has by then.
