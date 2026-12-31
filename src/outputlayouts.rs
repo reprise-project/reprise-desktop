@@ -1902,6 +1902,7 @@ mod tests {
         for (what, off, on, there, at, shown) in [
             ("the left one", "DP-1", "DP-2", (1920, 0), (0, 0), (0, 0)),
             ("the right one", "DP-2", "DP-1", (0, 0), (1920, 0), (1920, 0)),
+            ("the upper one", "DP-1", "DP-2", (0, 1080), (0, 0), (0, 0)),
             ("one below", "DP-2", "DP-1", (0, 0), (0, 1080), (0, 1080)),
             ("beside one below 0", "DP-1", "DP-2", (-1920, 0), (0, 100), (1920, 100)),
             ("partly covered by now", "DP-2", "DP-1", (0, 0), (1500, 0), (1920, 0)),
@@ -1917,6 +1918,9 @@ mod tests {
             let back = crate::harness::head_at(at, 1.0);
             place(&mut h, back.clone());
             place(&mut h, HeadRequest { enabled: false, ..back.clone() });
+            let alone = if off == "DP-1" { &b } else { &a };
+            let at = [alone.current_location(), crate::output::placed_rect(alone).loc];
+            assert_eq!(at, [(0, 0).into(), there.into()], "{what}: the other one alone");
             // As in a session that began with it off.
             h.state.output_places = Default::default();
             place(&mut h, HeadRequest { position: None, ..back });
@@ -2066,7 +2070,7 @@ mod tests {
             let what = format!("{serial} under {text}");
             assert_eq!(out.current_scale().fractional_scale(), scale, "{what}");
             let turned = out.current_transform() == Transform::_90;
-            let placed = out.current_location() == (300, 40).into();
+            let placed = crate::output::placed_rect(&out).loc == (300, 40).into();
             let connected = h.state.connected_monitors();
             let primary = primary_output(&h.state.config.outputs, connected).is_some();
             let vrr = h.state.vrr_policy(&out) == crate::config::VrrPolicy::On;

@@ -47,7 +47,7 @@ pub struct HeadState {
     pub modes: Vec<ModeInfo>,
     pub current: Option<usize>,
     pub enabled: bool,
-    /// Its [`crate::output::placed_rect`]'s: it may be shown further right or down.
+    /// Its [`crate::output::placed_rect`]'s: it may be shown elsewhere.
     pub position: (i32, i32),
     pub transform: Transform,
     pub scale: f64,

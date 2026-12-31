@@ -119,7 +119,7 @@ struct Spot {
     placement: Cell<Option<Point<i32, Logical>>>,
     /// A built-in panel's transform before auto-rotation turned it, and the turn.
     turned: Cell<Option<(Transform, Transform)>>,
-    /// Where the layout has it, left of or above 0,0 too ([`State::place_outputs`]).
+    /// Where the layout has it, which need not begin at 0,0 ([`State::place_outputs`]).
     place: Cell<Point<i32, Logical>>,
     /// None before the output's first layout and once it leaves.
     laid_out: Cell<Option<Rect>>,
@@ -173,7 +173,7 @@ pub fn inherit_box(to: &Output, from: &Output) {
     spot(to).laid_out.set(spot(from).laid_out.get());
 }
 
-/// `output`'s box as places are set and saved: it may be shown further right or down.
+/// `output`'s box as places are set and saved: it may be shown elsewhere.
 pub fn placed_rect(output: &Output) -> Rectangle<i32, Logical> {
     Rectangle::new(spot(output).place.get(), reprisescene::output_rect(output).size)
 }
@@ -1017,8 +1017,8 @@ impl State {
         }
     }
 
-    /// The physical outputs, shown further right or down than their places while one is below 0,
-    /// then the remote screens beside them. Returns those that had another box before.
+    /// The physical outputs, the leftmost and topmost shown at 0 wherever their places begin, then
+    /// the remote screens beside them. Returns those that had another box before.
     fn place_outputs(&mut self) -> Vec<Output> {
         let outputs = self.scene.outputs().to_vec();
         let before: Vec<(Output, Rect)> =
@@ -1028,13 +1028,12 @@ impl State {
         self.output_places.sort(&mut physical);
         let covered = !crate::power::held_out(self).is_empty();
         let places = stand(&physical, self.saved_layouts.loose || covered);
-        // X11 has no coordinate below 0: its programs' windows get no pointer there.
-        let by = places.iter().fold((0, 0), |by: (i32, i32), at| {
-            (by.0.max(at.0.saturating_neg()), by.1.max(at.1.saturating_neg()))
-        });
-        for (o, at) in physical.iter().zip(places) {
+        // X11 has no coordinate below 0: its programs' windows get no pointer there. Wine counts a
+        // window's place from the leftmost and topmost output as if that stood at 0.
+        let shown = place_block((0, 0), &places);
+        for ((o, at), shown) in physical.iter().zip(places).zip(shown) {
             spot(o).place.set(at.into());
-            move_output(o, (at.0.saturating_add(by.0), at.1.saturating_add(by.1)));
+            move_output(o, shown);
         }
         let asked: Vec<(i32, i32)> = (remote.iter())
             .map(|o| spot(o).placement.get().map_or((0, 0), |p| (p.x, p.y)))

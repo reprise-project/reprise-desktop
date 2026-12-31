@@ -791,7 +791,7 @@ mod tests {
     fn with_its_own_bar_hidden_a_window_minimizes_to_the_foot_of_its_screen() {
         let mut h = crate::harness::Harness::with_config(minimize_config(""));
         h.output("TEST-1", 1024, 768);
-        let second = h.add_output("TEST-2", 800, 600, Some((1024, 0)));
+        let second = h.add_output("TEST-2", 800, 600, None);
         let mut c = h.connect();
         let w = h.map_toplevel(&mut c, "one", 300, 200).id;
         h.state.finish_window_anims();

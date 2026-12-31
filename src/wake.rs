@@ -618,9 +618,9 @@ mod tests {
     fn a_prompt_shown_only_on_outputs_a_client_keeps_off_takes_no_input() {
         let mut h = Harness::new();
         let o = monitor(&mut h);
-        let other = h.add_output("p", 800, 600, Some((800, 0)));
+        let other = h.add_output("p", 800, 600, None);
         h.state.test_power.push((other.clone(), true));
-        h.add_output("virtual", 800, 600, Some((1600, 0)));
+        h.add_output("virtual", 800, 600, None);
         h.state.set_output_power(&o, false);
         h.state.set_output_power(&other, false);
         h.pointer_to(1200.0, 300.0);

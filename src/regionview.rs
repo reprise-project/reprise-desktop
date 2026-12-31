@@ -753,7 +753,7 @@ mod tests {
     fn a_window_hanging_off_the_shorter_screen_keeps_the_tips_and_keys_on_it() {
         let mut h = Harness::new();
         h.output("TEST-1", 1920, 1080);
-        let right = h.add_output("TEST-2", 1280, 1024, Some((1920, 0)));
+        let right = h.add_output("TEST-2", 1280, 1024, None);
         h.dispatch();
         assert_eq!(h.state.layout_box(Some(&right)), Rect::new(1920, 0, 1280, 1024));
         h.state.open_region(false);
