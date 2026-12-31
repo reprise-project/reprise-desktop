@@ -273,6 +273,7 @@ impl State {
     pub(crate) fn clipboard_changed(&mut self) {
         self.clip.changes += 1;
         self.abandon_history_read();
+        self.panels.history.live = None;
         if std::mem::replace(&mut self.clip.dirty, true) {
             return;
         }
