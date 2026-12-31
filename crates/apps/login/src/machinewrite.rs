@@ -638,6 +638,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_picture_is_decoded_in_another_process_or_not_at_all() {
+        // The limit is the whole process's.
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        use rustix::process::{Resource, Rlimit, setrlimit};
+        setrlimit(Resource::Nproc, Rlimit { current: Some(0), maximum: Some(0) }).unwrap();
+        let decoded = decode(&encoded(image::ImageFormat::Png));
+        assert!(matches!(decoded, Err(NoPicture::Broken(_))));
+    }
+
+    #[test]
     fn a_picture_that_does_not_decode_leaves_the_old_one_and_the_settings() {
         let f = Saved::new();
         let old = encoded(image::ImageFormat::Png);

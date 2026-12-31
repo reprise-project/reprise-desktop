@@ -1152,13 +1152,6 @@ impl Launch {
     /// Called only in the child right after `fork`.
     #[expect(clippy::disallowed_methods, reason = "libc alone between fork and exec")]
     unsafe fn exec(&self) -> ! {
-        let fail = |msg: &[u8]| -> ! {
-            // SAFETY: write and _exit are async-signal-safe; `msg` is a static string.
-            unsafe {
-                libc::write(2, msg.as_ptr().cast(), msg.len());
-                libc::_exit(1)
-            }
-        };
         // SAFETY: every call is async-signal-safe and every pointer is to data `Launch` made
         // before the fork, which the child's copy of the address space still holds.
         unsafe {
@@ -1173,24 +1166,32 @@ impl Launch {
             libc::dup2(LOG_FD, 2);
 
             if let Err(msg) = own_session() {
-                fail(msg);
+                child_fails(msg);
             }
             if libc::syscall(libc::SYS_close_range, 3, u32::MAX, 0) < 0 {
-                fail(b"reprise-login: cannot close the worker's files\n");
+                child_fails(b"reprise-login: cannot close the worker's files\n");
             }
             if libc::setgroups(self.groups.len(), self.groups.as_ptr()) < 0
                 || libc::setgid(self.gid) < 0
                 || libc::setuid(self.uid) < 0
             {
-                fail(b"reprise-login: cannot drop to the user's ids\n");
+                child_fails(b"reprise-login: cannot drop to the user's ids\n");
             }
             if libc::getuid() != self.uid
                 || libc::geteuid() != self.uid
                 || libc::getgid() != self.gid
                 || libc::getegid() != self.gid
             {
-                fail(b"reprise-login: the ids did not change\n");
+                child_fails(b"reprise-login: the ids did not change\n");
             }
+            self.run()
+        }
+    }
+
+    /// The part of [`Launch::exec`] that runs as the user. Called only in the child, as that is.
+    unsafe fn run(&self) -> ! {
+        // SAFETY: as in `exec`.
+        unsafe {
             // Connected as the user, so journald files the output under the user's uid.
             let out = match self.connect_journal() {
                 Some(fd) => fd,
@@ -1202,7 +1203,7 @@ impl Launch {
                 }
             };
             if out < 0 || libc::dup2(out, 1) < 0 || libc::dup2(out, 2) < 0 {
-                fail(b"reprise-login: cannot set up the session's output\n");
+                child_fails(b"reprise-login: cannot set up the session's output\n");
             }
             if out > 2 {
                 libc::close(out);
@@ -1210,14 +1211,14 @@ impl Launch {
             // dup2 onto itself keeps FD_CLOEXEC, so clear it on all three.
             for fd in 0..3 {
                 if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
-                    fail(b"reprise-login: cannot keep the session's stdio open\n");
+                    child_fails(b"reprise-login: cannot keep the session's stdio open\n");
                 }
             }
             if libc::chdir(self.home.as_ptr()) < 0 {
                 libc::chdir(c"/".as_ptr());
             }
             if self.no_new_privs && libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0 {
-                fail(b"reprise-login: cannot set no_new_privs\n");
+                child_fails(b"reprise-login: cannot set no_new_privs\n");
             }
             libc::execve(self.path.as_ptr(), self.argv_ptrs.as_ptr(), self.envp_ptrs.as_ptr());
             let msg = b"reprise-login: cannot run the session's program\n";
@@ -1254,6 +1255,15 @@ impl Launch {
             libc::close(fd);
             None
         }
+    }
+}
+
+/// Ends the child of `fork` with `msg` in its log.
+unsafe fn child_fails(msg: &'static [u8]) -> ! {
+    // SAFETY: write and _exit are async-signal-safe.
+    unsafe {
+        libc::write(2, msg.as_ptr().cast(), msg.len());
+        libc::_exit(1)
     }
 }
 

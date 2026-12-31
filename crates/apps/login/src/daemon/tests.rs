@@ -1078,6 +1078,7 @@ fn a_wrong_password_under_a_full_name_reads_as_under_an_unknown_name_and_counts_
         run.exited(w);
         told
     };
+    reprisebus::testbus::logged();
     let people = [("mia", "Mia Kovacs")];
     let mut run = greeted_with(LoginConfig::default(), &people);
     let unknown = failed(&mut run, 2, "Nobody Here");
@@ -1091,6 +1092,9 @@ fn a_wrong_password_under_a_full_name_reads_as_under_an_unknown_name_and_counts_
             "{typed:?} is the same account, three failures in"
         );
     }
+    let mut lines = reprisebus::testbus::logged();
+    lines.retain(|l| l.contains("Nobody Here"));
+    assert!(lines.is_empty(), "what was typed is logged: {lines:?}");
 }
 
 #[test]

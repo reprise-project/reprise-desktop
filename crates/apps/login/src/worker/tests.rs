@@ -73,6 +73,8 @@ fn the_passwordless_stacks_check_the_account_before_pam_permit() {
     let guard = auth_line(autologin, "pam_succeed_if.so uid >= 1000");
     assert!(guard.is_some(), "{autologin}");
     assert!(guard < auth_line(autologin, "pam_permit.so"));
+    let nologin = auth_line(autologin, "pam_nologin.so");
+    assert!(nologin.is_some() && nologin < auth_line(autologin, "pam_permit.so"), "{autologin}");
 }
 
 #[test]
@@ -604,6 +606,8 @@ fn the_remote_stacks_refuse_root_and_skip_faillock() {
     let shells = auth_line(nla, "pam_shells.so");
     assert!(uid.is_some() && uid < shells, "{nla}");
     assert!(shells < auth_line(nla, "pam_permit.so"), "{nla}");
+    let nologin = auth_line(nla, "pam_nologin.so");
+    assert!(nologin.is_some() && nologin < auth_line(nla, "pam_permit.so"), "{nla}");
 }
 
 #[test]
@@ -1004,6 +1008,14 @@ fn a_session_gets_no_controlling_terminal() {
     assert_eq!(code, 0, "1: /dev/tty opened; 2: setup failed; 3: stdin a tty; 4: no pty");
 }
 
+#[test]
+fn the_login_screen_runs_with_no_new_privs() {
+    let set = vec!["sh", "-c", "grep -q '^NoNewPrivs:.1$' /proc/self/status"];
+    let launch = Launch::new(&anna(), Mode::Greeter, ("/bin/sh", set), vec![], vec![]).unwrap();
+    // SAFETY: the child is right after its fork, and `launch` was made before it.
+    assert_eq!(in_child(|| unsafe { launch.run() }), 0);
+}
+
 fn in_child(body: impl FnOnce() -> c_int) -> c_int {
     // SAFETY: the child makes only async-signal-safe calls before `_exit`.
     let child = unsafe { libc::fork() };
@@ -1104,6 +1116,21 @@ fn no_process_outside_the_worker_can_claim_its_vt() {
         code, 0,
         "0: the VT stays the worker's; 1: the session process claimed it; 2: own_session failed; 3: the VT did not open; 5: no pty; 6: the worker could not own it; 7: no session process"
     );
+}
+
+#[test]
+fn a_refused_login_logs_no_name() {
+    reprisebus::testbus::logged();
+    let mut typed = begin(None);
+    if let ToWorker::Begin { user, .. } = &mut typed {
+        *user = "typed4711".into();
+    }
+    let queued = vec![typed, answer("pw")];
+    let ran = run_login_as(Mode::Login, queued, PASSWORD, false, ffi::PAM_AUTH_ERR);
+    assert_eq!(ran.status, Some(1));
+    let lines = reprisebus::testbus::logged();
+    assert!(lines.iter().any(|l| l.contains("PAM error 7")), "{lines:?}");
+    assert!(!lines.iter().any(|l| l.contains("typed4711")), "{lines:?}");
 }
 
 #[test]
