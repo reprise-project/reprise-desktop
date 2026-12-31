@@ -23,8 +23,12 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::process::Stdio;
 use std::rc::Rc;
 use std::sync::atomic::Ordering::SeqCst;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use reprisebus::mutex::lock;
+use reprisefs::pipe::write_detached;
+use reprisefs::stillfile::{Still, pasted_file};
 use reprisekit::frame::{Chrome, Edges};
 use reprisekit::tr;
 use smithay::{
@@ -68,6 +72,15 @@ use crate::window::{
 };
 use crate::windowrules::Want;
 
+const BMP: &str = "image/bmp";
+
+/// Whether X11 programs are offered a copied PNG as a BMP too: Wine hands most Windows programs a
+/// picture only from one.
+fn lacks_bmp(selection: SelectionTarget, mimes: &[String]) -> bool {
+    let has = |mime: &str| mimes.iter().any(|m| m == mime);
+    selection == SelectionTarget::Clipboard && has("image/png") && !has(BMP)
+}
+
 /// Xwayland and its window manager, kept on `State::xwayland`.
 pub struct Xwayland {
     /// xwayland-shell-v1, through which Xwayland ties its surfaces to X
@@ -107,6 +120,9 @@ pub struct Xwayland {
     selections: [Option<Vec<String>>; 2],
     /// An X11 client was refused a read of the selection since it last changed owner.
     refused: [bool; 2],
+    /// The X11 programs that wait for a copied picture as a BMP, while it is made, and the copy's
+    /// count of [`crate::clipboard::Clip::changes`].
+    bmp: (u64, Weak<Mutex<Vec<OwnedFd>>>),
     /// The sandbox marks of the X11 selections on the seat.
     claims: claims::Claims,
     /// The X11 menus `menus::dismiss` has pressed for.
@@ -190,6 +206,7 @@ impl Xwayland {
             early_exits: Vec::new(),
             selections: [None, None],
             refused: [false; 2],
+            bmp: Default::default(),
             claims: claims::Claims::default(),
             pressed: Vec::new(),
             grabbing: Vec::new(),
@@ -1007,13 +1024,42 @@ impl State {
         self.own_x11_selection(target, mime_types);
     }
 
-    fn own_x11_selection(&mut self, target: SelectionTarget, mime_types: Option<Vec<String>>) {
+    fn own_x11_selection(&mut self, target: SelectionTarget, mut mime_types: Option<Vec<String>>) {
         self.xwayland.refused[slot(target)] = false;
+        if let Some(mimes) = mime_types.as_mut().filter(|m| lacks_bmp(target, m)) {
+            mimes.push(BMP.into());
+        }
         if let Some(wm) = self.xwayland.wm.as_mut()
             && let Err(e) = wm.new_selection(target, mime_types)
         {
             log::warn!("X11 clipboard: {e}");
         }
+    }
+
+    /// Makes the BMP once for all who ask meanwhile. They read nothing when the PNG does not come,
+    /// is past [`pasted_file`]'s limits, or the clipboard changes first.
+    fn x11_send_bmp(&mut self, fd: OwnedFd) {
+        let copy = self.clip.changes;
+        let (of, askers) = &self.xwayland.bmp;
+        if let Some(askers) = askers.upgrade().filter(|_| *of == copy) {
+            return lock(&askers).push(fd);
+        }
+        let askers = Arc::new(Mutex::new(vec![fd]));
+        self.xwayland.bmp = (copy, Arc::downgrade(&askers));
+        self.clip_image(move |state, mime, png| {
+            state.spawn_job(move || {
+                let bmp = pasted_file(&png, Some(mime), &Still::Bmp).map(|(b, _)| Arc::from(b));
+                Box::new(move |state| match bmp {
+                    Ok(bmp) if state.clip.changes == copy => {
+                        for fd in lock(&askers).drain(..) {
+                            write_detached(fd, Arc::clone(&bmp));
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) => log::info!("X11 clipboard: a copied picture as a BMP: {e}"),
+                })
+            })
+        });
     }
 
     /// A clipboard manager reads a copy only when its owner changes. One with a password manager's
@@ -1686,8 +1732,12 @@ impl XwmHandler for State {
         mime_type: String,
         fd: OwnedFd,
     ) {
+        let copied = self.xwayland.selections[slot(selection)].as_deref().unwrap_or_default();
+        if mime_type == BMP && lacks_bmp(selection, copied) {
+            return self.x11_send_bmp(fd);
+        }
         if let Some(bytes) = self.own_answer(selection, &mime_type) {
-            reprisefs::pipe::write_detached(fd, bytes);
+            write_detached(fd, bytes);
             return;
         }
         let read = match selection {
@@ -2382,6 +2432,101 @@ mod tests {
             }
             let read = gtk.asks(&mut h, &x, "text/uri-list");
             assert_eq!(read, (true, Some(b"file:///tmp/a.png\r\n".to_vec())), "after {back}");
+        }
+    }
+
+    /// Red beside a clear pixel, and what Wine reads of it.
+    fn png_and_its_bmp() -> (Vec<u8>, Vec<u8>) {
+        use reprisefs::stillfile::{Pixels, PngLevel, encode};
+        let red_and_clear = Pixels::Rgba(&[255, 0, 0, 255, 0, 0, 0, 0]);
+        let red_and_white = Pixels::Rgb(&[255, 0, 0, 255, 255, 255]);
+        (
+            encode(red_and_clear, 2, 1, &Still::Png(PngLevel::Fast)).unwrap(),
+            encode(red_and_white, 2, 1, &Still::Bmp).unwrap(),
+        )
+    }
+
+    #[test]
+    fn an_x11_program_reads_a_copied_png_as_a_bmp_too() {
+        use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+        use image::{ExtendedColorType, ImageEncoder as _};
+        let (mut h, x, (mut files, wayland)) = typing_beside_x11();
+        crate::fsjobs::setup(&mut h.state);
+        let app = h.map_x11(&x, "app", 300, 200);
+        let xid = h.x11_id(app);
+        let gtk = AsksOnOwner::new(&mut h, &x, xid);
+        let (png, made) = png_and_its_bmp();
+        let side = 8200;
+        let mut large = Vec::new();
+        PngEncoder::new_with_quality(&mut large, CompressionType::Fast, FilterType::NoFilter)
+            .write_image(&vec![0; (side * side) as usize], side, side, ExtendedColorType::L8)
+            .unwrap();
+        let (png, own) = (("image/png", &*png), (BMP, b"its own".as_slice()));
+        let mut reads = |offers: &[(&str, &[u8])], by_client| {
+            h.state.focus_window(wayland);
+            if by_client {
+                files.copy_each(offers);
+                h.roundtrip(&mut files);
+            } else {
+                let offers = offers.iter().map(|(m, bytes)| (m.to_string(), (*bytes).into()));
+                h.state.clip_offer_each(offers.collect(), reprisefs::dropdata::Mark::Host);
+            }
+            let types = gtk.next_types(&mut h, &x);
+            assert_eq!(types.iter().filter(|t| *t == BMP).count(), 1, "{types:?}");
+            assert_eq!(gtk.asks(&mut h, &x, BMP).1, None, "without the focus");
+            h.state.focus_window(app);
+            let read = std::thread::scope(|s| {
+                let asking = s.spawn(|| gtk.read_hearing(x.conn(), BMP).1);
+                h.until_heard(&mut files, "the answer", |_, _| asking.is_finished());
+                asking.join().unwrap()
+            });
+            assert_eq!(h.state.xwayland.bmp.1.strong_count(), 0, "nothing is kept");
+            read
+        };
+        for by_client in [true, false] {
+            assert_eq!(reads(&[png], by_client).as_ref(), Some(&made), "client: {by_client}");
+            assert_eq!(reads(&[png, own], by_client).unwrap(), own.1, "client: {by_client}");
+            let large = [("image/png", &*large)];
+            assert_eq!(reads(&large, by_client).unwrap(), b"", "client: {by_client}");
+        }
+    }
+
+    #[test]
+    fn x11_programs_that_ask_at_once_share_one_bmp_and_read_none_of_a_copy_since_replaced() {
+        let (mut h, x, (mut files, wayland)) = typing_beside_x11();
+        crate::fsjobs::setup(&mut h.state);
+        let y = h.connect_x11();
+        let mut app = wayland;
+        let askers = [&x, &y].map(|c| {
+            app = h.map_x11(c, "app", 300, 200);
+            let xid = h.x11_id(app);
+            (c, AsksOnOwner::new(&mut h, c, xid))
+        });
+        let (png, made) = png_and_its_bmp();
+        for (replaced, want) in [(false, made), (true, Vec::new())] {
+            h.state.focus_window(wayland);
+            files.copy(&["image/png"], &png);
+            h.roundtrip(&mut files);
+            for (c, gtk) in &askers {
+                gtk.next_types(&mut h, c);
+            }
+            h.state.focus_window(app);
+            let read = std::thread::scope(|s| {
+                let asking = (askers.each_ref())
+                    .map(|(c, gtk)| s.spawn(|| gtk.read_hearing(c.conn(), BMP).1));
+                h.until("both wait for one BMP", |s| {
+                    s.xwayland.bmp.1.upgrade().is_some_and(|askers| lock(&askers).len() == 2)
+                });
+                if replaced {
+                    h.state.clip_copy("newer");
+                }
+                let all = asking.each_ref();
+                h.until_heard(&mut files, "the answers", |_, _| {
+                    all.iter().all(|a| a.is_finished())
+                });
+                asking.map(|a| a.join().unwrap().unwrap_or_default())
+            });
+            assert_eq!(read, [want.clone(), want], "replaced: {replaced}");
         }
     }
 
@@ -3231,9 +3376,11 @@ mod tests {
                 &aux,
             )
             .expect("create_window");
-            conn.convert_selection(requestor, clipboard, png, property, x11rb::CURRENT_TIME)
-                .expect("convert_selection");
-            conn.flush().expect("X flush");
+            let ask = || {
+                conn.convert_selection(requestor, clipboard, png, property, x11rb::CURRENT_TIME)
+                    .expect("convert_selection");
+                conn.flush().expect("X flush");
+            };
             let take = || {
                 let reply = conn
                     .get_property(true, requestor, property, AtomEnum::ANY, 0, u32::MAX / 4)
@@ -3243,34 +3390,44 @@ mod tests {
                 conn.flush().expect("X flush");
                 reply
             };
-            loop {
-                match conn.wait_for_event().expect("an X event") {
-                    Event::SelectionNotify(n) => {
-                        assert_eq!(n.property, property, "the read is answered");
-                        break;
-                    }
-                    _ => continue,
-                }
-            }
-            let first = take();
-            assert_eq!(first.type_, incr, "a copy this big comes in chunks");
-            let (mut got, mut chunks) = (Vec::new(), 0);
-            loop {
-                match conn.wait_for_event().expect("an X event") {
-                    Event::PropertyNotify(n)
-                        if n.atom == property && n.state == Property::NEW_VALUE =>
-                    {
-                        let chunk = take();
-                        if chunk.value.is_empty() {
-                            assert!(chunks > 1, "the copy came in {chunks} chunks, not several");
-                            return got;
+            // The first read is given up after one chunk, and the second gets the whole copy.
+            for whole in [false, true] {
+                ask();
+                loop {
+                    match conn.wait_for_event().expect("an X event") {
+                        // The end of the read given up.
+                        Event::SelectionNotify(n) if whole && n.property == x11rb::NONE => continue,
+                        Event::SelectionNotify(n) => {
+                            assert_eq!(n.property, property, "the read is answered");
+                            break;
                         }
-                        got.extend_from_slice(&chunk.value);
-                        chunks += 1;
+                        _ => continue,
                     }
-                    _ => continue,
+                }
+                let first = take();
+                assert_eq!(first.type_, incr, "a copy this big comes in chunks");
+                let (mut got, mut chunks) = (Vec::new(), 0);
+                while whole || chunks == 0 {
+                    match conn.wait_for_event().expect("an X event") {
+                        Event::PropertyNotify(n)
+                            if n.atom == property && n.state == Property::NEW_VALUE =>
+                        {
+                            let chunk = take();
+                            if chunk.value.is_empty() {
+                                assert!(
+                                    chunks > 1,
+                                    "the copy came in {chunks} chunks, not several"
+                                );
+                                return got;
+                            }
+                            got.extend_from_slice(&chunk.value);
+                            chunks += 1;
+                        }
+                        _ => continue,
+                    }
                 }
             }
+            unreachable!("the second read returns")
         });
         h.until_heard(&mut holder, "every chunk comes", |_, _| reading.is_finished());
         let got = reading.join().expect("the X11 reader");

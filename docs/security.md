@@ -85,6 +85,7 @@ All X11 programs, Flatpaks with X11 access too, share one Xwayland server, and n
 - One that asked too early hears of the copy again, so a clipboard manager may read it then.
 - A copy marked with `x-kde-passwordManagerHint` is not announced again. A program that asks for it in its own name gets it only as the program of the focused window, while your last press or key went into an X11 window. One that pastes through another process (Wine, `xclip`) gets nothing.
 - Accepted: a hostile X11 program can ask in the name of the focused window, also when you paste nothing.
+- They are also offered a copied PNG as a BMP, for Windows programs. When a program that may read the copy asks for it, Reprise decodes the PNG in its own process, up to 256 MiB of pixels, as for a paste on the desktop.
 
 A copy refused by this rule stays among the X11 programs. If a Wayland program could still paste an earlier X11 copy, that copy is emptied, because the refused one may be a password manager wiping it. A paste of an earlier X11 copy also reads nothing once another X11 program has taken the selection.
 
