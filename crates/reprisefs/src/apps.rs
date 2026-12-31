@@ -549,9 +549,12 @@ fn parse_desktop_on(
     }
     let plain_name = get("Name")?;
     let name = one_line(localized(&kv, "Name", locales)?);
-    let exec_line = get("Exec")?.to_string();
-    if exec_argv(&exec_line).is_empty() {
-        return None;
+    let mut exec_line = get("Exec")?.to_string();
+    let program = exec_argv(&exec_line).into_iter().next()?;
+    let mime_types = split_list(get(OWN_TYPES_KEY).or(get("MimeType")));
+    // As GLib and KDE read an entry that names types and no file code. xdg-open takes one argument.
+    if !mime_types.is_empty() && file_code(&exec_line).is_none() && program != "xdg-open" {
+        exec_line.push_str(" %f");
     }
     Some(AppEntry {
         plain_name: (name != plain_name).then(|| plain_name.to_string()),
@@ -562,7 +565,7 @@ fn parse_desktop_on(
         icon: own_icon(get(OWN_ICON_KEY), get("Icon")).map(str::to_string),
         startup_wm_class: get("StartupWMClass").filter(|s| !s.is_empty()).map(str::to_string),
         categories: split_list(get("Categories")),
-        mime_types: split_list(get(OWN_TYPES_KEY).or(get("MimeType"))),
+        mime_types,
         shown: get("NoDisplay") != Some("true"),
         path: get("Path").filter(|s| !s.is_empty()).map(PathBuf::from),
         actions: desktop_actions(text, get("Actions"), locales),
@@ -1880,10 +1883,8 @@ pub fn chooser_groups_in(
     (recommended, related, default)
 }
 
-/// The argument vector that opens `path` with `entry`, with no shell: the path's own bytes in the
-/// first `%f`/`%F`, its `file://` URI in a `%u`/`%U`. An entry with neither takes no file, as the
-/// spec says. Refuses a field code inside quotes, and an AppImage's entry, whose question comes
-/// first ([`crate::appimage::open_in`]).
+/// The first `%f`/`%F` takes the path's own bytes, a `%u`/`%U` its `file://` URI. An AppImage's
+/// entry is refused, as its question comes first ([`crate::appimage::open_in`]).
 pub fn open_argv(
     entry: &AppEntry,
     terminal: &str,
