@@ -25,16 +25,9 @@ pub const IDLE: Duration = Duration::from_secs(5);
 /// Free slots kept at most; past it the longest free goes.
 const KEPT: usize = 4;
 
-/// What a slot fits: one is reused only for a capture of the same size and format.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Key {
-    pub size: Size<i32, Physical>,
-    pub fourcc: Fourcc,
-}
-
-/// Free items by key, oldest first.
+/// Free items by the size of their picture, oldest first.
 pub struct Pool<T> {
-    free: Vec<(Key, T, Instant)>,
+    free: Vec<(Size<i32, Physical>, T, Instant)>,
 }
 
 impl<T> Default for Pool<T> {
@@ -45,13 +38,13 @@ impl<T> Default for Pool<T> {
 
 impl<T> Pool<T> {
     /// The one freed last.
-    pub fn take(&mut self, key: Key) -> Option<T> {
-        let i = self.free.iter().rposition(|(k, ..)| *k == key)?;
+    pub fn take(&mut self, size: Size<i32, Physical>) -> Option<T> {
+        let i = self.free.iter().rposition(|(s, ..)| *s == size)?;
         Some(self.free.remove(i).1)
     }
 
-    pub fn give(&mut self, key: Key, item: T, now: Instant) {
-        self.free.push((key, item, now));
+    pub fn give(&mut self, size: Size<i32, Physical>, item: T, now: Instant) {
+        self.free.push((size, item, now));
         if self.free.len() > KEPT {
             self.free.remove(0);
         }
@@ -132,7 +125,7 @@ impl Drop for Pbo {
 }
 
 pub struct Slot {
-    key: Key,
+    size: Size<i32, Physical>,
     texture: GlesTexture,
     pbo: Pbo,
 }
@@ -146,17 +139,21 @@ pub struct Readbacks {
 
 impl Readbacks {
     /// A free one, or a new one.
-    pub fn slot(&mut self, renderer: &mut GlesRenderer, key: Key) -> Result<Slot, String> {
+    pub fn slot(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        size: Size<i32, Physical>,
+    ) -> Result<Slot, String> {
         self.bury(renderer)?;
-        match self.pool.take(key) {
+        match self.pool.take(size) {
             Some(slot) => Ok(slot),
-            None => Slot::new(renderer, key, &self.dead),
+            None => Slot::new(renderer, size, &self.dead),
         }
     }
 
     /// Return `slot` once its capture is read: the GPU is done with it.
     pub fn give(&mut self, slot: Slot, now: Instant) {
-        self.pool.give(slot.key, slot, now);
+        self.pool.give(slot.size, slot, now);
     }
 
     /// Returns when the next slot is due, if any is left.
@@ -196,13 +193,18 @@ impl Readbacks {
 }
 
 impl Slot {
-    fn new(renderer: &mut GlesRenderer, key: Key, dead: &Dead) -> Result<Slot, String> {
-        let Key { size, fourcc } = key;
+    fn new(
+        renderer: &mut GlesRenderer,
+        size: Size<i32, Physical>,
+        dead: &Dead,
+    ) -> Result<Slot, String> {
         if size.w <= 0 || size.h <= 0 {
             return Err(format!("no capture of {}x{}", size.w, size.h));
         }
+        // With alpha for an Xrgb8888 buffer too, as clients may read its fourth byte: a software
+        // renderer copies a window's own unused one into a texture without.
         let texture: GlesTexture = renderer
-            .create_buffer(fourcc, size.to_logical(1).to_buffer(1, Transform::Normal))
+            .create_buffer(Fourcc::Argb8888, size.to_logical(1).to_buffer(1, Transform::Normal))
             .map_err(|e| e.to_string())?;
         let len = size.w as isize * size.h as isize * 4;
         let id = renderer
@@ -219,7 +221,7 @@ impl Slot {
                 id
             })
             .map_err(|e| e.to_string())?;
-        Ok(Slot { key, texture, pbo: Pbo { id, dead: Rc::clone(dead) } })
+        Ok(Slot { size, texture, pbo: Pbo { id, dead: Rc::clone(dead) } })
     }
 
     pub fn texture(&mut self) -> &mut GlesTexture {
@@ -230,7 +232,7 @@ impl Slot {
     /// format, rows from the top, each where the whole picture puts it. The bytes are there once
     /// the renderer's next fence is reached.
     pub fn read(&self, renderer: &mut GlesRenderer, rows: Range<i32>) -> Result<(), String> {
-        let Size { w, h, .. } = self.key.size;
+        let Size { w, h, .. } = self.size;
         let rows = rows.start.clamp(0, h)..rows.end.clamp(0, h);
         let at = rows.start as usize * w as usize * 4;
         let (tex, pbo) = (self.texture.tex_id(), self.pbo.id);
@@ -283,7 +285,7 @@ impl Slot {
         rows: Range<i32>,
         with: impl FnOnce(&[u8]) -> R,
     ) -> Result<R, String> {
-        let Size { w, h, .. } = self.key.size;
+        let Size { w, h, .. } = self.size;
         let rows = rows.start.clamp(0, h)..rows.end.clamp(0, h);
         let row = w as usize * 4;
         let (at, len) = (rows.start as usize * row, rows.len() * row);
@@ -320,42 +322,40 @@ impl Slot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use smithay::backend::renderer::{Bind, Frame};
+    use smithay::backend::renderer::{Bind, Frame, ImportMem};
     use smithay::utils::Rectangle;
 
-    fn key(w: i32, h: i32) -> Key {
-        Key { size: (w, h).into(), fourcc: Fourcc::Xrgb8888 }
+    fn size(w: i32, h: i32) -> Size<i32, Physical> {
+        (w, h).into()
     }
 
     #[test]
-    fn a_freed_item_is_taken_again_for_the_same_key() {
+    fn a_freed_item_is_taken_again_for_the_same_size() {
         let mut pool = Pool::default();
         let t = Instant::now();
-        assert_eq!(pool.take(key(4, 4)), None);
-        pool.give(key(4, 4), 1, t);
-        pool.give(key(4, 4), 2, t);
-        assert_eq!(pool.take(key(4, 4)), Some(2), "the one freed last");
-        assert_eq!(pool.take(key(4, 4)), Some(1));
-        assert_eq!(pool.take(key(4, 4)), None);
+        assert_eq!(pool.take(size(4, 4)), None);
+        pool.give(size(4, 4), 1, t);
+        pool.give(size(4, 4), 2, t);
+        assert_eq!(pool.take(size(4, 4)), Some(2), "the one freed last");
+        assert_eq!(pool.take(size(4, 4)), Some(1));
+        assert_eq!(pool.take(size(4, 4)), None);
     }
 
     #[test]
-    fn an_item_is_kept_for_its_size_and_format_only() {
+    fn an_item_is_kept_for_its_size_only() {
         let mut pool = Pool::default();
         let t = Instant::now();
-        pool.give(key(4, 4), 1, t);
-        assert_eq!(pool.take(key(8, 4)), None, "another size");
-        let argb = Key { fourcc: Fourcc::Argb8888, ..key(4, 4) };
-        assert_eq!(pool.take(argb), None, "another format");
-        assert_eq!(pool.take(key(4, 4)), Some(1));
+        pool.give(size(4, 4), 1, t);
+        assert_eq!(pool.take(size(8, 4)), None);
+        assert_eq!(pool.take(size(4, 4)), Some(1));
     }
 
     #[test]
     fn items_idle_past_the_limit_are_dropped() {
         let mut pool = Pool::default();
         let t = Instant::now();
-        pool.give(key(4, 4), 1, t);
-        pool.give(key(8, 8), 2, t + Duration::from_secs(1));
+        pool.give(size(4, 4), 1, t);
+        pool.give(size(8, 8), 2, t + Duration::from_secs(1));
         assert_eq!(pool.expire(t + IDLE / 2), Some(t + IDLE), "none due yet");
         assert_eq!(pool.free.len(), 2);
         assert_eq!(
@@ -363,7 +363,7 @@ mod tests {
             Some(t + Duration::from_secs(1) + IDLE),
             "the first is freed, the second due a second later"
         );
-        assert_eq!(pool.take(key(4, 4)), None);
+        assert_eq!(pool.take(size(4, 4)), None);
         assert_eq!(pool.expire(t + Duration::from_secs(1) + IDLE), None);
         assert_eq!(pool.free.len(), 0);
     }
@@ -373,15 +373,15 @@ mod tests {
         let mut pool = Pool::default();
         let t = Instant::now();
         for i in 0..=KEPT as i32 {
-            pool.give(key(i + 1, 1), i, t);
+            pool.give(size(i + 1, 1), i, t);
         }
         assert_eq!(pool.free.len(), KEPT);
-        assert_eq!(pool.take(key(1, 1)), None, "the first freed is gone");
-        assert_eq!(pool.take(key(2, 1)), Some(1));
+        assert_eq!(pool.take(size(1, 1)), None, "the first freed is gone");
+        assert_eq!(pool.take(size(2, 1)), Some(1));
     }
 
     fn fill(r: &mut GlesRenderer, slot: &mut Slot, colour: [f32; 4]) {
-        let size = slot.key.size;
+        let size = slot.size;
         let mut fb = r.bind(slot.texture()).unwrap();
         let mut frame = r.render(&mut fb, size, Transform::Normal).unwrap();
         frame.clear(colour.into(), &[Rectangle::from_size(size)]).unwrap();
@@ -389,7 +389,7 @@ mod tests {
     }
 
     fn read(r: &mut GlesRenderer, slot: &Slot) -> Vec<u8> {
-        read_rows(r, slot, 0..slot.key.size.h)
+        read_rows(r, slot, 0..slot.size.h)
     }
 
     fn read_rows(r: &mut GlesRenderer, slot: &Slot, rows: Range<i32>) -> Vec<u8> {
@@ -403,10 +403,10 @@ mod tests {
     fn rows_read_alone_are_those_rows_of_the_whole_picture() {
         let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
-        let k = key(3, 4);
+        let k = size(3, 4);
         let mut slot = readbacks.slot(&mut r, k).unwrap();
         let mut fb = r.bind(slot.texture()).unwrap();
-        let mut frame = r.render(&mut fb, k.size, Transform::Normal).unwrap();
+        let mut frame = r.render(&mut fb, k, Transform::Normal).unwrap();
         let band = |y| [Rectangle::new((0, y).into(), (3, 1).into())];
         for (y, colour) in [(0, [1.0, 0.0, 0.0, 1.0]), (1, [0.0, 1.0, 0.0, 1.0])] {
             frame.clear(colour.into(), &band(y)).unwrap();
@@ -431,7 +431,7 @@ mod tests {
     fn a_reused_slot_reads_the_new_capture() {
         let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
-        let k = key(3, 2);
+        let k = size(3, 2);
         let mut slot = readbacks.slot(&mut r, k).unwrap();
         fill(&mut r, &mut slot, [1.0, 0.0, 0.0, 1.0]);
         assert_eq!(read(&mut r, &slot), [0, 0, 255, 255].repeat(6), "red as B, G, R, A");
@@ -448,7 +448,7 @@ mod tests {
     fn an_expired_slot_frees_its_texture_and_buffer_at_once() {
         let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
-        let mut slot = readbacks.slot(&mut r, key(3, 2)).unwrap();
+        let mut slot = readbacks.slot(&mut r, size(3, 2)).unwrap();
         fill(&mut r, &mut slot, [1.0, 0.0, 0.0, 1.0]);
         read(&mut r, &slot);
         let (tex, pbo) = (slot.texture.tex_id(), slot.pbo.id);
@@ -469,16 +469,44 @@ mod tests {
         use smithay::backend::renderer::ExportMem;
         let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
-        let k = Key { size: (5, 3).into(), fourcc: Fourcc::Argb8888 };
-        let mut slot = readbacks.slot(&mut r, k).unwrap();
+        let mut slot = readbacks.slot(&mut r, size(5, 3)).unwrap();
         fill(&mut r, &mut slot, [0.25, 0.5, 0.75, 0.5]);
         let ours = read(&mut r, &slot);
         let fb = r.bind(slot.texture()).unwrap();
         let mapping =
-            r.copy_framebuffer(&fb, Rectangle::from_size((5, 3).into()), k.fourcc).unwrap();
+            r.copy_framebuffer(&fb, Rectangle::from_size((5, 3).into()), Fourcc::Argb8888).unwrap();
         drop(fb);
         let theirs = r.map_texture(&mapping).unwrap().to_vec();
         assert_eq!(ours, theirs);
+    }
+
+    #[test]
+    fn a_window_without_alpha_reads_as_opaque() {
+        let mut r = reprisefx::headless::renderer();
+        let mut slot = Readbacks::default().slot(&mut r, size(2, 2)).unwrap();
+        let window = r
+            .import_memory(&[1, 2, 3, 0].repeat(4), Fourcc::Xrgb8888, (2, 2).into(), false)
+            .unwrap();
+        let whole = [Rectangle::from_size(slot.size)];
+        let mut fb = r.bind(slot.texture()).unwrap();
+        let mut frame = r.render(&mut fb, size(2, 2), Transform::Normal).unwrap();
+        let src = Rectangle::from_size((2.0, 2.0).into());
+        frame
+            .render_texture_from_to(
+                &window,
+                src,
+                whole[0],
+                &whole,
+                &whole,
+                Transform::Normal,
+                1.0,
+                None,
+                &[],
+            )
+            .unwrap();
+        let _ = frame.finish().unwrap();
+        drop(fb);
+        assert_eq!(read(&mut r, &slot), [1, 2, 3, 255].repeat(4));
     }
 
     #[test]
@@ -501,10 +529,10 @@ mod tests {
     fn a_dropped_slot_frees_its_buffer_on_the_next_take() {
         let mut r = reprisefx::headless::renderer();
         let mut readbacks = Readbacks::default();
-        let slot = readbacks.slot(&mut r, key(2, 2)).unwrap();
+        let slot = readbacks.slot(&mut r, size(2, 2)).unwrap();
         drop(slot);
         assert_eq!(readbacks.dead.borrow().len(), 1);
-        let _slot = readbacks.slot(&mut r, key(2, 2)).unwrap();
+        let _slot = readbacks.slot(&mut r, size(2, 2)).unwrap();
         assert!(readbacks.dead.borrow().is_empty());
     }
 }

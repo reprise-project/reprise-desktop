@@ -84,7 +84,7 @@ use crate::{
     captureborder::{Captured, WlrKey},
     compositor::{ClientState, State},
     mirror::CopyFrame,
-    readback::{Key, Readbacks, Slot},
+    readback::{Readbacks, Slot},
     render::{OutputElement, Parts, clear_color, cursor_image, output_elements, untinted_elements},
     screencopy::{FrameInfo, Screencopy, ScreencopyBuffer, ScreencopyHandler},
     window::WindowId,
@@ -802,8 +802,8 @@ fn draw_region<E: RenderElement<GlesRenderer>>(
             Ok(Drawn { sync, shm: None, damage: Vec::new() })
         }
         Target::Shm(buffer) => {
-            let fourcc = shm_fourcc(buffer, size)?;
-            let mut slot = readbacks.slot(renderer, Key { size, fourcc })?;
+            check_shm(buffer, size)?;
+            let mut slot = readbacks.slot(renderer, size)?;
             let mut fb = renderer.bind(slot.texture()).map_err(|e| e.to_string())?;
             let whole = [output_rect(view)];
             let drawn = match elements.iter().any(|e| e.is_framebuffer_effect()) {
@@ -862,15 +862,14 @@ fn disjoint(rects: &[Rectangle<i32, Physical>]) -> Vec<Rectangle<i32, Physical>>
     out
 }
 
-/// Fails when `buffer` is not `size`.
-fn shm_fourcc(buffer: &WlBuffer, size: Size<i32, Physical>) -> Result<Fourcc, String> {
+/// Fails when `buffer` is not `size` or not of an offered format.
+fn check_shm(buffer: &WlBuffer, size: Size<i32, Physical>) -> Result<(), String> {
     shm::with_buffer_contents(buffer, |_, _, data| {
         if data.width != size.w || data.height != size.h {
             return Err("shm buffer of the wrong size".to_string());
         }
         match data.format {
-            wl_shm::Format::Xrgb8888 => Ok(Fourcc::Xrgb8888),
-            wl_shm::Format::Argb8888 => Ok(Fourcc::Argb8888),
+            wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888 => Ok(()),
             f => Err(format!("shm format {f:?} not offered")),
         }
     })
