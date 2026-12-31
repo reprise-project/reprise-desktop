@@ -26,7 +26,6 @@ getrandom = { version = "0.4", features = ["std", "sys_rng"] }
 hybrid-array = { version = "0.4", features = ["alloc", "subtle", "zeroize"] }
 icu_locale_core = { version = "2", features = ["zerovec"] }
 libc.workspace = true
-libm = { version = "0.2" }
 log = { workspace = true, features = ["std"] }
 memchr = { version = "2" }
 phf = { version = "0.13", features = ["macros"] }

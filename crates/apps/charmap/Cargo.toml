@@ -13,6 +13,5 @@ workspace = true
 [dependencies]
 repriseapp = { path = "../../repriseapp" }
 reprisekit = { path = "../../reprisekit" }
-log.workspace = true
 reprisebus = { path = "../../reprisebus" }
 

@@ -22,7 +22,6 @@ reprisekit = { path = "../../reprisekit" }
 ffmpeg = { package = "ffmpeg-the-third", version = "6", default-features = false, features = ["codec", "format", "software-scaling"] }
 pipewire.workspace = true
 zbus.workspace = true
-futures-util.workspace = true
 serde = { workspace = true, features = ["derive"] }
 wayland-client.workspace = true
 libc.workspace = true

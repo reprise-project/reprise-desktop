@@ -13,4 +13,3 @@ workspace = true
 [dependencies]
 smithay = { workspace = true, features = ["renderer_gl"] }
 reprisekit = { path = "../reprisekit" }
-log.workspace = true

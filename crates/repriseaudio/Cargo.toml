@@ -16,4 +16,3 @@ reprisefs = { path = "../reprisefs" }
 reprisexdg = { path = "../reprisexdg" }
 serde_json.workspace = true
 log.workspace = true
-libc.workspace = true

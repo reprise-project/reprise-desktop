@@ -14,7 +14,6 @@ workspace = true
 repriseapp = { path = "../../repriseapp" }
 reprisekit = { path = "../../reprisekit" }
 repriseconf = { path = "../../repriseconf" }
-log.workspace = true
 reprisebus = { path = "../../reprisebus" }
 serde = { workspace = true, features = ["derive"] }
 
