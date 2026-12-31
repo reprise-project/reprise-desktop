@@ -650,8 +650,7 @@ pub fn reader(ex: &mut Explorer, act: repriseapp::Reader, ctx: &Ctx) -> bool {
         return shellview::reveal(&mut ex.sv, row, &sl);
     }
     if let Some(area) = lay.tabs.filter(|r| r.contains(x, y)) {
-        let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
-        let at = |s: &TabStrip| tabstrip::doc_layout(&ctx.text, px, s, area, u);
+        let at = |s: &TabStrip| tabstrip::doc_layout(s, area, ctx.theme.text);
         return ex.tabs.strip.reveal(row, at);
     }
     if let Some(r) = lay.tasks.filter(|r| r.contains(x, y)) {

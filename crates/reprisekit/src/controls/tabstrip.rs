@@ -388,13 +388,7 @@ pub fn doc_height(u: TextUnits) -> i32 {
 /// Equal tabs between [`DOC_MIN`] and [`DOC_MAX`] wide, from the strip's kept first tab (those
 /// before it get empty rects). After the open tab, the tab count or the width changed, the first
 /// tab moves just far enough to show the open one whole, and never leaves room after the last.
-pub fn doc_layout(
-    _text: &TextRenderer,
-    _px: u32,
-    strip: &TabStrip,
-    area: Rect,
-    u: TextUnits,
-) -> DocLayout {
+pub fn doc_layout(strip: &TabStrip, area: Rect, u: TextUnits) -> DocLayout {
     let tab_h = u.len(TAB_H);
     let (min, max) = (u.len(DOC_MIN), u.len(DOC_MAX));
     let (close, add_w) = (u.len(CLOSE), u.len(ADD_W));
@@ -808,21 +802,15 @@ mod tests {
         }
     }
 
-    fn doc_text() -> (TextRenderer, u32) {
-        let theme = Theme::default();
-        (TextRenderer::load(&theme.fonts), theme.fonts.size_px)
-    }
-
     fn labels(n: usize) -> Vec<String> {
         (0..n).map(|i| format!("tab {i}")).collect()
     }
 
     #[test]
     fn doc_single_row() {
-        let (text, px) = doc_text();
         let strip = TabStrip::document(labels(30), 4);
         let area = Rect::new(10, 5, 400, 22);
-        let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        let l = doc_layout(&strip, area, TextUnits::ONE);
         assert_eq!(l.tabs.len(), 30);
         for (i, r) in l.tabs.iter().enumerate() {
             let slot_y = if i == 4 { area.y } else { area.y + 2 };
@@ -840,13 +828,12 @@ mod tests {
 
     #[test]
     fn doc_tabs_share_width() {
-        let (text, px) = doc_text();
         let strip = TabStrip::document(
             vec!["~/projects".into(), "htop".into(), "a much longer title".into()],
             0,
         );
-        let wide = doc_layout(&text, px, &strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
-        let narrow = doc_layout(&text, px, &strip, Rect::new(0, 0, 300, 22), TextUnits::ONE);
+        let wide = doc_layout(&strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
+        let narrow = doc_layout(&strip, Rect::new(0, 0, 300, 22), TextUnits::ONE);
         let slot = |l: &DocLayout, i: usize| {
             if i == 0 { l.tabs[i].width - 4 } else { l.tabs[i].width }
         };
@@ -876,9 +863,8 @@ mod tests {
 
     #[test]
     fn doc_hit_close_before_tab() {
-        let (text, px) = doc_text();
         let strip = TabStrip::document(labels(4), 0);
-        let l = doc_layout(&text, px, &strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
+        let l = doc_layout(&strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
         let b = l.closes[2];
         assert!(l.tabs[2].contains(b.x, b.y));
         assert_eq!(doc_hit(&l, b.x + 6, b.y + 6), DocHit::Close(2));
@@ -891,10 +877,9 @@ mod tests {
 
     #[test]
     fn doc_open_tab_always_visible() {
-        let (text, px) = doc_text();
         let area = Rect::new(0, 0, 400, 22);
         let mut strip = TabStrip::document(labels(30), 29);
-        let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        let l = doc_layout(&strip, area, TextUnits::ONE);
         let open = l.tabs[29];
         assert!(
             open.x >= area.x && open.right() - 2 <= l.add.x,
@@ -905,25 +890,24 @@ mod tests {
         assert!(l.tabs[0].is_empty() && l.closes[0].is_empty(), "the leading tabs scroll off");
         assert!(!l.tabs[28].is_empty(), "the tab before the open one shows");
         strip.open = 0;
-        let first = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        let first = doc_layout(&strip, area, TextUnits::ONE);
         assert_eq!(first.tabs[0], Rect::new(0, 0, DOC_MIN + 4, 20));
         assert_eq!(first.tabs[1].x, 2 + DOC_MIN);
     }
 
     #[test]
     fn tabs_that_fit_all_show_whichever_is_open() {
-        let (text, px) = doc_text();
         for width in 300..=720 {
             let area = Rect::new(0, 0, width, 22);
             for n in 1..=8 {
                 let mut strip = TabStrip::document(labels(n), 0);
-                let fit = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+                let fit = doc_layout(&strip, area, TextUnits::ONE);
                 if fit.arrows.is_some() {
                     continue;
                 }
                 for open in 0..n {
                     strip.open = open;
-                    let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+                    let l = doc_layout(&strip, area, TextUnits::ONE);
                     assert_eq!(l.first, 0, "{n} tabs in {width} px, tab {open} open");
                     let open_r = l.tabs[open];
                     assert!(open_r.right() - 2 <= l.add.x, "{n} in {width}: {open_r:?}");
@@ -931,17 +915,16 @@ mod tests {
             }
         }
         let strip = TabStrip::document(labels(7), 6);
-        let l = doc_layout(&text, px, &strip, Rect::new(0, 0, 664, 22), TextUnits::ONE);
+        let l = doc_layout(&strip, Rect::new(0, 0, 664, 22), TextUnits::ONE);
         assert!(l.tabs.iter().all(|r| !r.is_empty()), "{:?}", l.tabs);
         assert_eq!(l.arrows, None);
     }
 
     #[test]
     fn tabs_that_do_not_fit_get_scroll_arrows_at_the_strip_s_end() {
-        let (text, px) = doc_text();
         let area = Rect::new(0, 0, 664, 22);
         let mut strip = TabStrip::document(labels(12), 0);
-        let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        let l = doc_layout(&strip, area, TextUnits::ONE);
         let [(back, b), (on, f)] = l.arrows.expect("12 tabs overflow 664 px");
         assert_eq!((back.width, back.height), (ARROW, ARROW));
         assert_eq!(on.right(), area.right() - 2);
@@ -953,30 +936,29 @@ mod tests {
         assert!(!strip.scroll_tabs(&l, false), "back cannot move");
         let mut l = l;
         while strip.scroll_tabs(&l, true) {
-            l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+            l = doc_layout(&strip, area, TextUnits::ONE);
         }
         assert!(l.first > 0 && l.tabs[0].is_empty(), "the arrows may scroll the open tab off");
         assert!(l.tabs[11].right() <= l.add.x, "forward stops once the last tab shows");
         assert_eq!(l.arrows.map(|a| (a[0].1, a[1].1)), Some((true, false)));
         strip.open = 1;
-        let off = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        let off = doc_layout(&strip, area, TextUnits::ONE);
         assert_eq!(off.first, 1, "a tab opened left of the strip leads it");
     }
 
-    fn scrolled(text: &TextRenderer, px: u32, strip: &mut TabStrip, area: Rect, first: usize) {
-        let mut l = doc_layout(text, px, strip, area, TextUnits::ONE);
+    fn scrolled(strip: &mut TabStrip, area: Rect, first: usize) {
+        let mut l = doc_layout(strip, area, TextUnits::ONE);
         while l.first < first && strip.scroll_tabs(&l, true) {
-            l = doc_layout(text, px, strip, area, TextUnits::ONE);
+            l = doc_layout(strip, area, TextUnits::ONE);
         }
     }
 
     #[test]
     fn a_tab_opened_by_key_after_scrolling_brings_the_strip_back_to_it() {
-        let (text, px) = doc_text();
         let area = Rect::new(0, 0, 664, 22);
-        let lay = |s: &TabStrip| doc_layout(&text, px, s, area, TextUnits::ONE);
+        let lay = |s: &TabStrip| doc_layout(s, area, TextUnits::ONE);
         let mut strip = TabStrip::document(labels(20), 0);
-        scrolled(&text, px, &mut strip, area, 5);
+        scrolled(&mut strip, area, 5);
         assert_eq!(lay(&strip).first, 5);
         assert!(strip.cycle(false));
         assert_eq!(lay(&strip).first, 1, "Ctrl+Tab to tab 1 shows it first");
@@ -988,11 +970,10 @@ mod tests {
 
     #[test]
     fn opening_a_tab_in_view_keeps_the_strip_and_one_cut_short_moves_it_just_enough() {
-        let (text, px) = doc_text();
         let area = Rect::new(0, 0, 664, 22);
-        let lay = |s: &TabStrip| doc_layout(&text, px, s, area, TextUnits::ONE);
+        let lay = |s: &TabStrip| doc_layout(s, area, TextUnits::ONE);
         let mut strip = TabStrip::document(labels(20), 0);
-        scrolled(&text, px, &mut strip, area, 5);
+        scrolled(&mut strip, area, 5);
         strip.open = 7;
         assert_eq!(lay(&strip).first, 5, "tab 7 shows from 5");
         let l = lay(&strip);
@@ -1005,11 +986,10 @@ mod tests {
 
     #[test]
     fn a_tab_dragged_while_scrolled_leaves_the_strip_where_it_is() {
-        let (text, px) = doc_text();
         let area = Rect::new(0, 0, 664, 22);
-        let lay = |s: &TabStrip| doc_layout(&text, px, s, area, TextUnits::ONE);
+        let lay = |s: &TabStrip| doc_layout(s, area, TextUnits::ONE);
         let mut strip = TabStrip::document(labels(20), 0);
-        scrolled(&text, px, &mut strip, area, 5);
+        scrolled(&mut strip, area, 5);
         strip.open = 7;
         let l = lay(&strip);
         let r = l.tabs[7];
@@ -1021,18 +1001,18 @@ mod tests {
 
     #[test]
     fn an_open_tab_scrolled_off_draws_nothing() {
-        let (text, px) = doc_text();
         let area = Rect::new(0, 0, 300, doc_height(TextUnits::ONE));
         let mut strip = TabStrip::document(vec![String::new(); 6], 0);
-        scrolled(&text, px, &mut strip, area, 2);
-        let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        scrolled(&mut strip, area, 2);
+        let l = doc_layout(&strip, area, TextUnits::ONE);
         assert!(l.first > 0 && l.tabs[0].is_empty());
         let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
         let draw = |s: &TabStrip| {
             let p = theme.paint();
             let mut c = Canvas::new(300, area.height as u32);
             c.fill_rect(c.bounds(), p.cs.button_face);
-            doc_draw(&mut c, &text, &p, s, &l, false, px);
+            doc_draw(&mut c, &text, &p, s, &l, false, theme.fonts.size_px);
             c
         };
         let unopened = TabStrip { open: 6, ..strip.clone() };
@@ -1041,10 +1021,9 @@ mod tests {
 
     #[test]
     fn the_scroll_arrows_are_buttons_a_reader_can_press() {
-        let (text, px) = doc_text();
         let area = Rect::new(0, 0, 664, 22);
         let strip = TabStrip::document(labels(12), 0);
-        let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        let l = doc_layout(&strip, area, TextUnits::ONE);
         let mut tree = Tree::new(access::node(Role::Window, area));
         doc_access(&strip, &l, &mut tree, access::ROOT, "tabs");
         let arrow = |name: &str| {
@@ -1060,10 +1039,9 @@ mod tests {
     #[test]
     fn a_tab_out_of_sight_has_no_box_over_the_buttons_and_a_readers_click_reveals_it() {
         use crate::access::{Act, Published, Request, Route};
-        let (text, px) = doc_text();
         let area = Rect::new(0, 0, 640, doc_height(TextUnits::ONE));
         let mut strip = TabStrip::document(labels(12), 0);
-        let lay = |s: &TabStrip| doc_layout(&text, px, s, area, TextUnits::ONE);
+        let lay = |s: &TabStrip| doc_layout(s, area, TextUnits::ONE);
         let publish = |s: &TabStrip| {
             let l = lay(s);
             let mut tree = Tree::new(access::node(Role::Window, area));
@@ -1129,9 +1107,8 @@ mod tests {
 
     #[test]
     fn tabs_past_the_adder_are_cut_and_never_hit() {
-        let (text, px) = doc_text();
         let strip = TabStrip::document(labels(30), 0);
-        let l = doc_layout(&text, px, &strip, Rect::new(0, 0, 400, 22), TextUnits::ONE);
+        let l = doc_layout(&strip, Rect::new(0, 0, 400, 22), TextUnits::ONE);
         let last = l.tabs[29];
         assert!(last.x >= l.add.x);
         assert_eq!(doc_hit(&l, l.add.x + 2, l.add.y + 8), DocHit::Add);
@@ -1140,9 +1117,8 @@ mod tests {
 
     #[test]
     fn a_dragged_tab_moves_past_a_neighbours_middle() {
-        let (text, px) = doc_text();
         let mut strip = TabStrip::document(labels(4), 1);
-        let l = doc_layout(&text, px, &strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
+        let l = doc_layout(&strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
         let grab = 10;
         strip.dragging = Some(Drag { tab: 1, grab, x: l.tabs[1].x + grab });
         let mid2 = l.tabs[2].x + l.tabs[2].width / 2;
@@ -1177,9 +1153,8 @@ mod tests {
         let tabs = [Rect::new(0, 0, 75, 20), Rect::new(75, 0, 62, 20)];
         access(&strip, &tabs, &mut tree, access::ROOT, "tabs");
         assert!(tree.find(Role::Tab, "Date & Time").is_some());
-        let (text, px) = doc_text();
         let strip = TabStrip::document(vec!["R&D notes".into()], 0);
-        let l = doc_layout(&text, px, &strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
+        let l = doc_layout(&strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 600, 22)));
         doc_access(&strip, &l, &mut tree, access::ROOT, "tabs");
         assert!(tree.find(Role::Tab, "R&D notes").is_some());
@@ -1187,9 +1162,8 @@ mod tests {
 
     #[test]
     fn doc_access_names_tabs_their_close_boxes_and_the_adder() {
-        let (text, px) = doc_text();
         let strip = TabStrip::document(labels(2), 1);
-        let l = doc_layout(&text, px, &strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
+        let l = doc_layout(&strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 600, 22)));
         let tabs = doc_access(&strip, &l, &mut tree, access::ROOT, "tabs");
         assert_eq!(tabs.len(), 2);
@@ -1203,12 +1177,11 @@ mod tests {
 
     #[test]
     fn a_plain_adder_has_no_menu_part_and_gives_its_room_to_the_tabs() {
-        let (text, px) = doc_text();
         let area = Rect::new(0, 0, 400, doc_height(TextUnits::ONE));
         let split = TabStrip::document(vec![String::new(); 3], 0);
         let plain = TabStrip { adder_menu: false, ..split.clone() };
-        let ls = doc_layout(&text, px, &split, area, TextUnits::ONE);
-        let lp = doc_layout(&text, px, &plain, area, TextUnits::ONE);
+        let ls = doc_layout(&split, area, TextUnits::ONE);
+        let lp = doc_layout(&plain, area, TextUnits::ONE);
         assert!(lp.menu.is_empty());
         assert_eq!(lp.add.width, ls.add.width);
         assert!(lp.tabs[1].width > ls.tabs[1].width, "the tabs share the menu's room");
@@ -1319,10 +1292,9 @@ mod tests {
 
     #[test]
     fn hovering_and_pressing_a_scroll_arrow_lights_it() {
-        let (text, px) = doc_text();
         let mut strip = TabStrip::document(labels(12), 0);
         let area = Rect::new(0, 0, 300, doc_height(TextUnits::ONE));
-        let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        let l = doc_layout(&strip, area, TextUnits::ONE);
         let [(_, back), (on, _)] = l.arrows.expect("12 tabs overflow");
         assert!(!back, "the strip starts at the first tab");
         let at = |r: Rect| (r.x + 3, r.y + 3);
@@ -1331,7 +1303,7 @@ mod tests {
         assert_eq!(strip.pointer.of(DocHit::Forward), Interaction::Hot);
         strip.press_arrow(&l, true);
         assert_eq!(strip.pointer.of(DocHit::Forward), Interaction::Pressed);
-        let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        let l = doc_layout(&strip, area, TextUnits::ONE);
         assert_eq!(l.first, 1, "the press scrolls one tab");
         assert!(strip.doc_hover(DocHit::Empty));
         assert_eq!(strip.pointer.lit(), None);
@@ -1350,9 +1322,8 @@ mod tests {
             *icon = scene_icon(s);
         }
         let strip = &strip;
-        let one = TextRenderer::load(&theme.fonts);
         let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
-        let l = doc_layout(&one, theme.fonts.size_px, strip, area, TextUnits::ONE);
+        let l = doc_layout(strip, area, TextUnits::ONE);
         let theme = theme.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
@@ -1441,7 +1412,7 @@ mod tests {
     fn doc_strip_on_canvas(theme: &Theme, strip: &TabStrip, scale: i32) -> Canvas {
         let text = TextRenderer::load(&theme.fonts);
         let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
-        let l = doc_layout(&text, theme.fonts.size_px, strip, area, TextUnits::ONE);
+        let l = doc_layout(strip, area, TextUnits::ONE);
         let mut c = Canvas::with_scale(304, (area.bottom() + 2) as u32, scale);
         doc_draw(&mut c, &text, &theme.paint(), strip, &l, true, theme.fonts.size_px);
         c
@@ -1466,9 +1437,8 @@ mod tests {
         for (name, theme) in glass_label_looks() {
             let c = doc_strip_on_canvas(&theme, &labelled, 2);
             let under = doc_strip_on_canvas(&theme, &bare, 2);
-            let text = TextRenderer::load(&theme.fonts);
             let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
-            let l = doc_layout(&text, theme.fonts.size_px, &labelled, area, TextUnits::ONE);
+            let l = doc_layout(&labelled, area, TextUnits::ONE);
             let dw = c.device_size().0 as usize;
             let block = |c: &Canvas, x: i32, y: i32| {
                 let at =
@@ -1507,9 +1477,8 @@ mod tests {
         for (name, theme) in glass_label_looks() {
             for s in [1, 2] {
                 let c = doc_strip_in(&theme, &strip, s, true);
-                let one = TextRenderer::load(&theme.fonts);
                 let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
-                let l = doc_layout(&one, theme.fonts.size_px, &strip, area, TextUnits::ONE);
+                let l = doc_layout(&strip, area, TextUnits::ONE);
                 let scaled = theme.scaled(s);
                 let ink = crate::look::ink_on_glass(&scaled).expect("Glass inks over glass");
                 let (tab, close) = (l.tabs[1].scaled(s), l.closes[1].scaled(s));
@@ -1538,9 +1507,8 @@ mod tests {
             for s in [1, 2] {
                 let strip = TabStrip::document(vec![String::new(); 2], 0);
                 let c = doc_strip_in(&theme, &strip, s, false);
-                let text = TextRenderer::load(&theme.fonts);
                 let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
-                let l = doc_layout(&text, theme.fonts.size_px, &strip, area, TextUnits::ONE);
+                let l = doc_layout(&strip, area, TextUnits::ONE);
                 let (line, page) = ((area.bottom() - 2) * s, (area.bottom() - 1) * s);
                 let at = |x: i32, y: i32| c.get(x * s, y);
                 let (open, closed) = (l.tabs[0], l.tabs[1]);
@@ -1572,7 +1540,7 @@ mod tests {
             let theme = Theme { active, maximized: *maximized, ..interfaces::glass(look) };
             let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
             let area = Rect::new(0, 0, 400, doc_height(TextUnits::ONE));
-            let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+            let l = doc_layout(&strip, area, TextUnits::ONE);
             let mut c = Canvas::new(400, 100);
             let client = c.bounds();
             crate::look::draw_client_glass(&mut c, &theme, client, 100, *maximized);
@@ -1616,7 +1584,7 @@ mod tests {
                 let area = Rect::new(2, 2, 600, doc_height(u));
                 let drawn = |tabs| {
                     let strip = TabStrip::document(vec![String::new(); tabs], 0);
-                    let l = doc_layout(&text, theme.fonts.size_px, &strip, area, u);
+                    let l = doc_layout(&strip, area, u);
                     let mut c = Canvas::new(604, (area.bottom() + 2) as u32);
                     c.fill_rect(c.bounds(), p.cs.button_face);
                     doc_draw(&mut c, &text, &p, &strip, &l, false, theme.fonts.size_px);

@@ -191,7 +191,7 @@ pub fn layout(bar: &ToolBar, strip: &TabStrip, caption: bool, ctx: &Ctx) -> Layo
     Layout {
         toolbar,
         fit,
-        strip: tabstrip::doc_layout(&ctx.text, px, strip, area, ctx.theme.text),
+        strip: tabstrip::doc_layout(strip, area, ctx.theme.text),
         grid,
         bar,
         gap: Rect::new(0, tb + st, grid.width, grid.y - tb - st),

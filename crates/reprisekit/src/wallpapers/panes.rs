@@ -27,7 +27,7 @@ const FOG: f32 = 14.0;
 const AMBIENT: f32 = 0.45;
 const FADE: f32 = 0.8;
 const SKY_H: f32 = 0.3;
-const LOBE: (f32, f32, f32) = (0.55, 0.22, 0.0);
+const LOBE: (f32, f32) = (0.55, 0.22);
 const SUN_K: f32 = 0.7;
 const SPREAD: f32 = 1.5;
 const JUMP: f32 = 0.035;
@@ -161,7 +161,7 @@ struct Scene {
     edge: C,
     haze: C,
     rim: C,
-    lobe: (f32, f32, f32),
+    lobe: (f32, f32),
 }
 
 impl Scene {
@@ -175,7 +175,7 @@ impl Scene {
         let s = dot3(d, self.sun).max(0.0);
         let s2 = s * s;
         let s8 = s2 * s2 * s2 * s2;
-        let lobe = self.lobe.0 * s8 * s8 * s8 + self.lobe.1 * s8 + self.lobe.2 * s2;
+        let lobe = self.lobe.0 * s8 * s8 * s8 + self.lobe.1 * s8;
         let band = 0.18 * (-(el * el) / 0.004).exp();
         add(base, mul(self.glow, lobe + band))
     }
@@ -445,34 +445,13 @@ struct SlabSpec {
     hh: f32,
     ht: f32,
     yaw: f32,
-    lean: f32,
     roll: f32,
     hue: f32,
 }
 
 const SLABS: [SlabSpec; 2] = [
-    SlabSpec {
-        x: 1.0,
-        z: 6.5,
-        hw: 0.55,
-        hh: 1.05,
-        ht: 0.25,
-        yaw: 0.5,
-        lean: 0.0,
-        roll: 0.0,
-        hue: -0.4,
-    },
-    SlabSpec {
-        x: 1.98,
-        z: 6.6,
-        hw: 0.5,
-        hh: 0.8,
-        ht: 0.07,
-        yaw: -0.25,
-        lean: 0.0,
-        roll: -0.35,
-        hue: 0.8,
-    },
+    SlabSpec { x: 1.0, z: 6.5, hw: 0.55, hh: 1.05, ht: 0.25, yaw: 0.5, roll: 0.0, hue: -0.4 },
+    SlabSpec { x: 1.98, z: 6.6, hw: 0.5, hh: 0.8, ht: 0.07, yaw: -0.25, roll: -0.35, hue: 0.8 },
 ];
 
 /// How far in from the right, in picture heights, and how many times as far away both slabs stand
@@ -495,8 +474,6 @@ pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
             let rot = |v: V3| -> V3 {
                 let (c, sn) = (s.roll.cos(), s.roll.sin());
                 let v = [c * v[0] - sn * v[1], sn * v[0] + c * v[1], v[2]];
-                let (c, sn) = (s.lean.cos(), s.lean.sin());
-                let v = [v[0], c * v[1] - sn * v[2], sn * v[1] + c * v[2]];
                 let (c, sn) = (s.yaw.cos(), s.yaw.sin());
                 [c * v[0] + sn * v[2], v[1], -sn * v[0] + c * v[2]]
             };
@@ -531,7 +508,7 @@ pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
         edge,
         haze: mul(edge, HAZE),
         rim: mul(edge, RIM),
-        lobe: (LOBE.0 * lobe_k, LOBE.1 * lobe_k, LOBE.2),
+        lobe: (LOBE.0 * lobe_k, LOBE.1 * lobe_k),
     };
 
     let cut_side = if h >= 2000 { CUT_SIDE_4K } else { CUT_SIDE };
