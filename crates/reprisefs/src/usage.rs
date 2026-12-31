@@ -687,13 +687,8 @@ mod tests {
 
     #[test]
     fn another_device_under_the_folder_is_not_entered() {
-        // /dev holds /dev/pts and /dev/shm on file systems of their own where they are mounted.
-        let (dev, pts) = (Path::new("/dev"), Path::new("/dev/pts"));
-        let other = |p: &Path| fs::metadata(p).map(|m| m.dev());
-        if other(pts).ok().is_none() || other(pts).ok() == other(dev).ok() {
-            return;
-        }
-        let t = scan(dev, &[]);
+        let pts = Path::new("/dev/pts");
+        let t = scan(Path::new("/dev"), &[]);
         let n = t.find(pts).unwrap();
         assert_eq!(t.node(n).kind, Kind::Mount);
         assert!(t.node(n).children.is_empty());

@@ -151,10 +151,6 @@ mod tests {
 
     #[test]
     fn a_rule_grants_reads_beneath_its_directory_only() {
-        if abi() == 0 {
-            eprintln!("skipped: the kernel has no Landlock");
-            return;
-        }
         let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap();
         let src = format!("{manifest}/src");
         let outside = format!("{manifest}/Cargo.toml");

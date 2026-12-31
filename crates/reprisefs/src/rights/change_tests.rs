@@ -62,8 +62,7 @@ fn folder(p: &Path, mode: u32) {
     chmod(p, mode);
 }
 
-/// False, with a line on stderr, where the drive keeps no ACLs.
-fn give_list(p: &Path, named: u8, mask: u8) -> bool {
+fn give_list(p: &Path, named: u8, mask: u8) {
     let mut acl = 2u32.to_le_bytes().to_vec();
     for (tag, rights, id) in [
         (0x01u16, 6, u32::MAX),
@@ -80,10 +79,7 @@ fn give_list(p: &Path, named: u8, mask: u8) -> bool {
     // SAFETY: both names are NUL-terminated and `acl` is readable for its length.
     let rc =
         unsafe { libc::setxattr(path.as_ptr(), name.as_ptr(), acl.as_ptr().cast(), acl.len(), 0) };
-    if rc != 0 {
-        eprintln!("SKIPPED: no ACLs ({})", io::Error::last_os_error());
-    }
-    rc == 0
+    assert_eq!(rc, 0, "{}", io::Error::last_os_error());
 }
 
 #[test]
@@ -96,11 +92,10 @@ fn a_folder_its_group_can_write_is_the_users_alone_only_by_a_private_group_and_n
     chmod(t.path(), 0o775);
     let private = crate::sysinfo::is_private_group(uid, gid);
     assert_eq!(only_ours(t.path(), uid), private);
-    if give_list(t.path(), 7, 7) {
-        assert!(!only_ours(t.path(), uid), "account 12345 can write too");
-        assert!(give_list(t.path(), 7, 5));
-        assert!(only_ours(t.path(), uid), "nobody past a mask without write");
-    }
+    give_list(t.path(), 7, 7);
+    assert!(!only_ours(t.path(), uid), "account 12345 can write too");
+    give_list(t.path(), 7, 5);
+    assert!(only_ours(t.path(), uid), "nobody past a mask without write");
 }
 
 fn undone(undo: &Undoable) -> crate::undo::Reversed {
@@ -217,9 +212,7 @@ fn an_acl_fixes_the_groups_choice_and_keeps_its_people_as_they_are() {
     let f = t.path().join("keys");
     file(&f, 0o640);
     for mask in [4, 0] {
-        if !give_list(&f, 6, mask) {
-            return;
-        }
+        give_list(&f, 6, mask);
         let list = || crate::meta::get_bytes(&f, "system.posix_acl_access").unwrap();
         let before = list();
         assert!(allow(&f, both(Access::Change)).is_err());
@@ -239,9 +232,7 @@ fn an_acl_shows_what_the_group_can_do_and_not_its_mask() {
     let f = t.path().join("keys");
     file(&f, 0o640);
     for (mask, group) in [(6, Open), (4, Open), (2, No), (0, No)] {
-        if !give_list(&f, 6, mask) {
-            return;
-        }
+        give_list(&f, 6, mask);
         let rights = Rights::read(&f).unwrap();
         let choices = rights.choices().unwrap();
         let want = [Shown::Is(group), Shown::Is(No)];
@@ -955,14 +946,6 @@ fn passed(group: u8, others: u8) -> Option<Passed> {
     Some(Passed { group, others })
 }
 
-fn passes_on(p: &Path) -> bool {
-    let can = ForNew::read(p) != ForNew::NoDrive;
-    if !can {
-        eprintln!("SKIPPED: no default ACLs");
-    }
-    can
-}
-
 #[test]
 fn only_what_the_umask_would_not_give_is_passed_on() {
     let change = |group, others| Change { group, others };
@@ -994,9 +977,6 @@ fn what_is_made_in_a_folder_gets_its_choice_until_that_is_taken_back() {
     let at = |name: &str| t.path().join(name);
     folder(&at("flat"), 0o755);
     file(&at("letter"), 0o640);
-    if !passes_on(&at("flat")) {
-        return;
-    }
     let before = Before::read(&at("flat")).unwrap();
     allow(&at("flat"), others(Access::Change)).unwrap();
     let undo = before.undo(&at("flat")).expect("an Undo");
@@ -1055,9 +1035,6 @@ fn everything_inside_passes_the_choice_on_and_undo_and_redo_carry_it() {
     for dir in ["top", "top/in", "top/own"] {
         folder(&at(dir), 0o700);
     }
-    if !passes_on(&at("top")) {
-        return;
-    }
     let of = |dir: &str| ForNew::read(&at(dir));
     // Rules for an owner who may not even write are nobody's choice here.
     let own = |rights: u16| {
@@ -1105,9 +1082,6 @@ fn the_home_folder_passes_nothing_on_and_the_folders_in_it_do() {
     let at = |name: &str| t.path().join(name);
     for dir in ["me", "me/Music", "me/.ssh"] {
         folder(&at(dir), 0o700);
-    }
-    if !passes_on(&at("me")) {
-        return;
     }
     let mut picked = pick(&at("me"), others(Access::Open)).at_home(&at("me"));
     picked.umask = 0o077;
@@ -1181,9 +1155,6 @@ fn a_copy_of_a_folder_keeps_what_closes_new_items_and_not_what_opens_them() {
     ] {
         let t = tempfile::tempdir().unwrap();
         folder(&t.path().join("d"), 0o755);
-        if !passes_on(t.path()) {
-            return;
-        }
         passing::write(&t.path().join("d"), Some(from)).unwrap();
         let acl = crate::meta::get_bytes(&t.path().join("d"), "system.posix_acl_default");
         let copy = passing::for_a_copy(acl.unwrap().unwrap(), umask);

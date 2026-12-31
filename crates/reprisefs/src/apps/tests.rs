@@ -480,13 +480,21 @@ fn reopen_argv_puts_the_argument_in_the_file_slot_else_after_the_command() {
 #[test]
 fn a_shortcut_to_an_allowed_launcher_reaches_what_that_launcher_opens() {
     let t = tempfile::tempdir().unwrap();
+    // The launchers are planned with the `xdg-open` of `PATH`.
+    if !reprisebus::testsession::alone(|c| {
+        let own = t.file("xdg-open", "#!/bin/sh\n");
+        std::fs::set_permissions(own, std::fs::Permissions::from_mode(0o755)).unwrap();
+        c.env("PATH", t.path());
+    }) {
+        return;
+    }
     let launcher = |name: &str, exec: &str| {
         let path = t.path().join(format!("{name}.desktop"));
         let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
         write_launcher(&path, &text).unwrap();
         path
     };
-    let to = |path: &Path| format!("/usr/bin/xdg-open {}", path.display());
+    let to = |path: &Path| format!("xdg-open {}", path.display());
     let tool = launcher("tool", "/bin/sh -c x");
     let argv = |r| match r {
         Reached::Shortcut(Ok(open)) => open.argv,
@@ -503,10 +511,6 @@ fn a_shortcut_to_an_allowed_launcher_reaches_what_that_launcher_opens() {
     let link = t.path().join("web.desktop");
     write_launcher(&link, &link_text("web", "https://example.org/").unwrap()).unwrap();
     assert_eq!(argv(reached(link)), ["xdg-open", "https://example.org/"]);
-    if !Path::new("/usr/bin/xdg-open").exists() {
-        eprintln!("SKIPPED: no xdg-open to plan with");
-        return;
-    }
     let doc = launcher("doc", &to(&tool));
     let doc2 = launcher("doc2", &to(&doc));
     assert_eq!(reached(doc2), Reached::File(tool.into()));

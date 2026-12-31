@@ -275,10 +275,6 @@ mod tests {
         let _ = std::process::Command::new("ffprobe").arg("-version").output();
         let files = [&a, &text, &b, &hang, &c, &d].map(|p| (p.as_path(), true));
         let got = probe_in(&runner, &files, &AtomicBool::new(false));
-        if got[0] == Probe::Nothing {
-            eprintln!("SKIPPED: ffprobe does not run here");
-            return;
-        }
         let secs =
             |s| Probe::Read(Media { length: Some(Duration::from_secs(s)), ..Media::default() });
         assert_eq!((&got[1], &got[3]), (&Probe::Nothing, &Probe::Alone), "{got:?}");
