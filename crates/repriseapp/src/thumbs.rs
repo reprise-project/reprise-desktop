@@ -14,7 +14,7 @@ use reprisefs::thumbnailers::{RunError, Runner, Thumbnailer, Thumbnailers};
 use reprisefs::thumbnails::{Cleared, Rgba, Thumbnails, edge_for};
 use reprisefs::thumbpipe;
 use reprisekit::controls::shellview;
-use reprisekit::raster::Canvas;
+use reprisekit::raster::{Canvas, straight_rgba};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -896,10 +896,6 @@ impl Drop for Slot {
             again(GaveUp::Refused);
         }
     }
-}
-
-fn straight_rgba(canvas: &Canvas) -> Vec<u8> {
-    canvas.to_argb_be().as_chunks::<4>().0.iter().flat_map(|&[a, r, g, b]| [r, g, b, a]).collect()
 }
 
 /// False once [`Thumbs`] dropped its sender.

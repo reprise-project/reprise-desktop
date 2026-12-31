@@ -492,12 +492,8 @@ mod tests {
     }
 
     fn device(c: &Canvas) -> impl Fn(i32, i32) -> u32 {
-        let (w, _) = c.device_size();
-        let bytes = c.to_argb_be();
-        move |x, y| {
-            let i = 4 * (y as usize * w as usize + x as usize);
-            u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap())
-        }
+        let w = c.device_size().0 as usize;
+        move |x, y| c.pixels[y as usize * w + x as usize]
     }
 
     #[test]

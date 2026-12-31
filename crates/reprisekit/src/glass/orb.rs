@@ -437,13 +437,7 @@ mod tests {
         let f = o.frame(st);
         let mut c = Canvas::new(f.width as u32, f.height as u32);
         c.pixels.fill(bar);
-        let mut frame = Canvas::new(f.width as u32, f.height as u32);
-        for y in 0..f.height {
-            for x in 0..f.width {
-                frame.put_raw(x, y, o.atlas.get(f.x + x, f.y + y));
-            }
-        }
-        c.blit_over(0, 0, &frame);
+        c.blit_over(0, 0, &o.atlas.copy_rect(f));
         let (iw, ih) = icon.device_size();
         let (ix, iy) = (
             (CX * f64::from(d)) as i32 - iw as i32 / 2,

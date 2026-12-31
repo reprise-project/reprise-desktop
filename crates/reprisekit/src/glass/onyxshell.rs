@@ -403,14 +403,7 @@ mod tests {
     fn frame_of(s: &Settings, part: Part, state: State, d: i32) -> Canvas {
         let st = style(s).at_scale(d);
         let img = st.part(part).expect("the part is built");
-        let r = img.frame(state);
-        let mut c = Canvas::new(r.width as u32, r.height as u32);
-        for y in 0..r.height {
-            for x in 0..r.width {
-                c.put_raw(x, y, img.atlas.get(r.x + x, r.y + y));
-            }
-        }
-        c
+        img.atlas.copy_rect(img.frame(state))
     }
 
     fn frame(mode: Mode, part: Part, state: State, d: i32) -> Canvas {

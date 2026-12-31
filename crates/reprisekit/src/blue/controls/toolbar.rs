@@ -124,14 +124,7 @@ mod tests {
 
     fn frame(v: Tone, state: State, d: i32) -> Canvas {
         let img = part(v, Part::ToolbarButton, d);
-        let f = img.frame(state);
-        let mut c = Canvas::new(f.width as u32, f.height as u32);
-        for y in 0..f.height {
-            for x in 0..f.width {
-                c.put_raw(x, y, img.atlas.get(f.x + x, f.y + y));
-            }
-        }
-        c
+        img.atlas.copy_rect(img.frame(state))
     }
 
     #[test]

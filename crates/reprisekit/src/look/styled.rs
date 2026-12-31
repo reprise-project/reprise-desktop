@@ -109,12 +109,9 @@ pub(crate) mod fixture {
 
     pub fn doubles(one: &Canvas, two: &Canvas) -> bool {
         let (w, h) = two.device_size();
-        let bytes = two.to_argb_be();
         (0..h as i32).all(|y| {
-            (0..w as i32).all(|x| {
-                let i = 4 * (y as usize * w as usize + x as usize);
-                u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap()) == one.get(x / 2, y / 2)
-            })
+            (0..w as i32)
+                .all(|x| two.pixels[y as usize * w as usize + x as usize] == one.get(x / 2, y / 2))
         })
     }
 
