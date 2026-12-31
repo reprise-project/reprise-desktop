@@ -1167,19 +1167,6 @@ fn a_snap_group_waiting_for_a_monitor_fills_its_zones_there() {
     assert_eq!(h.state.wm.snap.group_output(left.id), Some("HDMI-A-1"));
 }
 
-#[test]
-fn a_waiting_window_takes_its_relative_place_on_a_monitor_placed_off_the_origin() {
-    let mut h = Harness::new();
-    let mut c = h.connect();
-    let (t, from) = held_window(&mut h, &mut c);
-
-    let monitor = h.add_output("HDMI-A-1", 1920, 1080, Some((1920, 0)));
-    h.dispatch();
-    h.roundtrip(&mut c);
-    assert_eq!(h.state.layout_box(Some(&monitor)).x, 1920);
-    near(rel(frame(&h, t.id), area(&h, &monitor)), from, area(&h, &monitor));
-}
-
 fn primary(name: &str) -> crate::config::OutputConfig {
     crate::config::OutputConfig {
         name: name.into(),

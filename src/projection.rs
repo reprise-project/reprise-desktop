@@ -216,7 +216,7 @@ mod tests {
         project(&mut h, Projection::Only(1));
         project(&mut h, Projection::Duplicate);
         assert_eq!(h.state.projection().0, Projection::Duplicate);
-        assert_eq!(b.current_location().x, 960, "DP-2 copied at its place");
+        assert_eq!(crate::output::placed_rect(&b).loc.x, 960, "DP-2 copied at its place");
         assert_eq!(b.current_scale().fractional_scale(), 1.0, "DP-2's scale, not DP-1's");
     }
 

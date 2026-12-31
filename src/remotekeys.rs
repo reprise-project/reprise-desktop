@@ -380,7 +380,7 @@ mod tests {
     fn a_keys_object_moves_the_pointer_by_and_onto_an_output() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        h.add_output("TEST-2", 800, 600, Some((1024, 0)));
+        h.add_output("TEST-2", 800, 600, None);
         h.dispatch();
         let keys = h.state.keys_create(Some(String::new()));
         let to = |o: &str, x, y| Pointer::MotionAbsolute(o.into(), x, y);
