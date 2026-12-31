@@ -297,7 +297,7 @@ A window can take over the desktop's shortcuts (`zwp_keyboard_shortcuts_inhibit_
 
 Reprise always keeps the keys for power, sleep, media and VT switch, its own open menus, and the shortcuts that leave the focus alone: lock, accessibility, keyboard layout, do not disturb, night light, screenshots, recording, colour picker and hardware switches.
 
-`Super+Shift+Escape` works at any time. It gives you the shortcuts back, or ends an InputCapture or Deskflow session. Then:
+`Super+Shift+Escape` gives you the shortcuts back while a program has them, or ends an InputCapture or Deskflow session. Then:
 
 - No program takes the shortcuts again until you click or type into a window of another program that has the keyboard. The program you stopped, with any program it started, must wait after that until you click or type into one of its own windows.
 - A new window, a window that only gets the keyboard, and input to Reprise or while the desktop is locked change nothing.

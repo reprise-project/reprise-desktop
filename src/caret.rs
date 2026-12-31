@@ -242,13 +242,14 @@ impl State {
             || (keyboard.current_focus()).is_some_and(|f| crate::layer::is_layer_or_popup(self, &f))
     }
 
-    /// Call after every keyboard move: a client that stopped hearing the keys hears of no more
-    /// copies, and the focused window's frame follows what [`State::draws_active`] reads.
+    /// Call after every keyboard move: a client that hears no keys hears of no copies and takes no
+    /// shortcuts, and the focused window's frame follows what [`State::draws_active`] reads.
     pub(crate) fn keyboard_moved(&mut self) {
         // Smithay tells `focus_changed` of enters only.
         if self.client_hearing_keys().is_none() {
             set_data_device_focus(&self.dh, &self.seat, None);
             set_primary_focus(&self.dh, &self.seat, None);
+            self.refresh_inhibitors(None);
         }
         let held = self.shell_holds_keys();
         if std::mem::replace(&mut self.caret.shell_keys, held) != held
