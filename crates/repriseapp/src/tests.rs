@@ -284,6 +284,7 @@ fn a_start_reprise_does_not_take_carries_the_programs_own_token() {
         &["true".into()],
         None,
         None,
+        false,
         &handoff,
         |_| None,
         |_, _, _, h| {
@@ -298,11 +299,13 @@ fn a_start_reprise_does_not_take_carries_the_programs_own_token() {
 #[test]
 fn a_start_reprise_takes_carries_no_token() {
     let handoff = reprisebus::instance::Handoff { token: Some("own-token".into()), by_key: true };
+    let app = reprisefs::apps::AppId::new("editor");
     let mut asked = None;
     let started = start_through(
         &["true".into()],
         None,
-        None,
+        app.as_ref(),
+        true,
         &handoff,
         |start| {
             asked = Some(start.clone());
@@ -314,7 +317,13 @@ fn a_start_reprise_takes_carries_no_token() {
     let asked = asked.expect("asked Reprise");
     assert_eq!(
         asked,
-        reprisebus::tray::Start { argv: vec!["true".into()], by_key: true, ..Default::default() }
+        reprisebus::tray::Start {
+            argv: vec!["true".into()],
+            app: Some("editor".into()),
+            entry: true,
+            by_key: true,
+            ..Default::default()
+        }
     );
 }
 

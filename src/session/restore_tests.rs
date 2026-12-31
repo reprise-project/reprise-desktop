@@ -1208,7 +1208,7 @@ fn the_saved_active_window_leaves_the_keyboard_where_a_user_turn_put_it() {
     let (mut h, mut c) = restoring_apps(&["alpha", "bravo"], 1, |_| true, |_| false);
     back(&mut h, &mut c, "alpha");
     // The user moves to the taskbar by key before the window active at the save is back.
-    h.state.turns.key_to(None);
+    h.state.turns.key_to(None, false);
     h.state.focus_taskbar(false);
     let bravo = back(&mut h, &mut c, "bravo");
     assert_ne!(h.state.focused, Some(bravo), "the window active at the save");

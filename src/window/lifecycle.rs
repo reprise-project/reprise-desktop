@@ -460,11 +460,6 @@ impl State {
         }
         let out = self.opening_output(w, want.as_ref());
         let owner = self.owner(w);
-        if let Some(id) =
-            (self.win(w).filter(|_| owner.is_none())).and_then(|x| self.desktop_id_of(&x.app_id()))
-        {
-            crate::mapfocus::app_start_mapped(&id);
-        }
         let area = self.usable_area(out.as_ref());
         // A client drawing its own shadow shows its frame inside the work area.
         let area = self.win(w).map_or(area, |x| x.with_shadow(area));

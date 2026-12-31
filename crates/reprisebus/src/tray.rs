@@ -406,15 +406,18 @@ pub struct AppWindow {
     pub close_ignored: bool,
 }
 
-/// A start Explorer asks Reprise to make (`Launch`): `argv` in folder `dir` (Reprise's own when
-/// None), in app `app`'s scope. With `entry`, `app` is a desktop entry whose running copy may take
-/// the start over D-Bus ([`crate::application::activate`]). `by_key`: a key asked for it.
+/// A start Explorer asks Reprise to make (`Launch`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Start {
     pub argv: Vec<OsString>,
+    /// Reprise's own when None.
     pub dir: Option<PathBuf>,
+    /// Whose scope it runs in.
     pub app: Option<String>,
+    /// `app` is the desktop entry started, not the name of a program file: its running copy may
+    /// take the start.
     pub entry: bool,
+    /// A key asked for it.
     pub by_key: bool,
 }
 

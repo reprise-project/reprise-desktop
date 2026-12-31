@@ -932,7 +932,7 @@ impl State {
             crate::keyroute::route(&self.key_modes(), &press, &self.config.keybinds, &globals);
         if self.consent_refuses_text(&route.route) {
             log::debug!("eis: text kept from a consent prompt");
-            self.count_key(None);
+            self.count_key(None, true);
             return;
         }
         let to_client = route.route == KeyRoute::Client;
@@ -949,7 +949,7 @@ impl State {
         let to = (self.client_hearing_keys())
             .filter(|_| to_client)
             .and_then(|s| smithay::reexports::wayland_server::Resource::client(&s));
-        self.count_key(to.as_ref());
+        self.count_key(to.as_ref(), true);
     }
 
     /// Tell sender `id`'s keyboard the seat's modifiers; a sender keeps its lock keys in step
