@@ -419,6 +419,11 @@ fn frame(state: &mut State, output: &Output, mut drew: Drew, shows_at: Duration)
         if stepped.moved || stepped.fell {
             drew = Drew::Scene;
         }
+        if stepped.moved
+            && let Some(s) = screen_mut(state, output)
+        {
+            s.under = Under::Anywhere;
+        }
         if stepped.dropped {
             state.free_textures();
         }
