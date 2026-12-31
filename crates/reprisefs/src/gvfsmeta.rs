@@ -487,6 +487,7 @@ fn ops(j: &[u8]) -> Vec<Op<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::imagesize::tests::mangled;
     use reprisebus::testsession::TestDir as _;
 
     fn hex(s: &str) -> Vec<u8> {
@@ -615,6 +616,12 @@ mod tests {
         assert!(
             Db::parse(&t[..40], None).is_some_and(|db| db.lookup(b"/gvfs-probe/a", "x").is_none())
         );
+
+        let j = journal(&[(3, &["/moved", "/Desktop"])]);
+        let trees = mangled(&t).map(|t| (t, j.clone()));
+        for (t, j) in trees.chain(mangled(&j).map(|j| (t.clone(), j))) {
+            let _ = Db::parse(&t, Some(&j)).map(|db| db.lookup(b"/moved/calc.desktop", "trusted"));
+        }
     }
 
     #[test]

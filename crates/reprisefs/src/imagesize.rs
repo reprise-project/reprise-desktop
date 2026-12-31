@@ -501,7 +501,7 @@ fn u32_le(head: &[u8], at: usize) -> Option<u32> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn heif_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
@@ -571,11 +571,11 @@ mod tests {
         assert_eq!(dimensions(&no_ipma), None, "no ispe for the primary item");
     }
 
-    /// Every cut and every byte of `head` set to 0, 0xff and flipped at its top bit.
-    fn mangled(head: &[u8]) -> impl Iterator<Item = Vec<u8>> + '_ {
+    /// Every cut and every byte of `head` set to 0, 0xff, halved and flipped at its top bit.
+    pub fn mangled(head: &[u8]) -> impl Iterator<Item = Vec<u8>> + '_ {
         let cuts = (0..head.len()).map(|n| head[..n].to_vec());
         let bytes = (0..head.len()).flat_map(move |i| {
-            [0, 0xff, head[i] ^ 0x80].map(|b| {
+            [0, 0xff, head[i] / 2, head[i] ^ 0x80].map(|b| {
                 let mut v = head.to_vec();
                 v[i] = b;
                 v

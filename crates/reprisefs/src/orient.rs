@@ -1108,6 +1108,15 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_jpeg_is_turned_or_refused_without_a_panic() {
+        for whole in [Some(tiff(false, Some(6))), Some(tiff(true, None)), None].map(jpeg) {
+            for damaged in crate::imagesize::tests::mangled(&whole) {
+                let _ = turned_jpeg(&damaged, Orient::CW);
+            }
+        }
+    }
+
+    #[test]
     fn a_second_exif_segment_leaves_the_jpeg_alone() {
         let six = tiff(false, Some(6));
         let base = jpeg(Some(six.clone()));
