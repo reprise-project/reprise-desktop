@@ -1622,6 +1622,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn what_a_resting_pointer_brought_up_on_a_taskbar_goes_as_a_fullscreen_window_covers_it() {
+        for (on, strip, stays) in
+            [(1, false, false), (1, true, false), (0, false, true), (0, true, true)]
+        {
+            let mut two = TwoScreens::with("[appearance]\ninterface = \"glass\"\n");
+            two.h.state.set_fullscreen(two.show.id, false);
+            two.h.roundtrip(&mut two.c);
+            let s = &two.h.state;
+            let bar = s.bar_for(&two.outputs[on]).expect("its taskbar");
+            let l = &bar.layout;
+            let cell = if strip { l.show_desktop.expect("the strip") } else { l.tasks[0] };
+            let r = s.bar_drawn(&bar.output).cell(cell);
+            let up = |s: &State| s.peek.active() || s.task_preview.is_shown();
+            two.h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+            two.h.until("it comes up", up);
+            two.h.state.set_fullscreen(two.work.id, true);
+            two.h.resize_self(&mut two.c, two.work, 1024, 768);
+            assert_eq!(up(&two.h.state), stays, "on screen {on}, the strip: {strip}");
+        }
+    }
+
+    #[test]
     fn two_fullscreen_windows_each_keep_their_screen() {
         let mut two = TwoScreens::new();
         two.h.state.set_fullscreen(two.work.id, true);
