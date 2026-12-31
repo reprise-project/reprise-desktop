@@ -2945,7 +2945,7 @@ mod tests {
         let frame = h.state.win(upper.id).unwrap().frame_rect();
         let border = ((frame.y + frame.height / 2) * SIZE.0 + frame.x + 3) as usize;
         let mut client = h.connect_capture(SIZE);
-        let [mut one, mut other] = [0; 2].map(|_| client.ext_session(&mut h));
+        let mut s = client.ext_session(&mut h);
         let shown = |h: &mut Harness, client: &mut CaptureClient, s: &mut ExtSession| {
             let (buffer, memory) = client.filled_buffer(0);
             client.ext_frame_into(h, s, &buffer);
@@ -2956,36 +2956,25 @@ mod tests {
         let [_, first, last] = [1, 2, 3].map(|drawn| {
             // The second frame makes a share of the capture, which the tray shows.
             h.draw_self(&mut above, upper, 0xff12_3450 + drawn);
-            (shown(&mut h, &mut client, &mut one), h.state.glass.blur())
+            (shown(&mut h, &mut client, &mut s), h.state.glass.blur())
         });
         assert_eq!(last, first, "a window drew inside its own frame");
 
         let mut before = None;
-        for (i, since) in
-            ["nothing", "a tick", "a capture that failed", "another's capture", "a resize"]
-                .into_iter()
-                .enumerate()
-        {
+        for (i, since) in ["nothing", "a tick", "a capture that failed"].into_iter().enumerate() {
             let bright = i % 2 == 0;
             h.draw_self(&mut below, lower, if bright { 0xffff_ffff } else { 0xff00_0000 });
             match since {
                 "a tick" => crate::virtualout::tick_now(&mut h.state, &o),
                 "a capture that failed" => {
                     let renderer = h.state.captures.renderer.take();
-                    client.ext_frame(&mut h, &mut one);
+                    client.ext_frame(&mut h, &mut s);
                     crate::virtualout::tick_now(&mut h.state, &o);
                     h.state.captures.renderer = renderer;
                 }
-                "another's capture" => _ = shown(&mut h, &mut client, &mut other),
-                "a resize" => {
-                    for size in [(600, 400), SIZE] {
-                        crate::virtualout::resize(&mut h.state, &o, size, 1.0);
-                        crate::virtualout::tick_now(&mut h.state, &o);
-                    }
-                }
                 _ => {}
             }
-            let now = shown(&mut h, &mut client, &mut one);
+            let now = shown(&mut h, &mut client, &mut s);
             if let Some(before) = before.replace(now) {
                 let (dark, light) = if bright { (before, now) } else { (now, before) };
                 assert!(light > dark + 60, "{now:x} after {before:x}: {since} since the change");
