@@ -514,7 +514,8 @@ impl State {
             let to = (self.client_hearing_keys())
                 .filter(|_| (forward || composing) && !to_ime)
                 .and_then(|f| f.client());
-            self.count_key(to.as_ref());
+            let types = crate::keymonitor::types_text(k.syms.first().copied().unwrap_or(0), k.mods);
+            self.count_key(to.as_ref(), types);
             if !matches!(routed.route, KeyRoute::Client | KeyRoute::Swallow) {
                 self.keys_nowhere = false;
             }
@@ -1262,10 +1263,14 @@ impl State {
     }
 
     /// The user's key, or text typed as a whole, went to `to` (Reprise for None): a turn when it
-    /// moves, and the end of a press or drop on any other client.
-    pub(crate) fn count_key(&mut self, to: Option<&smithay::reexports::wayland_server::Client>) {
+    /// moves, and the end of a press or drop on any other client. It `types` a letter or picks one.
+    pub(crate) fn count_key(
+        &mut self,
+        to: Option<&smithay::reexports::wayland_server::Client>,
+        types: bool,
+    ) {
         self.last_press.input_to(to.map(|c| c.id()).as_ref());
-        self.turns.key_to(to);
+        self.turns.key_to(to, types);
         self.note_password_input(to);
         crate::sessionend::used(self, to);
         self.recheck_suspended_inhibitors();

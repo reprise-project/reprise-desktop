@@ -81,7 +81,8 @@ pub fn console_key(state: &State) {
     }
 }
 
-fn types_text(keysym: u32, mods: u32) -> bool {
+/// Whether the key types a letter or helps to pick one, as Shift does.
+pub fn types_text(keysym: u32, mods: u32) -> bool {
     mods & (MOD_CTRL | MOD_ALT | MOD_LOGO) == 0
         && (reprisekit::compose::makes_text(keysym) || reprisebus::keymonitor::picks_letter(keysym))
 }

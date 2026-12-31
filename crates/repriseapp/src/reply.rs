@@ -49,14 +49,16 @@ pub fn start_by_reprise(start: &reprisebus::tray::Start) -> Option<std::io::Resu
     by_reprise().then(|| reprisebus::tray::launch(start)).flatten()
 }
 
-/// [`spawn_handed`] through [`start_by_reprise`] first, for a start the user made. Blocks.
+/// [`spawn_handed`] through [`start_by_reprise`] first, for a start the user made. `entry`: `scope`
+/// is the desktop entry it starts, not the name of a program file. Blocks.
 pub fn start_handed(
     argv: &[OsString],
     dir: Option<&Path>,
     scope: Option<&AppId>,
+    entry: bool,
     handoff: &Handoff,
 ) -> std::io::Result<()> {
-    start_through(argv, dir, scope, handoff, start_by_reprise, spawn_handed)
+    start_through(argv, dir, scope, entry, handoff, start_by_reprise, spawn_handed)
 }
 
 /// Only `own` gets `handoff`'s token: Reprise makes its own grant.
@@ -64,6 +66,7 @@ pub(crate) fn start_through(
     argv: &[OsString],
     dir: Option<&Path>,
     scope: Option<&AppId>,
+    entry: bool,
     handoff: &Handoff,
     by_reprise: impl FnOnce(&reprisebus::tray::Start) -> Option<std::io::Result<()>>,
     own: impl FnOnce(&[OsString], Option<&Path>, Option<&AppId>, &Handoff) -> std::io::Result<()>,
@@ -72,7 +75,7 @@ pub(crate) fn start_through(
         argv: argv.to_vec(),
         dir: dir.map(Path::to_path_buf),
         app: scope.map(|a| a.as_str().to_string()),
-        entry: false,
+        entry,
         by_key: handoff.by_key,
     };
     by_reprise(&start).unwrap_or_else(|| own(argv, dir, scope, handoff))
@@ -165,7 +168,7 @@ pub(crate) fn spawn_reported(
     };
     let hung = (name, hung);
     let start = move || {
-        let e = start_handed(&argv, dir.as_deref(), app.as_ref(), &handoff).err()?;
+        let e = start_handed(&argv, dir.as_deref(), app.as_ref(), app.is_some(), &handoff).err()?;
         log_failed(&argv, &e);
         let name = started_name(app, &argv);
         // After a time-out `is_dir` could hang on the same mount.

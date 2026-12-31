@@ -787,6 +787,9 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.launch = launch.clone();
         }
+        let started = launch.is_none()
+            && (self.app_of(w))
+                .is_some_and(|id| mapfocus::take_app_start(&id, turns, self.turns.inputs()));
         let holder = self.holder_over(w);
         let new_prompt = self.prompt_pid(w);
         let keyring = new_prompt.is_some_and(mapfocus::runs_prompter);
@@ -795,7 +798,7 @@ impl State {
             client: self.connection_key(w),
             lineage: &lineage,
             session,
-            launched: launch.as_ref().is_some_and(|l| self.launch_counts(l)),
+            launched: started || launch.as_ref().is_some_and(|l| self.launch_counts(l)),
             prompt: keyring
                 || new_prompt.is_some_and(|pid| {
                     mapfocus::is_prompt_window(pid, self.win(w).is_some_and(|x| x.device_prompt))

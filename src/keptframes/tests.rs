@@ -821,6 +821,7 @@ fn a_start_handed_to_a_running_copy_by_its_own_means_opens_on_the_starts_screen_
     crate::spawn::record_as(PID);
     h.state.launch_entry(&entry);
     assert_eq!(crate::spawn::recorded().len(), 1, "started by its Exec");
+    h.state.input_to_reprise();
     let b = h.state.layout_box(Some(&two));
     h.pointer_to(f64::from(b.x + 300), 300.0);
     let (mut older, t) = h.client(FORWARDED, 300, 200);
@@ -842,7 +843,7 @@ fn a_start_handed_to_a_running_copy_by_its_own_means_opens_on_the_starts_screen_
 
 #[test]
 fn a_file_explorer_opens_with_a_running_copy_opens_on_the_screen_it_was_opened_from() {
-    const FORWARDED: &str = "org.example.Forwarded";
+    const FORWARDED: &str = "org.example.Asked";
     const PID: i32 = i32::MAX - 4103;
     const EXPLORER: i32 = i32::MAX - 4104;
     let mut h = one_screen();

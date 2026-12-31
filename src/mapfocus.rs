@@ -22,7 +22,9 @@ pub const LAUNCH_GRACE: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launch {
-    pub pid: i32,
+    /// None until a process of the start runs, and for one the program's running copy took over
+    /// D-Bus.
+    pub pid: Option<i32>,
     pub at: Instant,
     /// The user's turn count (`activation::Turns`) when Reprise started or asked `pid`; its
     /// windows take the launch only while the count is unchanged.
@@ -35,6 +37,9 @@ pub struct Launch {
     /// The unit of the app scope Reprise put it in. A program whose launcher detached it and ended
     /// has neither its parent nor its session, but connects from there.
     pub scope: Option<String>,
+    /// The desktop entry the user started, and [`crate::activation::Turns::acts`] then: a window
+    /// of the program's running copy may take the launch ([`take_app_start`]).
+    pub app: Option<(DesktopId, u64)>,
     /// Its window closed or hid with the keyboard ([`give_back`]).
     pub closed: bool,
 }
@@ -62,9 +67,28 @@ pub fn grant_on(
         return;
     }
     let mut v = lock(&LAUNCHES);
-    let now = Instant::now();
+    let (pid, now) = (Some(pid), Instant::now());
     v.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE && !(l.closed && l.pid == pid));
-    v.push(Launch { pid, at: now, turns, output, token, scope, closed: false });
+    let noted = v.iter().position(|l| l.pid.is_none() && l.token == token);
+    let app = noted.and_then(|i| v.remove(i).app);
+    v.push(Launch { pid, at: now, turns, output, token, scope, app, closed: false });
+}
+
+/// Records `launch`, the user's start of desktop entry `app`, before a process runs for it: the
+/// program may hand it to its running copy, over D-Bus or by its own means.
+pub fn app_started(app: DesktopId, launch: &crate::spawn::Launch, acts: u64) {
+    let mut v = lock(&LAUNCHES);
+    v.retain(|l| l.at.elapsed() < LAUNCH_GRACE);
+    v.push(Launch {
+        pid: None,
+        at: Instant::now(),
+        turns: launch.turns,
+        output: launch.output.clone(),
+        token: launch.token.clone(),
+        scope: None,
+        app: Some((app, acts)),
+        closed: false,
+    });
 }
 
 impl Launch {
@@ -72,9 +96,12 @@ impl Launch {
     /// scope (`State::start_mark`).
     fn names(&self, lineage: &[i32], session: Option<i32>, mark: Option<&str>) -> bool {
         // Every start leads a session, which outlives a process between.
-        lineage.contains(&self.pid)
-            || session == Some(self.pid)
+        self.pid.is_some_and(|pid| lineage.contains(&pid) || session == Some(pid))
             || mark.is_some_and(|m| self.names_token(m) || self.scope.as_deref() == Some(m))
+    }
+
+    fn starts(&self, app: &DesktopId) -> bool {
+        self.app.as_ref().is_some_and(|(a, _)| a == app)
     }
 
     /// Whether the session made it on its own, not the user.
@@ -86,7 +113,7 @@ impl Launch {
     /// startup id alone is the only one to present that id.
     pub fn left_by(self, lineage: &[i32], session: Option<i32>) -> Launch {
         let pid = (lineage.first()).filter(|_| !self.names(lineage, session, None));
-        Launch { pid: pid.copied().unwrap_or(self.pid), ..self }
+        Launch { pid: pid.copied().or(self.pid), ..self }
     }
 
     pub fn names_token(&self, token: &str) -> bool {
@@ -136,40 +163,31 @@ pub fn launch_output(lineage: &[i32], session: Option<i32>, mark: Option<&str>) 
         .and_then(|l| l.output.clone())
 }
 
-/// Starts of a desktop entry, each one's entry, screen connector and time. A start the program
-/// hands to its running copy, over D-Bus or by its own means, leaves no process of Reprise's to
-/// follow; its program's first window to map after it opens on its screen. Only the event loop's
-/// thread records and reads them, so each test's harness keeps its own.
-type AppStarts = std::cell::RefCell<Vec<(DesktopId, String, Instant)>>;
-thread_local! {
-    static APP_STARTS: AppStarts = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Records a start of `app` made on the screen with connector `output`.
-pub fn app_start_on(app: &DesktopId, output: Option<String>) {
-    let Some(output) = output else {
-        return;
-    };
-    let now = Instant::now();
-    APP_STARTS.with_borrow_mut(|v| {
-        v.retain(|(a, _, at)| now.duration_since(*at) < LAUNCH_GRACE && a != app);
-        v.push((app.clone(), output, now));
-    });
-}
-
-/// The screen connector of the start of `app` still within `LAUNCH_GRACE` ([`app_start_on`]).
+/// The screen connector of the newest start of `app` still within `LAUNCH_GRACE`, whatever the
+/// user turned to since.
 pub fn app_start_output(app: &DesktopId) -> Option<String> {
-    let now = Instant::now();
-    APP_STARTS.with_borrow(|v| {
-        (v.iter())
-            .find(|(a, _, at)| a == app && now.duration_since(*at) < LAUNCH_GRACE)
-            .map(|(_, o, _)| o.clone())
-    })
+    (lock(&LAUNCHES).iter().rev())
+        .find(|l| l.starts(app) && l.at.elapsed() < LAUNCH_GRACE)
+        .and_then(|l| l.output.clone())
 }
 
-/// Drops the start of `app`, whose window just mapped.
-pub fn app_start_mapped(app: &DesktopId) {
-    APP_STARTS.with_borrow_mut(|v| v.retain(|(a, _, _)| a != app));
+/// Uses up a start of `app` that the user made no input since, for a window that no start names by
+/// its process. An older one no longer opens the program's windows on its screen.
+pub fn take_app_start(app: &DesktopId, turns: u64, inputs: u64) -> bool {
+    let mut v = lock(&LAUNCHES);
+    let counts = |l: &Launch| {
+        let still = l.app.as_ref().is_some_and(|(a, acts)| a == app && *acts == inputs);
+        still && l.turns == turns && l.at.elapsed() < LAUNCH_GRACE
+    };
+    let taken = v.iter().position(counts).map(|i| v.remove(i)).is_some();
+    v.iter_mut().filter(|l| !counts(l) && l.starts(app)).for_each(|l| l.app = None);
+    taken
+}
+
+/// Moves the starts of `app` past their grace.
+#[cfg(test)]
+pub fn age_app_start(app: &DesktopId) {
+    (lock(&LAUNCHES).iter_mut()).filter(|l| l.starts(app)).for_each(|l| l.at -= LAUNCH_GRACE);
 }
 
 pub fn take_recorded_launch(
@@ -196,7 +214,7 @@ pub fn peek_launch(lineage: &[i32], session: Option<i32>, turns: u64) -> Option<
 pub fn waiting_launch(pid: i32, turns: u64) -> Option<Launch> {
     let now = Instant::now();
     (lock(&LAUNCHES).iter())
-        .find(|l| l.pid == pid && l.turns == turns && now.duration_since(l.at) < LAUNCH_GRACE)
+        .find(|l| l.pid == Some(pid) && l.turns == turns && now.duration_since(l.at) < LAUNCH_GRACE)
         .cloned()
 }
 
@@ -206,7 +224,7 @@ pub fn waiting_launch(pid: i32, turns: u64) -> Option<Launch> {
 pub fn give_back(launch: Launch, turns: u64) {
     let mut v = lock(&LAUNCHES);
     if Instant::now().duration_since(launch.at) < LAUNCH_GRACE {
-        v.push(Launch { turns, ..launch });
+        v.push(Launch { turns, app: None, ..launch });
     }
 }
 
@@ -1162,8 +1180,8 @@ mod tests {
 
     /// A start of process 42.
     fn start(at: Instant) -> Launch {
-        let (output, token, scope) = (None, None, None);
-        Launch { pid: 42, at, turns: 0, output, token, scope, closed: false }
+        let (output, token, scope, app) = (None, None, None, None);
+        Launch { pid: Some(42), at, turns: 0, output, token, scope, app, closed: false }
     }
 
     #[test]
@@ -1209,7 +1227,8 @@ mod tests {
     #[test]
     fn a_launch_taken_by_its_startup_id_is_left_for_the_process_that_took_it() {
         let launch = Launch { token: Some("id".into()), ..start(Instant::now()) };
-        let left = |lineage: &[i32], session| launch.clone().left_by(lineage, session).pid;
+        let left =
+            |lineage: &[i32], session| launch.clone().left_by(lineage, session).pid.expect("a pid");
         assert_eq!(left(&[70, 7], Some(7)), 70, "by the id alone");
         assert_eq!(left(&[70, 42], Some(7)), 42, "a child of the start");
         assert_eq!(left(&[70, 7], Some(42)), 42, "in the session it leads");

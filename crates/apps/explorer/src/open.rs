@@ -251,6 +251,7 @@ impl Explorer {
                     &argv,
                     Some(&dir),
                     app.as_ref(),
+                    app.is_some(),
                     &handoff,
                 ) {
                     Ok(()) => Opened::Ran(Ok(())),
@@ -262,7 +263,13 @@ impl Explorer {
                 let at = path.clone();
                 let run = move || {
                     let ran = how.holds(&path).and_then(|()| {
-                        repriseapp::start_handed(&argv, path.parent(), scope.as_ref(), &handoff)
+                        repriseapp::start_handed(
+                            &argv,
+                            path.parent(),
+                            scope.as_ref(),
+                            false,
+                            &handoff,
+                        )
                     });
                     Opened::Ran(ran)
                 };
@@ -283,7 +290,7 @@ impl Explorer {
                         argv: argv.clone(),
                         dir: dir.clone(),
                         app: scope.as_ref().map(|a| a.as_str().to_string()),
-                        entry: bus.is_some(),
+                        entry: scope.is_some(),
                         by_key: handoff.by_key,
                     };
                     let started = repriseapp::start_by_reprise(&start).unwrap_or_else(|| {

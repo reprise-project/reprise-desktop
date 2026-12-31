@@ -230,6 +230,8 @@ pub struct Turns {
     others: u64,
     /// The keys into a client, turn or not.
     keys: u64,
+    /// [`Turns::acts`].
+    acts: u64,
     /// The turns that went into a prompt's window ([`crate::mapfocus::is_prompt`]).
     prompts: u64,
     /// The client that heard the newest input, a turn or not.
@@ -285,7 +287,7 @@ impl Turns {
     /// The user's press, touch or tap goes to `client`, or input to Reprise for None. A press
     /// counts before Reprise acts on it, so what is minted on it counts from it.
     pub fn input_to(&mut self, client: Option<&Client>) {
-        self.heard(client, false);
+        self.heard(client, false, false);
     }
 
     /// A press, touch or tap comes, once for each and before anything acts on it.
@@ -302,12 +304,12 @@ impl Turns {
         now.saturating_duration_since(at) < within && near(first.x, last.x) && near(first.y, last.y)
     }
 
-    /// The user's key goes to `client`, or to Reprise for None.
-    pub fn key_to(&mut self, client: Option<&Client>) {
-        self.heard(client, true);
+    /// The user's key goes to `client`, or to Reprise for None. It `types` a letter or picks one.
+    pub fn key_to(&mut self, client: Option<&Client>, types: bool) {
+        self.heard(client, true, types);
     }
 
-    fn heard(&mut self, client: Option<&Client>, key: bool) {
+    fn heard(&mut self, client: Option<&Client>, key: bool, types: bool) {
         self.input = Some(Instant::now());
         if client.is_some() {
             self.client_input = self.input;
@@ -326,6 +328,9 @@ impl Turns {
             self.joining = self.last_pid.is_some_and(crate::mapfocus::joins_networks)
                 || self.joining
                     && (prompt || self.last_pid.is_some_and(crate::mapfocus::runs_prompter));
+        }
+        if client.is_none() || !types {
+            self.acts = self.inputs();
         }
     }
 
@@ -371,7 +376,7 @@ impl Turns {
     /// a launch asked for before it opens behind.
     pub fn pressed_desktop(&mut self) {
         self.last = None;
-        self.heard(None, false);
+        self.heard(None, false, false);
     }
 
     /// A program acted with no input of the user's, as a close a script sends through a taskbar
@@ -388,6 +393,12 @@ impl Turns {
     /// type on in one window or in reprise-portal's dialog, which leave [`Turns::mark`] alone.
     pub fn inputs(&self) -> u64 {
         self.others + self.keys
+    }
+
+    /// [`Turns::inputs`] as of the newest input that can have asked for a start: any but a letter
+    /// typed into a client. A letter typed before a start is noted so counts as typed after it.
+    pub fn acts(&self) -> u64 {
+        self.acts
     }
 
     /// Whether every input since `m` was a key, and any turn among them a key into `client`: the
@@ -871,10 +882,8 @@ impl State {
         w: crate::window::WindowId,
         sandboxed: bool,
     ) -> Option<Ask> {
-        let win = self.win(w)?;
-        let app =
-            (self.desktop_id_of(&win.app_id())).filter(|id| crate::sandbox::may_claim(win, id));
-        let (mapped, pid) = (win.mapped, self.client_pid(w));
+        let app = self.app_of(w);
+        let (mapped, pid) = (self.win(w)?.mapped, self.client_pid(w));
         let window = Asking { app: app.as_ref(), pid, sandboxed, mapped };
         self.raises.take(&window, self.turns.count(), Instant::now())
     }
@@ -982,6 +991,13 @@ impl State {
     /// The desktop entry app id `app_id` names in the app index.
     pub fn desktop_id_of(&self, app_id: &str) -> Option<DesktopId> {
         reprisefs::apps::entry_named(&self.app_index, app_id).map(|e| e.id.clone())
+    }
+
+    /// The desktop entry window `w`'s app id names, for a sandboxed one only if its sandbox brought
+    /// it.
+    pub(crate) fn app_of(&self, w: crate::window::WindowId) -> Option<DesktopId> {
+        let win = self.win(w)?;
+        self.desktop_id_of(&win.app_id()).filter(|id| crate::sandbox::may_claim(win, id))
     }
 
     /// The program behind connection `id`. Xwayland's and Reprise's own connections carry no
@@ -1322,11 +1338,11 @@ impl State {
     }
 
     /// Records `launch`, a start of the desktop entry `app`, for its program's next window
-    /// ([`crate::mapfocus::app_start_on`]).
+    /// ([`crate::mapfocus::app_started`]).
     fn note_start(&mut self, app: &AppId, launch: &crate::spawn::Launch) {
         if let Some(id) = self.desktop_id_of(app.as_str()) {
-            crate::mapfocus::app_start_on(&id, launch.output.clone());
             crate::sessionend::started_by_hand(self, &id);
+            crate::mapfocus::app_started(id, launch, self.turns.acts());
         }
     }
 
@@ -1994,6 +2010,7 @@ const PROGRAM_TYPES: [&str; 5] = [
 pub(crate) mod tests {
     use super::*;
     use crate::harness::keys::*;
+    use crate::window::WindowId;
     use reprisebus::testsession::TestDir as _;
     use smithay::reexports::wayland_server::Display;
 
@@ -3787,6 +3804,167 @@ pub(crate) mod tests {
         assert!(launch.is_some(), "stamped with the turn count of the ask");
         crate::mapfocus::give_back(launch.expect("the launch"), turns);
         assert!(first_window_focused(&mut h, PID));
+    }
+
+    /// Explorer asks for a file to be opened with the desktop entry `app`; the process that starts
+    /// hands it to the running copy and ends.
+    fn explorer_opens(h: &mut Harness, app: &reprisefs::apps::AppEntry) {
+        let start = reprisebus::tray::Start {
+            argv: vec!["true".into(), "/tmp/file".into()],
+            app: Some(app.id.stem().into()),
+            entry: true,
+            ..Default::default()
+        };
+        h.state.start_asked(start, &[own_pid()], None, |_| {});
+        assert_eq!(crate::spawn::recorded().len(), 1, "started by its Exec");
+    }
+
+    /// [`explorer_then_record`] for `pid` with `app` in the index and its running copy, which has a
+    /// window behind.
+    fn runs_already(
+        app: &reprisefs::apps::AppEntry,
+        pid: i32,
+        mut copy: impl FnMut(&mut Harness) -> TestClient,
+    ) -> (Harness, (TestClient, Toplevel), [WindowId; 2], (TestClient, TestClient)) {
+        let (mut h, (other, busy), (ex, explorer)) = explorer_then_record(pid);
+        h.state.app_index = vec![app.clone()];
+        // Every harness counts turns from 0, so a start of the last one would fit here.
+        crate::mapfocus::age_app_start(&app.id);
+        let mut copy = copy(&mut h);
+        let open = h.map_toplevel(&mut copy, app.id.stem(), 200, 100);
+        assert_eq!(h.state.focused, Some(explorer.id), "opened behind, nothing started");
+        (h, (copy, open), [explorer.id, busy.id], (other, ex))
+    }
+
+    #[test]
+    fn a_running_copys_window_comes_up_once_after_its_entrys_start_and_before_any_input() {
+        type Act = fn(&mut Harness, &reprisefs::apps::AppEntry, [WindowId; 2]);
+        let app = crate::harness::app("org.example.RunsAlready.desktop", "Runs", "true");
+        let rows: [(&str, bool, Act); 12] = [
+            ("Enter in Explorer", true, |h, app, _| {
+                tap(h, KEY_ENTER);
+                explorer_opens(h, app);
+            }),
+            ("a double click that is let go after the start", true, |h, app, [explorer, _]| {
+                let (x, y) = h.centre(explorer);
+                h.click(x, y);
+                h.button(crate::input::BTN_LEFT, true);
+                explorer_opens(h, app);
+                h.button(crate::input::BTN_LEFT, false);
+                h.pointer_to(x + 5.0, y);
+            }),
+            ("a finger that lifts after the start", true, |h, app, [explorer, _]| {
+                h.add_touchscreen();
+                let (x, y) = h.centre(explorer);
+                h.finger_down(0, x, y);
+                explorer_opens(h, app);
+                h.finger_up(0);
+            }),
+            ("a pick in Start", true, |h, app, _| {
+                h.state.input_to_reprise();
+                h.state.launch_entry(app);
+            }),
+            ("a letter into Explorer before it asks", false, |h, app, _| {
+                tap(h, KEY_ENTER);
+                tap(h, KEY_A);
+                explorer_opens(h, app);
+            }),
+            ("a letter into Explorer", false, |h, app, _| {
+                tap(h, KEY_ENTER);
+                explorer_opens(h, app);
+                tap(h, KEY_A);
+            }),
+            ("another Enter in Explorer", false, |h, app, _| {
+                tap(h, KEY_ENTER);
+                explorer_opens(h, app);
+                tap(h, KEY_ENTER);
+            }),
+            ("a click into Explorer", false, |h, app, [explorer, _]| {
+                tap(h, KEY_ENTER);
+                explorer_opens(h, app);
+                let (x, y) = h.centre(explorer);
+                h.click(x, y);
+            }),
+            ("a shortcut over a terminal that is typed into on", false, |h, app, [_, busy]| {
+                h.state.focus_window(busy);
+                tap(h, KEY_A);
+                h.state.input_to_reprise();
+                h.state.launch_entry(app);
+                tap(h, KEY_A);
+            }),
+            ("Enter in a terminal before a slow start is made", false, |h, app, [_, busy]| {
+                h.state.focus_window(busy);
+                h.state.input_to_reprise();
+                let asked = h.state.turns.queued();
+                tap(h, KEY_ENTER);
+                h.state.as_of(asked, |state| state.launch_entry(app));
+            }),
+            ("another program's start", false, |h, app, _| {
+                let other = crate::harness::app("org.example.Other.desktop", "Other", "true");
+                h.state.app_index = vec![other.clone(), app.clone()];
+                tap(h, KEY_ENTER);
+                explorer_opens(h, &other);
+            }),
+            ("30 seconds", false, |h, app, _| {
+                tap(h, KEY_ENTER);
+                explorer_opens(h, app);
+                crate::mapfocus::age_app_start(&app.id);
+            }),
+        ];
+        for (what, comes, act) in rows {
+            let (mut h, (mut copy, _), front, _others) =
+                runs_already(&app, i32::MAX - 960, |h| h.connect_as(i32::MAX - 961));
+            act(&mut h, &app, front);
+            let before = h.state.focused;
+            let new = h.map_toplevel(&mut copy, "org.example.RunsAlready", 300, 200);
+            let expected = if comes { Some(new.id) } else { before };
+            assert_eq!(h.state.focused, expected, "after {what}");
+            h.state.focus_window(front[0]);
+            h.map_toplevel(&mut copy, "org.example.RunsAlready", 300, 200);
+            assert_eq!(h.state.focused, Some(front[0]), "one window for one start: {what}");
+        }
+    }
+
+    #[test]
+    fn a_start_brings_up_no_running_copy_after_its_own_window_or_out_of_another_sandbox() {
+        const PID: i32 = i32::MAX - 962;
+        const SECOND: i32 = i32::MAX - 967;
+        const COPY: i32 = i32::MAX - 963;
+        let app = crate::harness::app("org.example.RunsBoxed.desktop", "Runs", "true");
+        let opens = |h: &mut Harness, copy: &mut TestClient| {
+            tap(h, KEY_ENTER);
+            explorer_opens(h, &app);
+            h.map_toplevel(copy, "org.example.RunsBoxed", 300, 200)
+        };
+        for (flatpak, comes) in [("org.example.RunsBoxed", true), ("org.other.App", false)] {
+            let (mut h, (mut copy, _), front, _others) =
+                runs_already(&app, PID, |h| h.connect_in_flatpak_as(flatpak, COPY));
+            let new = opens(&mut h, &mut copy);
+            let expected = if comes { new.id } else { front[0] };
+            assert_eq!(h.state.focused, Some(expected), "a window out of {flatpak}");
+        }
+
+        let (mut h, (mut copy, _), front, _others) =
+            runs_already(&app, PID, |h| h.connect_as(COPY));
+        let mut own = h.connect_as(PID);
+        let first = opens(&mut h, &mut own);
+        assert_eq!(h.state.focused, Some(first.id), "the start's own window");
+        own.destroy(first);
+        h.roundtrip(&mut own);
+        assert_eq!(h.state.focused, Some(front[0]), "back to Explorer as it closes");
+        h.map_toplevel(&mut copy, "org.example.RunsBoxed", 300, 200);
+        assert_eq!(h.state.focused, Some(front[0]), "nothing is left for the running copy");
+
+        tap(&mut h, KEY_ENTER);
+        crate::spawn::record_as(PID);
+        explorer_opens(&mut h, &app);
+        crate::spawn::record_as(SECOND);
+        explorer_opens(&mut h, &app);
+        let mut second = h.connect_as(SECOND);
+        for own in [&mut own, &mut second] {
+            let new = h.map_toplevel(own, "org.example.RunsBoxed", 300, 200);
+            assert_eq!(h.state.focused, Some(new.id), "each of two starts brings its window up");
+        }
     }
 
     #[test]
