@@ -216,6 +216,9 @@ pub struct NotifyView {
     held: u32,
     owed_paint: bool,
     owed_center: bool,
+    /// When a button of a balloon or of the history last came or changed its place, or the picture
+    /// came back.
+    pub moved: Option<Instant>,
     /// Whether the last paint lit the reply field for typing ([`reply::reply_takes_typing`]).
     reply_keyed: bool,
     #[cfg(test)]
@@ -744,19 +747,22 @@ fn drop_balloon(state: &mut State, id: u32) -> bool {
     own
 }
 
-/// `ActivationToken` goes out before `ActionInvoked`. The sender's next window may take focus, and
-/// its program may raise a window it has without the token ([`crate::activation::Raises`]).
-pub fn invoke(state: &mut State, id: u32, key: &str) {
+/// False when [`State::consent_refuses_answer`] holds. `ActivationToken` goes out before
+/// `ActionInvoked`, and the program may raise a window without it ([`crate::activation::Raises`]).
+pub fn invoke(state: &mut State, id: u32, key: &str) -> bool {
     if key == INLINE_REPLY {
         start_reply(state, id);
-        return;
+        return true;
+    }
+    if state.consent_refuses_answer(id) {
+        return false;
     }
     let v = &state.notify;
     let on_screen =
         v.stack.iter().filter_map(|b| b.item.note()).find(|n| n.id == id && n.has_action(key));
     let logged = v.log.get(id).filter(|e| e.can_invoke(key)).map(|e| &e.n);
     let Some(n) = on_screen.or(logged) else {
-        return;
+        return true;
     };
     let (resident, pid) = (n.resident, n.pid);
     let app = match &n.app_id {
@@ -791,6 +797,7 @@ pub fn invoke(state: &mut State, id: u32, key: &str) {
     } else {
         close(state, id, REASON_DISMISSED);
     }
+    true
 }
 
 pub fn clear_history(state: &mut State) {

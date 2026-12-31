@@ -222,6 +222,9 @@ impl State {
                 self.window_lies(w)
             }
             Hit::Dialog { index, .. } => self.dialog_lies(index),
+            Hit::Notification | Hit::NotifyCenter => {
+                Some(Under { what: At::Notices, frame: Default::default() })
+            }
             _ => None,
         };
         if self.pointers.under == under {
@@ -241,7 +244,11 @@ impl State {
             && slid
             && !carried(u)
         {
-            self.pointers.slid = Some((u.what, Instant::now()));
+            // Beside `slid`, whose one place a prompt under the balloon may need.
+            match u.what {
+                At::Notices => self.notify.moved = Some(Instant::now()),
+                what => self.pointers.slid = Some((what, Instant::now())),
+            }
         }
         true
     }

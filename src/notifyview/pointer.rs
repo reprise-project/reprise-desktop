@@ -109,6 +109,7 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32, time: u32) -> Optio
                 close(state, id, REASON_DISMISSED);
             }
         }
+        NotifyHit::Button(_) if state.consent_refuses_answer(id) => {}
         NotifyHit::Button(_) | NotifyHit::Send => {
             state.notify.stack[i].held = Some((hit, true));
             paint(state);

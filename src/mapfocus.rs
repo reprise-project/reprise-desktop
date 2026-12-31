@@ -552,9 +552,9 @@ pub fn names_unlocker(pid: i32) -> bool {
     runs_installed(pid, "reprise-polkit")
 }
 
-/// Whether process `pid` is the drives applet, whose passphrase box waits for the password box its
-/// unlock may need.
-pub fn asks_passphrases(pid: i32) -> bool {
+/// Whether process `pid` is the installed drives applet, which asks for passphrases and for
+/// Thunderbolt devices.
+pub fn is_drives(pid: i32) -> bool {
     runs_installed(pid, "reprise-drives")
 }
 

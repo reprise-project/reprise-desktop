@@ -36,6 +36,8 @@ pub enum At {
     Dialog(u64),
     /// The area overlay or colour picker.
     Pick,
+    /// The notification history, or the balloons while it is closed.
+    Notices,
 }
 
 #[derive(Default)]
@@ -110,23 +112,25 @@ fn spot(state: &State, at: At) -> Option<Spot> {
         return None;
     }
     let pointer = state.pointer_location();
-    let (prompt, (x, y)) = match at {
+    let prompt = match at {
         At::Window(w) => {
             let win = state.win(w).filter(|x| x.mapped)?;
             let shown = state.scene.enabled(win.tree) && state.on_current_desktop(w);
-            let r = win.frame_rect();
-            shown.then_some((r, (r.x + r.width / 2, r.y + r.height / 2)))?
+            shown.then_some(win.frame_rect())?
         }
-        At::Dialog(id) => {
-            let r = state.dialogs.views.iter().find(|v| v.id == id)?.rect();
-            (r, (r.x + r.width / 2, r.y + r.height / 2))
+        At::Dialog(id) => state.dialogs.views.iter().find(|v| v.id == id)?.rect(),
+        At::Notices => {
+            let tree = crate::notifycenter::tree(state).unwrap_or(state.layers.balloons);
+            let e = state.scene.extents(tree)?;
+            Rect::new(e.loc.x, e.loc.y, e.size.w, e.size.h)
         }
         At::Pick => {
             let asked = state.panels.region.as_ref().is_some_and(|v| v.asked())
                 || state.panels.colorpick.as_ref().is_some_and(|v| v.asked());
-            asked.then_some((Rect::default(), (pointer.x as i32, pointer.y as i32)))?
+            asked.then_some(Rect::new(pointer.x as i32, pointer.y as i32, 0, 0))?
         }
     };
+    let (x, y) = (prompt.x + prompt.width / 2, prompt.y + prompt.height / 2);
     let output = (state.output_at(f64::from(x), f64::from(y))).or_else(|| state.first_output())?;
     let target = state.target_at(Some(&output));
     Some(Spot { prompt, others: others(state, at), output, target })

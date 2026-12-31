@@ -210,6 +210,7 @@ impl Notifications {
             reply,
             sound,
             art: hints.art,
+            consent: hints.consent,
         }));
         id
     }

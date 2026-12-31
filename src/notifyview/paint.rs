@@ -168,6 +168,9 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
             Drawn::Balloon(lay) => place_notify(area, lay, b.target.scale(), p.edge),
             Drawn::Sheet(_) => spot,
         };
+        if b.at != at || b.open_drawn != t {
+            state.notify.moved = Some(now);
+        }
         let sheet = matches!(b.drawn, Some(Drawn::Sheet(_)));
         if !opening
             && same_edge

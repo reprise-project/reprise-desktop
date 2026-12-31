@@ -14,7 +14,7 @@ use reprisescene::TreeId;
 use smithay::reexports::wayland_server::Client;
 
 use crate::compositor::{ClientState, State};
-use crate::mapfocus::{JUST_TYPED, asks_passphrases, is_prompt};
+use crate::mapfocus::{JUST_TYPED, is_drives, is_prompt};
 use crate::window::WindowId;
 
 impl State {
@@ -57,12 +57,12 @@ impl State {
 
     /// Whether prompt `p` is a passphrase box of process `pid`.
     fn unlocks(&self, p: WindowId, pid: u32) -> bool {
-        (self.prompt_pid(p)).is_some_and(|p| u32::try_from(p) == Ok(pid) && asks_passphrases(p))
+        (self.prompt_pid(p)).is_some_and(|p| u32::try_from(p) == Ok(pid) && is_drives(p))
     }
 
     /// Whether one of Reprise's own programs asks for a password in `x`.
     pub(crate) fn is_password_box(&self, x: &crate::window::Window) -> bool {
-        x.asks && (x.password || self.prompt_pid(x.id).is_some_and(asks_passphrases))
+        x.asks && (x.password || self.prompt_pid(x.id).is_some_and(is_drives))
     }
 
     /// A press or key goes to `to`. Only the person's own counts: a program's could pick its moment.

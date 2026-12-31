@@ -190,7 +190,12 @@ pub fn refresh(state: &mut State) {
     let Some(v) = state.notify.center.as_mut() else {
         return;
     };
+    let rows = |m: &History| Vec::from_iter((0..m.list.rows.len()).map(|i| m.note_at(i)));
+    let was = rows(&v.model);
     v.model.set_entries(entries);
+    if rows(&v.model) != was {
+        state.notify.moved = Some(std::time::Instant::now());
+    }
     v.model.dnd = dnd;
     v.model.dnd_until = until;
     redraw(state);
@@ -242,6 +247,10 @@ pub(crate) fn redraw(state: &mut State) {
     crate::access::touch(state);
 }
 
+pub(crate) fn tree(state: &State) -> Option<TreeId> {
+    state.notify.center.as_ref().map(|v| v.tree)
+}
+
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let v = state.notify.center.as_ref()?;
@@ -276,7 +285,11 @@ pub fn hover(state: &mut State, at: Option<(f64, f64)>) {
     };
     let cm = state.config.theme.controls();
     let over = at.map(|(x, y)| hit(v, x, y, &cm));
+    let was = Vec::from_iter(v.model.button_rows());
     if v.model.hover(over) {
+        if !v.model.button_rows().eq(was) {
+            state.notify.moved = Some(std::time::Instant::now());
+        }
         redraw(state);
     }
 }
@@ -368,7 +381,19 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
     if button != BTN_LEFT {
         return false;
     }
+    if let Hit::Action(i, _) = h
+        && let Some(id) = v.model.note_at(i)
+        && state.consent_refuses_answer(id)
+    {
+        return false;
+    }
+    let Some(v) = state.notify.center.as_mut() else {
+        return false;
+    };
     let invoke = row.filter(|&i| v.model.is_live(i)).and_then(|i| v.model.note_at(i));
+    if row.is_some_and(|i| !v.model.button_rows().any(|r| r == i)) {
+        state.notify.moved = Some(std::time::Instant::now());
+    }
     let event = v.model.press(h);
     let holding = v.model.holding();
     if matches!(h, Hit::List(l) if l.bar().is_some()) && holding {
@@ -464,12 +489,14 @@ fn apply(state: &mut State, event: Event) {
         Event::ClearGroup(key) => crate::notifyview::clear_app(state, &key),
         Event::Dismiss(id) => crate::notifyview::forget(state, id),
         Event::Invoke(id) => {
-            crate::notifyview::invoke(state, id, DEFAULT_ACTION);
-            close(state);
+            if crate::notifyview::invoke(state, id, DEFAULT_ACTION) {
+                close(state);
+            }
         }
         Event::Action { id, key } => {
-            crate::notifyview::invoke(state, id, &key);
-            close(state);
+            if crate::notifyview::invoke(state, id, &key) {
+                close(state);
+            }
         }
         Event::Menu(id) => {
             if let Some(at) = menu_point(state) {

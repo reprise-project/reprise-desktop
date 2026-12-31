@@ -828,7 +828,9 @@ Accepted:
 
 ### Devices and installs
 
-Bluetooth pairing requests, received files, Thunderbolt devices and package installs need your consent, in boxes guarded like [consent prompts](#consent-prompts). Receiving files is off by default, and works only for paired devices, with safe names in Downloads.
+Bluetooth pairing requests, received files and package installs need your consent, in boxes guarded like [consent prompts](#consent-prompts). Receiving files is off by default, and works only for paired devices, with safe names in Downloads.
+
+**Thunderbolt devices.** A new device asks in a balloon. Its buttons, also in the notification history, ignore clicks and keys for 500 ms after they came or moved, unless you moved them yourself, and after a program moved the pointer. After a wake they wait until every monitor has shown a picture, at most 5 s, and 500 ms more. An app's RemoteDesktop session can never press them, even one that you let answer prompts, but it can use Settings > Thunderbolt, an ordinary window.
 
 **Bluetooth files.** While `[bluetooth] receive_files` is on, Reprise runs an `obexd` that only takes pushed files. It ends with the option, once a file on its way has arrived, and with the session. Accepted: the `obexd` that other desktops start also lets every trusted device read, change and delete `~/.cache/obexd`, and on Ubuntu read Evolution's address book, without a question. If another program started that one first, Reprise uses it and leaves its other services on.
 

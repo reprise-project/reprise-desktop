@@ -447,7 +447,7 @@ impl History {
     }
 
     /// The selected row and the pointed one.
-    fn button_rows(&self) -> impl Iterator<Item = usize> {
+    pub fn button_rows(&self) -> impl Iterator<Item = usize> {
         let pointed = self.pointed().filter(|&p| Some(p) != self.list.selected);
         self.list.selected.into_iter().chain(pointed)
     }

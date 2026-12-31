@@ -1070,6 +1070,10 @@ mod tests {
     fn the_location_prompt_refuses_a_click_until_its_wait_has_passed_after_the_picture_is_back() {
         let mut h = Harness::new();
         let o = monitor(&mut h);
+        let mut asked = crate::tray::Notification::new(7, "Dock".into(), String::new());
+        (asked.pid, asked.consent) = (Some(crate::mapfocus::TEST_DRIVES_PID), true);
+        crate::notifyview::show(&mut h.state, asked);
+        crate::harness::clock::advance(reprisekit::controls::form::CONSENT_ARM);
         open_location_prompt(&mut h);
         arm(&mut h);
         crate::idle::screen_off(&mut h.state);
@@ -1080,6 +1084,7 @@ mod tests {
             h.state.consent_refuses_press(at),
             "a click while the screen is still dark answers nothing"
         );
+        assert!(h.state.consent_refuses_answer(7), "nor one on a permission asked in a balloon");
         crate::wake::rendered(&mut h.state, &o, true, false);
         assert!(h.state.consent_refuses_press(at), "a frame drawn is not yet shown");
         present(&mut h, &o);
@@ -1087,10 +1092,13 @@ mod tests {
             h.state.consent_refuses_press(at),
             "a click right after the picture is back answers nothing"
         );
+        assert!(h.state.consent_refuses_answer(7), "nor in the balloon");
         tap(&mut h, KEY_ESC);
         assert_eq!(h.state.dialogs.views.len(), 1, "nor does Escape");
+        crate::harness::clock::advance(reprisekit::controls::form::CONSENT_ARM);
         arm(&mut h);
         assert!(!h.state.consent_refuses_press(at), "a click after the wait answers it");
+        assert!(!h.state.consent_refuses_answer(7));
     }
 
     #[test]
