@@ -4500,22 +4500,44 @@ fn an_x11_window_mapping_taller_than_the_work_area_before_its_size_hints_fits_it
 }
 
 #[test]
-fn an_x11_window_placing_its_client_at_the_screen_top_gets_its_title_bar_on_screen() {
-    let mut h = crate::harness::Harness::new();
+fn an_x11_window_placing_itself_over_the_edge_of_the_work_area_opens_inside_it() {
+    use crate::harness::Harness;
+    use x11rb::properties::{WmSizeHints, WmSizeHintsSpecification as Given};
+    let mut h = Harness::new();
     let out = h.output("TEST-1", 1920, 1080);
-    let x = h.connect_x11();
-    let mut hints = x11rb::properties::WmSizeHints::new();
-    hints.position = Some((x11rb::properties::WmSizeHintsSpecification::UserSpecified, 113, 14));
-    let w = h.map_x11_hinted(&x, "test.top", (400, 300), (113, 14), &hints);
-    x11_drawn(&mut h, w, &out);
-    let win = h.state.win(w).expect("window");
-    assert!(win.geom.client.y > 14, "a title bar taller than the gap");
     let area = h.state.usable_area(Some(&out));
-    assert_eq!(
-        (win.x + win.geom.client.x, win.y),
-        (113, area.y),
-        "at the left it set, its frame's top on the work area's"
-    );
+    let x = h.connect_x11();
+    let (normal, dock) = ("_NET_WM_WINDOW_TYPE_NORMAL", "_NET_WM_WINDOW_TYPE_DOCK");
+    let frameless: (&str, &[u32]) = ("_MOTIF_WM_HINTS", &[2, 0, 0, 0, 0]);
+    let (small, corner) = ((400, 300), (1600, 850));
+    for (what, kind, widget, size, at, inside) in [
+        ("title bar over the top", normal, false, small, (113, 14), (true, true)),
+        ("over the corner", normal, false, small, corner, (true, true)),
+        ("too wide", normal, false, (2400, 300), (-100, 850), (false, true)),
+        ("too tall", normal, false, (400, 1200), (1600, 100), (true, false)),
+        ("too tall, its top off", normal, false, (400, 1040), (1600, 10), (true, true)),
+        ("a frameless one at the person's place", normal, true, small, corner, (false, false)),
+        ("a dock", dock, false, small, corner, (false, false)),
+    ] {
+        let given = if widget { Given::UserSpecified } else { Given::ProgramSpecified };
+        let hints = WmSizeHints {
+            position: Some((given, at.0, at.1)),
+            min_size: Some(size),
+            max_size: Some(size),
+            ..Default::default()
+        };
+        let props = if widget { &[frameless][..] } else { &[] };
+        let place = Some(((at.0 as i16, at.1 as i16), &hints));
+        let xid = Harness::create_x11(&x, "test.edge", size, None, props, place);
+        x.set_atoms(xid, "_NET_WM_WINDOW_TYPE", &[kind]);
+        let w = h.show_x11(&x, xid);
+        let win = h.state.win(w).expect("window");
+        let r = win.frame_rect();
+        let own = (at.0 - win.geom.client.x, at.1 - win.geom.client.y);
+        let held = super::keep_inside(own, (r.width, r.height), area);
+        let want = (if inside.0 { held.0 } else { own.0 }, if inside.1 { held.1 } else { own.1 });
+        assert_eq!((r.x, r.y), want, "{what}: {r:?} in {area:?}");
+    }
 }
 
 #[test]
