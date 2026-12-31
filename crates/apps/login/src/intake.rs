@@ -584,6 +584,10 @@ pub(crate) mod tests {
             "handover.sock as a symlink is refused"
         );
         no_connection(&other_l).await;
+
+        let root = std::fs::File::open("/").unwrap();
+        let mounted = open_owned(Some(root.as_fd()), Path::new("proc"), libc::S_IFDIR, 0);
+        assert_eq!(mounted.unwrap_err().raw_os_error(), Some(libc::EXDEV), "a mount is refused");
     }
 
     async fn no_connection(listener: &UnixListener) {
