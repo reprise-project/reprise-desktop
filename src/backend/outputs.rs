@@ -644,8 +644,8 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
         output.current_scale().fractional_scale(),
         output.current_transform()
     );
-    let mut pending = super::schedule::Pending::default();
-    pending.asked.add(super::Ask::Scene);
+    let mut pending = super::schedule::Asked::default();
+    pending.add(super::Ask::Scene);
     b.surfaces.insert(
         head,
         Surface {

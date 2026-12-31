@@ -1,23 +1,12 @@
-//! Output and window capture for ext-image-copy-capture-v1 and wlr-screencopy-v1: an output's
-//! elements, or a window's client surface tree, rendered into the client's shm or dmabuf buffer. A
-//! session's frame is filled at once when its source changed since the last delivered one;
-//! otherwise it waits for the source's next change, so an idle screen or window costs a screencast
-//! nothing. A `copy_with_damage` waits likewise while its buffer holds the latest picture. A frame
-//! only the pointer asked for ([`Drew::Pointer`]) reaches only captures that draw the pointer.
+//! Output and window capture for ext-image-copy-capture-v1 and wlr-screencopy-v1, rendered into the
+//! client's shm or dmabuf buffer. A session's frame is filled at once when its source changed since
+//! the last delivered one; otherwise it waits for the next change, so an idle source costs a
+//! screencast nothing once each of its buffers holds a picture.
 //!
-//! A stream (an ext session, or a wlr client's copies of one view) keeps a damage tracker and, for
-//! each buffer the client cycles, what changed since that buffer last held a frame of it. An ext
-//! frame reports what changed since the session's previous frame and draws its buffer's own damage
-//! plus what the client says it damaged (`damage_buffer`). A wlr client may touch the buffer
-//! between copies and has no request to say so: its frame is drawn whole and reports its buffer's
-//! own damage, so two consumers sharing a manager never take each other's. Whatever else may have
-//! written the buffer or changed the view makes it whole; so does a wlr copy into a buffer whose
-//! earlier copy is still in flight, as that one may yet fail. The frames of a locked window
-//! (blank), a framed window and the pointer draw and report all.
-//!
-//! A pointer cursor session copies the pointer's image and follows it over the output. A session is
-//! ongoing (a screencast, not a screenshot) from its second frame, one the portal casts to an app
-//! from its start.
+//! An ext frame reports what changed since the session's previous frame and draws its buffer's own
+//! damage. A wlr client may touch the buffer between copies and has no request to say so: its frame
+//! is drawn whole and reports its buffer's own damage, so two consumers sharing a manager never
+//! take each other's.
 //!
 //! The shm copy follows niri's `render_to_shm` in
 //! `src/render_helpers/mod.rs` (GPL-3.0-or-later).
@@ -387,22 +376,14 @@ impl Drew {
 pub enum Ended {
     Shown(Drew),
     Empty(Drew),
-    Lost(Drew),
+    Lost,
 }
 
-/// Returns whether the waiting captures are owed the scene after. An empty frame fills them too: a
-/// zoomed screen shows less than they do.
-pub fn frame_ended(state: &mut State, output: &Output, owed: bool, ended: Ended) -> bool {
-    let (drew, told) = match ended {
-        Ended::Shown(drew) | Ended::Empty(drew) => (drew, true),
-        Ended::Lost(drew) => (drew, false),
-    };
-    if told {
+/// An empty frame fills the waiting captures too: a zoomed screen shows less than they do. A lost
+/// one is drawn again.
+pub fn frame_ended(state: &mut State, output: &Output, ended: Ended) {
+    if let Ended::Shown(drew) | Ended::Empty(drew) = ended {
         output_drawn(state, output, drew);
-    }
-    match drew {
-        Drew::Scene => !told,
-        Drew::Pointer => owed,
     }
 }
 
@@ -511,13 +492,46 @@ pub fn window_gone(state: &mut State, w: WindowId) {
     crate::captureborder::refresh(state);
 }
 
-/// A monitor is asked for a pointer frame that shows captures the scene; a virtual screen for none,
-/// as its every tick counts as drawn.
+/// A monitor is asked for nothing: what changes it asks for the frame that fills the capture.
 fn wait_on(state: &mut State, output: &Output) {
-    match crate::backend::is_virtual(output) {
-        true => crate::virtualout::capture_waits(state, output),
-        false => crate::backend::schedule_capture(state, output),
+    if crate::backend::is_virtual(output) {
+        crate::virtualout::capture_waits(state, output);
     }
+}
+
+/// Whether `session` never filled the buffer of `frame`.
+fn is_new(session: &SessionRef, frame: &Frame) -> bool {
+    let buffer = frame.buffer();
+    !kept(session).damage.borrow().buffers.iter().any(|(b, _)| *b == buffer)
+}
+
+/// Fills the new buffer that `session` waits with, as a still source brings no change that would.
+/// One refresh from now: some clients make a buffer for each frame.
+fn fill_new_soon(state: &mut State, session: &SessionRef, on: Shown) {
+    if kept(session).filling.replace(true) {
+        return;
+    }
+    let output = match &on {
+        Shown::Output(o) => Some(o.clone()),
+        Shown::Window(w) => window_output(state, *w),
+    };
+    let wait = match output {
+        Some(o) if crate::backend::is_virtual(&o) => {
+            crate::virtualout::interval(true, state.config.remote_desktop.frame_rate)
+        }
+        o => crate::framepace::interval(o.map_or(0, |o| reprisescene::mode(&o).refresh)),
+    };
+    let own = session.clone();
+    crate::timers::once(&state.handle, wait, move |state| {
+        kept(&own).filling.set(false);
+        let new = |w: &Waiting| matches!(w, Waiting::Ext { session, frame } if *session == own && is_new(session, frame));
+        if let Some(Waiting::Ext { frame, .. }) = take_waiting(state, new).pop() {
+            match &on {
+                Shown::Output(o) => fill_ext(state, o, &own, frame),
+                Shown::Window(w) => fill_window(state, *w, &own, frame),
+            }
+        }
+    });
 }
 
 fn take_waiting(state: &mut State, taken: impl Fn(&Waiting) -> bool) -> Vec<Waiting> {
@@ -1071,7 +1085,7 @@ fn render_window(
     crate::gpufence::ready(renderer)?;
     let elements: Vec<OutputElement> = if locked {
         // Blanked whole, whatever the damage says.
-        stream.damage.borrow_mut().forget();
+        stream.damage.borrow_mut().tracked = None;
         Vec::new()
     } else {
         reprisescene::surface_elements(
@@ -1564,6 +1578,8 @@ struct SessionState {
     /// The portal captures on it for an app (`ClientState::serves`).
     app_cast: Cell<bool>,
     damage: RefCell<SessionDamage>,
+    /// The timer of [`fill_new_soon`] is armed.
+    filling: Cell<bool>,
     /// The recorded window as last drawn, at its own size.
     picture: RefCell<Option<CopyFrame>>,
 }
@@ -1766,8 +1782,7 @@ impl Kept for WlBuffer {
 
 impl<B: Kept> SessionDamage<B> {
     /// What `elements` changed since the last call, in output pixels, which every buffer seen
-    /// takes too: all of it on the first call and after `view` or `clear` changed, which also
-    /// forgets the buffers.
+    /// takes too: all of it on the first call and after `view` or `clear` changed.
     fn changed<E: Element>(
         &mut self,
         view: View,
@@ -1778,7 +1793,8 @@ impl<B: Kept> SessionDamage<B> {
         if self.tracked.as_ref().is_none_or(|(v, c, _)| *v != view || *c != clear) {
             let tracker = OutputDamageTracker::new(size, scale, transform);
             self.tracked = Some((view, clear, tracker));
-            self.buffers.clear();
+            // Rectangles of a larger view would reach past this one.
+            self.buffers.iter_mut().for_each(|(_, stale)| stale.clear());
         }
         let (_, _, tracker) = self.tracked.as_mut().expect("set above");
         let changed = match tracker.damage_output(1, elements) {
@@ -2071,13 +2087,16 @@ impl ImageCopyCaptureHandler for State {
             Some(Shown::Window(w)) if changed || framed(&session.source()) => {
                 fill_window(self, w, session, frame)
             }
-            Some(Shown::Output(o)) => {
+            Some(on) => {
+                let new = is_new(session, &frame);
                 self.captures.waiting.push(Waiting::Ext { session: session.clone(), frame });
-                wait_on(self, &o);
-            }
-            Some(Shown::Window(w)) => {
-                self.captures.waiting.push(Waiting::Ext { session: session.clone(), frame });
-                self.wake_window(w);
+                match &on {
+                    Shown::Output(o) => wait_on(self, o),
+                    Shown::Window(w) => self.wake_window(*w),
+                }
+                if new {
+                    fill_new_soon(self, session, on);
+                }
             }
         }
         // An ongoing session already lights the sharing dot; only its first frame is a still.
@@ -2293,6 +2312,9 @@ mod tests {
                 assert_eq!(drawn, whole(w, h), "{what} draws buffer {buffer} whole");
             }
         }
+        at(&mut d, fhd, 1);
+        at(&mut d, hd(), 1);
+        assert_eq!(at(&mut d, hd(), 2).1, whole(1280, 720), "and no larger than it is");
     }
 
     #[test]
@@ -2537,31 +2559,27 @@ mod tests {
 
     #[test]
     fn a_frame_destroyed_while_drawn_leaves_the_next_whole_and_filled_at_once() {
-        let mut h = Harness::new();
+        let mut h = drawing();
         h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let mut s = client.ext_session(&mut h);
-        let session = h.state.captures.sessions[0].as_ref();
-        super::kept(&session).shown.set(true);
         client.ext_frame(&mut h, &mut s);
-        let tracked = || super::kept(&session).damage.borrow().tracked.is_some();
-        let none: &[SolidColorRenderElement] = &[];
-        super::kept(&session).damage.borrow_mut().changed(hd(), CLEAR, none);
-        assert!(tracked(), "a frame that waits keeps the damage");
-
-        let Some(super::Waiting::Ext { frame, .. }) = h.state.captures.waiting.first() else {
+        land(&mut h);
+        client.ext_frame(&mut h, &mut s);
+        let Some(super::Waiting::Ext { frame, session }) = h.state.captures.waiting.first() else {
             panic!("the frame waits for the output");
         };
         let drawn = (super::FrameRef::clone(frame), session.clone());
         h.state.captures.waiting.clear();
         h.state.captures.drawing.push(drawn);
         client.ext_frame(&mut h, &mut s);
-        assert!(!tracked());
-        assert!(h.state.captures.drawing.is_empty());
         assert!(
             h.state.captures.waiting.is_empty(),
             "the client never got the picture drawn, so the next frame does not wait for a change"
         );
+        land(&mut h);
+        client.roundtrip(&mut h);
+        assert_eq!(client.ext_ready(&s), Some(&[(0, 0, 64, 48)][..]));
     }
 
     #[test]
@@ -2579,7 +2597,7 @@ mod tests {
 
     #[test]
     fn a_buffer_a_window_or_pointer_capture_fills_is_whole_back_in_an_output_session() {
-        let mut h = Harness::new();
+        let mut h = drawing();
         h.output("TEST-1", 64, 64);
         let mut c = h.connect();
         // It draws 64x64 at least, whatever fit of the work area it is asked.
@@ -2591,55 +2609,30 @@ mod tests {
         let mut client = h.connect_capture((64, 64));
         let mut output = client.ext_session(&mut h);
         let session = h.state.captures.sessions[0].as_ref();
+        let held = || super::kept(&session).damage.borrow().buffers.len();
         let mut others = [client.window_session(&mut h), client.cursor_session(&mut h)];
-        let view: View = (Size::new(64, 64), 1.0, Transform::Normal);
         for (other, what) in others.iter_mut().zip(["window", "pointer"]) {
             let (buffer, _) = client.argb_buffer();
-            super::kept(&session).shown.set(true);
+            super::kept(&session).shown.set(false);
             client.ext_frame_into(&mut h, &mut output, &buffer);
-            let Some(super::Waiting::Ext { frame, .. }) = h.state.captures.waiting.first() else {
-                panic!("the output frame waits");
-            };
-            let ours = frame.buffer();
-            let held = || {
-                let d = super::kept(&session).damage.borrow();
-                d.buffers.iter().any(|(b, _)| *b == ours)
-            };
-            {
-                let mut d = super::kept(&session).damage.borrow_mut();
-                let none: &[SolidColorRenderElement] = &[];
-                d.changed(view, CLEAR, none);
-                d.take(view, &ours, &[]);
-            }
-            assert!(held(), "the output session's picture is in the buffer");
+            land(&mut h);
+            assert_eq!(held(), 1, "the output session's picture is in the buffer");
             client.ext_frame_into(&mut h, other, &buffer);
-            assert!(!held(), "a {what} capture into it draws over that picture");
-            // The next output frame withdraws this one, which would leave it due at once.
-            h.state.captures.waiting.clear();
+            assert_eq!(held(), 0, "a {what} capture into it draws over that picture");
         }
     }
 
     #[test]
     fn a_capture_client_that_goes_leaves_none_of_its_buffers_held() {
-        let mut h = Harness::new();
+        let mut h = drawing();
         h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let mut s = client.ext_session(&mut h);
         let session = h.state.captures.sessions[0].as_ref();
-        super::kept(&session).shown.set(true);
         let buffer = client.buffer();
         client.ext_frame_into(&mut h, &mut s, &buffer);
-        let Some(super::Waiting::Ext { frame, .. }) = h.state.captures.waiting.first() else {
-            panic!("the frame waits");
-        };
-        let ours = frame.buffer();
-        let view: View = (Size::new(64, 48), 1.0, Transform::Normal);
-        {
-            let mut d = super::kept(&session).damage.borrow_mut();
-            let none: &[SolidColorRenderElement] = &[];
-            d.changed(view, CLEAR, none);
-            d.take(view, &ours, &[]);
-        }
+        land(&mut h);
+        assert_eq!(super::kept(&session).damage.borrow().buffers.len(), 1);
         buffer.destroy();
         client.roundtrip(&mut h);
         assert!(super::kept(&session).damage.borrow().buffers.is_empty());
@@ -2764,7 +2757,9 @@ mod tests {
             1,
             "a copy into the buffer holding the latest picture waits"
         );
-        crate::backend::take_asks();
+        // The copy that waits borders the recording, which asks for a frame of its own.
+        let asks = crate::backend::take_asks();
+        assert!(asks.iter().all(|(_, a)| *a == crate::backend::Ask::Scene), "{asks:?}");
         super::output_drawn(&mut h.state, &output, super::Drew::Scene);
         assert_eq!(h.state.captures.waiting.len(), 1, "nothing changed: it waits on");
         assert_eq!(
@@ -2808,7 +2803,8 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_frame_fills_the_captures_waiting_on_its_monitor_and_a_lost_one_leaves_them_owed() {
+    fn an_empty_frame_fills_the_captures_waiting_on_its_monitor_and_a_lost_one_leaves_them_waiting()
+    {
         // A change outside a zoomed monitor's view draws an empty frame; a capture shows it all.
         use super::{Drew, Ended, frame_ended};
         let mut h = drawing();
@@ -2820,15 +2816,13 @@ mod tests {
         client.ext_frame(&mut h, &mut s);
         assert_eq!(h.state.captures.waiting.len(), 1);
         let (_c, _) = h.client("test.app", 20, 20);
-        let owed = frame_ended(&mut h.state, &output, false, Ended::Lost(Drew::Scene));
-        assert!(owed);
+        frame_ended(&mut h.state, &output, Ended::Lost);
         assert_eq!(h.state.captures.waiting.len(), 1);
-        let owed = frame_ended(&mut h.state, &output, owed, Ended::Empty(Drew::Scene));
+        frame_ended(&mut h.state, &output, Ended::Empty(Drew::Scene));
         assert!(
             h.state.captures.waiting.is_empty(),
             "an empty scene frame fills it with the window"
         );
-        assert!(!owed, "and pays the scene back");
     }
 
     #[test]
@@ -3251,26 +3245,45 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_with_damage_that_waits_asks_its_monitor_for_a_pointer_frame() {
-        let mut h = drawing();
-        h.output("TEST-1", 64, 48);
-        let mut client = h.connect_capture((64, 48));
-        let buffer = client.buffer();
-        let first = client.wlr_copy_with_damage_into(&mut h, &buffer);
-        land(&mut h);
-        client.roundtrip(&mut h);
-        assert!(client.wlr_ready(&first).is_some());
-        // The first copy that waits borders the recording, which asks for a frame of its own.
-        client.wlr_copy_with_damage_into(&mut h, &buffer).destroy();
-        client.roundtrip(&mut h);
-        crate::backend::take_asks();
-        let _again = client.wlr_copy_with_damage_into(&mut h, &buffer);
-        assert_eq!(h.state.captures.waiting.len(), 1);
-        assert_eq!(
-            crate::backend::take_asks(),
-            [("TEST-1".to_string(), crate::backend::Ask::Pointer)],
-            "and asks the monitor for a pointer frame, which shows captures the scene"
-        );
+    fn a_still_screen_fills_one_new_buffer_a_refresh_and_a_monitor_is_asked_for_no_frame() {
+        for remote in [false, true] {
+            let mut h = drawing();
+            h.state.config.remote_desktop.frame_rate = 10;
+            let output = if remote {
+                remote_screen(&mut h)
+            } else {
+                let output = h.output("TEST-1", 64, 48);
+                let mode = smithay::output::Mode { refresh: 10_000, ..reprisescene::mode(&output) };
+                output.change_current_state(Some(mode), None, None, None);
+                output
+            };
+            let mut client = h.connect_capture((64, 48));
+            let mut s = client.ext_session(&mut h);
+            let buffers = [0; 5].map(|_| client.buffer());
+            let mut start = Instant::now();
+            for (n, buffer) in buffers.iter().enumerate() {
+                if n == 1 {
+                    start = Instant::now();
+                }
+                client.ext_frame_into(&mut h, &mut s, buffer);
+                if n == 1 {
+                    // The screen fills it before its timer does, which then serves the third: a
+                    // remote one with the frame that the border of the recording asks for.
+                    if !remote {
+                        h.run_for(50);
+                        super::output_drawn(&mut h.state, &output, super::Drew::Scene);
+                    }
+                    crate::backend::take_asks();
+                }
+                h.until("a new buffer is filled", |s| s.captures.waiting.is_empty());
+                land(&mut h);
+            }
+            let took = start.elapsed();
+            assert!(took >= std::time::Duration::from_millis(300), "remote {remote}: {took:?}");
+            client.ext_frame_into(&mut h, &mut s, &buffers[0]);
+            assert_eq!(h.state.captures.waiting.len(), 1);
+            assert_eq!(crate::backend::take_asks(), [], "remote {remote}");
+        }
     }
 
     #[test]
@@ -3380,26 +3393,15 @@ mod tests {
 
     #[test]
     fn a_stopped_session_lets_go_of_its_buffers_and_glass_caches() {
-        let mut h = Harness::new();
+        let mut h = drawing();
         let output = h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
         let mut s = client.ext_session(&mut h);
         let session = h.state.captures.sessions[0].as_ref();
         client.ext_frame(&mut h, &mut s);
+        land(&mut h);
         assert_eq!(h.state.captures.effects.len(), 1);
-        super::kept(&session).shown.set(true);
-        client.ext_frame(&mut h, &mut s);
-        let Some(super::Waiting::Ext { frame, .. }) = h.state.captures.waiting.first() else {
-            panic!("the frame waits");
-        };
-        let ours = frame.buffer();
-        let view: View = (Size::new(64, 48), 1.0, Transform::Normal);
-        {
-            let mut d = super::kept(&session).damage.borrow_mut();
-            let none: &[SolidColorRenderElement] = &[];
-            d.changed(view, CLEAR, none);
-            d.take(view, &ours, &[]);
-        }
+        assert_eq!(super::kept(&session).damage.borrow().buffers.len(), 1);
         h.state.captures.output_gone(&output);
         assert!(
             super::kept(&session).damage.borrow().buffers.is_empty(),
@@ -3575,6 +3577,11 @@ mod tests {
         let Some(mut s) = WindowStream::new() else {
             return;
         };
+        (s.buffer, s.memory) = s.client.filled_buffer(MARK);
+        s.client.ext_frame_clean_into(&mut s.h, &mut s.session, &s.buffer);
+        s.h.until("a new buffer is filled", |s| s.captures.waiting.is_empty());
+        assert_eq!(s.landed(), Some(vec![]));
+        assert!(s.pixels().iter().all(|&p| p == 0x0020_4060));
         let session = s.h.state.captures.sessions[0].as_ref();
         super::kept(&session).shown.set(false);
         assert_eq!(s.frame(), None);
@@ -3653,26 +3660,60 @@ mod tests {
         let size = super::window_size(&h.state, window.id, false).expect("mapped");
         let mut client = h.connect_capture((size.w, size.h));
         let mut session = client.window_session(&mut h);
-        client.ext_frame(&mut h, &mut session);
-        land(&mut h);
-        let (buffer, memory) = client.filled_buffer(MARK);
-        client.ext_frame_into(&mut h, &mut session, &buffer);
-        land(&mut h);
+        let buffers = [0; 2].map(|_| client.filled_buffer(MARK));
+        for (buffer, memory) in &buffers {
+            client.ext_frame_into(&mut h, &mut session, buffer);
+            h.until("a new buffer is filled", |s| s.captures.waiting.is_empty());
+            land(&mut h);
+            let px = crate::harness::CaptureClient::pixels(memory);
+            assert!(px.iter().all(|&p| p == 0), "blank");
+        }
+        let (buffer, memory) = &buffers[0];
+        client.ext_frame_into(&mut h, &mut session, buffer);
+        assert_eq!(h.state.captures.waiting.len(), 1);
+        assert!(
+            !super::kept(&h.state.captures.sessions[0]).filling.get(),
+            "a buffer that was blanked is not new"
+        );
         crate::lockview::unlock(&mut h.state);
         land(&mut h);
         client.roundtrip(&mut h);
-        let px = crate::harness::CaptureClient::pixels(&memory);
+        let px = crate::harness::CaptureClient::pixels(memory);
         assert!(px.iter().all(|p| p & 0x00ff_ffff == 0x0020_4060));
     }
 
     #[test]
+    fn a_new_buffer_on_a_locked_screen_that_draws_no_frame_shows_none_of_its_windows() {
+        let mut h = drawing();
+        h.output("TEST-1", 1024, 768);
+        let (mut app, window) = h.client("test.app", 200, 100);
+        h.draw_self(&mut app, window, 0xff20_4060);
+        let mut client = h.connect_capture((1024, 768));
+        let mut session = client.ext_session(&mut h);
+        for locked in [false, true] {
+            if locked {
+                crate::lockview::lock(&mut h.state);
+            }
+            let (buffer, memory) = client.filled_buffer(MARK);
+            client.ext_frame_into(&mut h, &mut session, &buffer);
+            h.until("a new buffer is filled", |s| s.captures.waiting.is_empty());
+            land(&mut h);
+            let px = crate::harness::CaptureClient::pixels(&memory);
+            assert!(!px.contains(&MARK));
+            let of_window = px.iter().any(|p| p & 0x00ff_ffff == 0x0020_4060);
+            assert_eq!(of_window, !locked);
+        }
+    }
+
+    #[test]
     fn a_window_commit_without_a_new_buffer_leaves_its_capture_frame_waiting() {
-        let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 200, 100);
+        let (mut h, mut c, t) = drawing().screen_and_window("test.app", 200, 100);
         let size = super::window_size(&h.state, t.id, false).expect("mapped");
         let mut client = h.connect_capture((size.w, size.h));
         let mut s = client.window_session(&mut h);
         let session = h.state.captures.sessions[0].as_ref();
-        super::kept(&session).shown.set(true);
+        client.ext_frame(&mut h, &mut s);
+        land(&mut h);
         client.ext_frame(&mut h, &mut s);
         assert_eq!(h.state.captures.waiting.len(), 1);
 

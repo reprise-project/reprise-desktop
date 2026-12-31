@@ -115,9 +115,9 @@ pub(super) fn flipped(state: &mut State, head: Head, (time, seq, kind): Flip) {
     }
     s.last_flip = Some(std::time::Instant::now());
     if counting {
-        s.stats.flipped(time, s.pending.asked.redraw);
+        s.stats.flipped(time, s.pending.redraw);
     }
-    let (output, redraw) = (s.output.clone(), s.pending.asked.redraw);
+    let (output, redraw) = (s.output.clone(), s.pending.redraw);
     retrain_link(state, head);
     flush_gamma(state, head);
     crate::power::presented(state, &output);
@@ -151,9 +151,9 @@ pub(super) fn render(state: &mut State, head: Head) {
     let mut asked_at = None;
     let mut pointer_only = false;
     if let Some(s) = surface_mut(state, head) {
-        s.pending.asked.redraw = false;
+        s.pending.redraw = false;
         asked_at = s.asked_at.take();
-        pointer_only = std::mem::take(&mut s.pending.asked.pointer_only);
+        pointer_only = std::mem::take(&mut s.pending.pointer_only);
         if pointer_only && let Some(ended) = pointer_frame(state, head, &output, started) {
             // A queued cursor frame finishes on its `Done` (`committed`).
             if let Some(ended) = ended {
@@ -192,7 +192,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         return;
     };
     s.pointer_shown = reprisescene::output_rect(&output).to_f64().contains(pointer);
-    let scene_kept = s.scene_seen == scene.changes() && !s.pending.captures_owed;
+    let scene_kept = s.scene_seen == scene.changes();
     s.scene_seen = scene.changes();
     let now = std::time::Instant::now();
     let at = asked_at.unwrap_or(now);
@@ -200,9 +200,9 @@ pub(super) fn render(state: &mut State, head: Head) {
         config.glass.blur_rate,
         crate::framepace::interval(reprisescene::mode(&output).refresh),
     );
-    let catch_up = std::mem::take(&mut s.pending.asked.catch_up);
+    let catch_up = std::mem::take(&mut s.pending.catch_up);
     let hold = crate::reblur::holds(
-        !std::mem::take(&mut s.pending.asked.scene) && !catch_up,
+        !std::mem::take(&mut s.pending.scene) && !catch_up,
         s.last_blur.map(|t| at.saturating_duration_since(t)),
         cap,
     );
@@ -212,7 +212,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     }
     let stepped = water.step(&mut b.renderer, &output);
     let drew = capture_drew(pointer_only, scene_kept, &stepped);
-    let asked = std::mem::take(&mut s.pending.asked.backdrop);
+    let asked = std::mem::take(&mut s.pending.backdrop);
     // Water that moved changes what lies under glass anywhere, whatever asked.
     let under = if stepped.moved { Under::Anywhere } else { asked };
     let glass_hold = if hold { Hold::Keep(under) } else { Hold::No };
@@ -335,7 +335,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     if !flipping {
         let ended = match empty {
             true => Ended::Empty(drew),
-            false => Ended::Lost(drew),
+            false => Ended::Lost,
         };
         finish(state, head, &output, ended, started);
     }
@@ -370,7 +370,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     }
     let asked = (state.backend.as_ref())
         .and_then(|b| b.surfaces.get(&head))
-        .is_none_or(|s| s.pending.asked.redraw);
+        .is_none_or(|s| s.pending.redraw);
     if !flipping && !asked {
         state.glass.output_stopped(&output);
     }
@@ -391,8 +391,8 @@ fn render_copy(
     started: std::time::Instant,
 ) {
     if let Some(s) = surface_mut(state, head) {
-        s.pending.asked.redraw = false;
-        s.pending.asked.pointer_only = false;
+        s.pending.redraw = false;
+        s.pending.pointer_only = false;
         s.asked_at = None;
     }
     let under = super::under_glass(state, source);
@@ -458,7 +458,7 @@ fn render_copy(
     if !flipping {
         let ended = match empty {
             true => Ended::Empty(Drew::Scene),
-            false => Ended::Lost(Drew::Scene),
+            false => Ended::Lost,
         };
         finish(state, head, output, ended, started);
     }
@@ -536,10 +536,9 @@ pub(super) fn pointer_frame(
     if zoomed || s.scene_seen != scene.changes() {
         return None;
     }
-    let drew = if s.pending.captures_owed { Drew::Scene } else { Drew::Pointer };
     let geo = reprisescene::output_rect(output);
     if !geo.to_f64().contains(pointer) {
-        return (!s.pointer_shown).then_some(Some(Ended::Empty(drew)));
+        return (!s.pointer_shown).then_some(Some(Ended::Empty(Drew::Pointer)));
     }
     let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
     let elements =
@@ -554,8 +553,8 @@ pub(super) fn pointer_frame(
     let kind = commit::Kind::Flip { modeset };
     let ready = quiet && s.track.idle();
     let mut here = None;
-    let ended = cursor_moved(moved, drew, |drew| {
-        let flight = InFlight { started, feedback: None, pointer: true, drew };
+    let ended = cursor_moved(moved, || {
+        let flight = InFlight { started, feedback: None, pointer: true, drew: Drew::Pointer };
         if !s.thread.main_commits(kind, ready) {
             return send_flip(s, modeset, flight);
         }
@@ -587,13 +586,12 @@ fn flip_here(s: &mut Surface, kind: commit::Kind, flight: InFlight) -> commit::D
 /// here.
 pub(super) fn cursor_moved(
     moved: CursorMove,
-    drew: Drew,
-    flip: impl FnOnce(Drew) -> bool,
+    flip: impl FnOnce() -> bool,
 ) -> Option<Option<Ended>> {
     match moved {
         CursorMove::Unavailable => None,
-        CursorMove::Unchanged => Some(Some(Ended::Empty(drew))),
-        CursorMove::Prepared => Some((!flip(drew)).then_some(Ended::Lost(drew))),
+        CursorMove::Unchanged => Some(Some(Ended::Empty(Drew::Pointer))),
+        CursorMove::Prepared => Some((!flip()).then_some(Ended::Lost)),
     }
 }
 
@@ -692,7 +690,7 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
         }
         let ended = match ok {
             true => Ended::Shown(f.drew),
-            false => Ended::Lost(f.drew),
+            false => Ended::Lost,
         };
         finish(state, head, &output, ended, f.started);
     }
@@ -731,7 +729,7 @@ fn lost(state: &mut State, head: Head, why: &str) {
     if s.pace.lost(std::time::Instant::now(), interval) {
         log::warn!("{}: {why}", s.output.name());
     }
-    s.pending.asked.add(Ask::Scene);
+    s.pending.add(Ask::Scene);
     queue_render(state, head);
     first_frame(state, head, First::Lost);
 }
@@ -753,7 +751,7 @@ pub(super) fn render_waiting(state: &mut State) {
         .backend
         .iter()
         .flat_map(|b| &b.surfaces)
-        .filter(|(_, s)| s.pending.asked.redraw)
+        .filter(|(_, s)| s.pending.redraw)
         .map(|(c, _)| *c)
         .collect();
     for c in waiting {
@@ -777,7 +775,7 @@ fn finish(
         }
         let interval = crate::framepace::interval(reprisescene::mode(output).refresh);
         s.pace.not_before =
-            crate::framepace::next_render(drawn, s.pending.asked.redraw, started, interval);
+            crate::framepace::next_render(drawn, s.pending.redraw, started, interval);
     }
     crate::sessionlock::rendered(state, output, drawn, empty);
     crate::wake::rendered(state, output, drawn, empty);
@@ -787,11 +785,7 @@ fn finish(
         crate::shaders::rendered(state);
     }
     callbacks_after_a_frame(state, head, drawn);
-    let owed = surface_mut(state, head).is_some_and(|s| s.pending.captures_owed);
-    let owed = crate::capture::frame_ended(state, output, owed, ended);
-    if let Some(s) = surface_mut(state, head) {
-        s.pending.captures_owed = owed;
-    }
+    crate::capture::frame_ended(state, output, ended);
 }
 
 /// Captures find only the pointer new when nothing else asked and they have seen the scene as it is
@@ -954,7 +948,7 @@ pub(super) fn callbacks_after_a_frame(state: &mut State, head: Head, shown: bool
             return;
         }
         s.callback_timer = None;
-        if !waits_for_frame(s.pending.asked.redraw || s.idle_scheduled, s.hw.off, held, active) {
+        if !waits_for_frame(s.pending.redraw || s.idle_scheduled, s.hw.off, held, active) {
             callbacks_done(state, head);
         }
     });
@@ -975,7 +969,7 @@ pub fn answer_frames(state: &mut State) {
     let idle: Vec<Head> = b
         .surfaces
         .iter()
-        .filter(|(_, s)| !s.pending.asked.redraw && !s.idle_scheduled && !s.hw.off)
+        .filter(|(_, s)| !s.pending.redraw && !s.idle_scheduled && !s.hw.off)
         .map(|(c, _)| *c)
         .collect();
     for head in idle {

@@ -93,8 +93,8 @@ pub(crate) use render::{advance, send_frame_callbacks};
 pub use render::{answer_frames, take_stats};
 use render::{committed, retired, vblank};
 pub use schedule::{
-    Ask, cursor_outputs, draws_pointer_frames, schedule, schedule_all, schedule_capture,
-    schedule_on, schedule_pointer, schedule_shows_at, schedule_step, under_glass,
+    Ask, cursor_outputs, draws_pointer_frames, schedule, schedule_all, schedule_on,
+    schedule_pointer, schedule_shows_at, schedule_step, under_glass,
 };
 #[cfg(test)]
 pub use schedule::{take_asked_outputs, take_asks, take_scene_outputs, take_steps};
@@ -186,7 +186,7 @@ struct Surface {
     /// The frame on the commit thread.
     flight: Option<InFlight>,
     presenting: Option<OutputPresentationFeedback>,
-    pending: schedule::Pending,
+    pending: schedule::Asked,
     pointer_shown: bool,
     scene_seen: u64,
     last_blur: Option<std::time::Instant>,

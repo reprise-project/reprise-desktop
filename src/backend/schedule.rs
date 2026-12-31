@@ -68,24 +68,6 @@ impl Asked {
     }
 }
 
-/// What asks change on a monitor's `Surface`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Pending {
-    pub(super) asked: Asked,
-    /// The next frame shows captures the scene: a scene frame was lost on its way to the screen, or
-    /// a capture waits (`schedule_capture`).
-    pub(super) captures_owed: bool,
-}
-
-impl Pending {
-    /// Unless something else asks, a pointer frame that shows captures the scene and draws nothing
-    /// new for the screen.
-    pub(super) fn capture(&mut self) {
-        self.captures_owed = true;
-        self.asked.add(Ask::Pointer);
-    }
-}
-
 /// What changed beneath `output`'s glass since its last frame, or since the last capture that drew
 /// a virtual screen.
 pub fn under_glass(state: &State, output: &Output) -> Under {
@@ -96,7 +78,7 @@ pub fn under_glass(state: &State, output: &Output) -> Under {
     };
     (state.backend.as_ref())
         .and_then(|b| b.surfaces.get(&head))
-        .map_or(Under::Anywhere, |s| s.pending.asked.backdrop)
+        .map_or(Under::Anywhere, |s| s.pending.backdrop)
 }
 
 #[cfg(test)]
@@ -138,16 +120,15 @@ pub fn take_scene_outputs() -> Vec<String> {
 
 /// An animation asks only the output it runs on, whose copies show it too.
 pub(super) fn request(state: &mut State, output: &Output, ask: Ask) {
-    ask_frame(state, output, ask, |p| p.asked.add(ask));
+    ask_frame(state, output, ask);
     if matches!(ask, Ask::Scene | Ask::Content) {
         for copy in state.copies_of(output) {
-            ask_frame(state, &copy, ask, |p| p.asked.add(ask));
+            ask_frame(state, &copy, ask);
         }
     }
 }
 
-/// A virtual screen takes `ask` as is; a monitor's pending frame changes as `change` says.
-fn ask_frame(state: &mut State, output: &Output, ask: Ask, change: impl FnOnce(&mut Pending)) {
+fn ask_frame(state: &mut State, output: &Output, ask: Ask) {
     #[cfg(test)]
     ASKED.with_borrow_mut(|a| a.push((output.name(), ask)));
     let head = match screen_of(output) {
@@ -158,10 +139,10 @@ fn ask_frame(state: &mut State, output: &Output, ask: Ask, change: impl FnOnce(&
     let Some(s) = surface_mut(state, head) else {
         return;
     };
-    if !s.pending.asked.redraw {
+    if !s.pending.redraw {
         s.asked_at = Some(std::time::Instant::now());
     }
-    change(&mut s.pending);
+    s.pending.add(ask);
     queue_render(state, head);
 }
 
@@ -191,10 +172,6 @@ pub(super) fn queue_render(state: &mut State, head: Head) {
         }
         render(state, head);
     });
-}
-
-pub fn schedule_capture(state: &mut State, output: &Output) {
-    ask_frame(state, output, Ask::Pointer, Pending::capture);
 }
 
 /// A desktop water step's frame, starting at or after `at` (`framepace::ask_at`). Glass re-blurs
