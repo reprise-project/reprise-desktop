@@ -66,6 +66,8 @@ A server's wired connection stays with systemd-networkd, so the network icon sho
     printf 'network:\n  version: 2\n  renderer: NetworkManager\n' | sudo install -m 600 /dev/stdin /etc/netplan/90-networkmanager.yaml
     sudo netplan apply
 
+Ubuntu's `Ctrl+Alt+T` opens no terminal in Reprise: press `Super+Enter`.
+
 The `.deb` brings its own login stacks, `reprise-system-login` and `reprise-password-auth`. Reprise's password prompts do not read `common-auth`, so add extra modules (`sss`, `krb5`, a second factor, `pam_faillock` `authfail`) to `reprise-password-auth`.
 
 ### Remove the package
@@ -318,7 +320,7 @@ Missing packages disable only their feature.
 **Security**
 
 - **gnome-keyring** (or another Secret Service): Saved passwords for programs, shares and networks. A login with a password unlocks it, and so does the lock screen. A password that you change at Reprise's login screen or in User Accounts changes the keyring's too. After an administrator reset your password, the keyring asks for the former one and then takes the new one. Under autologin, create the keyring once with `gnome-keyring-daemon --unlock` (type a password, press Ctrl+D) or by one login with a password.
-- **kwallet-pam:** KWallet unlock at login. Name the wallet `kdewallet`, and use the login password and Blowfish encryption. The wallet keeps its password when you change the login password: change it in KWalletManager too.
+- **kwallet-pam:** KWallet unlock at login. Install it and log in once before you start Signal or another program that asks for the wallet: a wallet made earlier has another name, and its password box comes at each login. Name the wallet `kdewallet`, and use the login password and Blowfish encryption. The wallet keeps its password when you change the login password: change it in KWalletManager too.
 - **Signal and Element** use a keyring only on desktops that they know by name. Signal then keeps the key to your messages unprotected and says nothing, or shows `Database Error` if a keyring held it before. With GNOME Keyring or KWallet running, put the line `--password-store=gnome-libsecret` into `~/.config/signal-desktop-flags.conf` on Arch. Elsewhere, start `signal-desktop` with that option each time. If you used Signal on Plasma before, write `kwallet6` in place of `gnome-libsecret`. Element says `System unsupported`: choose `Cancel` and start it once with `element-desktop --password-store=gnome-libsecret`, which it remembers. If only the tray icon comes, click it, or start Element with `--ozone-platform=x11`.
 - **fprintd:** Fingerprints for the lock screen (User Accounts > Fingerprints). For admin prompts too, make `auth sufficient pam_fprintd.so` the first `auth` line of `/etc/pam.d/polkit-1`. If that file is missing, copy `/usr/lib/pam.d/polkit-1` there first: a file with that line alone accepts no password. After a prompt you cancelled, the reader can wait up to 20 minutes until you type a password.
 - **geoclue** (`geoclue-2.0` on Ubuntu): Location for programs, and the automatic time zone. `/etc/geoclue/conf.d/90-reprise.conf` registers Reprise as its agent.
