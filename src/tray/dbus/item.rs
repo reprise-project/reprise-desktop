@@ -85,7 +85,7 @@ fn pixmaps_of(body: &Option<Body>) -> Option<Pixmaps<'_>> {
         .map(|v| v.0)
 }
 
-pub(super) fn item_texts(title: Option<String>, tip: Option<ToolTip>) -> (String, String) {
+pub(in crate::tray) fn item_texts(title: Option<String>, tip: Option<ToolTip>) -> (String, String) {
     let title = shown_line(&title.unwrap_or_default(), TIP_CHARS);
     let tooltip = tip
         .map(|t| tip_text(t.2, t.3))
@@ -224,24 +224,19 @@ async fn read_item(
     let attention = decoded(attention_name, &attention_pixmaps);
     let overlay = decoded(overlay_name, &overlay_pixmaps);
     let has_names = [&icon, &attention, &overlay].iter().any(|i| i.wanted().is_some());
-    // A sandboxed app's item goes under its own app, whatever `Id` and `Title` say.
-    let (key, title, files, saved_icon) = match &identity {
-        AppIdentity::Host { .. } => {
-            let program = pid.and_then(|p| reprisebus::procfile::comm(format!("/proc/{p}")));
-            let key = item_key(sni_id.as_deref(), program.as_deref(), title.as_deref(), bus);
-            let title = host_title(title, sni_id.as_deref(), program.as_deref(), &apps);
-            (key, title, IconFiles::Host, icon.name.clone())
-        }
+    let program = pid.and_then(|p| reprisebus::procfile::comm(format!("/proc/{p}")));
+    let (key, title) = names(&identity, sni_id.as_deref(), program.as_deref(), title, bus, &apps);
+    let (files, saved_icon) = match &identity {
+        AppIdentity::Host { .. } => (IconFiles::Host, icon.name.clone()),
         AppIdentity::Sandboxed { app_id } => {
-            let entry = super::notifications::desktop_entry(&apps, app_id);
             let files = match has_names {
                 true => sandbox_files(kept.identities.files(conn, bus).await, app_id),
                 false => IconFiles::Refused,
             };
-            let (name, icon) = entry.map_or((app_id.clone(), None), |e| (e.name, e.icon));
-            (app_id.clone(), Some(name), files, icon)
+            let entry = super::notifications::desktop_entry(&apps, app_id);
+            (files, entry.and_then(|e| e.icon))
         }
-        AppIdentity::Unknown => (item_key(None, None, None, bus), None, IconFiles::Refused, None),
+        AppIdentity::Unknown => (IconFiles::Refused, None),
     };
     let ours = matches!(identity, AppIdentity::Host { .. })
         && crate::tray::place::REPRISE_ITEMS.contains(&key.as_str())
@@ -268,6 +263,7 @@ async fn read_item(
         overlay,
         art,
         ours,
+        x11: None,
     };
     Ok((item, files, sizes))
 }
@@ -288,6 +284,27 @@ fn sandbox_files(files: Files, app_id: &str) -> IconFiles {
             IconFiles::Confined(Confined::snap(&snap))
         }
         _ => IconFiles::Refused,
+    }
+}
+
+/// The key and title of an item by its own `id` and `title`; a sandboxed one goes under its app.
+pub(in crate::tray) fn names(
+    identity: &AppIdentity,
+    id: Option<&str>,
+    program: Option<&str>,
+    title: Option<String>,
+    bus: &str,
+    apps: &[AppEntry],
+) -> (String, Option<String>) {
+    match identity {
+        AppIdentity::Host { .. } => {
+            (item_key(id, program, title.as_deref(), bus), host_title(title, id, program, apps))
+        }
+        AppIdentity::Sandboxed { app_id } => {
+            let entry = super::notifications::desktop_entry(apps, app_id);
+            (app_id.clone(), Some(entry.map_or_else(|| app_id.clone(), |e| e.name)))
+        }
+        AppIdentity::Unknown => (item_key(None, None, None, bus), None),
     }
 }
 

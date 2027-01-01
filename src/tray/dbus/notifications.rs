@@ -309,7 +309,7 @@ pub(super) fn as_sent_by(
 }
 
 /// A sandboxed app's id, else the Reprise app scope's desktop id.
-pub(super) fn app_id_of(identity: &AppIdentity, apps: &[AppEntry]) -> Option<String> {
+pub(in crate::tray) fn app_id_of(identity: &AppIdentity, apps: &[AppEntry]) -> Option<String> {
     app_id_with(identity, |hint| desktop_entry(apps, hint))
 }
 

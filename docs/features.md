@@ -11,7 +11,7 @@ Settings > Shortcuts changes the shortcuts below. Fixed are a tap on `Super`, `S
 - **Menus.** With pinned programs on (Glass), a right click opens the jump list with recent files, windows and Pin, and `Shift`+right-click the window menu. A right click on a file there pins or removes it.
 - **Several monitors.** Each has a bar with every button. `per_monitor_buttons` limits it to the windows there, and `all_displays` off keeps the bar on the primary monitor.
 - **The bar's menu** cascades or tiles windows and takes it back, opens Task Manager and locks the bar.
-- **Tray.** Quiet icons wait behind an arrow. Drag an icon along the row, or onto the arrow to hide it; by keyboard, `Alt+Left` and `Alt+Right` move it. Customize... sets each one, and System Icons there turns off the clock, volume, network and others (`icons_off`).
+- **Tray.** Quiet icons wait behind an arrow. Drag an icon along the row, or onto the arrow to hide it; by keyboard, `Alt+Left` and `Alt+Right` move it. Customize... sets each one, and System Icons there turns off the clock, volume, network and others (`icons_off`). Programs in Wine and other X11 ones put their icons there too.
 - **Clock.** A click shows the calendar with your events (needs `evolution-data-server`), a double click Date and Time Properties.
 
 | Keys | What they do |

@@ -3,7 +3,7 @@
 
 use smithay::{
     backend::input::{ButtonState, InputTime},
-    input::pointer::{ButtonEvent, MotionEvent},
+    input::pointer::MotionEvent,
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
     xwayland::xwm::{WmWindowType, X11Surface, X11Window},
 };
@@ -187,13 +187,8 @@ pub fn dismiss(state: &mut State) {
         Some((surface.into(), origin)),
         &MotionEvent { location: at.to_f64(), serial: SERIAL_COUNTER.next_serial(), time },
     );
-    for button in [ButtonState::Pressed, ButtonState::Released] {
-        pointer.button(
-            state,
-            &ButtonEvent { button: btn, state: button, serial: SERIAL_COUNTER.next_serial(), time },
-        );
-    }
-    pointer.frame(state);
+    state.x11_button(btn, ButtonState::Pressed);
+    state.x11_button(btn, ButtonState::Released);
     state.repoint(pos, time);
 }
 

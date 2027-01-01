@@ -32,8 +32,11 @@ mod tests;
 mod watcher;
 
 use item::{call_item, fetch_item, provide_by_key, provide_token};
+pub(super) use item::{item_texts, names};
 use menu::{get_layout, send_menu_event};
+pub(super) use notifications::app_id_of;
 use notifications::{Notifications, Programs, Senders};
+pub(crate) use watcher::{MAX_REGISTRATIONS, MAX_REGISTRATIONS_PER_APP};
 use watcher::{Published, Watcher, resolve_registration, split_service};
 
 /// The programs `ActivationFor` mints for: Explorer's FileManager1 and the single-instance

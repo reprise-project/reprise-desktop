@@ -18,7 +18,7 @@ use smithay::input::dnd::DndAction;
 use smithay::reexports::calloop::channel::Sender;
 
 use super::census::{self, Census};
-use super::startup;
+use super::{startup, tray};
 use x11rb::{
     CURRENT_TIME, NONE,
     connection::{Connection, RequestConnection},
@@ -88,6 +88,15 @@ pub enum Req {
     Primary(String),
     /// RandR told the event thread its outputs changed (the event thread's).
     OutputsChanged,
+    /// What the tray for X11 icons hears (the event thread's).
+    Tray(Event, Arc<()>),
+    /// The X server went (the event thread's).
+    Ended,
+    /// The app of a window that asked to be an icon was found.
+    TrayDock(Box<tray::Icon>),
+    TrayClick(tray::Click),
+    /// The press is sent to the icon under the click next.
+    TrayPressed,
 }
 
 pub enum Back {
@@ -104,12 +113,18 @@ pub enum Back {
     /// A census's verdict, whether the copy or drag it was asked for may go unmarked.
     Census(bool, super::Asked),
     /// A program asked to change this X window's maximized state by naming one axis.
-    Maximize(u32, StateChange),
+    Maximize(u32, StateChange, Arc<()>),
     /// The program that started with this startup id told so from this X window ([`startup`]).
-    Started(u32, String),
+    Started(u32, String, Arc<()>),
     /// `Req::Dpi(None)` put back the resources' own `Xft.dpi`, this value.
     UserDpi(String),
-    /// What programs send the root window is heard from here on.
+    /// An X11 tray icon came, changed or went.
+    TrayIcon(Box<tray::Icon>),
+    /// The icon lies under the click, with this pixel of the tray's window.
+    TrayPlaced(tray::Click, (i16, i16)),
+    /// The X server took the press.
+    TrayPressed,
+    /// What programs send the root window and the tray is heard from here on.
     #[cfg(test)]
     Listening,
 }
@@ -123,6 +138,10 @@ const COUNT_EVERY: Duration = Duration::from_secs(2);
 const COUNT_IDLE_EVERY: Duration = Duration::from_secs(60);
 /// The least time between two counts that windows going asked for.
 const RECOUNT_GAP: Duration = Duration::from_millis(250);
+
+/// The most messages and property changes that wait at once, each with a clone of `waits`; a
+/// program can send without a pause, and further ones are dropped.
+const MAX_WAITING: usize = 64;
 
 /// So a program ringing in a loop wakes the compositor five times a second at most.
 const BELL_GAP: Duration = Duration::from_millis(200);
@@ -155,6 +174,8 @@ pub struct Helper {
     /// The X window that has the X input focus or is asked to take it, 0 for none. Set before the
     /// focus moves and read after the server's time, so a late request for another one is refused.
     pub focused: Arc<AtomicU32>,
+    /// The window of the X11 tray, 0 until it is made.
+    pub tray: Arc<AtomicU32>,
 }
 
 impl Helper {
@@ -179,13 +200,14 @@ impl Helper {
             )?
         };
         let focused = Arc::new(AtomicU32::new(NONE));
-        let now = focused.clone();
+        let tray = Arc::new(AtomicU32::new(NONE));
+        let ids = (focused.clone(), tray.clone());
         std::thread::Builder::new().name("x11-helper".into()).spawn(move || {
-            if let Err(e) = run(display, cookie, (&rx, recount), &back, &census_base, &now) {
+            if let Err(e) = run(display, cookie, (&rx, recount), &back, &census_base, &ids) {
                 log::warn!("X11 focus connection: {e}");
             }
         })?;
-        Ok(Helper { tx, census, focused })
+        Ok(Helper { tx, census, focused, tray })
     }
 
     pub fn send(&self, req: Req) {
@@ -232,7 +254,7 @@ fn run(
     (rx, recount): (&mpsc::Receiver<Req>, mpsc::Sender<Req>),
     back: &Sender<Back>,
     census_base: &AtomicU32,
-    now_focused: &AtomicU32,
+    (now_focused, tray_window): &(Arc<AtomicU32>, Arc<AtomicU32>),
 ) -> Result<(), Box<dyn std::error::Error>> {
     let conn = Arc::new(connect(display, cookie)?);
     let root = conn.setup().roots[0].root;
@@ -243,8 +265,6 @@ fn run(
         EventMask::SUBSTRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE | EventMask::FOCUS_CHANGE;
     let events = ChangeWindowAttributesAux::new().event_mask(mask);
     conn.change_window_attributes(root, &events)?.check()?;
-    #[cfg(test)]
-    let _ = back.send(Back::Listening);
     let randr = listen_for_outputs(&conn, root);
     let atom = |name: &[u8]| -> Result<u32, Box<dyn std::error::Error>> {
         Ok(conn.intern_atom(false, name)?.reply()?.atom)
@@ -255,6 +275,12 @@ fn run(
         horz: atom(b"_NET_WM_STATE_MAXIMIZED_HORZ")?,
     };
     let started = [atom(b"_NET_STARTUP_INFO_BEGIN")?, atom(b"_NET_STARTUP_INFO")?];
+    // Before the window is made, so the compositor knows its surface.
+    let tray_id = conn.generate_id()?;
+    tray_window.store(tray_id, Ordering::SeqCst);
+    let mut tray = tray::Tray::start(&conn, root, tray_id, back.clone(), recount.clone())?;
+    #[cfg(test)]
+    let _ = back.send(Back::Listening);
     {
         let (conn, back) = (conn.clone(), back.clone());
         std::thread::Builder::new()
@@ -368,8 +394,10 @@ fn run(
             tells.note(now);
             keeper.tell_active()?;
         }
+        tray.do_due()?;
         let mut wait = every.saturating_sub(counted.elapsed());
-        if let Some(at) = look_at.into_iter().chain(later_at).chain(name_at).chain(tell_at).min() {
+        let times = [look_at, later_at, name_at, tell_at, tray.due()];
+        if let Some(at) = times.into_iter().flatten().min() {
             wait = wait.min(at.saturating_duration_since(Instant::now()));
         }
         let req = match rx.recv_timeout(wait) {
@@ -520,7 +548,13 @@ fn run(
                 if let Some(name) = &primary {
                     set_primary(&conn, root, name, randr);
                 }
+                tray.back_at.get_or_insert_with(Instant::now);
             }
+            Req::Tray(event, waits) => tray.heard(event, waits)?,
+            Req::Ended => return Ok(()),
+            Req::TrayDock(icon) => tray.dock(*icon)?,
+            Req::TrayClick(click) => tray.place(click)?,
+            Req::TrayPressed => tray.pressed(),
             Req::Opened(window) => {
                 if !read(window, net_wm_icon)? || !read(window, emulated_modes)? {
                     return Ok(());
@@ -863,15 +897,21 @@ fn read_events(
     let mut startups = startup::Messages::default();
     let mut last = None;
     let mut last_axis = None;
+    let waits = Arc::new(());
     loop {
         let event = match conn.wait_for_event() {
             Ok(event) => event,
             Err(e) => {
                 log::debug!("X11 events: {e}");
+                let _ = recount.send(Req::Ended);
                 return;
             }
         };
+        let full = Arc::strong_count(&waits) > MAX_WAITING;
         let bell = match event {
+            Event::ClientMessage(_) | Event::PropertyNotify(_) if full => continue,
+            // Of what a program makes up itself only messages are for us.
+            e if e.sent_event() && !matches!(e, Event::ClientMessage(_)) => continue,
             Event::XkbBellNotify(bell) => bell,
             Event::DestroyNotify(d) if d.event == root => {
                 if recount.send(Req::Recount).is_err() {
@@ -898,7 +938,7 @@ fn read_events(
                 let (data, now) = (m.data.as_data32(), Instant::now());
                 let request = one_axis(axes, m.window, data, now, &mut last_axis);
                 if let Some((window, change)) = request
-                    && back.send(Back::Maximize(window, change)).is_err()
+                    && back.send(Back::Maximize(window, change, waits.clone())).is_err()
                 {
                     return;
                 }
@@ -907,8 +947,19 @@ fn read_events(
             Event::ClientMessage(m) if started.contains(&m.type_) && m.format == 8 => {
                 let begins = m.type_ == started[0];
                 if let Some(id) = startups.take(begins, m.window, &m.data.as_data8())
-                    && back.send(Back::Started(m.window, id)).is_err()
+                    && back.send(Back::Started(m.window, id, waits.clone())).is_err()
                 {
+                    return;
+                }
+                continue;
+            }
+            Event::ClientMessage(_)
+            | Event::DestroyNotify(_)
+            | Event::ReparentNotify(_)
+            | Event::PropertyNotify(_)
+            | Event::DamageNotify(_)
+            | Event::XinputRawButtonPress(_) => {
+                if recount.send(Req::Tray(event, waits.clone())).is_err() {
                     return;
                 }
                 continue;

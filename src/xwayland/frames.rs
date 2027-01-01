@@ -92,8 +92,11 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering::SeqCst;
+
     use super::*;
 
+    use x11rb::protocol::xproto::ConnectionExt as _;
     use x11rb::rust_connection::RustConnection;
 
     use crate::harness::{
@@ -149,6 +152,13 @@ mod tests {
             }
             let want = Some(name.to_string());
             assert_eq!(x_answer(&mut h, &x, &want, primary), want);
+            let tray = h.state.xwayland.helper.as_ref().unwrap().tray.load(SeqCst);
+            let corner = |c: &RustConnection| {
+                let at = c.get_geometry(tray).unwrap().reply().unwrap();
+                (at.x, at.y)
+            };
+            let want = if name == "TEST-1" { (0, 0) } else { (1024, 0) };
+            assert_eq!(x_answer(&mut h, &x, &want, corner), want, "the tray's icons for Wine");
         }
     }
 
