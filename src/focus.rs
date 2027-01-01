@@ -3222,21 +3222,69 @@ pub(crate) mod tests {
             h.state.focus_window(foot);
             h.state.turn_end();
         };
-        let steps: [Step; 9] = [
+        let active = |c: &_| named(c, "_NET_ACTIVE_WINDOW");
+        let takes_focus = |h: &mut crate::harness::Harness| {
+            assert_eq!(x_answer(h, &x, &x11rb::NONE, x_focus), x11rb::NONE);
+            move_x_focus(&x, asker_xid);
+            assert_eq!(x_answer(h, &x, &asker_xid, x_focus), asker_xid);
+        };
+        let comes_back = |h: &mut crate::harness::Harness| {
+            h.state.set_minimized(asker, true);
+            h.state.set_minimized(asker, false);
+            takes_focus(h);
+        };
+        let named_within = |h: &mut crate::harness::Harness, ms, since: std::time::Instant| {
+            x_answer(h, &x, &asker_xid, active);
+            assert!(since.elapsed() < std::time::Duration::from_millis(ms), "before its time");
+        };
+        let asks = |h: &mut crate::harness::Harness| {
+            let asked = std::time::Instant::now();
+            x.ask(asker_xid, "_NET_ACTIVE_WINDOW", [2, 0, 0, 0, 0]);
+            named_within(h, 500, asked);
+        };
+        let behind_then_picked = |h: &mut crate::harness::Harness| {
+            h.state.set_minimized(asker, true);
+            h.state.restore_unfocused(asker);
+            h.wait_out(1000);
+            let picked = std::time::Instant::now();
+            h.state.focus_window(asker);
+            takes_focus(h);
+            named_within(h, 1000, picked);
+        };
+        let away_again = |h: &mut crate::harness::Harness| {
+            comes_back(h);
+            h.state.set_minimized(asker, true);
+            h.wait_out(1000);
+        };
+        let gone_again = |h: &mut crate::harness::Harness| {
+            comes_back(h);
+            h.hide_x11(&x, asker);
+            h.wait_out(1000);
+        };
+        let steps: [Step; 18] = [
             ("none so far", &|_| {}, nobody),
             ("the editor", &|h| h.state.focus_window(editor), editor_xid),
             ("a Wayland window", &|h| h.state.focus_window(foot), nobody),
             ("the editor, left in the same turn", &left_at_once, nobody),
-            ("asked, without an answer", &|h| h.state.focus_window(asker), asker_xid),
+            ("asked", &|h| h.state.focus_window(asker), nobody),
+            ("asked, without an answer", &|_| {}, asker_xid),
             ("the desktop", &|h| h.state.focus_desktop(), nobody),
             ("the editor again", &|h| h.state.focus_window(editor), editor_xid),
+            ("back from minimized, and minimized again", &away_again, editor_xid),
+            ("back, and it takes the focus", &comes_back, nobody),
+            ("its program asks", &asks, asker_xid),
+            ("the editor once more", &|h| h.state.focus_window(editor), editor_xid),
+            ("back once more", &comes_back, nobody),
+            ("its program does not ask", &|_| {}, asker_xid),
+            ("back behind the editor, and picked later", &behind_then_picked, asker_xid),
+            ("the editor at last", &|h| h.state.focus_window(editor), editor_xid),
             ("it goes", &|h| _ = h.hide_x11(&x, editor), asker_xid),
-            ("the last one goes", &|h| _ = h.hide_x11(&x, asker), nobody),
+            ("the last one goes as it comes back", &gone_again, nobody),
         ];
         for (what, step, want) in steps {
             step(&mut h);
             h.run_for(SETTLED_MS);
-            assert_eq!(x_once(&mut h, &x, |c| named(c, "_NET_ACTIVE_WINDOW")), want, "{what}");
+            assert_eq!(x_answer(&mut h, &x, &want, active), want, "{what}");
         }
     }
 
