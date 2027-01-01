@@ -2,8 +2,8 @@
 //! password, polkitd calls us, we show a password box, and the password goes to
 //! polkit's own helper, which runs PAM. Nothing here checks a password.
 //!
-//! For a user with a finger enrolled, the helper's conversation starts as the box gets the
-//! keyboard, so a PAM stack with `pam_fprintd` takes a finger in place of the password; see `helper`.
+//! For a user with a finger enrolled, the helper's conversation starts as the person turns to the
+//! box, so a PAM stack with `pam_fprintd` takes a finger in place of the password; see `helper`.
 //!
 //! No main window: the process lives for the session, and each request opens a
 //! modal dialog, one at a time; the rest queue.
@@ -25,8 +25,8 @@ use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use repriseapp::keys::dialog_input;
-use repriseapp::{App, Child, Ctx, DropForm, Event, ReaderForm, Reply, WinId};
+use repriseapp::keys::{dialog_input, is_modifier};
+use repriseapp::{App, Child, Ctx, DropForm, Event, PointerInput, ReaderForm, Reply, WinId};
 use reprisebus::asker::Asker;
 use reprisekit::access::Tree;
 use reprisekit::raster::Canvas;
@@ -44,7 +44,8 @@ const RUNAS_NEXT: WinId = WinId::named("runas-next");
 const KEY_ICON: &str = "polkit-gnome-authorization";
 const USER_ICON: &str = "system-users";
 const ATTEMPTS: u8 = 3;
-/// How long after an approved request the next one of its program goes on from the same password.
+/// How long after an approved request the next one of its program goes on from the same password,
+/// and after a finger the box of another program wants a key or press before it reads one.
 const NEXT_REQUEST: Duration = Duration::from_secs(10);
 
 fn request_icons(ctx: &mut Ctx) -> (Option<Canvas>, Option<Canvas>) {
@@ -78,8 +79,11 @@ struct Active {
     held: Option<String>,
     /// This conversation reported an error, which says why it may end unreachable.
     explained: bool,
-    /// The box has had the keyboard, before which no finger answers it.
+    /// The person turned to the box, before which no finger answers it: it has had the keyboard, or
+    /// a key or press when `after_finger`.
     focused: bool,
+    /// A finger just approved another program's box, and a second touch may still be on its way.
+    after_finger: bool,
     /// The status line asks for the click that starts the fingerprint reader.
     finger_waits: bool,
 }
@@ -100,6 +104,7 @@ impl Active {
             held: None,
             explained: false,
             focused: false,
+            after_finger: false,
             finger_waits: false,
         }
     }
@@ -110,13 +115,22 @@ impl Active {
         self.attempts == 0 && !self.dialog.busy() && self.dialog.password().is_empty()
     }
 
-    /// The box got the keyboard: the reader may start.
-    fn focus(&mut self) {
-        self.focused = true;
-        if std::mem::take(&mut self.finger_waits) {
+    /// Starts the reader when `ev` shows that the person turned to the box. True when the status
+    /// line changed.
+    fn focus(&mut self, ev: &Event) -> bool {
+        self.focused |= match ev {
+            Event::Focus(true) => !self.after_finger,
+            // Alt+Tab away from the box starts with one.
+            Event::Key(k) => !is_modifier(k.sym),
+            Event::Pointer(PointerInput::Press { .. }) => true,
+            _ => false,
+        };
+        let starts = self.focused && std::mem::take(&mut self.finger_waits);
+        if starts {
             self.dialog.set_status("");
             self.listen();
         }
+        starts
     }
 
     fn listen(&self) {
@@ -173,6 +187,8 @@ struct PolkitApp {
     turn: bool,
     /// The process whose password the last approved request went on from, and when.
     approved: Option<(u32, Instant)>,
+    /// The process whose box a finger approved last, None when it could not be told, and when.
+    finger: Option<(Option<u32>, Instant)>,
 }
 
 impl PolkitApp {
@@ -243,6 +259,9 @@ impl PolkitApp {
         let lines = wrap(&request.message);
         let dialog = RunAs::new(&lines, &request.users, request.selected, key, user_icon);
         let mut a = Active::new(request, dialog);
+        a.after_finger = self.finger.is_some_and(|(pid, at)| {
+            at.elapsed() < NEXT_REQUEST && (pid.is_none() || pid != a.request.process())
+        });
         a.begin(self.waker.as_ref(), &self.first);
         self.active = Some(a);
     }
@@ -255,11 +274,17 @@ impl PolkitApp {
         {
             self.cut = Some(self.runas());
         }
+        // The helper asked for nothing typed.
+        let finger =
+            out == Outcome::Success && self.active.as_ref().is_some_and(|a| a.prompts == 0);
         // Its session hung up before polkitd hears of the end: until then a late finger could still
         // answer it.
         if let Some(r) = self.close() {
             if let (Outcome::Success, Some(pid)) = (out, r.follows()) {
                 self.approved = Some((pid, Instant::now()));
+            }
+            if finger {
+                self.finger = Some((r.process(), Instant::now()));
             }
             let _ = r.done.send_blocking(out);
         }
@@ -430,14 +455,11 @@ impl PolkitApp {
         let Some(a) = self.active.as_mut() else {
             return Reply::none();
         };
-        let focused = matches!(ev, Event::Focus(true));
-        if focused {
-            a.focus();
-        }
+        let starts = a.focus(&ev);
         let ev = dialog_input(&mut a.dialog.form, &ev, ctx);
         let out = a.dialog.event(ev);
         let mut reply = self.dialog_outcome(out);
-        reply.redraw |= focused;
+        reply.redraw |= starts;
         reply
     }
 
@@ -571,7 +593,7 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use repriseapp::Extended;
+    use repriseapp::{Extended, KeyInput, Mods};
     use reprisekit::controls::form;
     use reprisekit::textedit::keysym;
 
@@ -644,6 +666,7 @@ mod tests {
                 selected: 0,
                 asked: None,
                 asker: None,
+                own_caller: None,
                 app_id: None,
                 done,
             },
@@ -772,6 +795,58 @@ mod tests {
         assert_eq!((status(&app).as_str(), listens.try_recv()), ("", Ok(())));
         app.report(Report::FingerWaits);
         assert_eq!((status(&app).as_str(), listens.try_recv()), ("", Ok(())), "the next attempt's");
+
+        let finger = || vec![Report::Done(Verdict::Success)];
+        let password = || {
+            let asks = Report::Prompt { text: "Password:".into(), echo: false };
+            [vec![asks], finger()].concat()
+        };
+        let asked = |pid| Some(agent::Asked { pid, typed: false, unlock: false });
+        let old = NEXT_REQUEST;
+        let now = Duration::ZERO;
+        let keyboard = || Event::Focus(true);
+        let key = || Event::Key(KeyInput::pressed(keysym::BACKSPACE, None, Mods::default()));
+        let press =
+            PointerInput::Press { x: 5, y: 5, button: 0x110, time: 0, mods: Mods::default() };
+        // The first box: its answer, `asked`, `asker` and age. The next one's `asked`, `own_caller`
+        // and `asker`, and what starts its reader.
+        for (what, first, next, starts) in [
+            ("another", (finger(), None, Some(41), now), (None, None, Some(42)), key()),
+            ("names it", (finger(), None, Some(41), now), (None, Some(42), Some(41)), key()),
+            ("not told", (finger(), None, None, now), (None, None, None), Event::Pointer(press)),
+            ("the same", (finger(), None, Some(41), now), (None, None, Some(41)), keyboard()),
+            (
+                "its next",
+                (finger(), asked(41), Some(7), now),
+                (asked(41), None, Some(8)),
+                keyboard(),
+            ),
+            ("a password", (password(), None, Some(41), now), (None, None, Some(42)), keyboard()),
+            ("long after", (finger(), None, Some(41), old), (None, None, Some(42)), keyboard()),
+        ] {
+            let mut app = PolkitApp::default();
+            let (reports, asked, asker, age) = first;
+            app.handle(Msg::Begin(Request { asked, asker, ..request("first").0 }));
+            open(&mut app);
+            reports.into_iter().for_each(|r| app.report(r));
+            app.finger = app.finger.map(|(pid, at)| (pid, at - age));
+            let (asked, own_caller, asker) = next;
+            let next = Request { asked, own_caller, asker, ..request("next").0 };
+            app.handle(Msg::Begin(next));
+            open(&mut app);
+            let (session, listens) = helper::Session::listening();
+            app.active.as_mut().unwrap().session = Some((session, "root".into()));
+            app.report(Report::FingerWaits);
+            if !matches!(starts, Event::Focus(_)) {
+                app.event(app.runas(), keyboard(), &mut test_ctx());
+                let alt = KeyInput::pressed(keysym::ALT_L, None, Mods::default());
+                app.event(app.runas(), Event::Key(alt), &mut test_ctx());
+                assert_eq!(status(&app), tr!("polkit-finger-waits"), "{what}");
+                assert!(listens.try_recv().is_err(), "{what}");
+            }
+            app.event(app.runas(), starts, &mut test_ctx());
+            assert_eq!((status(&app).as_str(), listens.try_recv()), ("", Ok(())), "{what}");
+        }
     }
 
     #[test]

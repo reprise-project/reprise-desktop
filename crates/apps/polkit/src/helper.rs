@@ -337,7 +337,7 @@ pub struct Session {
 }
 
 impl Session {
-    /// The box has the keyboard.
+    /// The reader may start.
     pub fn listen(&self) {
         let _ = self.listen.send(());
     }
