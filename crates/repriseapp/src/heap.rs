@@ -7,14 +7,10 @@ use std::time::{Duration, Instant};
 
 static RESIDENT: AtomicBool = AtomicBool::new(false);
 
-/// Every thread allocates from one arena, and [`run`](crate::run) gives free heap back while no
-/// window is up. Call it first in `main`: a thread that allocated already keeps its own arena.
+/// [`one_arena`](reprisefs::malloc::one_arena), and [`run`](crate::run) gives free heap back while
+/// no window is up. Call it first in `main`.
 pub fn resident() {
-    #[cfg(target_env = "gnu")]
-    // SAFETY: plain mallopt, with no pointers.
-    unsafe {
-        libc::mallopt(libc::M_ARENA_MAX, 1);
-    }
+    reprisefs::malloc::one_arena();
     RESIDENT.store(true, Ordering::Relaxed);
 }
 

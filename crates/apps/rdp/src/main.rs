@@ -72,6 +72,9 @@ fn main() -> ExitCode {
         return status.into();
     }
     reprisefs::malloc::pin_mmap_threshold();
+    // Each connection's encoder thread frees about 15 MB of the video driver. The next one would
+    // get another arena, and a trim does not last: huge pages fill the heap again.
+    reprisefs::malloc::one_arena();
     logger(journal::PROGRAM_FILTER, journal::on_stream()).init();
     journal::log_panics();
     ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Error);

@@ -12,6 +12,16 @@ pub fn pin_mmap_threshold() {
     }
 }
 
+/// What one thread frees serves the next. Call it first in `main`: a thread that allocated already
+/// keeps its own arena.
+pub fn one_arena() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: mallopt only sets an allocator parameter, under glibc's own lock.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 1);
+    }
+}
+
 /// Worth its few milliseconds after a large free.
 pub fn trim() {
     #[cfg(target_env = "gnu")]
