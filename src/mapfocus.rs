@@ -2022,7 +2022,7 @@ mod tests {
             let mut h = Harness::new();
             h.output("o", 1024, 768);
             let (mut other, _) = h.client("other", 400, 300);
-            let mut app = h.connect_in_flatpak_as(APP, i32::MAX - 46);
+            let mut app = h.connect_in_flatpak_as(APP, i32::MAX - 1046);
             let w = h.map_toplevel(&mut app, APP, 400, 300);
             h.state.focus_window(w.id);
             let mut portal = h.connect_as(TEST_PROMPT_PID);

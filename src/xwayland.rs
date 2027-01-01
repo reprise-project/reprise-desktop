@@ -2445,7 +2445,7 @@ mod tests {
             }
         });
         // Another program's, as the X focus may stay with any window of one program.
-        h.state.win_mut(first).unwrap().x11_pid = Some(i32::MAX - 710);
+        h.state.win_mut(first).unwrap().x11_pid = Some(i32::MAX - 1710);
         let sent = flood(&h, menu);
         // Without a turn of the loop the window manager holds the server from the first full queue.
         let mut focus = |to, heard: &dyn Fn(&Event) -> bool| {

@@ -3957,7 +3957,7 @@ fn a_half_snapped_frame_switch_keeps_its_zone() {
 #[test]
 fn a_minimized_window_closed_from_outside_comes_up_when_its_save_box_maps() {
     use crate::winmenu::WindowMenuRow;
-    const EDITOR: i32 = i32::MAX - 917;
+    const EDITOR: i32 = i32::MAX - 1917;
     const TASKMGR: i32 = i32::MAX - 918;
     #[derive(Debug, Clone, Copy)]
     enum Ask {
@@ -4322,7 +4322,7 @@ fn a_window_whose_box_was_cancelled_stays_down_when_its_program_asks_again() {
 
 #[test]
 fn the_save_box_of_a_minimized_window_on_another_desktop_brings_it_up_there() {
-    const EDITOR: i32 = i32::MAX - 927;
+    const EDITOR: i32 = i32::MAX - 1927;
     const TASKMGR: i32 = i32::MAX - 928;
     let config = crate::config::Config {
         base: repriseconf::config::Config { workspaces: 2, ..Default::default() },

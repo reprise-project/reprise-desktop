@@ -2689,7 +2689,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_shown_again_at_once_after_keys_into_the_window_the_keyboard_fell_to_takes_it() {
-        let mut l = holding(i32::MAX - 940, i32::MAX - 941);
+        let mut l = holding(i32::MAX - 2940, i32::MAX - 2941);
         l.hide_to_other();
         l.key_into_other();
         l.key_into_other();
@@ -2699,7 +2699,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_shown_again_at_once_after_keys_then_a_click_into_the_same_window_flashes() {
-        let mut l = holding(i32::MAX - 942, i32::MAX - 943);
+        let mut l = holding(i32::MAX - 2942, i32::MAX - 2943);
         l.hide_to_other();
         l.key_into_other();
         user_click(&mut l.h, &mut l.b.0, l.b.1, Corner::BottomRight);
@@ -2709,7 +2709,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_shown_again_at_once_after_a_key_reprise_kept_flashes() {
-        let mut l = holding(i32::MAX - 944, i32::MAX - 945);
+        let mut l = holding(i32::MAX - 2944, i32::MAX - 2945);
         let (mods, keysym) = crate::config::parse_keybind("Pause").expect("a key");
         let bind = crate::config::Keybind {
             mods,
@@ -2730,9 +2730,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_shown_again_at_once_after_the_keyboard_moved_on_unasked_maps_behind() {
-        let mut l = holding(i32::MAX - 946, i32::MAX - 947);
+        let mut l = holding(i32::MAX - 2946, i32::MAX - 2947);
         l.hide_to_other();
-        let mut c = l.h.connect_as(i32::MAX - 948);
+        let mut c = l.h.connect_as(i32::MAX - 2948);
         let third = l.h.map_toplevel(&mut c, "test.third", 300, 200);
         l.h.state.focus_window(third.id);
         l.h.roundtrip(&mut c);
@@ -2762,7 +2762,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_made_again_at_once_after_keys_into_the_window_the_keyboard_fell_to_takes_it() {
-        let mut l = holding(i32::MAX - 949, i32::MAX - 950);
+        let mut l = holding(i32::MAX - 2949, i32::MAX - 2950);
         l.drop_folder();
         l.key_into_other();
         l.key_into_other();
@@ -2772,7 +2772,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_made_again_after_a_click_into_the_window_the_keyboard_fell_to_flashes() {
-        let mut l = holding(i32::MAX - 951, i32::MAX - 952);
+        let mut l = holding(i32::MAX - 2951, i32::MAX - 2952);
         l.drop_folder();
         l.turn_away();
         let again = l.remake_folder();
@@ -2781,16 +2781,16 @@ pub(crate) mod tests {
 
     #[test]
     fn another_programs_window_like_the_one_that_left_does_not_take_its_place() {
-        let mut l = holding(i32::MAX - 953, i32::MAX - 954);
+        let mut l = holding(i32::MAX - 2953, i32::MAX - 2954);
         l.drop_folder();
-        let mut c = l.h.connect_as(i32::MAX - 955);
+        let mut c = l.h.connect_as(i32::MAX - 2955);
         let stranger = l.h.map_toplevel(&mut c, "test.folder", 300, 200);
         assert!(l.flashed(stranger));
     }
 
     #[test]
     fn a_box_of_the_program_in_the_gap_leaves_the_place_to_the_window_made_again() {
-        let mut l = holding(i32::MAX - 956, i32::MAX - 957);
+        let mut l = holding(i32::MAX - 2956, i32::MAX - 2957);
         l.drop_folder();
         l.key_into_other();
         let dialog = l.h.map_titled(&mut l.a, "test.folder", "Saving", (200, 100));
@@ -2801,7 +2801,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_made_again_past_half_a_second_after_keys_into_another_program_flashes() {
-        let mut l = holding(i32::MAX - 958, i32::MAX - 959);
+        let mut l = holding(i32::MAX - 2958, i32::MAX - 2959);
         l.drop_folder();
         l.key_into_other();
         for d in &mut l.h.state.departures {
@@ -2813,7 +2813,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_made_again_in_the_place_of_one_without_the_keyboard_is_weighed_as_new() {
-        let mut l = holding(i32::MAX - 961, i32::MAX - 962);
+        let mut l = holding(i32::MAX - 2961, i32::MAX - 2962);
         let second = l.h.map_toplevel(&mut l.a, "test.second", 300, 200);
         l.h.state.focus_window(l.folder.id);
         l.h.roundtrip(&mut l.a);
@@ -2825,7 +2825,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_background_window_made_again_at_once_maps_behind_without_flashing() {
-        let mut l = holding(i32::MAX - 963, i32::MAX - 964);
+        let mut l = holding(i32::MAX - 2963, i32::MAX - 2964);
         let (b, other) = (&mut l.b.0, l.b.1);
         b.destroy(other);
         l.h.roundtrip(b);
@@ -2839,11 +2839,11 @@ pub(crate) mod tests {
     fn the_next_box_after_keys_into_the_window_the_keyboard_fell_to_flashes() {
         use crate::window::FIXED_DIALOG_TAG;
         let mut h = desk();
-        let mut b = h.connect_as(i32::MAX - 965);
+        let mut b = h.connect_as(i32::MAX - 2965);
         let other = h.map_toplevel(&mut b, "test.other", 300, 200);
         // The next key there is no turn.
         h.tap_key(KEY_A);
-        let mut job = h.connect_as(i32::MAX - 966);
+        let mut job = h.connect_as(i32::MAX - 2966);
         let first = h.map_dialog(&mut job, "test.job", None, FIXED_DIALOG_TAG, (200, 100));
         h.state.focus_window(first.id);
         h.roundtrip(&mut job);
@@ -2872,7 +2872,7 @@ pub(crate) mod tests {
         for (window, map) in maps {
             let mut h = desk();
             let x = h.connect_x11();
-            let mut b = h.connect_as(i32::MAX - 960);
+            let mut b = h.connect_as(i32::MAX - 2960);
             let other = h.map_toplevel(&mut b, "test.other", 300, 200);
             let game = map(&mut h, &x, "test.game", 300, 200);
             assert!(h.state.owner(game).is_none(), "{window}: a main window");
@@ -3919,7 +3919,7 @@ pub(crate) mod tests {
         ];
         for (what, comes, act) in rows {
             let (mut h, (mut copy, _), front, _others) =
-                runs_already(&app, i32::MAX - 960, |h| h.connect_as(i32::MAX - 961));
+                runs_already(&app, i32::MAX - 1960, |h| h.connect_as(i32::MAX - 1961));
             act(&mut h, &app, front);
             let before = h.state.focused;
             let new = h.map_toplevel(&mut copy, "org.example.RunsAlready", 300, 200);
@@ -3933,9 +3933,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_start_brings_up_no_running_copy_after_its_own_window_or_out_of_another_sandbox() {
-        const PID: i32 = i32::MAX - 962;
-        const SECOND: i32 = i32::MAX - 967;
-        const COPY: i32 = i32::MAX - 963;
+        const PID: i32 = i32::MAX - 1962;
+        const SECOND: i32 = i32::MAX - 1967;
+        const COPY: i32 = i32::MAX - 1963;
         let app = crate::harness::app("org.example.RunsBoxed.desktop", "Runs", "true");
         let opens = |h: &mut Harness, copy: &mut TestClient| {
             tap(h, KEY_ENTER);
@@ -3975,10 +3975,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_running_copy_raises_an_open_window_once_after_its_entrys_start() {
-        const PID: i32 = i32::MAX - 964;
+        const PID: i32 = i32::MAX - 1964;
         let app = crate::harness::app("org.example.RunsOpen.desktop", "Runs", "true");
         let (mut h, (mut copy, open), front, _others) =
-            runs_already(&app, PID, |h| h.connect_as(i32::MAX - 965));
+            runs_already(&app, PID, |h| h.connect_as(i32::MAX - 1965));
         let mut raise = |h: &mut Harness| {
             h.state.focus_window(front[0]);
             let token = drop_token(h, &mut copy, open);

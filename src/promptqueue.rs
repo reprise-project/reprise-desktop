@@ -978,13 +978,14 @@ mod tests {
 
     #[test]
     fn an_x11_launcher_opens_under_a_prompt() {
+        const LAUNCHER: i32 = i32::MAX - 1042;
         let mut h = desk();
         let x = h.connect_x11();
         let (_a, one) = prompt(&mut h, POLKIT);
         let launcher = h.map_x11_override(&x, 300, 20, None);
-        h.state.win_mut(launcher).unwrap().x11_pid = Some(OTHER_APP);
+        h.state.win_mut(launcher).unwrap().x11_pid = Some(LAUNCHER);
         let turns = h.state.turns.count();
-        crate::mapfocus::grant(OTHER_APP, turns);
+        crate::mapfocus::grant(LAUNCHER, turns);
         let xid = h.hide_x11(&x, launcher);
         let launcher = h.show_x11(&x, xid);
         assert_eq!(h.state.focused, Some(one.id));
@@ -1393,7 +1394,7 @@ mod tests {
             h.state.app_index = entry.into_iter().collect();
         };
         // Every test shares the launches, so no other one names this process.
-        const STARTED: i32 = i32::MAX - 41;
+        const STARTED: i32 = i32::MAX - 1041;
         let started: Then = |h| crate::mapfocus::grant(STARTED, h.state.turns.count());
         let paused: Then = |h| h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
         let to_reprise: Then = |h| h.state.input_to_reprise();
