@@ -25,6 +25,8 @@ polkit-asked-by-flatpak = Asked by: { $app } (Flatpak)
 # any name. $path is that file with its folders.
 polkit-asked-by-own = Asked by a program that no administrator installed: { $path }
 polkit-asked-by-unknown = Reprise cannot tell which program asks for this.
+# In the line under the password while the box does not have the keyboard.
+polkit-finger-waits = Click this box to use the fingerprint reader.
 # Enter or OK came after keys the box dropped while it was not yet taking input; the field was cleared.
 
 ## Helper status

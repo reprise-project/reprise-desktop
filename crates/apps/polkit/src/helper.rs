@@ -1,11 +1,11 @@
 //! polkit's agent helper (`polkit-agent-helper-1`) and its line protocol. systemd starts it for
 //! each connection to its socket; it runs PAM and tells polkitd the result.
 //!
-//! A conversation starts with the dialog only when a finger may end it (`takes_finger`), else with
-//! the password. A helper that finds its input closed at the password prompt fails PAM, and
-//! pam_faillock counts that against the account. It does not notice a hang-up while it waits on
-//! the reader, and nothing stops it from reaching that prompt: [`Failures`] keeps the next boxes
-//! from adding to the count.
+//! A conversation starts before the password only when a finger may end it (`takes_finger`), and
+//! then once the box has the keyboard ([`Session::listen`]). A helper that finds its input closed
+//! at the password prompt fails PAM, and pam_faillock counts that against the account. It does not
+//! notice a hang-up while it waits on the reader, and nothing stops it from reaching that prompt:
+//! [`Failures`] keeps the next boxes from adding to the count.
 //!
 //! Typed text answers a prompt only when the box showed that prompt while it was typed ([`Tag`]).
 //! When PAM asks something else, the text is wiped and the box asks PAM's prompt.
@@ -126,6 +126,8 @@ pub enum Verdict {
 /// What one attempt tells the dialog, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Report {
+    /// The reader starts with [`Session::listen`].
+    FingerWaits,
     Info(String),
     Error(String),
     /// The helper asks a question (the password, then any second factor) and waits for
@@ -330,10 +332,16 @@ pub struct Answer {
 /// waiting in it is wiped, and the helper is hung up on.
 pub struct Session {
     password: Sender<Answer>,
+    listen: Sender<()>,
     stop: Arc<Stop>,
 }
 
 impl Session {
+    /// The box has the keyboard.
+    pub fn listen(&self) {
+        let _ = self.listen.send(());
+    }
+
     /// Hand over `text`, typed while the box showed `tag`. False when the conversation is
     /// already over.
     pub fn answer(&self, tag: Tag, text: Zeroizing<String>) -> bool {
@@ -346,8 +354,13 @@ impl Session {
     /// A session with no helper behind it, and the end its passwords arrive at.
     pub fn detached() -> (Session, Receiver<Answer>) {
         let (password, rx) = mpsc::channel();
-        let stop = Arc::new(Stop::default());
-        (Session { password, stop }, rx)
+        (Session { password, listen: mpsc::channel().0, stop: Arc::default() }, rx)
+    }
+
+    /// A session with no helper behind it, and the end that hears [`Session::listen`].
+    pub fn listening() -> (Session, Receiver<()>) {
+        let (listen, rx) = mpsc::channel();
+        (Session { password: mpsc::channel().0, listen, stop: Arc::default() }, rx)
     }
 
     /// A session with no helper behind it that runs `stopped` as it ends.
@@ -507,6 +520,7 @@ fn authenticate_at(
     poster: Poster<Report>,
 ) -> Option<Session> {
     let (password_tx, password_rx) = mpsc::channel::<Answer>();
+    let (listen, listen_rx) = mpsc::channel();
     let stop = Arc::new(Stop::default());
     let thread_stop = stop.clone();
     let spawned =
@@ -522,13 +536,14 @@ fn authenticate_at(
                 own.then_some(failures),
                 &user,
                 &cookie,
+                listen_rx,
                 password_rx,
                 &thread_stop,
                 &mut report,
             );
         });
     match spawned {
-        Ok(_) => Some(Session { password: password_tx, stop }),
+        Ok(_) => Some(Session { password: password_tx, listen, stop }),
         Err(e) => {
             log::error!("cannot start the helper thread: {e}");
             None
@@ -536,8 +551,8 @@ fn authenticate_at(
     }
 }
 
-/// `early` reaches the helper before the password is in, for the fingerprint reader. Otherwise a
-/// session dropped before its password leaves no attempt behind.
+/// `early` reaches the helper before the password, for the fingerprint reader, once `listen_rx`
+/// hears that the box has the keyboard. Else no password leaves no attempt behind.
 #[allow(clippy::too_many_arguments)]
 fn run(
     socket: &Path,
@@ -545,12 +560,18 @@ fn run(
     failures: Option<&Failures>,
     user: &str,
     cookie: &str,
+    listen_rx: Receiver<()>,
     password_rx: Receiver<Answer>,
     stop: &Stop,
     report: &mut dyn FnMut(Report),
 ) {
     let mut first = None;
-    if !early {
+    if early {
+        report(Report::FingerWaits);
+        if listen_rx.recv().is_err() {
+            return;
+        }
+    } else {
         match password_rx.recv() {
             Ok(p) => first = Some(p),
             Err(_) => return,
@@ -936,21 +957,24 @@ mod tests {
     fn a_missing_socket_is_told_unless_a_stop_came_first() {
         let reports = |stop: &Stop| {
             let (_ptx, prx) = mpsc::channel();
+            let (listen, listen_rx) = mpsc::channel();
+            listen.send(()).unwrap();
             let mut reports = Vec::new();
             let socket = Path::new("/nonexistent/socket");
-            run(socket, true, None, "alice", "c", prx, stop, &mut |r| reports.push(r));
+            run(socket, true, None, "alice", "c", listen_rx, prx, stop, &mut |r| reports.push(r));
             reports
         };
         let stop = Stop::default();
         assert_eq!(
             reports(&stop),
             [
+                Report::FingerWaits,
                 Report::Error(reprisekit::tr!("polkit-helper-no-socket")),
                 Report::Done(Verdict::Unreachable)
             ]
         );
         stop.fire();
-        assert_eq!(reports(&stop), []);
+        assert_eq!(reports(&stop), [Report::FingerWaits]);
     }
 
     #[test]
@@ -1011,6 +1035,37 @@ mod tests {
     }
 
     #[test]
+    fn the_reader_starts_once_the_box_has_the_keyboard() {
+        let dir = scratch("keyboard");
+        let sock = dir.join("agent-helper.socket");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let start = || {
+            let (poster, rx) = Poster::channel(repriseapp::waker());
+            let (sock, alice) = (sock.clone(), || Some("alice".into()));
+            let (user, cookie) = ("alice".into(), "c-1".into());
+            let session = authenticate_at(sock, alice, |_| true, failures(), user, cookie, poster);
+            (session.expect("the thread starts"), rx)
+        };
+        let next = |rx: &Receiver<Report>| rx.recv_timeout(reprisebus::testbus::CEILING);
+
+        let (session, rx) = start();
+        assert_eq!(next(&rx), Ok(Report::FingerWaits));
+        drop(session);
+        assert_eq!(next(&rx), Err(RecvTimeoutError::Disconnected));
+        listener.set_nonblocking(true).unwrap();
+        let none = listener.accept().map(|_| ()).map_err(|e| e.kind());
+        assert_eq!(none, Err(std::io::ErrorKind::WouldBlock));
+
+        listener.set_nonblocking(false).unwrap();
+        let (session, rx) = start();
+        assert_eq!(next(&rx), Ok(Report::FingerWaits));
+        session.listen();
+        accept(&listener).write_all(b"SUCCESS\n").unwrap();
+        assert_eq!(next(&rx), Ok(Report::Done(Verdict::Success)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn no_finger_check_for_another_user() {
         static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
         let dir = scratch("other-user");
@@ -1047,7 +1102,7 @@ mod tests {
         start_for("alice", sock, finger, failures)
     }
 
-    /// A conversation for `user` in alice's session.
+    /// A conversation for `user` in alice's session, whose box has the keyboard.
     fn start_for(
         user: &str,
         sock: &Path,
@@ -1057,8 +1112,14 @@ mod tests {
         let (poster, rx) = Poster::channel(repriseapp::waker());
         let alice = || Some("alice".into());
         let (sock, cookie) = (sock.to_path_buf(), "c-1".into());
-        let session = authenticate_at(sock, alice, finger, failures, user.into(), cookie, poster);
-        (session.expect("the thread starts"), rx)
+        let early = user == "alice" && !failures.may_add_up(Instant::now()) && finger(user);
+        let session = authenticate_at(sock, alice, finger, failures, user.into(), cookie, poster)
+            .expect("the thread starts");
+        if early {
+            assert_eq!(rx.recv_timeout(reprisebus::testbus::CEILING), Ok(Report::FingerWaits));
+        }
+        session.listen();
+        (session, rx)
     }
 
     /// A box that opens and is cancelled untouched `when` no conversation may start early. The

@@ -25,6 +25,8 @@ polkit-asked-by-flatpak = Kéri: { $app } (Flatpak)
 # any name. $path is that file with its folders.
 polkit-asked-by-own = Olyan program kéri, amelyet nem rendszergazda telepített: { $path }
 polkit-asked-by-unknown = Nem állapítható meg, hogy melyik program kéri.
+# In the line under the password while the box does not have the keyboard.
+polkit-finger-waits = Az ujjlenyomat-olvasó használatához kattintson erre az ablakra.
 # Enter or OK came after keys the box dropped while it was not yet taking input; the field was cleared.
 
 ## Helper status
