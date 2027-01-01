@@ -886,17 +886,21 @@ impl State {
         Some((self.client_pid(w).filter(|_| holds)?, at))
     }
 
+    /// Whether `pid` runs below the terminal `front` or in its multiplexer. None where nothing
+    /// above it tells its terminal.
+    fn runs_below(&self, front: i32, pid: i32) -> Option<bool> {
+        let lineage = mapfocus::lineage(pid).0;
+        // Two terminals share a scope when one started the other.
+        match self.drawing_ancestor(&lineage[1..]) {
+            Some(terminal) => Some(terminal == front),
+            None => mapfocus::serves_multiplexer(&lineage, front).then_some(true),
+        }
+    }
+
     /// Whether `pid` is a command that the user started in the terminal `front`: it began `at` the
     /// Enter or after, below it, in its multiplexer, or detached in the scope of it or its tab.
     fn began_in(&self, front: i32, at: std::time::Duration, pid: i32) -> bool {
-        let below = |pid| {
-            let lineage = mapfocus::lineage(pid).0;
-            // Two terminals share a scope when one started the other.
-            match self.drawing_ancestor(&lineage[1..]) {
-                Some(terminal) => Some(terminal == front),
-                None => mapfocus::serves_multiplexer(&lineage, front).then_some(true),
-            }
-        };
+        let below = |pid| self.runs_below(front, pid);
         let left_in_scope = || {
             let mates = mapfocus::scope_mates(pid);
             mates.contains(&front) || mates.into_iter().any(|p| below(p) == Some(true))
@@ -925,9 +929,14 @@ impl State {
             None => crate::sandbox::x11_host(pid, &self.xwayland.proc),
         });
         let young = |began| mapfocus::since_boot() < began + mapfocus::COMMAND_GRACE;
+        // `ssh -f` detaches once its session is open.
+        let of_terminal =
+            |p| self.runs_below(front, p) == Some(true) || self.began_in(front, at, p);
         if !host {
             None
-        } else if mapfocus::began(pid).is_some_and(young) && self.began_in(front, at, pid) {
+        } else if mapfocus::began(pid).is_some_and(young) && self.began_in(front, at, pid)
+            || young(at) && mapfocus::ssh_sessions(pid).into_iter().any(of_terminal)
+        {
             Some(Typed::Itself)
         } else {
             let waits = |file: &_| mapfocus::command_waits(file, self.turns.inputs());

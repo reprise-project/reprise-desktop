@@ -95,7 +95,8 @@ pub fn app_started(app: DesktopId, launch: &crate::spawn::Launch, acts: u64) {
     });
 }
 
-/// How long after a command typed in a terminal connected, or began, a window comes up for it.
+/// How long a window comes up for a command typed in a terminal, from its start or connection, and
+/// for a background `ssh`, from the Enter.
 pub const COMMAND_GRACE: Duration = Duration::from_secs(10);
 
 /// Records that a command typed in the terminal in front connected, at the user's input count
@@ -630,15 +631,47 @@ fn is_multiplexer(name: &str) -> bool {
         .any(|m| name.strip_prefix(m).is_some_and(|rest| rest.is_empty() || rest.starts_with('-')))
 }
 
+#[cfg(not(test))]
+const SSH: &str = "/usr/bin/ssh";
+/// In tests, the program taken for the installed `ssh`.
+#[cfg(test)]
+const SSH: &str = "/usr/bin/sleep";
+
+/// The `ssh` processes that share a terminal line with the `ssh` `pid`. One in the background
+/// (`ControlPersist`) holds the line of each session that goes through it.
+pub fn ssh_sessions(pid: i32) -> Vec<i32> {
+    let ssh = |p: i32| runs_one_of(p, &[SSH]);
+    if !ssh(pid) {
+        return Vec::new();
+    }
+    let held = terminal_lines(pid);
+    let hands = |p: i32| terminal_lines(p).iter().any(|line| held.contains(line));
+    processes().filter(|&p| ssh(p) && hands(p)).collect()
+}
+
+/// The pseudo-terminals that `pid` has open. Each container numbers its own from 0, so the file
+/// system (`dev`) tells them apart.
+fn terminal_lines(pid: i32) -> Vec<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    // Only these are looked at, as a file on a mount that hangs never answers.
+    let line =
+        |fd: &std::path::PathBuf| std::fs::read_link(fd).is_ok_and(|to| to.starts_with("/dev/pts"));
+    let fds = std::fs::read_dir(format!("/proc/{pid}/fd")).into_iter().flatten().flatten();
+    fds.map(|fd| fd.path())
+        .filter(line)
+        .filter_map(|fd| std::fs::metadata(fd).ok())
+        .map(|m| (m.dev(), m.rdev()))
+        .collect()
+}
+
+fn processes() -> impl Iterator<Item = i32> {
+    let dir = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    dir.filter_map(|e| e.file_name().to_str()?.parse().ok())
+}
+
 /// Every process below `pid`, read from `/proc`.
 fn descendants(pid: i32) -> Vec<i32> {
-    let Ok(dir) = std::fs::read_dir("/proc") else {
-        return Vec::new();
-    };
-    let parents: Vec<(i32, i32)> = dir
-        .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<i32>().ok())
-        .filter_map(|p| Some((p, stat(p)?.0)))
-        .collect();
+    let parents: Vec<(i32, i32)> = processes().filter_map(|p| Some((p, stat(p)?.0))).collect();
     let mut found = vec![pid];
     let mut i = 0;
     while let Some(&p) = found.get(i) {
@@ -1185,6 +1218,8 @@ mod tests {
         shell: std::process::Child,
         said: std::io::BufReader<std::process::ChildStdout>,
         started: Vec<i32>,
+        /// The terminal's end of its line, which is the standard error of all it starts.
+        _line: std::os::fd::OwnedFd,
     }
 
     impl Terminal {
@@ -1194,9 +1229,11 @@ mod tests {
                 below) $exe 30 & echo $!;; left) ( $exe 30 & echo $! );; esac; done";
             let mut c = Command::new(shell);
             c.args(["-c", runs]).current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped());
+            let (_line, theirs) = reprisefs::pty::open_pty(None).unwrap();
+            c.stderr(theirs);
             let mut shell = c.spawn().unwrap();
             let said = std::io::BufReader::new(shell.stdout.take().unwrap());
-            Terminal { shell, said, started: Vec::new() }
+            Terminal { shell, said, started: Vec::new(), _line }
         }
 
         fn pid(&self) -> i32 {
@@ -1229,6 +1266,80 @@ mod tests {
         }
     }
 
+    /// A `tmux` that, told to run "30", runs that script.
+    fn tmux_in(dir: &std::path::Path) -> std::path::PathBuf {
+        std::fs::copy("/bin/bash", dir.join("tmux")).unwrap();
+        std::fs::write(dir.join("30"), "while sleep 1; do :; done").unwrap();
+        dir.join("tmux")
+    }
+
+    #[test]
+    fn a_background_ssh_brings_up_windows_for_a_session_of_the_terminal_in_front() {
+        use crate::harness::Harness;
+        use crate::harness::keys::*;
+        type Do<'a> = &'a dyn Fn(&mut Harness, &mut Vec<Terminal>) -> i32;
+        let dir = crate::harness::scratch_dir("ssh").canonicalize().unwrap();
+        drop(sleep_as(&dir, "ssh"));
+        let (ssh, named_so, tmux) = (std::path::Path::new(SSH), dir.join("ssh"), tmux_in(&dir));
+        let in_front: Do = &|_, t| {
+            t[0].start("below", ssh);
+            t[0].start("left", ssh)
+        };
+        let cases: [(&str, bool, Do); 8] = [
+            ("a session in front", true, in_front),
+            ("one that ssh -f sent to the background", true, &|_, t| {
+                let session = t[0].start("left", ssh);
+                TEST_SCOPE.set(vec![session, t[0].pid()]);
+                t[0].start("left", ssh)
+            }),
+            ("one in a pane of its tmux", true, &|_, t| {
+                t[0].start("below", &tmux);
+                let mut server = Terminal::open(&tmux, &dir);
+                server.start("below", ssh);
+                let carrier = server.start("left", ssh);
+                t.push(server);
+                carrier
+            }),
+            ("only one in another terminal", false, &|_, t| {
+                t[0].start("below", ssh);
+                t[1].start("below", ssh);
+                t[1].start("left", ssh)
+            }),
+            ("none any more", false, &|_, t| t[0].start("left", ssh)),
+            ("another program of that name", false, &|_, t| {
+                t[0].start("below", &named_so);
+                t[0].start("left", &named_so)
+            }),
+            ("a key since", false, &|h, t| {
+                h.tap_key(KEY_A);
+                in_front(h, t)
+            }),
+            ("10 seconds after the Enter", false, &|h, t| {
+                h.state.turns.enter.as_mut().expect("an Enter").1 -= COMMAND_GRACE;
+                in_front(h, t)
+            }),
+        ];
+        for (what, comes, carrier) in cases {
+            let open = || Terminal::open("bash".as_ref(), &dir);
+            let mut terminals = vec![open(), open()];
+            let mut h = Harness::new();
+            h.output("o", 1024, 768);
+            let mut clients = Vec::new();
+            for t in terminals.iter().rev() {
+                let mut c = h.connect_as(t.pid());
+                let w = h.map_toplevel(&mut c, "foot", 400, 300);
+                h.state.focus_window(w.id);
+                clients.push(c);
+            }
+            h.tap_key(KEY_ENTER);
+            let pid = carrier(&mut h, &mut terminals);
+            let mut c = h.connect_as(pid);
+            let w = h.map_toplevel(&mut c, "xclock", 300, 200);
+            assert_eq!(h.state.focused == Some(w.id), comes, "{what}");
+            TEST_SCOPE.take();
+        }
+    }
+
     #[test]
     fn a_command_typed_in_the_terminal_in_front_brings_up_one_window_of_its_program() {
         use crate::harness::keys::*;
@@ -1237,10 +1348,8 @@ mod tests {
         let dir = crate::harness::scratch_dir("typed").canonicalize().unwrap();
         let running = sleep_as(&dir, "code");
         drop(sleep_as(&dir, "other"));
-        // Told to run "30", it runs that script.
-        std::fs::copy("/bin/bash", dir.join("tmux")).unwrap();
-        std::fs::write(dir.join("30"), "while sleep 1; do :; done").unwrap();
-        let [code, other, tmux] = ["code", "other", "tmux"].map(|name| dir.join(name));
+        let tmux = tmux_in(&dir);
+        let [code, other] = ["code", "other"].map(|name| dir.join(name));
         let front = |t: &[Terminal; 2]| t[0].pid();
         // The other tests' starts are in the same list.
         let typed_code = |l: &Launch| l.typed.as_ref().is_some_and(|((file, _), _)| *file == code);
