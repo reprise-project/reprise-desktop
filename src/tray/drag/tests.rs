@@ -495,6 +495,18 @@ fn a_drop_while_customize_is_open_survives_its_ok() {
     r.h.state.apply_dialog(Outcome::TrayChoices(picked));
     assert_eq!(r.choice("b"), Some(Behaviour::Hide));
     assert_eq!(r.hidden(), ["b", "p"]);
+
+    // A second item of one key has no row that undoes the first one's.
+    let (id, key) = ("b2".into(), "b".into());
+    r.send(vec![TrayEvent::Added(TrayItem { id, key, ..Default::default() })]);
+    super::super::customize(&mut r.h.state);
+    let view = r.h.state.dialogs.views.last_mut().expect("Customize");
+    let list = view.dialog.tray_mut().expect("Customize");
+    let row = list.entries.iter_mut().find(|e| e.key == "b").unwrap();
+    row.behaviour = Behaviour::Mute;
+    let picked = list.choices();
+    r.h.state.apply_dialog(Outcome::TrayChoices(picked));
+    assert_eq!(r.choice("b"), Some(Behaviour::Mute));
 }
 
 #[test]
