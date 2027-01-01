@@ -51,6 +51,12 @@ pub struct Launch {
 /// A static rather than a `Server` field so `spawn` can record into it.
 static LAUNCHES: Mutex<Vec<Launch>> = Mutex::new(Vec::new());
 
+#[cfg(test)]
+thread_local! {
+    /// The processes this test thread recorded, as the tests share [`LAUNCHES`].
+    static TEST_STARTS: std::cell::RefCell<Vec<i32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Records `pid`, a process Reprise just started, or a running one it asked to act (a tray click,
 /// a notification action, a search result), at the user's turn count `turns` ([`Launch::turns`]).
 pub fn grant(pid: i32, turns: u64) {
@@ -69,6 +75,8 @@ pub fn grant_on(
     if pid <= 0 {
         return;
     }
+    #[cfg(test)]
+    TEST_STARTS.with_borrow_mut(|v| v.push(pid));
     let mut v = lock(&LAUNCHES);
     let (pid, now) = (Some(pid), Instant::now());
     v.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE && !(l.closed && l.pid == pid));
@@ -274,13 +282,21 @@ pub fn waiting_launch(pid: i32, turns: u64) -> Option<Launch> {
         .cloned()
 }
 
-/// The launches of the process of `lineage`, which asks for a password, last anew at turn count
-/// `turns`, unless the user had turned from them by count `was`.
-pub fn renew(lineage: &[i32], session: Option<i32>, was: u64, turns: u64) {
+/// The launches of process `asker`, which asks for a password, or all for None, last anew at turn
+/// count `turns`, unless the user had turned from them by count `was`.
+pub fn renew(asker: Option<i32>, was: u64, turns: u64) {
     let now = Instant::now();
+    let asker = asker.map(lineage);
+    let asks = |l: &Launch| match &asker {
+        Some((chain, sid)) => l.names(chain, *sid, None),
+        #[cfg(not(test))]
+        None => true,
+        #[cfg(test)]
+        None => TEST_STARTS.with_borrow(|v| l.pid.is_some_and(|p| v.contains(&p))),
+    };
     (lock(&LAUNCHES).iter_mut())
         .filter(|l| l.turns == was && now.duration_since(l.at) < LAUNCH_GRACE)
-        .filter(|l| !l.at_login() && l.names(lineage, session, None))
+        .filter(|l| !l.at_login() && asks(l))
         .for_each(|l| (l.turns, l.at) = (turns, now));
 }
 

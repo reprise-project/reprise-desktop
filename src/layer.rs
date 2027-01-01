@@ -919,26 +919,30 @@ mod tests {
             ("started, and typed into its box", typed, false),
             ("started, and its box gone half typed", half_typed, false),
         ];
-        for (what, then, takes) in rows {
+        let agents = [crate::mapfocus::TEST_PROMPT_PID, crate::mapfocus::TEST_PROMPTER_PID];
+        for (by, (what, then, takes)) in agents.into_iter().flat_map(|by| rows.map(|r| (by, r))) {
             let mut h = Harness::new();
             h.output("TEST-1", 1024, 768);
-            let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+            let mut p = h.connect_as(by);
             let asker = reprisebus::asker::Asker::process(PANEL as u32).onto("");
             let tag = reprisebus::tagmark::PASSWORD.onto(&asker);
             let prompt = h.map_dialog(&mut p, "reprise.polkit", None, &tag, (300, 150));
+            if let Some(arm) = h.state.keyring_grant.arm_of(prompt.id) {
+                arm.focused(std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM);
+            }
             let mut c = h.connect_as(PANEL);
             then(&mut h, &c, &mut p, prompt);
             let held = h.state.keyboard().current_focus();
             let overlay = zwlr_layer_shell_v1::Layer::Overlay;
             let (surface, layer) = h.map_exclusive_layer_on(&mut c, None, overlay);
             let kept = |h: &Harness| h.state.keyboard().current_focus() == held;
-            assert_eq!(kept(&h), !takes, "{what}, mapping");
+            assert_eq!(kept(&h), !takes, "{by} {what}, mapping");
             for keys in [Keys::None, Keys::Exclusive] {
                 layer.set_keyboard_interactivity(keys);
                 surface.commit();
                 h.roundtrip(&mut c);
             }
-            assert_eq!(kept(&h), !takes, "{what}, asking later");
+            assert_eq!(kept(&h), !takes, "{by} {what}, asking later");
             if takes || held.is_none() {
                 continue;
             }

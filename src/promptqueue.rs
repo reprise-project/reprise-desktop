@@ -77,13 +77,12 @@ impl State {
         self.win(w).is_some_and(|x| !x.asks) && self.keyring_grant.arm_ref(w).is_some()
     }
 
-    /// What the person types or presses in the administrator's password box `w` is no turn against
-    /// the start that it asks for. `was`: the turn count before that input, or as `w` opens.
+    /// Input to password box `w` is no turn against the start that it asks for, or any start where
+    /// it names nobody. `was`: the turn count before that input, or as `w` opens.
     pub(crate) fn renew_start(&self, w: WindowId, was: u64) {
         let asker = self.password_asker(w).and_then(|a| i32::try_from(a.pid?).ok());
-        if let Some(pid) = asker {
-            let (lineage, session) = crate::mapfocus::lineage(pid);
-            crate::mapfocus::renew(&lineage, session, was, self.turns.count());
+        if asker.is_some() || self.is_foreign_prompt(w) {
+            crate::mapfocus::renew(asker, was, self.turns.count());
         }
     }
 
@@ -1735,6 +1734,13 @@ mod tests {
         h.map_dialog(p, POLKIT, None, &tag, (300, 150))
     }
 
+    /// Lets a foreign prompt `b` hear keys at once.
+    fn open_arm(h: &mut Harness, b: Toplevel) {
+        if let Some(arm) = h.state.keyring_grant.arm_of(b.id) {
+            arm.focused(std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM);
+        }
+    }
+
     /// Whether a window that process `pid` opens now has the keyboard.
     fn opens_in_front(h: &mut Harness, pid: i32) -> bool {
         let mut c = h.connect_as(pid);
@@ -1750,6 +1756,8 @@ mod tests {
         const TOO: i32 = i32::MAX - 6102;
         const UNASKED: i32 = i32::MAX - 6103;
         const AGENT: i32 = TEST_PROMPT_PID;
+        const KEYRING: i32 = TEST_PROMPTER_PID;
+        const LISTED: i32 = TEST_LISTED_PROMPT_PID;
         type During = fn(&mut Harness, &mut TestClient, Toplevel, WindowId);
         type After = fn(&mut Harness);
         fn age(by: std::time::Duration) {
@@ -1757,8 +1765,9 @@ mod tests {
         }
         fn picked_and_typed(h: &mut Harness, p: &mut TestClient, b: Toplevel, _: WindowId) {
             h.state.focus_window(b.id);
+            open_arm(h, b);
             h.click_into(p, b);
-            tap(h, KEY_D);
+            tap(h, KEY_ENTER);
         }
         let at_once: After = |_| {};
         let later: After = |_| age(LAUNCH_GRACE * 2 / 3);
@@ -1769,8 +1778,12 @@ mod tests {
             age(LAUNCH_GRACE * 2 / 3);
             tap(h, KEY_D);
         };
+        let sent: During = |h, _, _, _| {
+            tap(h, KEY_D);
+            tap(h, KEY_ENTER);
+        };
         let clicked: During = |h, p, b, _| h.click_into(p, b);
-        let after_a_click_elsewhere: During = |h, p, b, editor| {
+        let away_and_back: During = |h, p, b, editor| {
             let (x, y) = h.centre(editor);
             h.click(x - 300.0, y);
             assert_eq!(h.state.focused, Some(editor));
@@ -1789,12 +1802,23 @@ mod tests {
         };
         let by_a_program: During = |h, _, _, _| {
             h.from(InputSource::Other, |s| {
-                s.handle_key((KEY_D + 8).into(), true, InputTime::now());
+                s.handle_key((KEY_ENTER + 8).into(), true, InputTime::now());
             });
+        };
+        let another_opens: During = |h, p, _, _| {
+            tap(h, KEY_D);
+            let mut c = h.connect_as(TOO);
+            h.map_toplevel(&mut c, "started", 400, 300);
+            tap(h, KEY_D);
+            h.roundtrip(&mut c);
+            h.roundtrip(p);
+            assert_eq!((c.side.keys.len(), p.side.keys.len()), (0, 4), "under the box");
+            tap(h, KEY_ENTER);
         };
         let two_starts = || {
             let mut h = desk();
             let (e, editor) = h.client("editor", 800, 600);
+            tap(&mut h, KEY_D);
             h.state.input_to_reprise();
             for started in [STARTED, TOO] {
                 grant(started, h.state.turns.count());
@@ -1810,15 +1834,30 @@ mod tests {
             ("typed for another start", AGENT, TOO, typed, at_once, STARTED, false),
             ("a program nobody started", AGENT, UNASKED, typed, at_once, UNASKED, false),
             ("not the agent", OTHER_APP, STARTED, picked_and_typed, at_once, STARTED, false),
-            ("a click away", AGENT, STARTED, after_a_click_elsewhere, at_once, STARTED, false),
+            ("a click away", AGENT, STARTED, away_and_back, at_once, STARTED, false),
             ("half typed", AGENT, STARTED, withdrawn, at_once, STARTED, false),
             ("by a program", AGENT, STARTED, by_a_program, at_once, STARTED, false),
             ("typed on in the editor", AGENT, STARTED, typed, types_on, STARTED, false),
+            ("keyring", KEYRING, UNASKED, sent, at_once, STARTED, true),
+            ("keyring, the other start", KEYRING, UNASKED, sent, at_once, TOO, true),
+            ("keyring, Cancel clicked", KEYRING, UNASKED, clicked, at_once, STARTED, true),
+            ("keyring, 30 s anew", KEYRING, UNASKED, sent, later, STARTED, true),
+            ("keyring, too late", KEYRING, UNASKED, sent, too_late, STARTED, false),
+            ("keyring, one opens", KEYRING, UNASKED, another_opens, at_once, STARTED, true),
+            ("keyring, a click away", KEYRING, UNASKED, away_and_back, at_once, STARTED, false),
+            ("keyring, half typed", KEYRING, UNASKED, typed, at_once, STARTED, false),
+            ("keyring, by a program", KEYRING, UNASKED, by_a_program, at_once, STARTED, false),
+            ("keyring, typed on", KEYRING, UNASKED, sent, types_on, STARTED, false),
+            ("listed", LISTED, UNASKED, sent, at_once, STARTED, true),
         ] {
             let (mut h, _e, editor) = two_starts();
             age(LAUNCH_GRACE * 2 / 3);
             let mut p = h.connect_as(agent);
-            let b = admin_box(&mut h, &mut p, asker);
+            let b = match agent {
+                KEYRING | LISTED => h.map_modal_of(&mut p, "asks", None, (300, 150)),
+                _ => admin_box(&mut h, &mut p, asker),
+            };
+            open_arm(&mut h, b);
             during(&mut h, &mut p, b, editor.id);
             close(&mut h, &mut p, b);
             after(&mut h);

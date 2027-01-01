@@ -352,7 +352,7 @@ This page uses two words for that:
 ### When a new window gets the keyboard
 
 - It has a trusted token ([Tokens and starts](#tokens-and-starts)).
-- Reprise started its program within the last 30 s, also from Explorer, and you have not turned since. Typing into [the password box that it asks for](#tokens-and-starts) is no turn.
+- Reprise started its program within the last 30 s, also from Explorer, and you have not turned since. Typing into [a password box that may be for it](#tokens-and-starts) is no turn.
 - You started its program within the last 30 s and it [already ran](#tokens-and-starts), and you have not pressed, tapped or typed anything since.
 - It comes up for a [command that you typed](#tokens-and-starts) in the window in front.
 - It shares a Wayland connection, process, session or owner with the focused window, or comes from a multiplexer pane in the focused terminal.
@@ -440,6 +440,8 @@ What a token or a start gives:
 
 - It ends at your next turn. The press, key or drop that made it is no turn against it, nor is a password typed into `reprise-polkit` or `reprise-drives` while Reprise works on it. One exception keeps the whole 30 s: the first window of a program that got the token from another program, not from Reprise, such as one it launched slowly.
 - What you type or press in the administrator's password box is no turn against the start that the box asks for. The start has 30 s again from each such key or press, and from the box opening. It ends when you turn to anything else meanwhile, such as a password manager to copy from. Keys that a program sends give it no new time, and a start by the session itself is not kept. A panel of the program gets no key while you type there.
+- The keyring's prompt, and a listed program's password box that took the keyboard within its 10 s, do not say who asks. What you type or press there keeps every start that still counts, with 30 s again. The windows of those programs wait under the box and hear nothing while it is up.
+- Accepted: a program that you started can bring the keyring's prompt or a listed program's box up again and again, and open in front later than 30 s, until you touch something else.
 - A program whose window comes after you turned opens behind. Typing on in the old window after you started a program by a key is such a turn.
 - When a started program's window closes while it has the keyboard, the program's next window may take its place within the same 30 s.
 - While a prompt of another program has the keyboard, a token for a shown window only flashes its task button.
