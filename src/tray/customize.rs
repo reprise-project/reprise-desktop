@@ -92,8 +92,8 @@ pub fn customize(state: &mut State) {
     let mut keys = std::collections::HashSet::new();
     let current: Vec<Entry> = tray
         .all()
+        .filter(|i| keys.insert(i.key.clone()))
         .map(|i| {
-            keys.insert(i.key.clone());
             let (name, detail) = live_words(wording, i);
             Entry {
                 key: i.key.clone(),
