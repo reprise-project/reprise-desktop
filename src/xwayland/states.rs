@@ -173,6 +173,7 @@ mod tests {
                 .collect()
         };
         let game = |w| vec![(w, "Game".to_string())];
+        h.state.switch_desktop(1);
         let early = h.show_x11(&x, main);
         // One that asks for attention blinks, which draws the taskbar again.
         h.state.focus_window(early);
