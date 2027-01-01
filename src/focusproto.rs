@@ -507,7 +507,7 @@ mod tests {
     fn a_focus_heard_from_the_bus_proxy_of_the_flatpak_app_with_the_keys_is_held() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let mut c = h.connect_in_flatpak_as("org.example.App", i32::MAX - 40);
+        let mut c = h.connect_in_flatpak_as("org.example.App", i32::MAX - 1040);
         let (frame, pid) = zoom_over(&mut h, &mut c);
         for (app, kept) in
             [(None, false), (Some("org.example.Other"), false), (Some("org.example.App"), true)]

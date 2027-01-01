@@ -2033,7 +2033,7 @@ pub(crate) mod tests {
     const TERMINAL: i32 = i32::MAX - 701;
     const JOB: i32 = i32::MAX - 702;
     const OTHER: i32 = i32::MAX - 703;
-    const LAUNCHED: i32 = i32::MAX - 704;
+    const LAUNCHED: i32 = i32::MAX - 1704;
 
     #[test]
     fn a_box_mapping_as_its_programs_answered_box_leaves_takes_the_keyboard_back() {
