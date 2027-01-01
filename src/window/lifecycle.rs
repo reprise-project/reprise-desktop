@@ -1194,11 +1194,11 @@ impl State {
         })
     }
 
-    /// `w` leaving as `frame`, for the window its program makes again in its place. A box leaves
-    /// none: it closes once answered, and the program's next box follows the handover.
+    /// `w` leaving as `frame`, for the window its program makes again in its place. A box or prompt
+    /// leaves none: it closes once answered, and the next may be for another program.
     fn departure(&self, w: WindowId, frame: LastFrame) -> Option<Departure> {
         let win = (self.win(w).filter(|_| self.owner(w).is_none()))
-            .filter(|x| !x.is_modal() && x.dialog_tag == DialogTag::None)?;
+            .filter(|x| !x.asks && !x.is_modal() && x.dialog_tag == DialogTag::None)?;
         Some(Departure {
             window: w,
             drawer: self.drawer(w)?,
