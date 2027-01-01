@@ -61,6 +61,8 @@ pub(crate) struct Subject {
     pub own_place: bool,
     /// The size an X11 window's program gave as the user's: [`State::x11_user_size`].
     pub user_size: Option<(i32, i32)>,
+    /// See [`Window::beside`].
+    pub beside: bool,
     /// See [`Window::client_shadow`]: a placement names the frame it shows.
     pub shadow: crate::raster::Insets,
 }
@@ -75,6 +77,11 @@ impl Window {
     /// placement (file dialogs their app's, `filedlggeom`).
     pub fn placeable(&self) -> bool {
         !self.places_itself() && !self.app().is_empty()
+    }
+
+    /// Whether its frame is the one to remember for its app.
+    fn keeps_frame(&self) -> bool {
+        self.placeable() && !self.picture_in_picture && (self.sized || !self.beside)
     }
 
     /// A dialog or an X11 menu, splash screen, dock or the like: rules never place it.
@@ -135,14 +142,16 @@ impl State {
             .map(|w| w.id)
     }
 
-    /// The newest mapped window under [`Window::kept_key`] `key`.
-    fn newest_kept(&self, key: &str, except: Option<WindowId>) -> Option<WindowId> {
-        self.windows
-            .iter()
-            .rev()
-            .filter(|w| w.mapped && Some(w.id) != except && w.placeable())
-            .find(|w| !w.picture_in_picture && w.kept_key() == key)
-            .map(|w| w.id)
+    /// The mapped windows under [`Window::kept_key`] `key` that keep its frame.
+    fn keepers(&self, key: &str, except: Option<WindowId>) -> impl Iterator<Item = &Window> {
+        (self.windows.iter())
+            .filter(move |w| w.mapped && Some(w.id) != except && w.keeps_frame())
+            .filter(move |w| w.kept_key() == key)
+    }
+
+    /// [`Window::beside`] for a window of process `pid`.
+    pub(crate) fn opens_beside(&self, key: &str, pid: Option<i32>, w: Option<WindowId>) -> bool {
+        pid.is_some() && self.keepers(key, w).any(|x| x.sized && self.client_pid(x.id) == pid)
     }
 
     /// `restored` is what [`crate::session::restored_app`] told the caller.
@@ -160,6 +169,7 @@ impl State {
             size: win.x11().map(|x| (x.geometry().size.w, x.geometry().size.h)),
             own_place: win.x11().is_some_and(crate::xwayland::own_place),
             user_size: win.x11().and_then(|x| self.x11_user_size(x)),
+            beside: win.beside,
             shadow: win.client_shadow,
         };
         self.plan_for(&subject, Some(w), restored)
@@ -178,7 +188,7 @@ impl State {
         }
         let (app_id, title, fixed) = (&s.app, &s.title, s.fixed);
         let now = std::time::Instant::now();
-        let first = self.newest_kept(&s.key, w).is_none();
+        let first = self.keepers(&s.key, w).next().is_none();
         let mut base = Want::default();
         let kept = self.wm.kept.get(&self.output_set(), &s.key);
         // Wine maps some windows bare, its own frame in their size, and asks for ours after that.
@@ -193,7 +203,7 @@ impl State {
             && let Some(m) = kept
         {
             let m = &Remembered {
-                picked: m.picked || s.user_size.is_some_and(|a| m.asked != Some(a)),
+                picked: s.beside || m.picked || s.user_size.is_some_and(|a| m.asked != Some(a)),
                 ..m.with_frame(frame_added(&self.config.theme.metrics, s.chrome))
             };
             base = match self.kept_on_screen(m) {
@@ -438,6 +448,11 @@ impl State {
                 s.size = None;
             });
         }
+        let beside = (self.win(w).map(Window::kept_key))
+            .is_some_and(|key| self.opens_beside(&key, self.client_pid(w), Some(w)));
+        if let Some(win) = self.win_mut(w) {
+            win.beside = beside;
+        }
         let want = self.plan_window(w, None);
         let asked = (self.win(w).and_then(Window::xdg)).and_then(|t| {
             t.with_pending_state(|s| {
@@ -661,12 +676,7 @@ impl State {
     pub(crate) fn kept_entry(&self, w: WindowId) -> Option<Remembered> {
         let win = self.win(w)?;
         // A window that opened maximized or fullscreen at its own request has no normal frame yet.
-        if !win.placeable()
-            || win.had_owner
-            || !win.is_resizable()
-            || win.own_size
-            || win.picture_in_picture
-        {
+        if !win.keeps_frame() || win.had_owner || !win.is_resizable() || win.own_size {
             return None;
         }
         let now = || self.frame_before_snap(w).or_else(|| self.frame_of(w));
@@ -699,7 +709,7 @@ impl State {
         };
         let app_id = win.kept_key();
         if !self.config.remember_windows
-            || last_only && self.newest_kept(&app_id, Some(w)).is_some()
+            || last_only && self.keepers(&app_id, Some(w)).next().is_some()
         {
             return;
         }

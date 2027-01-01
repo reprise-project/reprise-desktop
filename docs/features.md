@@ -54,7 +54,7 @@ Files need `plocate` or `fd`; hidden ones are left out. Settings > Search adds t
 - **Tabs.** Drop one title bar onto another, after holding it there a moment. `` Super+` `` and `Super+Page Up`/`Page Down` go through the tabs.
 - **Shake** a title bar, or press `Super+Home`, to minimize the others on that monitor; again brings them back (`[windows] shake`, on under Glass).
 - **Keys.** `Super+C` centres a window, `Super+Shift+B` hides or shows its frame.
-- **Places.** A program opens where you closed it, for each set of monitors (`remember`).
+- **Places.** A program opens where you closed it, for each set of monitors (`remember`). A further window that a running program opens, such as a browser's sign-in popup, keeps the size the program gives it.
 - **Focus.** New windows don't take the keyboard from you ([security.md](security.md#focus)). Windows without it can be dimmed up to 40% (`dim_inactive`).
 - **Hidden windows** of games with vsync run at 30 frames a second (`hidden_frame_rate`, 0 for no limit).
 - **Not responding.** Closing such a window offers End Program.
