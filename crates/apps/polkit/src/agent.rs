@@ -184,6 +184,8 @@ pub struct Request {
     pub asked: Option<Asked>,
     /// The process the box is for.
     pub asker: Option<u32>,
+    /// From [`crate::who::own_caller`].
+    pub own_caller: Option<u32>,
     /// The Flatpak app the box is for.
     pub app_id: Option<String>,
     pub done: async_channel::Sender<Outcome>,
@@ -193,6 +195,11 @@ impl Request {
     /// The process whose password box the request goes on from.
     pub fn follows(&self) -> Option<u32> {
         self.asked.filter(|a| a.typed).map(|a| a.pid)
+    }
+
+    /// The process that asks, when it can be told.
+    pub fn process(&self) -> Option<u32> {
+        self.asked.map(|a| a.pid).or(self.own_caller).or(self.asker)
     }
 }
 
@@ -416,7 +423,7 @@ impl Agent {
         };
         // NSS can block on the network (LDAP, SSSD); off the executor, so
         // the connection keeps serving CancelAuthentication meanwhile.
-        let (users, names, me, shown, asker, app_id, who) = blocking::unblock(move || {
+        let (users, names, me, shown, asker, own, app_id, who) = blocking::unblock(move || {
             // What a launcher starts can become pkexec itself: the subject, its parent, is then the
             // launcher.
             let pkexec = caller.filter(|&c| {
@@ -428,7 +435,8 @@ impl Agent {
             let names: Vec<_> = users.iter().map(|u| crate::accounts::named(u)).collect();
             let app_id = flatpak_app(Path::new("/proc"), caller, pid);
             let who = crate::who::line(Path::new("/"), caller, pid, app_id.as_deref());
-            (users, names, current_user(), shown, pkexec.or(pid), app_id, who)
+            let own = crate::who::own_caller(Path::new("/proc"), caller);
+            (users, names, current_user(), shown, pkexec.or(pid), own, app_id, who)
         })
         .await;
         log::info!("authentication for {action_id} as one of {users:?}");
@@ -451,6 +459,7 @@ impl Agent {
             selected,
             asked,
             asker,
+            own_caller: own,
             app_id,
             done,
         };

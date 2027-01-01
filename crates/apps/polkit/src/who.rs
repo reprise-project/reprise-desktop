@@ -33,10 +33,8 @@ pub fn line(
         return tr!("polkit-asked-by-flatpak", app = printable(app, NAME_MAX));
     }
     let proc = &root.join("proc");
-    let me = rustix::process::getuid().as_raw();
-    // A program of the person may name any other as the subject (`pkcheck -p`): it is who asks.
-    let asks = caller.filter(|&c| euid(proc, c) == Some(me)).or(subject);
-    match asks.and_then(|pid| Some((pid, program_file(proc, pid)?))) {
+    match own_caller(proc, caller).or(subject).and_then(|pid| Some((pid, program_file(proc, pid)?)))
+    {
         Some((pid, file)) if INSTALLED.iter().any(|dir| file.starts_with(root.join(dir))) => {
             // What a launcher starts can be pkexec itself, whose parent is then the launcher.
             let pkexec = caller.filter(|&c| root_parent(proc, c) == Some(pid));
@@ -48,6 +46,13 @@ pub fn line(
         }
         None => tr!("polkit-asked-by-unknown"),
     }
+}
+
+/// The `caller` that is a program of the person. It may name any other as the subject
+/// (`pkcheck -p`), so it is who asks.
+pub fn own_caller(proc: &Path, caller: Option<u32>) -> Option<u32> {
+    let me = rustix::process::getuid().as_raw();
+    caller.filter(|&c| euid(proc, c) == Some(me))
 }
 
 /// None when the file is on another mount than the folder of its path here: in a mount namespace of
