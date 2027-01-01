@@ -1569,7 +1569,7 @@ fn on_bus<T>(
             .p2p()
             .serve_at(SETTINGS_PATH, FakeSettings(&[HOME]))
             .serve_at(MANAGER_PATH, FakeNm(recorded.clone(), true))
-            .serve_at(DEV, FakeRadio)
+            .serve_at(DEV, FakeRadio(recorded.clone()))
             .serve_at("/ap/wpa2", FakeAp(0x100))
             .serve_at("/ap/both", FakeAp(0x500))
             .serve_at("/a/1", FakeActive(recorded.clone()))
@@ -1878,13 +1878,27 @@ fn tunnel(ip6: &str, allowed: &[&str]) -> HashMap<String, Props> {
     ])
 }
 
-struct FakeRadio;
+struct FakeRadio(Calls);
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Device")]
 impl FakeRadio {
     #[zbus(property)]
     fn device_type(&self) -> u32 {
         2
+    }
+
+    #[zbus(property)]
+    fn managed(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn set_managed(&mut self, on: bool) {
+        self.0.lock().unwrap().push(("Managed", on));
+    }
+
+    fn disconnect(&self) {
+        self.0.lock().unwrap().push(("Disconnect", true));
     }
 }
 
@@ -2194,6 +2208,15 @@ fn a_tunnel_that_is_up_connects_again_once_ipv6_is_on() {
     assert_eq!(answer, Ok(None));
     assert_eq!(*calls.lock().unwrap(), [("Update", true), ("ActivateConnection", true)]);
     assert_eq!(text(&calls.written()[0].settings["ipv6"], "method"), "link-local");
+}
+
+#[test]
+fn disable_takes_the_address_away_without_the_disconnect_that_enable_cannot_undo() {
+    let cmd = Cmd::Disable(DEV.into());
+    let (answer, calls) =
+        on_bus(home, async |c, _| command(c, &cmd, &async_channel::unbounded().0).await);
+    assert_eq!(answer, Ok(None));
+    assert_eq!(*calls.lock().unwrap(), [false, true, false].map(|on| ("Managed", on)));
 }
 
 type Answer = Result<Option<NmMsg>, Failure>;

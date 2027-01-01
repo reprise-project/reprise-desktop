@@ -18,7 +18,7 @@ use zbus::Variant;
 /// A secret an update sends: its setting, key and value.
 type Sent<'a> = (&'a str, &'a str, &'a str);
 
-/// Disable and Repair only log its error, since a device already down refuses it.
+/// Repair only logs its error, since a device already down refuses it.
 async fn disconnect(conn: &Connection, device: &str) -> Result<(), Failure> {
     proxy(conn, device, DEVICE_IFACE)
         .await?
@@ -989,14 +989,13 @@ pub(super) async fn command(
         }
         Cmd::Disconnect(device) => disconnect(conn, device).await,
         Cmd::Disable(device) => {
-            if let Err(e) = disconnect(conn, device).await {
-                log::debug!("disconnecting {device} before disabling it: {e}");
+            // False leaves the address in use; true takes it away. A Disconnect does so too, but
+            // bars the device and its profile from connecting by themselves after Enable.
+            let proxy = proxy(conn, device, DEVICE_IFACE).await?;
+            for managed in [false, true, false] {
+                proxy.set_property("Managed", managed).await.map_err(clean)?;
             }
-            proxy(conn, device, DEVICE_IFACE)
-                .await?
-                .set_property("Managed", false)
-                .await
-                .map_err(clean)
+            Ok(())
         }
         Cmd::Enable(device) => proxy(conn, device, DEVICE_IFACE)
             .await?
