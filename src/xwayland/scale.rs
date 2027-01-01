@@ -1309,6 +1309,7 @@ mod tests {
             cursors: &mut s.cursors,
             pointer: Default::default(),
             scanout: false,
+            marks: &[],
         };
         let at_2 = smithay::utils::Scale::from(2.0);
         let (elements, hotspot) = crate::render::cursor_image(renderer, parts, at_2);

@@ -606,7 +606,7 @@ fn in_lock_mode_no_capture_border_draws_on_a_locked_output() {
     cap.ext_frame(&mut h, &mut s);
     cap.ext_frame(&mut h, &mut s);
     assert!(!crate::captureborder::ongoing(&h.state).is_empty(), "eDP-1 is captured");
-    assert!(crate::captureborder::elements(&mut h.state, &edp).is_empty());
+    assert!(crate::captureborder::elements(&mut h.state, &edp).0.is_empty());
 }
 
 #[test]

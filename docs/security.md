@@ -20,7 +20,7 @@ The trust boundary is the Wayland socket in `$XDG_RUNTIME_DIR`. A program outsid
 
 You see a capture:
 
-- An active one shows the red border (`[privacy] capture_border`), and repeated stills light the screen-sharing dot. A cast through the portal counts as active from the start of its session, before the first frame.
+- An active one shows the red border (`[privacy] capture_border`), and repeated stills light the screen-sharing dot. What covers a window covers its border too, and the dot stays. A cast through the portal counts as active from the start of its session, before the first frame.
 - The Remote Desktop server hides the border, unless `[remote_desktop] capture_border` is set.
 - The Stop row of a share or a remote control stays in the dot's menu for 5 s after it ends, and an open menu stays as long. So a program that starts and ends one quickly cannot escape the click.
 

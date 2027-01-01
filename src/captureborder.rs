@@ -16,7 +16,9 @@ use smithay::{
     utils::{Logical, Physical, Rectangle},
 };
 
-use crate::{compositor::State, window::WindowId};
+use reprisescene::{Mark, NodeId};
+
+use crate::{compositor::State, raster::Rect, window::WindowId};
 
 const COLOUR: [u8; 3] = [0xFF, 0x20, 0x20];
 /// Design pixels; whole physical pixels at the output's scale.
@@ -46,7 +48,7 @@ pub type WlrKey = (Output, Option<Rectangle<i32, Logical>>, Option<ClientId>);
 pub struct CaptureBorder {
     tracks: Vec<Track<WlrKey>>,
     tick: Option<RegistrationToken>,
-    ids: Vec<Id>,
+    ids: Vec<[Id; 4]>,
     shown: Vec<Edge>,
     share: Share,
 }
@@ -75,11 +77,11 @@ pub enum Captured<O, W> {
     Region(O, Rectangle<i32, Logical>),
 }
 
-/// The border goes just inside or just outside the rect's edge. Global logical pixels.
+/// A border just inside `rect`'s edge, in global logical pixels; a window's is stacked with it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Edge {
+struct Edge<W = WindowId> {
     rect: Rectangle<i32, Logical>,
-    outside: bool,
+    window: Option<W>,
 }
 
 /// A second frame within `SUSTAIN` marks a recording.
@@ -133,24 +135,29 @@ pub fn last_recorded(state: &State) -> Option<Instant> {
     tracks.iter().filter(|t| t.sustained).map(|t| t.last).max()
 }
 
-/// Deduplicated; `window` is the frame of one that shows. A whole output's border goes inside its edge, a window's and an area's outside.
-fn edges<O, W: Copy>(
+/// Deduplicated; `window` is the border's rect round one that shows.
+fn edges<O, W: Copy + PartialEq>(
     targets: &[Captured<O, W>],
     output_rect: impl Fn(&O) -> Rectangle<i32, Logical>,
     window: impl Fn(W) -> Option<Rectangle<i32, Logical>>,
-) -> Vec<Edge> {
-    let mut out: Vec<Edge> = Vec::new();
+) -> Vec<Edge<W>> {
+    let mut out: Vec<Edge<W>> = Vec::new();
     for t in targets {
-        let edge = match t {
-            Captured::Output(o) => Some(Edge { rect: output_rect(o), outside: false }),
-            Captured::Window(w) => window(*w).map(|rect| Edge { rect, outside: true }),
+        let (rect, window) = match t {
+            Captured::Output(o) => (Some(output_rect(o)), None),
+            Captured::Window(w) => (window(*w), Some(*w)),
             Captured::Region(o, r) => {
                 let geo = output_rect(o);
-                (Rectangle::new(geo.loc + r.loc, r.size).intersection(geo))
-                    .map(|rect| Edge { rect, outside: true })
+                let round = |mut r: Rectangle<i32, Logical>| {
+                    r.loc -= (WIDTH, WIDTH).into();
+                    r.size += (2 * WIDTH, 2 * WIDTH).into();
+                    r.intersection(geo)
+                };
+                let area = Rectangle::new(geo.loc + r.loc, r.size).intersection(geo);
+                (area.and_then(round), None)
             }
         };
-        if let Some(e) = edge
+        if let Some(e) = rect.map(|rect| Edge { rect, window })
             && !out.contains(&e)
         {
             out.push(e);
@@ -159,22 +166,12 @@ fn edges<O, W: Copy>(
     out
 }
 
-/// Top, bottom, left, right, in output-local physical pixels. A border outside its rect stays
-/// inside `bounds`, so a maximized window's shows.
+/// Top, bottom, left, right, in output-local physical pixels.
 fn strips(
-    edge: Edge,
-    bounds: Rectangle<i32, Logical>,
+    outer: Rectangle<i32, Logical>,
     output: Rectangle<i32, Logical>,
     scale: f64,
 ) -> Option<[Rectangle<i32, Physical>; 4]> {
-    let outer = if edge.outside {
-        let mut r = edge.rect;
-        r.loc -= (WIDTH, WIDTH).into();
-        r.size += (2 * WIDTH, 2 * WIDTH).into();
-        r.intersection(bounds)?
-    } else {
-        edge.rect
-    };
     if !outer.overlaps(output) {
         return None;
     }
@@ -229,9 +226,25 @@ fn current_edges(state: &State) -> Vec<Edge> {
         let shows = !state.window_locked(w)
             && !state.minimized_along_chain(w)
             && state.on_current_desktop(w);
-        let f = win.visible_frame();
-        shows.then(|| Rectangle::new((f.x, f.y).into(), (f.width, f.height).into()))
+        let frame = win.visible_frame();
+        let r = frame.inset(-WIDTH).intersect(&room(state, frame));
+        (shows && !r.is_empty())
+            .then(|| Rectangle::new((r.x, r.y).into(), (r.width, r.height).into()))
     })
+}
+
+/// Where a border round `frame` shows: on the outputs under it, above any taskbar it leaves free.
+fn room(state: &State, frame: Rect) -> Rect {
+    let on = |o: &Output| {
+        let whole = state.layout_box(Some(o));
+        let usable = state.usable_area(Some(o));
+        let part = frame.intersect(&whole);
+        if part.intersect(&usable) == part { usable } else { whole }
+    };
+    (state.scene.outputs().iter())
+        .filter(|o| state.layout_box(Some(o)).intersects(frame))
+        .map(on)
+        .fold(Rect::default(), |a, b| a.join(&b))
 }
 
 /// Whether the screen is shared, or was until [`SHARE_HOLD`] ago, with anyone but the remote
@@ -268,43 +281,42 @@ fn follow_share(state: &mut State) {
     crate::notifyview::suppress_changed(state);
 }
 
-/// For the screen only; none on a locked output.
-pub fn elements(state: &mut State, output: &Output) -> Vec<SolidColorRenderElement> {
+/// For the screen only, none on a locked output: what goes over all else, and the windows' borders.
+pub fn elements(state: &mut State, output: &Output) -> (Vec<SolidColorRenderElement>, Vec<Mark>) {
+    let (mut top, mut marks) = (Vec::new(), Vec::new());
     if state.locked_on(output) {
-        return Vec::new();
+        return (top, marks);
     }
     let edges = current_edges(state);
-    if edges.is_empty() {
-        return Vec::new();
-    }
     let geo = reprisescene::output_rect(output);
-    let bounds =
-        state.scene.outputs().iter().map(reprisescene::output_rect).fold(geo, |a, b| a.merge(b));
     let scale = output.current_scale().fractional_scale();
-    let rects: Vec<Rectangle<i32, Physical>> = edges
-        .iter()
-        .filter_map(|e| strips(*e, bounds, geo, scale))
-        .flatten()
-        .filter(|r| !r.is_empty())
-        .collect();
-    let ids = &mut state.capture_border.ids;
-    if ids.len() < rects.len() {
-        ids.resize_with(rects.len(), Id::new);
-    }
     let [r, g, b] = COLOUR.map(|c| f32::from(c) / 255.0);
-    rects
-        .into_iter()
-        .zip(ids.iter())
-        .map(|(rect, id)| {
-            SolidColorRenderElement::new(
-                id.clone(),
-                rect,
-                CommitCounter::default(),
-                [r, g, b, 1.0],
-                Kind::Unspecified,
-            )
-        })
-        .collect()
+    let ids = &mut state.capture_border.ids;
+    ids.resize_with(ids.len().max(edges.len()), || std::array::from_fn(|_| Id::new()));
+    for (edge, ids) in edges.iter().zip(ids.iter()) {
+        let Some(rects) = strips(edge.rect, geo, scale) else {
+            continue;
+        };
+        let strips =
+            (rects.into_iter().zip(ids)).filter(|(rect, _)| !rect.is_empty()).map(|(rect, id)| {
+                SolidColorRenderElement::new(
+                    id.clone(),
+                    rect,
+                    CommitCounter::default(),
+                    [r, g, b, 1.0],
+                    Kind::Unspecified,
+                )
+            });
+        match edge.window.and_then(|w| state.windows.iter().find(|x| x.id == w)) {
+            Some(w) => {
+                let mut over = vec![w.dim.into(), w.surface.into()];
+                over.extend(w.frame.map(NodeId::from));
+                marks.push(Mark { over, strips: strips.collect() });
+            }
+            None => top.extend(strips),
+        }
+    }
+    (top, marks)
 }
 
 pub fn refresh(state: &mut State) {
@@ -373,26 +385,26 @@ mod tests {
         type Target = Captured<u8, u8>;
         let frame = rect(100, 80, 640, 480);
         let region = Target::Region(1, rect(10, 20, 300, 200));
-        let rows: [(&str, &[Target], Edge); 4] = [
+        let rows: [(&str, &[Target], Edge<u8>); 4] = [
             (
                 "an output, inside its edge",
                 &[Target::Output(1)],
-                Edge { rect: rect(1920, 0, 1280, 1024), outside: false },
+                Edge { rect: rect(1920, 0, 1280, 1024), window: None },
             ),
             (
                 "an output captured twice",
                 &[Target::Output(0), Target::Output(0)],
-                Edge { rect: rect(0, 0, 1920, 1080), outside: false },
+                Edge { rect: rect(0, 0, 1920, 1080), window: None },
             ),
             (
-                "a window, outside its frame",
+                "a window, stacked with it",
                 &[Target::Window(7)],
-                Edge { rect: frame, outside: true },
+                Edge { rect: frame, window: Some(7) },
             ),
             (
                 "a region, outside it in global pixels",
                 &[region],
-                Edge { rect: rect(1930, 20, 300, 200), outside: true },
+                Edge { rect: rect(1927, 17, 306, 206), window: None },
             ),
         ];
         for (target, captured, edge) in rows {
@@ -411,7 +423,8 @@ mod tests {
         let _cast = viewer.window_session(&mut h);
         h.state.win_mut(t).unwrap().client_shadow = crate::raster::Insets::new(10, 10, 5, 15);
         let f = h.state.win(t).unwrap().visible_frame();
-        let border = Edge { rect: rect(f.x, f.y, f.width, f.height), outside: true };
+        let around = rect(f.x - 3, f.y - 3, f.width + 6, f.height + 6);
+        let border = Edge { rect: around, window: Some(t) };
         assert_eq!(current_edges(&h.state), [border]);
         h.state.set_minimized(t, true);
         assert_eq!(current_edges(&h.state), [], "minimized");
@@ -481,18 +494,15 @@ mod tests {
     }
 
     #[test]
-    fn strips_are_three_px_wide_at_scale_1_and_six_at_scale_2_inside_or_outside() {
+    fn strips_are_three_px_wide_at_scale_1_and_six_at_scale_2() {
         let p = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
         let geo = rect(1920, 0, 1280, 1024);
-        let edge = Edge { rect: geo, outside: false };
-        let s = strips(edge, rect(0, 0, 3200, 1080), geo, 1.0).unwrap();
+        let s = strips(geo, geo, 1.0).unwrap();
         assert_eq!(
             s,
             [p(0, 0, 1280, 3), p(0, 1021, 1280, 3), p(0, 3, 3, 1018), p(1277, 3, 3, 1018)]
         );
-        let geo = rect(0, 0, 960, 540);
-        let edge = Edge { rect: rect(100, 50, 200, 100), outside: true };
-        let s = strips(edge, geo, geo, 2.0).unwrap();
+        let s = strips(rect(97, 47, 206, 106), rect(0, 0, 960, 540), 2.0).unwrap();
         assert_eq!(
             s,
             [p(194, 94, 412, 6), p(194, 300, 412, 6), p(194, 100, 6, 200), p(600, 100, 6, 200)]
@@ -500,13 +510,40 @@ mod tests {
     }
 
     #[test]
-    fn a_maximized_window_keeps_its_border_on_screen() {
-        let geo = rect(0, 0, 1920, 1080);
-        let edge = Edge { rect: rect(0, 0, 1920, 1050), outside: true };
-        let s = strips(edge, geo, geo, 1.0).unwrap();
-        assert_eq!(s[0].loc, (0, 0).into());
-        assert_eq!(s[1].loc.y, 1050, "below the frame, above the taskbar");
-        assert_eq!(s[3].loc.x, 1917);
+    fn gl_a_windows_border_shows_whole_on_its_screen_and_lies_below_what_covers_it() {
+        use smithay::backend::renderer::element::Element as _;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 640, 480);
+        h.output("TEST-2", 640, 480);
+        let output = h.state.scene.outputs()[0].clone();
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 200, 100).id;
+        let mut viewer = h.connect_app_capture((640, 480), "test.viewer");
+        let _cast = viewer.window_session(&mut h);
+        h.state.set_maximized(t, true);
+        let cover = h.map_toplevel(&mut c, "test.cover", 200, 100).id;
+        let u = h.state.usable_area(Some(&output));
+        assert!(u.height < 480, "a taskbar");
+        let whole = Edge { rect: rect(u.x, u.y, u.width, u.height), window: Some(t) };
+        assert_eq!(current_edges(&h.state), [whole]);
+        let (top, marks) = elements(&mut h.state, &output);
+        assert!(top.is_empty());
+        let strip = marks[0].strips[0].id().clone();
+        let mut renderer = reprisefx::headless::renderer();
+        let s = &mut h.state;
+        let parts = crate::render::Parts {
+            scene: &s.scene,
+            cursor: &s.cursor,
+            cursors: &mut s.cursors,
+            pointer: Default::default(),
+            scanout: false,
+            marks: &marks,
+        };
+        let shown =
+            crate::render::output_elements(&mut renderer, parts, &output, (0, 0).into(), false);
+        let of = |w| Id::from_wayland_resource(s.scene.surface(s.win(w).unwrap().surface).unwrap());
+        let at = |id: Id| shown.iter().position(|e| *e.id() == id).unwrap();
+        assert!(at(of(cover)) < at(strip.clone()) && at(strip) < at(of(t)));
     }
 
     #[test]
@@ -544,7 +581,7 @@ mod tests {
         let size = (64, 48);
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", size.0, size.1);
-        let screen = [Edge { rect: rect(0, 0, size.0, size.1), outside: false }];
+        let screen = [Edge { rect: rect(0, 0, size.0, size.1), window: None }];
         let mut rdp = h.connect_remote_capture(size);
         let mut s = rdp.ext_session(&mut h);
         rdp.ext_frame(&mut h, &mut s);
@@ -573,12 +610,12 @@ mod tests {
         rec.ext_frame(&mut h, &mut s);
         rec.ext_frame(&mut h, &mut s);
         assert_eq!(current_edges(&h.state), [], "no picture is in the file");
-        let screen = Edge { rect: rect(0, 0, size.0, size.1), outside: false };
+        let screen = Edge { rect: rect(0, 0, size.0, size.1), window: None };
         let records = |part| Some(Recording::running(Target { output: output.clone(), part }));
         h.state.recording = records(Part::Screen);
         assert_eq!(current_edges(&h.state), [screen], "a whole-screen recording");
         h.state.recording = records(Part::Area(crate::raster::Rect::new(8, 4, 20, 10)));
-        let area = Edge { rect: rect(8, 4, 20, 10), outside: true };
+        let area = Edge { rect: rect(5, 1, 26, 16), window: None };
         assert_eq!(current_edges(&h.state), [area]);
         let mut other = h.connect_capture(size);
         let mut t = other.ext_session(&mut h);
@@ -593,8 +630,6 @@ mod tests {
 
     #[test]
     fn a_border_off_this_output_draws_nothing_here() {
-        let edge = Edge { rect: rect(2000, 10, 100, 100), outside: true };
-        let here = rect(0, 0, 1920, 1080);
-        assert!(strips(edge, rect(0, 0, 3200, 1080), here, 1.0).is_none());
+        assert!(strips(rect(2000, 10, 100, 100), rect(0, 0, 1920, 1080), 1.0).is_none());
     }
 }

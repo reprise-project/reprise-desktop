@@ -47,6 +47,8 @@ pub struct Parts<'a> {
     pub pointer: Point<f64, Logical>,
     /// The screen's surfaces are offered to its overlay planes (`View::scanout`).
     pub scanout: bool,
+    /// Empty but for the screen's own frames.
+    pub marks: &'a [reprisescene::Mark],
 }
 
 pub fn clear_color(colors: &reprisekit::theme::ColorScheme) -> Color32F {
@@ -91,7 +93,7 @@ pub fn untinted_elements(
 
     let shift = Point::default() - origin;
     let view = reprisescene::View { scanout: scene.scanout, ..reprisescene::View::of(output) };
-    let elements = scene.scene.render_elements(renderer, &view);
+    let elements = scene.scene.marked_elements(renderer, &view, scene.marks);
     out.extend(crate::dimfold::placed(renderer, elements, &view, shift));
     out
 }
