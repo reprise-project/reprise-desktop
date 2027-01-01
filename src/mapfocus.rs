@@ -2182,6 +2182,36 @@ mod tests {
     }
 
     #[test]
+    fn a_listed_programs_box_takes_the_keyboard_until_the_first_input_after_log_on() {
+        use crate::harness::keys::KEY_D;
+        const WELCOME: i32 = i32::MAX - 6261;
+        type First = fn(&mut Harness);
+        let nothing: First = |_| {};
+        let unlock: First = |h| {
+            crate::lockview::lock(&mut h.state);
+            h.tap_key(KEY_D);
+            crate::lockview::unlock(&mut h.state);
+        };
+        let rows: [(&str, &str, First, bool); 3] = [
+            ("nothing yet", "editor", nothing, true),
+            ("a key into the lock", "editor", unlock, false),
+            ("Welcome is up", "reprise.welcome", nothing, false),
+        ];
+        for (what, app, first, takes) in rows {
+            let mut h = Harness::new();
+            h.output("o", 800, 600);
+            grant(WELCOME, crate::activation::LOGIN_TURNS);
+            let mut c = h.connect_as(WELCOME);
+            let front = h.map_toplevel(&mut c, app, 400, 300);
+            first(&mut h);
+            let mut kio = h.connect_as(TEST_LISTED_PROMPT_PID);
+            let asks = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
+            let want = if takes { asks.id } else { front.id };
+            assert_eq!(h.state.focused, Some(want), "{what}");
+        }
+    }
+
+    #[test]
     fn a_modal_box_of_a_program_left_off_the_list_maps_behind() {
         let mut h = crate::harness::Harness::new();
         let (editor, [_c, mut kio]) = typed_into_editor(&mut h);
