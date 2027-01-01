@@ -82,7 +82,8 @@ struct Active {
     /// The person turned to the box, before which no finger answers it: it has had the keyboard, or
     /// a key or press when `after_finger`.
     focused: bool,
-    /// A finger just approved another program's box, and a second touch may still be on its way.
+    /// A finger just approved another program's box or ended the lock, and a second touch may still
+    /// be on its way.
     after_finger: bool,
     /// The status line asks for the click that starts the fingerprint reader.
     finger_waits: bool,
@@ -187,8 +188,10 @@ struct PolkitApp {
     turn: bool,
     /// The process whose password the last approved request went on from, and when.
     approved: Option<(u32, Instant)>,
-    /// The process whose box a finger approved last, None when it could not be told, and when.
+    /// The process whose box a finger approved last, None when it could not be told, and when. An
+    /// unlock counts as one that could not: nothing tells whether a finger or a password did it.
     finger: Option<(Option<u32>, Instant)>,
+    locked: bool,
 }
 
 impl PolkitApp {
@@ -213,6 +216,14 @@ impl PolkitApp {
                     && let Some(r) = self.queue.remove(i)
                 {
                     let _ = r.done.send_blocking(Outcome::Withdrawn);
+                }
+            }
+            Msg::Locked(locked) => {
+                if std::mem::replace(&mut self.locked, locked) != locked {
+                    self.finger = Some((None, Instant::now()));
+                    if let Some(a) = &mut self.active {
+                        a.after_finger = true;
+                    }
                 }
             }
             Msg::CancelAll => {
@@ -259,9 +270,11 @@ impl PolkitApp {
         let lines = wrap(&request.message);
         let dialog = RunAs::new(&lines, &request.users, request.selected, key, user_icon);
         let mut a = Active::new(request, dialog);
-        a.after_finger = self.finger.is_some_and(|(pid, at)| {
-            at.elapsed() < NEXT_REQUEST && (pid.is_none() || pid != a.request.process())
-        });
+        // The box hears of an unlock only after it got the keyboard.
+        a.after_finger = self.locked
+            || self.finger.is_some_and(|(pid, at)| {
+                at.elapsed() < NEXT_REQUEST && (pid.is_none() || pid != a.request.process())
+            });
         a.begin(self.waker.as_ref(), &self.first);
         self.active = Some(a);
     }
@@ -808,6 +821,21 @@ mod tests {
         let key = || Event::Key(KeyInput::pressed(keysym::BACKSPACE, None, Mods::default()));
         let press =
             PointerInput::Press { x: 5, y: 5, button: 0x110, time: 0, mods: Mods::default() };
+        // `starts` starts the open box's reader, and where that is a key or press, nothing less does.
+        let reads_after = |app: &mut PolkitApp, starts: Event, what: &str| {
+            let (session, listens) = helper::Session::listening();
+            app.active.as_mut().unwrap().session = Some((session, "root".into()));
+            app.report(Report::FingerWaits);
+            if !matches!(starts, Event::Focus(_)) {
+                app.event(app.runas(), keyboard(), &mut test_ctx());
+                let alt = KeyInput::pressed(keysym::ALT_L, None, Mods::default());
+                app.event(app.runas(), Event::Key(alt), &mut test_ctx());
+                assert_eq!(status(app), tr!("polkit-finger-waits"), "{what}");
+                assert!(listens.try_recv().is_err(), "{what}");
+            }
+            app.event(app.runas(), starts, &mut test_ctx());
+            assert_eq!((status(app).as_str(), listens.try_recv()), ("", Ok(())), "{what}");
+        };
         // The first box: its answer, `asked`, `asker` and age. The next one's `asked`, `own_caller`
         // and `asker`, and what starts its reader.
         for (what, first, next, starts) in [
@@ -834,18 +862,24 @@ mod tests {
             let next = Request { asked, own_caller, asker, ..request("next").0 };
             app.handle(Msg::Begin(next));
             open(&mut app);
-            let (session, listens) = helper::Session::listening();
-            app.active.as_mut().unwrap().session = Some((session, "root".into()));
-            app.report(Report::FingerWaits);
-            if !matches!(starts, Event::Focus(_)) {
-                app.event(app.runas(), keyboard(), &mut test_ctx());
-                let alt = KeyInput::pressed(keysym::ALT_L, None, Mods::default());
-                app.event(app.runas(), Event::Key(alt), &mut test_ctx());
-                assert_eq!(status(&app), tr!("polkit-finger-waits"), "{what}");
-                assert!(listens.try_recv().is_err(), "{what}");
-            }
-            app.event(app.runas(), starts, &mut test_ctx());
-            assert_eq!((status(&app).as_str(), listens.try_recv()), ("", Ok(())), "{what}");
+            reads_after(&mut app, starts, what);
+        }
+        // The lock before and after the box opens, and how long ago it last changed.
+        for (what, before, after, age, starts) in [
+            ("under the lock", &[true][..], &[false][..], now, key()),
+            ("before the news of the unlock", &[true], &[], old, key()),
+            ("before the lock", &[false], &[true, false], now, key()),
+            ("after the unlock", &[true, false], &[], now, key()),
+            ("long after the unlock", &[true, false], &[], old, keyboard()),
+            ("never locked", &[false], &[false], now, keyboard()),
+        ] {
+            let mut app = PolkitApp::default();
+            before.iter().for_each(|&l| app.handle(Msg::Locked(l)));
+            app.finger = app.finger.map(|(pid, at)| (pid, at - age));
+            app.handle(Msg::Begin(request("a").0));
+            open(&mut app);
+            after.iter().for_each(|&l| app.handle(Msg::Locked(l)));
+            reads_after(&mut app, starts, what);
         }
     }
 

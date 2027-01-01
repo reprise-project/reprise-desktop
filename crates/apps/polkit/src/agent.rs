@@ -206,6 +206,8 @@ impl Request {
 pub enum Msg {
     Begin(Request),
     Cancel(String),
+    /// The desktop's lock is up, at first and at each change.
+    Locked(bool),
     /// polkitd's name changed owner: the cookies the old polkitd issued are dead.
     CancelAll,
 }
@@ -664,7 +666,31 @@ async fn run(poster: repriseapp::Poster<Msg>, ready: Sender<bool>) {
     let authority = zbus_polkit::policykit1::AuthorityProxy::new(&conn).await;
     let authority = authority.expect("constant names");
     let locale = reprisekit::i18n::message_locale().unwrap_or_else(|| "C".into());
-    keep_registered(authority.inner(), &session, &locale, ready, &open, &poster).await;
+    let registered = keep_registered(authority.inner(), &session, &locale, ready, &open, &poster);
+    let lock = async {
+        if let (Some(bus), Ok(pid)) = (SESSION_BUS.get(), repriseapp::compositor_pid()) {
+            follow_lock(bus, &session, pid, &poster).await;
+        }
+    };
+    futures_util::future::join(registered, lock).await;
+}
+
+/// Posts [`Msg::Locked`] for `session`'s desktop, which process `compositor` shows.
+async fn follow_lock(
+    bus: &zbus::Connection,
+    session: &str,
+    compositor: u32,
+    poster: &repriseapp::Poster<Msg>,
+) {
+    let ended = reprisebus::view::follow(bus, session, compositor, |view| {
+        match view {
+            Ok(view) => poster.post(Msg::Locked(view.locked)),
+            Err(e) => log::warn!("cannot tell whether the desktop is locked: {e}"),
+        }
+        std::future::ready(())
+    })
+    .await;
+    log::warn!("the desktop's lock is no longer followed: {ended}");
 }
 
 /// Registers [`PATH`] as the agent for `session` with whichever polkitd owns the authority.
@@ -1021,7 +1047,7 @@ mod tests {
 
         use zbus::OwnedVariant;
 
-        use super::super::{PATH, keep_registered};
+        use super::super::{Msg, PATH, follow_lock, keep_registered};
 
         const NAME: &str = "org.freedesktop.PolicyKit1";
 
@@ -1066,6 +1092,29 @@ mod tests {
 
         fn next(seen: &Receiver<Registration>, what: &str) -> Registration {
             seen.recv_timeout(reprisebus::testbus::CEILING).unwrap_or_else(|_| panic!("{what}"))
+        }
+
+        #[test]
+        fn the_agent_hears_of_the_lock_and_of_its_end() {
+            let bus = bus();
+            let view = |locked| reprisebus::view::View { viewed: true, locked };
+            let on = reprisebus::testbus::Compositor::on(&bus.1, "7", view(false));
+            let compositor = zbus::block_on(on);
+            let address = bus.1.clone();
+            let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
+            std::thread::spawn(move || {
+                zbus::block_on(async {
+                    follow_lock(&connect(&address).await, "7", std::process::id(), &poster).await;
+                })
+            });
+            for locked in [false, true, false] {
+                zbus::block_on(compositor.show(view(locked)));
+                let heard = match msgs.recv_timeout(reprisebus::testbus::CEILING) {
+                    Ok(Msg::Locked(l)) => Ok(l),
+                    other => Err(other.err()),
+                };
+                assert_eq!(heard, Ok(locked));
+            }
         }
 
         #[test]
