@@ -545,15 +545,6 @@ fn desktop_icons_defaults_on_and_is_configurable() {
         ["recycle-bin"]
     );
     assert!(Config::parse("system_icons = []\n").unwrap().system_icons.is_empty());
-    assert_eq!(
-        Config::parse(
-            "system_icons = [\"my-computer\", \"my-network-places\", \"my-documents\"]\n"
-        )
-        .unwrap()
-        .system_icons,
-        ["computer", "documents"],
-        "an older file's names read as the current ones"
-    );
     assert!(!Config::parse("desktop_icons = false\n").unwrap().desktop_icons);
 }
 
@@ -572,27 +563,6 @@ fn the_mouse_and_the_touchpad_keep_their_own_values() {
 }
 
 #[test]
-fn retired_keys_still_load_and_are_named() {
-    let c = Config::parse(
-        "renderer = \"vulkan\"\nsystem_icons = [\"my-network-places\"]\n\n[[outputs]]\nname = \"DP-1\"\ncolor_profile = \"dell.icc\"\nhdr = \"yes\"\n\n[[outputs]]\nname = \"eDP-1\"\nhdr = true\n",
-    )
-    .expect("retired keys parse whatever their value");
-    assert_eq!(
-        c.retired,
-        [
-            "renderer",
-            "system_icons: my-network-places",
-            "outputs.DP-1.color_profile",
-            "outputs.DP-1.hdr",
-            "outputs.eDP-1.hdr"
-        ]
-    );
-    assert!(Config::parse("terminal = \"foot\"\n").unwrap().retired.is_empty());
-    let c = Config::parse("desktop_extensions = \"hide\"\n[wallpaper]\nlock_screen = false\n");
-    assert!(!c.unwrap().folders.hide_extensions);
-}
-
-#[test]
 fn a_home_path_is_absolute_or_under_home() {
     let home = Some(std::ffi::OsStr::new("/home/ann"));
     assert_eq!(home_path("~/Pictures/a.png", home), Ok(PathBuf::from("/home/ann/Pictures/a.png")));
@@ -603,20 +573,12 @@ fn a_home_path_is_absolute_or_under_home() {
 }
 
 #[test]
-fn window_snapping_is_on_by_default_and_the_grids_and_other_old_keys_are_ignored() {
+fn window_snapping_is_on_by_default_and_refuses_an_unknown_key() {
     let c = Config::parse("").unwrap();
     assert!(c.window_snapping.enabled);
     assert!(c.window_snapping.picker);
     assert!(c.window_snapping.layouts.is_empty(), "built-in layouts");
-    let old = Config::parse(
-        "[display]\nall_gpus = true\n\
-         [window_snapping]\nthreshold = 20\ncolumns = 2\ncolumn_weights = [1, 1]\n\
-         rows = 2\nrow_weights = [1]\n\n[[outputs]]\nname = \"DP-2\"\n\
-         [outputs.window_snapping]\ncolumn_weights = [1, 2, 1]\nbogus = 1\n",
-    )
-    .expect("the grid's keys parse and are ignored");
-    assert!(old.window_snapping.enabled);
-    assert!(Config::parse("[window_snapping]\nbogus = 1\n").is_err(), "a typo still fails");
+    assert!(Config::parse("[window_snapping]\nbogus = 1\n").is_err());
 }
 
 #[test]

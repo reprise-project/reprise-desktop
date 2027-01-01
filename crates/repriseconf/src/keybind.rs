@@ -476,15 +476,6 @@ pub const ACTION_NAMES: &[(&str, &str, Name)] = &[
     ("next-layout", SYSTEM, || tr!("keybind-next-layout")),
 ];
 
-/// `action` under its current id: an id an action had before it was renamed gives the new one.
-pub fn current_name(action: &str) -> &str {
-    match action {
-        "move-output-prev" => "move-output-left",
-        "move-output-next" => "move-output-right",
-        a => a,
-    }
-}
-
 /// The group ([`heading`]) and plain name of action `action`; None for `spawn` and an unknown id.
 pub fn describe(action: &str) -> Option<(&'static str, String)> {
     let (_, group, name) = ACTION_NAMES.iter().find(|(id, ..)| *id == action)?;

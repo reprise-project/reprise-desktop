@@ -17,8 +17,6 @@ pub enum Field<S> {
     /// An integer in tenths against a TOML float (`mouse.speed`), read back into its range of
     /// tenths.
     Tenths(Key, Lens<S, i64>, (i64, i64)),
-    /// The system icon names, an older file's read as the current ones.
-    Names(Key, Lens<S, Vec<String>>),
     /// A TOML array of strings kept entry for entry, empty ones included. Each place is a value of
     /// its own.
     Strings(Key, Lens<S, Vec<String>>),
@@ -35,7 +33,6 @@ impl<S> Field<S> {
             | Field::List(k, _)
             | Field::Words(k, _)
             | Field::Tenths(k, _, _)
-            | Field::Names(k, _)
             | Field::Strings(k, _)
             | Field::Set(k, _) => k,
         }
@@ -47,7 +44,7 @@ impl<S> Field<S> {
             Field::Text(_, at) | Field::List(_, at) | Field::Words(_, at) => at.name,
             Field::Int(_, at) | Field::Tenths(_, at, _) => at.name,
             Field::Flag(_, at) => at.name,
-            Field::Names(_, at) | Field::Strings(_, at) | Field::Set(_, at) => at.name,
+            Field::Strings(_, at) | Field::Set(_, at) => at.name,
         }
     }
 
@@ -61,7 +58,7 @@ impl<S> Field<S> {
             }
             Field::Words(_, at) => Value::Array(words(at.get(s)).collect::<Array>()),
             Field::Tenths(_, at, _) => Value::from(*at.get(s) as f64 / 10.0),
-            Field::Names(_, at) | Field::Strings(_, at) | Field::Set(_, at) => {
+            Field::Strings(_, at) | Field::Set(_, at) => {
                 Value::Array(at.get(s).iter().map(String::as_str).collect::<Array>())
             }
         }
@@ -72,9 +69,7 @@ impl<S> Field<S> {
             Field::Text(_, at) | Field::List(_, at) | Field::Words(_, at) => at.get(a) == at.get(b),
             Field::Int(_, at) | Field::Tenths(_, at, _) => at.get(a) == at.get(b),
             Field::Flag(_, at) => at.get(a) == at.get(b),
-            Field::Names(_, at) | Field::Strings(_, at) | Field::Set(_, at) => {
-                at.get(a) == at.get(b)
-            }
+            Field::Strings(_, at) | Field::Set(_, at) => at.get(a) == at.get(b),
         }
     }
 
@@ -85,9 +80,7 @@ impl<S> Field<S> {
             }
             Field::Int(_, at) | Field::Tenths(_, at, _) => *at.get_mut(to) = *at.get(from),
             Field::Flag(_, at) => *at.get_mut(to) = *at.get(from),
-            Field::Names(_, at) | Field::Strings(_, at) | Field::Set(_, at) => {
-                *at.get_mut(to) = at.get(from).clone()
-            }
+            Field::Strings(_, at) | Field::Set(_, at) => *at.get_mut(to) = at.get(from).clone(),
         }
     }
 
@@ -97,7 +90,7 @@ impl<S> Field<S> {
         let lists = |at: &Lens<S, Vec<String>>| [base, mine, theirs].map(|s| at.get(s).as_slice());
         let (at, met) = match self {
             _ if self.same(mine, base) => return true,
-            Field::Names(_, at) | Field::Set(_, at) => (at, merged_set(lists(at))),
+            Field::Set(_, at) => (at, merged_set(lists(at))),
             Field::Strings(_, at) => (at, merged_places(lists(at))),
             _ => {
                 self.copy(mine, out);
@@ -149,12 +142,6 @@ impl<S> Field<S> {
                 if let Some(arr) = item.as_array() {
                     *at.get_mut(s) =
                         arr.iter().map(|v| v.as_str().unwrap_or_default().to_string()).collect();
-                }
-            }
-            Field::Names(_, at) => {
-                if let Some(arr) = item.as_array() {
-                    *at.get_mut(s) =
-                        crate::system_icons::current_list(arr.iter().filter_map(|v| v.as_str()));
                 }
             }
         }

@@ -114,10 +114,3 @@ fn numbered_actions_name_a_button_or_desktop_counted_from_one() {
     assert!(Action::from_parts("taskbar-item-11", None).is_err());
     assert!(Action::from_parts("desktop-10", None).is_err());
 }
-
-#[test]
-fn the_old_screen_order_names_carry_left_and_right() {
-    use crate::snap::Dir;
-    assert_eq!(Action::from_parts("move-output-prev", None), Ok(Action::MoveToOutput(Dir::Left)));
-    assert_eq!(Action::from_parts("move-output-next", None), Ok(Action::MoveToOutput(Dir::Right)));
-}

@@ -433,32 +433,6 @@ pub mod statefile;
 pub mod wallpaper;
 pub mod welcome;
 
-pub mod system_icons {
-    /// An older name that no longer names an icon, so `current_list` drops it.
-    pub fn retired(name: &str) -> bool {
-        current(name).is_none()
-    }
-
-    pub fn current(name: &str) -> Option<&str> {
-        match name {
-            "my-documents" => Some("documents"),
-            "my-computer" => Some("computer"),
-            "my-network-places" => None,
-            name => Some(name),
-        }
-    }
-
-    pub fn current_list<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        for name in names.into_iter().filter_map(current) {
-            if !out.iter().any(|n| n == name) {
-                out.push(name.to_string());
-            }
-        }
-        out
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -657,24 +631,6 @@ external_thumbnailers = false
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
-    }
-
-    #[test]
-    fn older_system_icon_names_read_as_the_current_ones() {
-        assert_eq!(
-            system_icons::current_list([
-                "my-documents",
-                "my-network-places",
-                "computer",
-                "my-computer",
-                "recycle-bin",
-                "custom-x",
-            ]),
-            ["documents", "computer", "recycle-bin", "custom-x"]
-        );
-        assert_eq!(system_icons::current("home"), Some("home"));
-        assert!(system_icons::retired("my-network-places"));
-        assert!(!system_icons::retired("my-computer"));
     }
 
     #[test]

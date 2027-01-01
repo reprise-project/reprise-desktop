@@ -77,13 +77,6 @@ pub fn load_from(path: &Path) -> Persisted {
     try_load_from(path).unwrap_or_default()
 }
 
-/// [`load_from`], Err when the file is there and does not read: a mount that stopped answering.
-pub fn try_load_from(path: &Path) -> std::io::Result<Persisted> {
-    let mut p = read_from(path)?;
-    p.rename_system_icons();
-    Ok(p)
-}
-
 /// `path`'s text; empty when there is none, or when it is not UTF-8 (no parse would take it).
 pub fn text_of(path: &Path) -> std::io::Result<String> {
     use std::io::ErrorKind::{InvalidData, NotFound};
@@ -104,18 +97,8 @@ impl Read {
     }
 }
 
-impl Persisted {
-    fn rename_system_icons(&mut self) {
-        let names = std::mem::take(&mut self.system_icon_names);
-        for (name, label) in names {
-            if let Some(name) = repriseconf::system_icons::current(&name) {
-                self.system_icon_names.insert(name.to_string(), label);
-            }
-        }
-    }
-}
-
-fn read_from(path: &Path) -> std::io::Result<Persisted> {
+/// [`load_from`], Err when the file is there and does not read: a mount that stopped answering.
+pub fn try_load_from(path: &Path) -> std::io::Result<Persisted> {
     let parsed = match std::fs::read(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Persisted::default()),
         read => String::from_utf8(read?).map_err(|_| "not UTF-8".to_string()),
@@ -592,22 +575,6 @@ mod tests {
         assert!(!p.auto_arrange);
         assert_eq!(std::fs::read(dir.join("state.toml.bad")).unwrap(), bytes);
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn an_older_files_place_labels_load_under_their_current_names() {
-        let mut p = Persisted {
-            system_icon_names: BTreeMap::from([
-                ("my-documents".to_string(), "Docs".to_string()),
-                ("my-network-places".to_string(), "LAN".to_string()),
-            ]),
-            ..Persisted::default()
-        };
-        p.rename_system_icons();
-        assert_eq!(
-            p.system_icon_names,
-            BTreeMap::from([("documents".to_string(), "Docs".to_string())])
-        );
     }
 
     #[test]

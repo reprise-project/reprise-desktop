@@ -479,9 +479,6 @@ impl Config {
             cfg.confirm_scripts = v;
         }
         cfg.task_manager = file.task_manager;
-        if file.renderer.is_some() {
-            cfg.retired.push("renderer".into());
-        }
         let appearance = file.appearance.unwrap_or_default();
         if let Some(s) = appearance.interface {
             cfg.interface = Interface::named(&s).ok_or_else(|| {
@@ -724,10 +721,7 @@ impl Config {
             cfg.start_icon = v;
         }
         if let Some(v) = file.system_icons {
-            if v.iter().any(|n| crate::system_icons::retired(n)) {
-                cfg.retired.push("system_icons: my-network-places".into());
-            }
-            cfg.system_icons = crate::system_icons::current_list(v.iter().map(String::as_str));
+            cfg.system_icons = v;
         }
         if let Some(v) = file.desktop_widgets {
             cfg.desktop_widgets = Vec::new();
@@ -1089,13 +1083,6 @@ impl Config {
                             )
                         })?),
                     };
-                    if o.color_profile.is_some() {
-                        cfg.retired
-                            .push(format!("outputs.{}.color_profile", o.name));
-                    }
-                    if o.hdr.is_some() {
-                        cfg.retired.push(format!("outputs.{}.hdr", o.name));
-                    }
                     let position = o
                         .position
                         .map(|[x, y]| {

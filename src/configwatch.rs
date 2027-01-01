@@ -548,9 +548,6 @@ pub fn reload(state: &mut State, cfg: Config) {
     // The panels follow `[debug]` and are redrawn for the new look.
     crate::debugview::config_changed(state);
     crate::darkmode::config_changed(state);
-    if old.retired != state.config.retired {
-        state.config.warn_retired();
-    }
     if old.interface != state.config.interface {
         // `retheme` redrew the balloons; these keep pictures drawn for the old interface.
         crate::tray::customize_refresh(state);

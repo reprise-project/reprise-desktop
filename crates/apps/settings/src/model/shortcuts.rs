@@ -231,7 +231,7 @@ pub(super) fn read_shortcuts(item: &Item) -> Option<Vec<Shortcut>> {
 fn read_shortcut(t: &dyn TableLike) -> Option<Shortcut> {
     Some(Shortcut {
         keys: text(t, "keys")?,
-        action: repriseconf::keybind::current_name(&text(t, "action")?).into(),
+        action: text(t, "action")?,
         command: text(t, "command").unwrap_or_default(),
         stands_for: None,
     })

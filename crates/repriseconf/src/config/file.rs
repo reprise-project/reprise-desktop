@@ -118,17 +118,11 @@ pub struct FileOutput {
     pub mode: Option<String>,
     pub adaptive_sync: Option<AutoFlag>,
     pub transform: Option<String>,
-    /// An output's snap grid, read only to be ignored.
-    #[allow(dead_code)]
-    pub window_snapping: Option<serde::de::IgnoredAny>,
     pub position: Option<[i64; 2]>,
     pub primary: Option<bool>,
     pub icc_profile: Option<String>,
     pub wallpaper: Option<String>,
     pub wallpaper_position: Option<String>,
-    /// Retired; read only to name it in [`Config::warn_retired`].
-    pub color_profile: Option<serde::de::IgnoredAny>,
-    pub hdr: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Deserialize, Default)]
@@ -139,26 +133,12 @@ pub struct FileSnapping {
     pub bar: Option<bool>,
     pub layouts: Option<Vec<String>>,
     pub distance: Option<i64>,
-    /// The snap grid's keys, read only to be ignored: the grid is gone.
-    #[allow(dead_code)]
-    pub threshold: Option<serde::de::IgnoredAny>,
-    #[allow(dead_code)]
-    pub columns: Option<serde::de::IgnoredAny>,
-    #[allow(dead_code)]
-    pub rows: Option<serde::de::IgnoredAny>,
-    #[allow(dead_code)]
-    pub column_weights: Option<serde::de::IgnoredAny>,
-    #[allow(dead_code)]
-    pub row_weights: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct FileDisplay {
     pub gpu: Option<String>,
-    /// Read only to be ignored: Reprise drives one GPU.
-    #[allow(dead_code)]
-    pub all_gpus: Option<serde::de::IgnoredAny>,
     pub auto_rotate: Option<bool>,
     pub overlay_planes: Option<bool>,
     pub shm_gpu_copy: Option<bool>,
@@ -403,9 +383,6 @@ pub struct FileGlass {
 pub struct FileWallpaper {
     pub image: Option<String>,
     pub position: Option<String>,
-    /// Retired: the lock screen's backdrop follows the interface. Read only to be ignored.
-    #[allow(dead_code)]
-    pub lock_screen: Option<serde::de::IgnoredAny>,
     pub slideshow: Option<String>,
     pub interval: Option<i64>,
     pub shuffle: Option<bool>,
@@ -434,8 +411,6 @@ pub struct FileConfig {
     pub script_open: Option<String>,
     pub confirm_scripts: Option<bool>,
     pub task_manager: Option<String>,
-    /// Retired, as `FileOutput::hdr`.
-    pub renderer: Option<serde::de::IgnoredAny>,
     pub colors: Option<HashMap<String, String>>,
     pub metrics: Option<HashMap<String, i32>>,
     pub fonts: Option<FileFonts>,
@@ -470,9 +445,6 @@ pub struct FileConfig {
     pub power: Section<PowerConfig>,
     pub desktop_icons: Option<bool>,
     pub desktop_thumbnails: Option<bool>,
-    /// Retired: `[folders] hide_extensions` sets the desktop's labels too.
-    #[allow(dead_code)]
-    pub desktop_extensions: Option<serde::de::IgnoredAny>,
     pub folders: Section<FoldersConfig>,
     pub start_icon: Option<bool>,
     pub system_icons: Option<Vec<String>>,
