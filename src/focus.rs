@@ -730,6 +730,10 @@ impl State {
         self.toplevels.dirty = true;
         self.focus_order.retain(|p| *p != w);
         self.focus_order.push(w);
+        // The guard decides the layer, and the keyboard entering below starts it.
+        if self.is_listed_box(w) {
+            self.keyring_grant.arm_window(w);
+        }
         self.restack();
         self.scene.raise_to_top(tree);
         self.raise_children(w);
@@ -843,19 +847,14 @@ impl State {
             note: self.win(w).is_some_and(crate::window::Window::is_note),
             parented: self.win(w).is_some_and(|x| x.parent_handle().is_some()),
         };
-        let listed = !reprise && self.listed_prompt(w, now);
         let typed = self.typed(w);
         let takes = mapfocus::takes_focus(&new, holder)
-            || listed
+            || !reprise && self.listed_prompt(w, now)
             || typed.is_some()
             || holder
                 .and_then(|h| h.pid)
                 .is_some_and(|f| mapfocus::serves_multiplexer(&lineage, f));
         typed.into_iter().for_each(Typed::came_up);
-        if listed {
-            log::info!("window {w:?} is a [focus] prompts program's box and takes the keyboard");
-            self.keyring_grant.arm_window(w);
-        }
         // Minimised, the prompt would leave its program waiting with nothing on screen.
         if keyring && let Some(win) = self.win_mut(w) {
             win.dialog_tag = crate::window::DialogTag::Fixed;
@@ -1309,15 +1308,19 @@ impl State {
         }
     }
 
-    /// Whether `w`, mapping at `now`, is a modal xdg-dialog box of a `[focus] prompts` program
-    /// within [`mapfocus::PROMPT_INPUT`] of the user's press or key into a program.
-    pub(crate) fn listed_prompt(&self, w: WindowId, now: std::time::Instant) -> bool {
+    /// Whether `w` is a modal xdg-dialog box of a `[focus] prompts` program.
+    fn is_listed_box(&self, w: WindowId) -> bool {
         let modal =
             self.win(w).is_some_and(|x| matches!(x.kind, crate::window::Kind::Xdg(_)) && x.modal);
         modal
-            && self.turns.client_input_within(mapfocus::PROMPT_INPUT, now)
             && (self.prompt_pid(w))
                 .is_some_and(|pid| mapfocus::runs_listed_prompt(pid, &self.config.focus.prompts))
+    }
+
+    /// Whether `w`, mapping at `now`, is such a box within [`mapfocus::PROMPT_INPUT`] of the
+    /// user's press or key into a program.
+    pub(crate) fn listed_prompt(&self, w: WindowId, now: std::time::Instant) -> bool {
+        self.turns.client_input_within(mapfocus::PROMPT_INPUT, now) && self.is_listed_box(w)
     }
 
     /// Notes `w`, mapping, where it is the keyring's prompt, before anything decides where it goes,
