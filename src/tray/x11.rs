@@ -46,6 +46,11 @@ pub(crate) fn show_x11(state: &mut State, icon: Icon) {
     handle_event(state, event);
 }
 
+/// Whether process `pid` draws one of them.
+pub(crate) fn draws_x11(state: &State, pid: i32) -> bool {
+    (state.tray.iter().flat_map(|t| t.all())).any(|i| i.x11.is_some() && i.pid == Some(pid))
+}
+
 /// The X server went.
 pub(crate) fn drop_all_x11(state: &mut State) {
     let icons = state.tray.iter().flat_map(|t| t.all()).filter_map(|i| i.x11);
@@ -56,7 +61,11 @@ pub(crate) fn drop_all_x11(state: &mut State) {
 
 #[cfg(test)]
 mod tests {
+    use reprisekit::icon::IconSource;
+
     use super::*;
+    use crate::harness::Harness;
+    use crate::tray::{ClickKind, TrayCommand};
 
     fn icon(class: &str, title: &str) -> Icon {
         Icon {
@@ -83,6 +92,42 @@ mod tests {
             let item = item(Icon { app: app.clone(), ..icon(class, title) }, &[]);
             assert_eq!((&*item.key, &*item.title), want, "{class} {title} {app:?}");
             assert_eq!(item.sandboxed, matches!(app, AppIdentity::Sandboxed { .. }));
+        }
+    }
+
+    #[test]
+    fn a_click_on_wines_icon_lets_a_program_in_wine_come_up_once() {
+        use crate::mapfocus::tests::{reap, sleep_as};
+        let dir = crate::harness::scratch_dir("wine-icon");
+        let (wine, java) = (sleep_as(&dir, "wine-preloader"), sleep_as(&dir, "java"));
+        for (what, draws, asks, comes) in [
+            ("a program in Wine", wine(), Some(wine()), true),
+            ("one outside Wine", wine(), Some(java()), false),
+            ("an icon of another program", java(), Some(wine()), false),
+            ("a tip of Wine's own process", wine(), None, false),
+        ] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let _tray = super::super::headless(&mut h.state);
+            let x = h.connect_x11();
+            let window = h.map_x11(&x, "asks", 300, 200);
+            h.state.win_mut(window).unwrap().x11_pid =
+                Some(asks.as_ref().unwrap_or(&draws).id() as i32);
+            let front = h.map_x11(&x, "front", 300, 200);
+            h.state.focus_window(front);
+            let drawn = IconSource { width: 1, height: 1, pixels: vec![u32::MAX] };
+            let icon = Icon { pid: draws.id(), picture: Some(drawn), ..icon("explorer.exe", "") };
+            show_x11(&mut h.state, icon);
+            let (id, kind) = (id(7), ClickKind::Activate);
+            let click = TrayCommand::Click { id, x: 9, y: 9, kind, token: None, by_key: false };
+            super::super::send(&mut h.state, click);
+            let xid = h.x11_id(window);
+            for comes in [comes, false] {
+                crate::focus::tests::ask_active(&mut h, &x, xid);
+                assert_eq!(h.state.focused == Some(window), comes, "{what}");
+                h.state.focus_window(front);
+            }
+            asks.into_iter().chain([draws]).for_each(reap);
         }
     }
 }

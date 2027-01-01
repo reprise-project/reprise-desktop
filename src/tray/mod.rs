@@ -33,7 +33,7 @@ pub use pointer::recording_cell;
 pub use pointer::{Clicked, bell_cell, click_item, has_menu, is_displays_cell, press, scroll_item};
 
 pub(crate) use dbus::{MAX_REGISTRATIONS, MAX_REGISTRATIONS_PER_APP};
-pub(crate) use x11::{drop_all_x11, show_x11};
+pub(crate) use x11::{draws_x11, drop_all_x11, show_x11};
 
 use icons::drawn_sizes;
 use menu::{menu_open_for, open_layout};
@@ -772,9 +772,13 @@ pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
     if let TrayCommand::Click { id, .. } | TrayCommand::MenuEvent { id, .. } = &cmd
         && let Some(item) = tray.item(id)
     {
-        let (pid, app) = (item.pid, item.app_id.clone().filter(|_| item.sandboxed));
+        let (mut pid, mut app) = (item.pid, item.app_id.clone().filter(|_| item.sandboxed));
+        let x11 = item.x11.is_some();
         let primary = matches!(&cmd, TrayCommand::Click { kind: ClickKind::Activate, .. });
         let owner = primary.then(|| restore::owner(state, item)).flatten();
+        if x11 && pid.is_some_and(|p| state.note_wine_click(p)) {
+            (pid, app) = (None, None);
+        }
         if let Some(pid) = pid {
             crate::mapfocus::grant(pid, state.turns.at_act());
             state.turns.picked_for(pid);

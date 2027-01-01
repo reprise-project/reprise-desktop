@@ -370,11 +370,12 @@ This page uses two words for that:
 
 Explorer marks what a file job puts up by itself, such as its progress. A window with this mark opens on top without the keyboard while you type into a field, in all of these cases. A question with it takes keys and clicks only once it has had the keyboard for 500 ms, and each key pressed in that time starts the wait again.
 
-In four more cases a window follows one of its own program, as long as the keyboard has not moved on since and you have not turned:
+In five more cases a window follows one of its own program, as long as the keyboard has not moved on since and you have not turned:
 
 - **Shown again.** Within 0.5 s a window that had the keyboard comes back after hiding, or its program makes the same main window again, but never a prompt: same app ID and title, or for X11 the same class and the same window or title. Typing on is no turn here, but a press anywhere is. Each window that left is replaced once.
 - **The next box.** The program's window closed or hid while it had the keyboard, and the next one comes within 5 s, before any key, press or tap of yours. A splash or menu of an X11 program hands nothing on. X11 programs of one start that Reprise made through Wine count as one program here, such as an installer and the program that it opens at its end. Those of two starts do not.
 - **After a drop.** The program took your drop, and within 30 s, before any press, tap or key of yours, its next window comes or it asks to raise an open one. This holds for one window, not for a sticky note, nor for a drag from one X11 program onto another. X11 programs of one start that Reprise made through Wine count as one program here too.
+- **After a click on an icon of Wine.** Wine draws the tray icons of all its programs in one process and does not say whose one is. So within 30 s of your click, before any press, tap or key of yours, the next window of a program in Wine comes, or it asks to raise an open one. This holds for one window. Both run outside a sandbox or in the same sandboxed app. Accepted: with two Wine folders in use, it can be a window of the other one.
 - **After a close.** Reprise or another program asked it to close from outside its windows, such as with Task Manager's `End Task` or the taskbar, and its save box comes within 5 s. When several programs are ended at once, only the first box takes the keyboard. If another program sent the close, your next input counts as a turn wherever it goes.
 
 A box that answers a close brings its minimized window or hidden tab up however late it comes, unless you are in another tab of the same group and have turned or 5 s have passed. Then, and while the desktop is locked, only the task button or tab asks for attention. After the 5 s such a box gets the keyboard only with a token, as the next box after one you answered, or while no window has it.
@@ -490,7 +491,7 @@ An `ssh -X` that runs in the background (`ControlPersist`) opens the windows of 
 
 A program in the background can raise one window after you pick its search result, notification action, tray icon or menu row, besides the window that Reprise's own token raises.
 
-- The right goes to the process that heard the click, not to its children. A notification action and a search result give it to the program of the desktop entry too, and a search result to the owner of the provider's bus name.
+- The right goes to the process that heard the click, not to its children, except for [an icon of Wine](#when-a-new-window-gets-the-keyboard). A notification action and a search result give it to the program of the desktop entry too, and a search result to the owner of the provider's bus name.
 - A sandboxed app gets it only by its own Flatpak app ID, or for a snap its `<snap>_<app>` name. An X11 window whose process Reprise cannot place gets none.
 - It lasts 30 s and ends at your next press or key in any program, or when the desktop locks. Input to Reprise's menus and search does not end it. The first window of another process, such as a program that a tray item or your search pick starts, keeps the 30 s.
 - When a prompt of another program took the keyboard after your click, the raise only flashes the task button.
