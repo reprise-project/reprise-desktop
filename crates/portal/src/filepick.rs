@@ -6,9 +6,9 @@ use crate::choices;
 use crate::dialog;
 use crate::filechooser::{Input, Kind, Output, save_files_paths};
 use repriseapp::filedlg::{Driven, Host, Resolved, Routed, save_file, taken};
-use repriseapp::keys::armed;
+use repriseapp::keys::{asks_again, chooser_armed, dialog_key};
 use repriseapp::oneshot::{MsgBox, Outcome};
-use repriseapp::{App, Ctx, Event, FileDrop, MAIN, Reply, WinId};
+use repriseapp::{App, Ctx, Event, FileDrop, MAIN, PointerInput, Reply, WinId};
 use reprisebus::asker::Asker;
 use reprisefs::dialogops;
 use reprisefs::listing::Item;
@@ -19,7 +19,7 @@ use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{self, CLIENT, DlgMode, Fields, FileDlg, FolderId};
 use reprisekit::controls::form::{self, Arm};
 
-use reprisekit::raster::Canvas;
+use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::tr;
 use std::ffi::OsStr;
@@ -131,11 +131,22 @@ struct Pick {
     msg: Option<(MsgBox, Option<Vec<PathBuf>>)>,
     out: Arc<Mutex<Output>>,
     /// The app opens the dialog when it likes, and it takes the keyboard: typing meant for
-    /// another window must not name or save a file.
+    /// another window must not pick or save a file ([`Pick::waits`]).
     arm: Arm,
 }
 
 impl Pick {
+    /// Whether the dialog does not take `ev` yet. What writes in File name counts in the wait too:
+    /// it picks nothing, and the Enter after text asks again.
+    fn waits(&mut self, ev: &Event) -> bool {
+        let writes = match ev {
+            Event::Key(k) => dialog_key(k)
+                .is_some_and(|k| matches!(k, form::Key::Edit(ek) if self.dlg.writes_name(&ek))),
+            _ => false,
+        };
+        !chooser_armed(&mut self.arm, ev, Instant::now()) && !writes
+    }
+
     fn finish(&mut self, paths: Vec<PathBuf>) -> Reply {
         let dir = match self.input.folder_mode {
             true => paths.first().map(PathBuf::as_path),
@@ -248,14 +259,26 @@ impl App for Pick {
                 }
             };
         }
-        if win != MAIN || !armed(&mut self.arm, &ev, Instant::now()) {
+        if win != MAIN || self.waits(&ev) {
             return Reply::none();
         }
         let (text, forms) = (ctx.text.clone(), ctx.forms());
+        // A double click on a file names it itself.
+        let on_list = match ev {
+            Event::Pointer(PointerInput::Press { x, y, .. }) => {
+                let (w, h) = self.dlg.client();
+                let hit = self.dlg.hit(&text, forms.fonts.size_px, Rect::new(0, 0, w, h), x, y);
+                matches!(hit, Some(filedlg::Hit::Shell(_)))
+            }
+            _ => false,
+        };
         let input = &self.input;
         let keep = |dlg: &FileDlg| keep(input, dlg);
         match self.host.route(&mut self.dlg, &ev, &text, &forms, ctx, keep) {
-            Routed::Names(names) => self.accept(names, ctx),
+            Routed::Names(names) => {
+                self.dlg.again = !on_list && asks_again(&mut self.arm, &ev);
+                if self.dlg.again { Reply::redraw() } else { self.accept(names, ctx) }
+            }
             Routed::Done(Driven::Reply(r)) => *r,
             Routed::Done(_) => Reply::quit(),
         }
@@ -286,7 +309,7 @@ impl repriseapp::Extended for Pick {
     }
 
     fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
-        win == MAIN && !armed(&mut self.arm, ev, Instant::now())
+        win == MAIN && self.waits(ev)
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
@@ -394,7 +417,6 @@ mod tests {
     use super::*;
     use repriseapp::{Extended, KeyInput, Mods, PointerInput};
     use reprisekit::controls::filedlg::Event as FileEvent;
-    use reprisekit::raster::Rect;
     use reprisekit::theme::Theme;
     use std::os::unix::fs::PermissionsExt;
 
@@ -480,42 +502,67 @@ mod tests {
         assert_eq!(saves(t, &mut d), Decision::Done(vec![t.join(name)]));
     }
 
-    #[test]
-    fn enter_saves_only_once_the_dialog_has_had_the_keyboard_for_its_wait() {
-        const RETURN: u32 = 0xff0d;
-        let key = || KeyInput { sym: RETURN, utf8: None, mods: Mods::default(), edit: None };
-        let dir = tmp();
-        let t = dir.path();
+    /// Saving under `name`, or opening without one, in `dir`.
+    fn opened(mut host: Host, dir: &Path, name: Option<&str>) -> Pick {
         let forms = Theme::default();
-        let mut host = Host::default();
         host.set_forms(forms.clone());
         let fields = Fields {
-            title: "Save".into(),
+            title: "Pick".into(),
             accept_label: String::new(),
             filters: vec!["All Files".into()],
-            mode: DlgMode::Save,
+            mode: if name.is_some() { DlgMode::Save } else { DlgMode::Open },
         };
-        let mut dlg = host.open(t, fields, forms.text);
-        dlg.set_file_name("new.txt");
-        let input = Input { kind: Some(Kind::Save), ..Default::default() };
-        let mut pick = Pick {
-            input,
-            kind: Kind::Save,
+        let mut dlg = host.open(dir, fields, forms.text);
+        dlg.set_file_name(name.unwrap_or_default());
+        Pick {
+            input: Input::default(),
+            kind: if name.is_some() { Kind::Save } else { Kind::Open },
             dlg,
             host,
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),
             arm: Arm::prompt(Instant::now()),
+        }
+    }
+
+    fn pressed(c: char) -> KeyInput {
+        let sym = match c {
+            '\n' => 0xff0d,
+            '\u{8}' => 0xff08,
+            '↓' => 0xff54,
+            '←' => 0xff51,
+            '⌦' => 0xffff,
+            '②' => 0xffbf,
+            c => u32::from(c),
         };
+        let text = (sym < 0xff00).then(|| c.to_string());
+        KeyInput::pressed(sym, text.as_deref(), Mods::default())
+    }
+
+    /// Whether the dialog closed with an answer at one of `keys`, each let go at once.
+    fn types(pick: &mut Pick, keys: &str, ctx: &mut Ctx) -> bool {
+        keys.chars().any(|c| {
+            let down = Event::Key(pressed(c));
+            let quit = !pick.holds_back(MAIN, &down) && pick.event(MAIN, down, ctx).quit;
+            pick.event(MAIN, Event::KeyUp(pressed(c)), ctx);
+            quit
+        })
+    }
+
+    fn wait_over(pick: &mut Pick) {
+        pick.arm.focused(Instant::now() - form::CONSENT_ARM);
+    }
+
+    #[test]
+    fn enter_saves_only_once_the_dialog_has_had_the_keyboard_for_its_wait() {
+        let dir = tmp();
+        let t = dir.path();
+        let mut pick = opened(Host::default(), t, Some("new.txt"));
         let mut ctx = crate::dialog::test_ctx(100);
         pick.event(MAIN, Event::Focus(true), &mut ctx);
-        let early = pick.event(MAIN, Event::Key(key()), &mut ctx);
-        assert!(!early.quit);
-        assert!(pick.out.lock().unwrap().paths.is_empty());
-        pick.event(MAIN, Event::KeyUp(key()), &mut ctx);
-        pick.arm.focused(Instant::now() - form::CONSENT_ARM);
-        let armed = pick.event(MAIN, Event::Key(key()), &mut ctx);
-        assert!(armed.quit);
+        assert!(!types(&mut pick, "\n", &mut ctx));
+        wait_over(&mut pick);
+        assert!(types(&mut pick, "\n", &mut ctx));
         assert_eq!(
             pick.out.lock().unwrap().paths,
             [t.join("new.txt").as_os_str().as_bytes().to_vec()]
@@ -523,36 +570,64 @@ mod tests {
 
         std::fs::write(t.join("old.txt"), "").unwrap();
         pick.dlg.set_file_name("old.txt");
-        pick.event(MAIN, Event::KeyUp(key()), &mut ctx);
-        assert!(!pick.event(MAIN, Event::Key(key()), &mut ctx).quit, "it asks before it replaces");
-        let y = || KeyInput::pressed(u32::from(b'y'), Some("y"), Mods::default());
+        assert!(!types(&mut pick, "\n", &mut ctx), "it asks before it replaces");
         pick.event(MSGBOX, Event::Focus(true), &mut ctx);
-        assert!(!pick.event(MSGBOX, Event::Key(y()), &mut ctx).quit);
-        pick.event(MSGBOX, Event::KeyUp(y()), &mut ctx);
+        assert!(!pick.event(MSGBOX, Event::Key(pressed('y')), &mut ctx).quit);
+        pick.event(MSGBOX, Event::KeyUp(pressed('y')), &mut ctx);
         let (asked, _) = pick.msg.as_mut().expect("the question waits for its own answer");
         asked.consent_focused(Instant::now() - form::CONSENT_ARM);
-        assert!(pick.event(MSGBOX, Event::Key(y()), &mut ctx).quit);
+        assert!(pick.event(MSGBOX, Event::Key(pressed('y')), &mut ctx).quit);
     }
 
-    fn opened(mut host: Host, dir: &Path) -> Pick {
-        let forms = Theme::default();
-        host.set_forms(forms.clone());
-        let fields = Fields {
-            title: "Open".into(),
-            accept_label: String::new(),
-            filters: vec!["All Files".into()],
-            mode: DlgMode::Open,
-        };
-        let dlg = host.open(dir, fields, forms.text);
-        Pick {
-            input: Input::default(),
-            kind: Kind::Open,
-            dlg,
-            host,
-            msg: None,
-            out: Arc::new(Mutex::new(Output::default())),
-            arm: Arm::prompt(Instant::now()),
+    #[test]
+    fn in_the_wait_text_counts_in_file_name_and_no_other_key_does() {
+        let dir = tmp();
+        let mut ctx = crate::dialog::test_ctx(100);
+        for (keys, name, asked) in [
+            ("ab c", "ab c", true),
+            ("abx\u{8}c", "abc", true),
+            ("a←b", "ab", true),
+            ("a\nb", "ab", true),
+            ("\u{8}", "new.txt", false),
+            ("↓", "new.txt", false),
+            ("⌦", "new.txt", false),
+            ("②", "new.txt", false),
+            ("\n", "new.txt", false),
+        ] {
+            let mut pick = opened(Host::default(), dir.path(), Some("new.txt"));
+            pick.event(MAIN, Event::Focus(true), &mut ctx);
+            assert!(!types(&mut pick, keys, &mut ctx), "{keys:?}");
+            assert_eq!(pick.dlg.file_name(), name, "{keys:?}");
+            wait_over(&mut pick);
+            if asked {
+                assert!(!types(&mut pick, "\n\n", &mut ctx), "{keys:?}: a second Enter waits");
+                assert!(pick.dlg.again, "{keys:?}");
+                wait_over(&mut pick);
+            }
+            assert!(types(&mut pick, "\n", &mut ctx), "{keys:?}");
         }
+    }
+
+    #[test]
+    fn a_key_that_comes_early_to_the_file_list_moves_nothing_and_a_double_click_still_opens() {
+        let dir = tmp();
+        let mut pick = opened(Host::default(), dir.path(), None);
+        let mut ctx = crate::dialog::test_ctx(100);
+        let click = |pick: &mut Pick, row: usize, ctx: &mut Ctx| {
+            let at = filedlg::Hit::Shell(reprisekit::controls::shellview::Hit::Entry(row));
+            click_on(pick, at, ctx).into_iter().any(|ev| pick.event(MAIN, ev, ctx).quit)
+        };
+        pick.event(MAIN, Event::Focus(true), &mut ctx);
+        wait_over(&mut pick);
+        click(&mut pick, 0, &mut ctx);
+        pick.event(MAIN, Event::Focus(true), &mut ctx);
+        types(&mut pick, "a", &mut ctx);
+        assert_eq!(pick.dlg.selected()[0].name, "sub");
+        wait_over(&mut pick);
+        types(&mut pick, "a", &mut ctx);
+        assert_eq!(pick.dlg.selected()[0].name, "a.txt");
+        assert!(!click(&mut pick, 1, &mut ctx));
+        assert!(click(&mut pick, 1, &mut ctx), "it names the file itself");
     }
 
     fn click_on(pick: &Pick, hit: filedlg::Hit, ctx: &Ctx) -> [Event; 2] {
@@ -580,7 +655,7 @@ mod tests {
         pins.wait_first(reprisebus::testbus::CEILING);
         let mut host = Host::default();
         host.share_pins(pins);
-        let mut pick = opened(host, dir.path());
+        let mut pick = opened(host, dir.path(), None);
         pick.arm.focused(Instant::now() - form::CONSENT_ARM);
         let mut ctx = crate::dialog::test_ctx(100);
         let pin = pick.dlg.places().len() - 1;
@@ -595,7 +670,7 @@ mod tests {
     fn the_click_that_gives_the_dialog_the_keyboard_presses_cancel_once_it_has_been_up_for_its_wait()
      {
         let dir = tmp();
-        let mut pick = opened(Host::default(), dir.path());
+        let mut pick = opened(Host::default(), dir.path(), None);
         let mut ctx = crate::dialog::test_ctx(100);
         let click = click_on(&pick, filedlg::Hit::Cancel, &ctx);
         let mut deliver = |pick: &mut Pick, evs: &[Event]| {
@@ -619,7 +694,7 @@ mod tests {
     #[test]
     fn the_hosts_paste_edit_menu_and_drops_wait_with_the_dialog() {
         let dir = tmp();
-        let mut pick = opened(Host::default(), dir.path());
+        let mut pick = opened(Host::default(), dir.path(), None);
         let paste = Event::Key(KeyInput {
             sym: 'v' as u32,
             utf8: None,
@@ -896,6 +971,7 @@ mod tests {
             });
             dlg.set_file_name("Quarterly report for the northern region, second draft.png");
             add_choices(&mut dlg, &cs, text, base.fonts.size_px);
+            dlg.again = true;
             dlg.set_text(theme.text);
             dlg.drawn_with(&theme.paint());
             dlg.overflows(text, theme.fonts.size_px)

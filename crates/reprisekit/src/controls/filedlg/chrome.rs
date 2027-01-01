@@ -333,7 +333,8 @@ impl FileDlg {
         let nav = Rect::new(r.x, r.y, r.width, navrow::height(cm));
         let bar = Rect::new(r.x, nav.bottom() + cm.rebar.closing, r.width, commandbar::height(cm));
         let band_y = (r.bottom() - self.band_h(cm)).max(bar.bottom());
-        let content = Rect::new(r.x, bar.bottom(), r.width, band_y - bar.bottom());
+        let content_h = (band_y - self.again_h(cm) - bar.bottom()).max(0);
+        let content = Rect::new(r.x, bar.bottom(), r.width, content_h);
         let pane = self.chrome.pane.then(|| {
             let w = cm.text.len(PANE_W) + NAV_DIVIDER_W;
             Rect::new(r.x, content.y, w.min(r.width), content.height)
@@ -1526,9 +1527,10 @@ impl FileDlg {
         let s = p.s;
         let cm = self.drawn.controls.get();
         c.fill_rect(r.scaled(s), p.cs.button_face);
-        let band = crate::look::widgets::draw_dialog_band(c, p, r.scaled(s), ch.frame.band_y * s);
+        let band_y = ch.frame.content.bottom();
+        let band = crate::look::widgets::draw_dialog_band(c, p, r.scaled(s), band_y * s);
         if !crate::look::widgets::dialog_banded(p) {
-            let content = Rect::new(r.x, r.y, r.width, ch.frame.band_y - r.y);
+            let content = Rect::new(r.x, r.y, r.width, band_y - r.y);
             c.fill_rect(content.scaled(s), p.cs.window);
         }
         c.with_clip(ch.frame.content.scaled(s), |c| {

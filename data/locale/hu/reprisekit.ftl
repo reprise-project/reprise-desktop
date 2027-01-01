@@ -71,6 +71,9 @@ type-here-cue = A beíráshoz kattintson ide
 asks-elsewhere = A billentyűzet most nem ehhez az ablakhoz tartozik. A válaszhoz váltson át erre az ablakra.
 # Enter came after keys typed before the box was ready, so nothing was sent.
 keys-too-early = A gépelés túl korán kezdődött, ezért a mező kiürült.
+# Enter or the button came in a file dialog (one row) or Open With (two) after text typed as the
+# window came up.
+keys-before-prompt = Gépelés közben jelent meg az ablak. Ellenőrizze, majd erősítse meg újra.
 wpa-key-rule = A WPA-kulcs 8-63 karakterből vagy 64 hexadecimális számjegyből áll.
 # A level beside or under its slider, also read as the slider's value, a zoom in a status bar, and
 # a list's percent cell as a reader hears it.

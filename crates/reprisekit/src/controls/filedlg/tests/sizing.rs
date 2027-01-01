@@ -124,6 +124,29 @@ fn a_grown_dialog_stretches_the_view_and_keeps_its_rows_to_the_corner() {
 }
 
 #[test]
+fn the_line_that_asks_again_takes_its_room_from_the_list_in_every_look() {
+    for i in crate::interface::Interface::ALL {
+        let theme = crate::interfaces::theme_for(i);
+        let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+        let mut d = with_extra();
+        d.follow_look(&theme.paint());
+        let (w, least) = d.min_client();
+        for h in [least - 30, least, least + 100] {
+            d.set_size((w, h));
+            let mut rows = |again| {
+                d.again = again;
+                let l = d.layout(&text, px, Rect::new(0, 0, w, h), &d.drawn.controls.get());
+                let view = l.chrome.as_ref().map_or(l.shell.frame, |c| c.frame.content);
+                ((l.accept, l.cancel, l.filename), view.bottom(), d.again_rect(&l), d.min_client())
+            };
+            let (before, after) = (rows(false), rows(true));
+            assert_eq!((after.0, after.3), (before.0, before.3), "{i:?} {h}");
+            assert!(after.1 < after.2.y && after.2.bottom() <= after.0.2.y, "{i:?} {h}: {after:?}");
+        }
+    }
+}
+
+#[test]
 fn a_grown_text_size_grows_the_dialog() {
     let t = text();
     let u = TextUnits::new(22, 11);
