@@ -209,7 +209,9 @@ pub(crate) fn surface_under(
         let cell = Point::from((inside(local.x, v.dst.w), inside(local.y, v.dst.h)));
         let mut attrs = states.cached_state.get::<SurfaceAttributes>();
         let region = attrs.current().input_region.as_ref();
-        let takes = region.is_none_or(|r| r.contains(cell));
+        let data = states.data_map.get::<RendererSurfaceStateUserData>();
+        let shows = data.is_none_or(|d| d.lock().unwrap().shows_at(local));
+        let takes = shows && region.is_none_or(|r| r.contains(cell));
         if takes {
             let origin = view.area.loc.to_f64() + origin.to_f64().to_logical(view.scale);
             found = Some((s.clone(), origin));

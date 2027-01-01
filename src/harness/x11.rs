@@ -6,9 +6,10 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use x11rb::{
     connection::Connection,
     properties::{WmHints, WmHintsState, WmSizeHints},
+    protocol::shape::{ConnectionExt as _, SK, SO},
     protocol::xproto::{
-        AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt, CreateWindowAux,
-        EventMask, PropMode, WindowClass,
+        AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ClipOrdering, ConnectionExt,
+        CreateWindowAux, EventMask, PropMode, Rectangle, WindowClass,
     },
     rust_connection::RustConnection,
     wrapper::ConnectionExt as _,
@@ -129,6 +130,17 @@ impl X11Client {
         let atom = self.atom(name);
         let reply = self.conn.get_property(false, xid, atom, atom, 0, 1).expect("get_property");
         reply.reply().expect("the property").value32().and_then(|mut v| v.next())
+    }
+
+    /// X window `xid` shows only inside `rects`, whole again for None.
+    pub fn cut_out(&self, xid: u32, rects: Option<&[Rectangle]>) {
+        let (set, kind, order) = (SO::SET, SK::BOUNDING, ClipOrdering::UNSORTED);
+        match rects {
+            Some(rects) => self.conn.shape_rectangles(set, kind, order, xid, 0, 0, rects),
+            None => self.conn.shape_mask(set, kind, xid, 0, 0, x11rb::NONE),
+        }
+        .expect("the shape");
+        self.conn.flush().expect("X flush");
     }
 
     /// WM_HINTS on X window `xid` that refuse input.

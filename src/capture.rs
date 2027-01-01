@@ -3913,6 +3913,72 @@ mod tests {
     }
 
     #[test]
+    fn an_x11_window_shows_and_takes_clicks_only_inside_its_shape() {
+        use crate::input::Hit;
+        use x11rb::protocol::xproto::Rectangle as XRect;
+        const WHITE: u32 = 0x00ff_ffff;
+        let (w, hgt) = (400, 300);
+        let mut h = drawing();
+        let _o = remote_screen_of(&mut h, (w, hgt));
+        let x = h.connect_x11();
+        let id = Harness::create_x11_override(&x, (10, 10), (200, 200), None);
+        let part = |x, width| XRect { x, y: 0, width, height: 200 };
+        x.cut_out(id, Some(&[part(0, 100)]));
+        h.show_x11(&x, id);
+
+        let mut client = h.connect_capture((w, hgt));
+        let mut s = client.ext_session(&mut h);
+        let (buffer, memory) = client.filled_buffer(0xdead_beef);
+        // `want`: the first, last and number of columns of row 60 that the window shows in.
+        let mut shows = |h: &mut Harness, want: (i32, i32, usize)| loop {
+            client.ext_frame_into(h, &mut s, &buffer);
+            h.until(&format!("the screen shows {want:?}"), |s| s.captures.waiting.is_empty());
+            land(h);
+            client.roundtrip(h);
+            let picture = crate::harness::CaptureClient::pixels(&memory);
+            let drawn = |x: i32| picture[(60 * w + x) as usize] & WHITE == WHITE;
+            let hit = |x: i32| {
+                let at = (f64::from(x) + 0.5, 60.5).into();
+                matches!(h.state.scene_hit(at), Hit::Surface { .. })
+            };
+            let ends = |on: &dyn Fn(i32) -> bool| {
+                let on: Vec<i32> = (0..w).filter(|&x| on(x)).collect();
+                (on.first().map_or(0, |x| *x), on.last().map_or(0, |x| *x), on.len())
+            };
+            if [ends(&drawn), ends(&hit)] == [want; 2] {
+                break;
+            }
+        };
+        let (left, whole) = ((10, 109, 100), (10, 209, 200));
+        shows(&mut h, left);
+        // No new picture comes with this.
+        x.cut_out(id, Some(&[part(50, 20), part(150, 50)]));
+        shows(&mut h, (60, 209, 70));
+        x.cut_out(id, None);
+        shows(&mut h, whole);
+
+        x.cut_out(id, Some(&[part(0, 100)]));
+        shows(&mut h, left);
+        let many = (0..100i16).flat_map(|y| (0..100).map(move |x| (2 * x, 2 * y)));
+        let many: Vec<XRect> = many.map(|(x, y)| XRect { x, y, width: 1, height: 1 }).collect();
+        for _ in 0..7 {
+            x.cut_out(id, Some(&many));
+            shows(&mut h, whole);
+            x.cut_out(id, Some(&[part(0, 100)]));
+            shows(&mut h, left);
+        }
+        x.cut_out(id, Some(&many));
+        shows(&mut h, whole);
+        // After eight of those no shape is read, of a new window neither.
+        let late = Harness::create_x11_override(&x, (220, 10), (100, 100), None);
+        x.cut_out(late, Some(&[part(0, 50)]));
+        h.show_x11(&x, late);
+        h.until("the new window takes clicks beside its shape", |s| {
+            matches!(s.scene_hit((300.5, 60.5).into()), Hit::Surface { .. })
+        });
+    }
+
+    #[test]
     fn an_output_capture_is_the_turned_output_upright_at_any_scale() {
         let mut h = Harness::new();
         let output = h.output("TEST-1", 1920, 1080);

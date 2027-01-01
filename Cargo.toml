@@ -123,8 +123,8 @@ serde = "1"
 serde_json = "1"
 # Our fork's `patches` branch: upstream master (far ahead of the last release)
 # plus the fixes and APIs listed in `git log upstream/master..patches` there.
-smithay = { git = "https://github.com/reprise-project/smithay.git", rev = "695ca5d470bfb91f27de449aa1dcb982f3f2e687", default-features = false }
-smithay-drm-extras = { git = "https://github.com/reprise-project/smithay.git", rev = "695ca5d470bfb91f27de449aa1dcb982f3f2e687" }
+smithay = { git = "https://github.com/reprise-project/smithay.git", rev = "94e3123446fbbdf9ebddf051cd78d1cea9afc288", default-features = false }
+smithay-drm-extras = { git = "https://github.com/reprise-project/smithay.git", rev = "94e3123446fbbdf9ebddf051cd78d1cea9afc288" }
 tempfile = "3"
 tokio = "1"
 tokio-rustls = "0.26.6"
@@ -229,7 +229,7 @@ wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 # X11 programs of the tests: one hides its cursor, as a game does before it warps the pointer,
 # and one raises its priority on the server.
-x11rb = { version = "0.14", default-features = false, features = ["sync", "xfixes"] }
+x11rb = { version = "0.14", default-features = false, features = ["shape", "sync", "xfixes"] }
 
 # Backtraces keep file and line; full debug info made the binaries three
 # times as large.
