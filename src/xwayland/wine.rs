@@ -5,6 +5,8 @@
 
 use std::time::Duration;
 
+use smithay::xwayland::X11Surface;
+
 use crate::compositor::State;
 use crate::raster::Rect;
 use crate::window::Window;
@@ -51,7 +53,8 @@ impl State {
         crate::timers::once(&self.handle, TAKEN, move |s| {
             if s.xwayland.told_frames.desk == Some(new) {
                 s.tell_wine(|w, at| {
-                    (w.minimized || outlives(at, old, new)).then_some((at.x, at.y))
+                    let minimized = w.x11().is_some_and(X11Surface::is_hidden);
+                    (minimized || outlives(at, old, new)).then_some((at.x, at.y))
                 });
             }
         });
@@ -82,10 +85,12 @@ mod tests {
         xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask},
     };
 
+    use crate::config::Action::ShowDesktop;
     use crate::harness::{
         Harness,
         x11::{await_x, x_once},
     };
+    use crate::window::WindowId;
 
     #[test]
     fn wine_counts_a_window_right_once_it_has_the_new_monitors() {
@@ -114,12 +119,16 @@ mod tests {
     #[test]
     fn a_wine_window_hears_its_place_by_the_primary_to_come_and_no_other_does() {
         let wine = "app-reprise-wine-1ax2.scope";
-        for (what, scope, minimized, at, heard) in [
-            ("on the new primary", wine, false, 1300, &[276][..]),
-            ("on it and minimized", wine, true, 1300, &[276, 1300]),
-            ("left of it", wine, false, 100, &[0, 100]),
-            ("not in Wine", "app-reprise-java-1ax2.scope", false, 100, &[]),
-        ] {
+        let shown = |_: &mut State, _| {};
+        type Hide = fn(&mut State, WindowId);
+        let rows: [(&str, &str, Hide, i32, &[i32]); 5] = [
+            ("on the new primary", wine, shown, 1300, &[276]),
+            ("on it and minimized", wine, |s, w| s.set_minimized(w, true), 1300, &[276, 1300]),
+            ("on it under Show Desktop", wine, |s, _| s.run_action(&ShowDesktop, 0), 1300, &[276]),
+            ("left of it", wine, shown, 100, &[0, 100]),
+            ("not in Wine", "app-reprise-java-1ax2.scope", shown, 100, &[]),
+        ];
+        for (what, scope, hide, at, heard) in rows {
             let mut h = Harness::new();
             h.output("TEST-1", 1024, 768);
             h.output("TEST-2", 1024, 768);
@@ -128,7 +137,7 @@ mod tests {
             let w = h.map_x11(&x, "app", 400, 300);
             let border = h.state.win(w).expect("mapped").geom.client.x;
             h.state.move_to(w, at - border, 200);
-            h.state.set_minimized(w, minimized);
+            hide(&mut h.state, w);
             h.dispatch();
             let id = h.x11_id(w);
             x_once(&mut h, &x, |c| {
@@ -145,7 +154,7 @@ mod tests {
                 })
             };
             assert!(h.state.set_primary("TEST-2"));
-            h.dispatch();
+            h.run_for(TAKEN.as_millis() as u64 + 100);
             for want in heard {
                 assert_eq!(next(&mut h), *want, "{what}");
             }

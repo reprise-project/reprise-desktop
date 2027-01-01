@@ -1346,7 +1346,10 @@ impl State {
     /// Records `launch`, a start of the desktop entry `app`, for its program's next window
     /// ([`crate::mapfocus::app_started`]).
     fn note_start(&mut self, app: &AppId, launch: &crate::spawn::Launch) {
-        if let Some(id) = self.desktop_id_of(app.as_str()) {
+        let entry = reprisefs::apps::entry_named(&self.app_index, app.as_str());
+        if let Some(entry) = entry {
+            self.tell_minimized(entry);
+            let id = entry.id.clone();
             crate::sessionend::started_by_hand(self, &id);
             crate::mapfocus::app_started(id, launch, self.turns.acts());
         }

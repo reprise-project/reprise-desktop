@@ -1777,8 +1777,8 @@ impl XwmHandler for State {
     }
 
     fn minimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
-        if let Some(w) = self.mapped_x11(&window) {
-            self.set_minimized(w, true);
+        if self.mapped_x11(&window).is_some() {
+            self.x11_minimize(&window);
         } else if let Some(w) = self.window_for_x11(&window) {
             self.map_minimized(w);
         }

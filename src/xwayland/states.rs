@@ -1,6 +1,10 @@
 //! `_NET_WM_STATE` of the managed X11 windows: what their programs ask for, and what Reprise writes
 //! back.
 
+use std::path::Path;
+
+use reprisefs::apps::{AppEntry, exec_argv};
+use reprisefs::wine::is_loader;
 use smithay::xwayland::X11Surface;
 use x11rb::errors::ConnectionError;
 
@@ -32,6 +36,10 @@ impl State {
         self.x11_state(x, X11Surface::set_maximized, on, |s, w| s.set_maximized(w, on));
     }
 
+    pub(super) fn x11_minimize(&mut self, x: &X11Surface) {
+        self.x11_state(x, X11Surface::set_hidden, true, |s, w| s.set_minimized(w, true));
+    }
+
     pub(super) fn x11_fullscreen(&mut self, x: &X11Surface, on: bool) {
         self.x11_state(x, X11Surface::set_fullscreen, on, |s, w| {
             if s.tabs.ask_fullscreen(w, on) {
@@ -61,6 +69,20 @@ impl State {
         self.x11_state(x, X11Surface::set_skip_taskbar, on, |s, _| s.redraw_taskbars());
     }
 
+    /// A second start may bring a hidden window up only where its program hears that it is
+    /// minimized. An entry in Wine that names no class may start any program there.
+    pub(crate) fn tell_minimized(&self, entry: &AppEntry) {
+        let wine = entry.startup_wm_class.is_none()
+            && exec_argv(&entry.exec_line).iter().any(|arg| is_loader(Path::new(arg)));
+        for win in self.windows.iter().filter(|w| w.minimized) {
+            let its = self.app_of(win.id).as_ref() == Some(&entry.id)
+                || wine && self.runs_in_wine(win.id);
+            if let Some(x) = win.x11().filter(|_| its) {
+                tell("hidden", x.set_hidden(true));
+            }
+        }
+    }
+
     /// Writes the states that Reprise holds, and the window's desktop, back to its X11 client.
     pub fn write_x11_state(&self, w: WindowId) {
         let Some(win) = self.win(w) else {
@@ -72,7 +94,7 @@ impl State {
         let written = x
             .set_maximized(win.maximized)
             .and_then(|()| x.set_fullscreen(win.fullscreen))
-            .and_then(|()| x.set_hidden(win.hidden()))
+            .and_then(|()| x.set_hidden(win.hidden() && x.is_hidden()))
             .and_then(|()| x.set_above(win.on_top));
         tell("state", written);
         self.write_x11_desktop(w);
@@ -231,6 +253,65 @@ mod tests {
         x.conn().flush().expect("X flush");
         h.until("the owner is back", |s| s.window_for_x11_id(owner).is_some());
         assert_eq!(buttons(&h.state), [], "an owner out of the taskbar");
+    }
+
+    #[test]
+    fn show_desktop_and_a_shake_leave_it_to_an_x11_program_to_be_minimized() {
+        use crate::config::Action;
+        const NORMAL: u32 = 1;
+        const ICONIC: u32 = 3;
+        let (mut h, x, (_files, typing)) = typing_beside_x11();
+        h.state.config.window_shake = true;
+        let w = h.map_x11(&x, "test.player", 200, 150);
+        let xid = h.x11_id(w);
+        let told = |h: &mut Harness, want| {
+            let first = |c: &_| {
+                let atom = x_atom(c, "WM_STATE");
+                let got = c.get_property(false, xid, atom, atom, 0, 1).expect("get_property");
+                got.reply().expect("WM_STATE").value32().and_then(|mut v| v.next())
+            };
+            x_answer(h, &x, &Some(want), first)
+        };
+        for way in [Action::ShowDesktop, Action::MinimizeOthers] {
+            h.state.focus_window(typing);
+            h.state.run_action(&way, 0);
+            assert!(h.state.win(w).unwrap().minimized, "{way:?}");
+            ask(&mut h, &x, w, ABOVE, true);
+            assert!(read(&mut h, &x, xid, ABOVE, true), "{way:?}");
+            assert_eq!(x.first_value(xid, "WM_STATE"), Some(NORMAL), "{way:?}");
+            x.ask(xid, "WM_CHANGE_STATE", [ICONIC, 0, 0, 0, 0]);
+            assert_eq!(told(&mut h, ICONIC), Some(ICONIC), "{way:?}, its program minimizes it");
+            h.state.run_action(&way, 0);
+            assert!(!h.state.win(w).unwrap().minimized, "{way:?}");
+            assert_eq!(told(&mut h, NORMAL), Some(NORMAL), "{way:?}, back");
+            ask(&mut h, &x, w, ABOVE, false);
+        }
+    }
+
+    #[test]
+    fn a_start_tells_its_programs_windows_that_show_desktop_minimized_them() {
+        use crate::harness::app;
+        let class = |class: &str, entry| reprisefs::apps::AppEntry {
+            startup_wm_class: Some(class.to_string()),
+            ..entry
+        };
+        let pad = class("pad.exe", app("wine-Programs-Pad.desktop", "Pad", "wine pad.lnk"));
+        for (what, started, told) in [
+            ("its own entry", pad.clone(), true),
+            ("Wine's for a type of file", app("text.desktop", "Pad", "wine start %f"), true),
+            ("another program's in Wine", class("x.exe", app("x.desktop", "X", "wine x")), false),
+            ("one outside Wine", app("text.desktop", "Text", "text %f"), false),
+        ] {
+            let (mut h, x, _files) = typing_beside_x11();
+            h.state.xwayland.proc = crate::sandbox::test_proc("app-reprise-wine-1ax2.scope", None);
+            h.state.app_index = vec![pad.clone(), started.clone()];
+            crate::spawn::record();
+            let w = h.map_x11(&x, "pad.exe", 200, 150);
+            h.state.run_action(&crate::config::Action::ShowDesktop, 0);
+            h.state.launch_entry(&started);
+            let x11 = h.state.win(w).unwrap().x11().unwrap();
+            assert_eq!(x11.is_hidden(), told, "{what}");
+        }
     }
 
     #[test]
