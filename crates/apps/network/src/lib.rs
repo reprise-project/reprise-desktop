@@ -1707,6 +1707,10 @@ impl NetApp {
                 self.send(nm::Cmd::Disable(device));
                 Reply::redraw()
             }
+            status::Outcome::Enable => {
+                self.send(nm::Cmd::Enable(device));
+                Reply::redraw()
+            }
             status::Outcome::Repair => {
                 self.send(nm::Cmd::Repair(device));
                 Reply::redraw()

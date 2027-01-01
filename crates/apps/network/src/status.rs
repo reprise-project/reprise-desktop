@@ -52,6 +52,7 @@ pub enum Outcome {
     None,
     Redraw,
     Disable,
+    Enable,
     Repair,
     ViewWireless,
     /// Support's Details...: the device's addresses in a box.
@@ -68,6 +69,7 @@ pub struct Status {
     pub device_path: String,
     /// Whether the pages were cut with the Wi-Fi rows, which only then are refreshed.
     wifi: bool,
+    managed: bool,
     meter: Meter,
     /// When the device connected, from its last snapshot: each counter tick counts Duration on.
     since: Option<Instant>,
@@ -84,6 +86,7 @@ impl Status {
             sheet: propsheet::close_only(&tabs().each_ref().map(String::as_str), pages, CLIENT),
             device_path: d.path.clone(),
             wifi,
+            managed: d.managed,
             meter: Meter::default(),
             since: None,
             interface,
@@ -117,6 +120,8 @@ impl Status {
         }
         g.set_text("speed", &speed_row(d));
         g.set_enabled("properties", tcp_ip_profile(d).is_some());
+        self.managed = d.managed;
+        g.set_text("disable", &if d.managed { tr!("status-disable") } else { tr!("tray-enable") });
         if self.wifi {
             // A radio hosting a hotspot has no signal of its own: its row names the hotspot.
             match d.hotspot_summary() {
@@ -166,7 +171,10 @@ impl Status {
         match ev {
             propsheet::Event::Ok | propsheet::Event::Cancel => Outcome::Close,
             propsheet::Event::Redraw => Outcome::Redraw,
-            propsheet::Event::Page(_, form::Event::Pressed("disable")) => Outcome::Disable,
+            propsheet::Event::Page(_, form::Event::Pressed("disable")) if self.managed => {
+                Outcome::Disable
+            }
+            propsheet::Event::Page(_, form::Event::Pressed("disable")) => Outcome::Enable,
             propsheet::Event::Page(_, form::Event::Pressed("repair")) => Outcome::Repair,
             propsheet::Event::Page(_, form::Event::Pressed("view_wireless")) => {
                 Outcome::ViewWireless
@@ -457,7 +465,8 @@ mod tests {
     #[test]
     fn the_status_pages_fit_their_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            [("wired", wired()), ("wireless", wireless()), ("hotspot", hotspot())]
+            let off = nm::Device { managed: false, ..wireless() };
+            [("wired", wired()), ("wireless", wireless()), ("hotspot", hotspot()), ("off", off)]
                 .into_iter()
                 .flat_map(|(kind, d)| {
                     let s = Status::new(&d, Interface::Classic).sheet;
@@ -771,6 +780,8 @@ mod tests {
             s.event(propsheet::Event::Page(s.sheet.tabs.open, form::Event::Pressed(id)))
         };
         assert_eq!(press(&mut s, "disable"), Outcome::Disable);
+        s.refresh(&nm::Device { managed: false, ..wireless() });
+        assert_eq!(press(&mut s, "disable"), Outcome::Enable);
         assert_eq!(press(&mut s, "view_wireless"), Outcome::ViewWireless);
         assert_eq!(press(&mut s, "repair"), Outcome::Repair);
         assert_eq!(press(&mut s, "properties"), Outcome::Properties);
