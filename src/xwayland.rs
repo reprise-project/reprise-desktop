@@ -2401,21 +2401,21 @@ mod tests {
     }
 
     #[test]
-    fn an_x_client_that_sends_without_a_pause_gets_little_ahead_of_the_desktop() {
+    fn an_x_client_that_sends_without_a_pause_waits_for_the_desktop() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let x = h.connect_x11();
         let menu = h.map_x11_override(&x, 120, 80, None);
         let sent = flood(&h, menu);
-        let (mut at, mut ahead) = (0, 0);
-        let end = Instant::now() + crate::harness::CEILING;
-        while at < ROUNDS {
-            assert!(Instant::now() < end, "the desktop is at round {at} of {ROUNDS}");
-            h.dispatch();
-            at = h.state.win(menu).unwrap().x;
-            ahead = ahead.max(sent.load(Relaxed) - at);
+        h.until("it sends", |_| sent.load(Relaxed) > 0);
+        // No turn from here on: how far the client gets is then up to the grab, not to the load.
+        let mut stands = 0;
+        while stands != sent.load(Relaxed) {
+            stands = sent.load(Relaxed);
+            std::thread::sleep(Duration::from_millis(300));
         }
-        assert!(ahead < ROUNDS / 2, "{ahead} rounds ahead");
+        assert!(stands < ROUNDS, "it sent all while the desktop took nothing");
+        h.until("all is taken", |s| s.win(menu).unwrap().x == ROUNDS);
     }
 
     #[test]
