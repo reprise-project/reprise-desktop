@@ -2186,7 +2186,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_listed_programs_box_takes_the_keyboard_until_the_first_input_after_log_on() {
-        use crate::harness::keys::KEY_D;
+        use crate::harness::keys::{KEY_CAPSLOCK, KEY_D, KEY_NUMLOCK};
         const WELCOME: i32 = i32::MAX - 6261;
         type First = fn(&mut Harness);
         let nothing: First = |_| {};
@@ -2195,8 +2195,16 @@ pub(crate) mod tests {
             h.tap_key(KEY_D);
             crate::lockview::unlock(&mut h.state);
         };
-        let rows: [(&str, &str, First, bool); 3] = [
+        fn remote_tap(h: &mut Harness, code: u32) {
+            h.remote_key(code, true);
+            h.remote_key(code, false);
+        }
+        let rows: [(&str, &str, First, bool); 7] = [
             ("nothing yet", "editor", nothing, true),
+            ("a remote client's Num Lock", "editor", |h| remote_tap(h, KEY_NUMLOCK), true),
+            ("a remote client's Caps Lock", "editor", |h| remote_tap(h, KEY_CAPSLOCK), true),
+            ("a remote client's letter", "editor", |h| remote_tap(h, KEY_D), false),
+            ("the computer's own Num Lock", "editor", |h| h.tap_key(KEY_NUMLOCK), false),
             ("a key into the lock", "editor", unlock, false),
             ("Welcome is up", "reprise.welcome", nothing, false),
         ];
@@ -2207,6 +2215,7 @@ pub(crate) mod tests {
             let mut c = h.connect_as(WELCOME);
             let front = h.map_toplevel(&mut c, app, 400, 300);
             first(&mut h);
+            h.state.turns.age_client_input(PROMPT_INPUT);
             let mut kio = h.connect_as(TEST_LISTED_PROMPT_PID);
             let asks = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
             let want = if takes { asks.id } else { front.id };
