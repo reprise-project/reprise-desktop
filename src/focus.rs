@@ -1,6 +1,7 @@
 //! Keyboard focus and window stacking: the active window, the surface that
 //! holds the seat's keyboard, and each window's scene tree.
 
+use reprisebus::peer::AppIdentity;
 use smithay::reexports::wayland_server::{self, protocol::wl_surface::WlSurface};
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
@@ -118,13 +119,8 @@ impl State {
             false => self.next_window(),
         };
         self.focus_handover = self.program_key(w).map(|client| mapfocus::Handover {
-            client,
-            wine: self.wine_scope(w),
-            heir,
-            turns: self.turns.count(),
-            inputs: Some(self.turns.inputs()),
-            at: std::time::Instant::now(),
             within: mapfocus::HANDOVER,
+            ..self.handover_from(heir, client, self.wine_scope(w))
         });
     }
 
@@ -138,15 +134,36 @@ impl State {
             Some(w) => self.program_key(w),
             None => target.client().map(|c| client_key(&c)),
         };
-        self.drop_handover = client.map(|client| mapfocus::Handover {
+        let wine = x11.and_then(|w| self.wine_scope(w));
+        self.drop_handover = client.map(|client| self.handover_from(self.focused, client, wine));
+    }
+
+    /// For the next window of program `client`, from now until an input.
+    fn handover_from(
+        &self,
+        heir: Option<WindowId>,
+        client: usize,
+        wine: Option<std::path::PathBuf>,
+    ) -> mapfocus::Handover {
+        mapfocus::Handover {
             client,
-            wine: x11.and_then(|w| self.wine_scope(w)),
-            heir: self.focused,
+            wine,
+            heir,
             turns: self.turns.count(),
             inputs: Some(self.turns.inputs()),
             at: std::time::Instant::now(),
             within: mapfocus::LAUNCH_GRACE,
-        });
+        }
+    }
+
+    /// Notes a click on an X11 tray icon; false unless its process `pid` runs in Wine, which draws
+    /// the icons of all its programs there and does not say whose one is: any may come up.
+    pub(crate) fn note_wine_click(&mut self, pid: i32) -> bool {
+        let Some(client) = wine_key(pid) else {
+            return false;
+        };
+        self.drop_handover = Some(self.handover_from(self.keyed_window(), client, None));
+        true
     }
 
     /// Notes `w` asked to close from outside it ([`mapfocus::CLOSE_ANSWER`]): its program's answer
@@ -157,13 +174,9 @@ impl State {
         };
         let now = std::time::Instant::now();
         let asked = mapfocus::Handover {
-            client,
-            wine: None,
-            heir: self.focused,
-            turns: self.turns.count(),
             inputs: None,
-            at: now,
             within: mapfocus::CLOSE_ANSWER,
+            ..self.handover_from(self.focused, client, None)
         };
         (self.close_answers).retain(|h| h.client != client && !h.lapsed(now));
         self.close_answers.push(asked.clone());
@@ -788,7 +801,10 @@ impl State {
     fn hands_on(&self, h: &mapfocus::Handover, w: WindowId, now: std::time::Instant) -> bool {
         let same_start = h.wine.is_some() && h.wine == self.wine_scope(w);
         let key = if same_start { Some(h.client) } else { self.program_key(w) };
-        h.hands_to(key, self.keyed_window(), &self.turns, now)
+        let to = |key| h.hands_to(key, self.keyed_window(), &self.turns, now);
+        // Of the process that draws the icons only tips come.
+        let other = self.client_pid(w).filter(|&p| !crate::tray::draws_x11(self, p));
+        to(key) || to(other.and_then(wine_key))
     }
 
     /// Whether the drop that the program of `w` took gives `w` the keyboard.
@@ -1533,20 +1549,31 @@ impl State {
     }
 }
 
-/// A client's connection as a number `mapfocus` compares.
-fn client_key(c: &smithay::reexports::wayland_server::Client) -> usize {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    c.id().hash(&mut h);
-    h.finish() as usize
+/// A program as a number `mapfocus` compares.
+fn key(of: impl std::hash::Hash) -> usize {
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(of) as usize
 }
 
-/// An X11 program's process as a number `mapfocus` compares, apart from any [`client_key`].
+/// A client's connection as a [`key`].
+fn client_key(c: &wayland_server::Client) -> usize {
+    key(c.id())
+}
+
+/// An X11 program's process as a [`key`].
 fn x11_key(pid: i32) -> usize {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    ("x11", pid).hash(&mut h);
-    h.finish() as usize
+    key(("x11", pid))
+}
+
+/// All programs in Wine beside process `pid` as a [`key`]: outside every sandbox or in the same
+/// sandboxed app. None for one not in Wine or that cannot be placed.
+fn wine_key(pid: i32) -> Option<usize> {
+    mapfocus::program_file(pid).filter(|(file, _)| reprisefs::wine::is_loader(file))?;
+    match crate::sandbox::x11_identity(pid.try_into().ok()?, std::path::Path::new("/proc")) {
+        AppIdentity::Host { .. } => Some(key("wine")),
+        AppIdentity::Sandboxed { app_id } => Some(key(("wine", app_id))),
+        AppIdentity::Unknown => None,
+    }
 }
 
 #[cfg(test)]

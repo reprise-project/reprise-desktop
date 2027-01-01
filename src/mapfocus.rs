@@ -322,8 +322,8 @@ pub const JUST_TYPED: Duration = Duration::from_secs(10);
 /// its program maps with the keyboard: the save prompt it answers with.
 pub const CLOSE_ANSWER: Duration = Duration::from_secs(5);
 
-/// Whose next window may take the keyboard from `heir`, which has it meanwhile: the Wayland
-/// connection or X11 process `client`: its window left with it, was asked to close or took a drop.
+/// Whose next window may take the keyboard from `heir`, which has it meanwhile: the program
+/// `client`, or any in Wine after a click on a tray icon that Wine draws.
 #[derive(Clone, Debug)]
 pub struct Handover {
     pub client: usize,
@@ -992,7 +992,7 @@ pub fn is_consent(pid: i32, app_id: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::harness::{Harness, TestClient, Toplevel};
     use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
@@ -1168,7 +1168,10 @@ mod tests {
 
     /// Spawns `sleep 30` from a private copy named `name` in `dir`, so no other test's child
     /// runs the same program. Returns once the child's `/proc/<pid>/exe` names the copy.
-    fn sleep_as(dir: &std::path::Path, name: &str) -> impl Fn() -> std::process::Child + use<> {
+    pub(crate) fn sleep_as(
+        dir: &std::path::Path,
+        name: &str,
+    ) -> impl Fn() -> std::process::Child + use<> {
         let exe = dir.join(name);
         std::fs::copy("/bin/sleep", &exe).unwrap();
         let exe = exe.canonicalize().unwrap();
@@ -1192,7 +1195,7 @@ mod tests {
         }
     }
 
-    fn reap(mut c: std::process::Child) {
+    pub(crate) fn reap(mut c: std::process::Child) {
         c.kill().unwrap();
         c.wait().unwrap();
     }
