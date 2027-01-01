@@ -490,13 +490,8 @@ impl State {
         self.insert_before(w, &before);
     }
 
-    /// Put each window's tree in its layer: `layers.fullscreen` ([`State::is_lifted`]),
-    /// `layers.menu` (over the dialogs, `Window::over_dialog`), that of [`State::prompts_layer`],
-    /// `layers.popups` (X11 menus and tooltips of the focused client), `layers.on_top` (also the
-    /// focused modal dialog or close answer with what it owns) or `layers.windows`. Walks all
-    /// windows: one that just left fullscreen or on top has its flag cleared and still has to come
-    /// down. Reparenting lands a tree on top of its new parent, so this runs before the focused
-    /// window is raised.
+    /// Runs before the focused window is raised: a tree lands on top of its new layer, an owned box
+    /// over its owner. Walks all windows, as one that just left fullscreen still has to come down.
     pub fn restack(&mut self) {
         let keepers = self.screen_keepers();
         let mut came_up = Vec::new();
@@ -528,6 +523,11 @@ impl State {
             if self.scene.parent(tree) != Some(want) {
                 self.scene.reparent(tree, want);
                 came_up.extend(keepers.contains(&w).then_some(w));
+                if want == self.layers.windows
+                    && let Some(owner) = self.owner(w)
+                {
+                    self.stack_over_owner(w, owner);
+                }
             }
         }
         for k in came_up {
@@ -1412,16 +1412,10 @@ impl State {
             if self.desktop_holds() {
                 self.focus_order.retain(|p| *p != w);
                 self.focus_order.insert(0, w);
-                let home = self.home(w);
-                let trees = (self.win(w).zip(self.win(home))).map(|(x, h)| (x.tree, h.tree));
-                match trees {
-                    // An owned window stays over its owner, which keeps its place.
-                    Some((tree, owner)) if home != w => {
-                        self.scene.place_above(tree, owner);
-                        self.stack_family(home, w);
-                    }
-                    Some((tree, _)) => self.scene.lower_to_bottom(tree),
-                    None => {}
+                if let Some(owner) = self.owner(w) {
+                    self.stack_over_owner(w, owner);
+                } else if let Some(tree) = self.win(w).map(|x| x.tree) {
+                    self.scene.lower_to_bottom(tree);
                 }
             } else if !self.focus_order.contains(&w) {
                 self.queue_focus(w, None);
@@ -1437,6 +1431,14 @@ impl State {
         if let Some(x) = self.win_mut(w) {
             x.behind = behind;
         }
+    }
+
+    /// Puts `w` over `owner`, which keeps its place, and under what covers `w` in their family.
+    fn stack_over_owner(&mut self, w: WindowId, owner: WindowId) {
+        if let Some((x, owner)) = self.win(w).zip(self.win(owner)) {
+            self.scene.place_above(x.tree, owner.tree);
+        }
+        self.stack_family(self.home(w), w);
     }
 
     /// Puts `w` with what it owns under the windows of the focused one's family that lie in its
