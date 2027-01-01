@@ -395,6 +395,10 @@ impl State {
     /// Focus what a click, tap or pen press on `surface` lands on. False when
     /// a modal dialog the window owns came up instead, which takes the press.
     pub fn focus_for_press(&mut self, surface: &WlSurface, window: Option<WindowId>) -> bool {
+        // Xwayland gets the press on its own windows.
+        if !self.is_x11(surface) {
+            crate::xwayland::menus::dismiss(self);
+        }
         let Some(w) = window else {
             // An on-screen keyboard types on into the reply.
             if !client_has::<ZwpInputMethodV2>(self, surface)

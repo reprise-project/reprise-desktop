@@ -134,7 +134,8 @@ impl State {
         let mut shell_press = false;
         if state == ButtonState::Pressed {
             shell_press = !matches!(self.scene_hit(pos), Hit::Surface { .. });
-            if !locked && self.buttons_down == 0 && !self.over_x11(pos) {
+            // `focus_for_press` has those on a program's surface.
+            if !locked && self.buttons_down == 0 && shell_press {
                 crate::xwayland::menus::dismiss(self);
             }
             self.end_bar_keys();
@@ -192,6 +193,9 @@ impl State {
         {
             self.end_interaction();
             self.repoint(pos, time);
+        }
+        if state == ButtonState::Released {
+            crate::xwayland::menus::close_asked(self);
         }
     }
 
