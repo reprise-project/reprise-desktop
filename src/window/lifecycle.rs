@@ -287,7 +287,10 @@ impl State {
                 if !win.csd && win.draws_own_frame() {
                     self.set_csd(w, true);
                 }
-                self.map_window(w);
+                // Xwayland also paints an owner of no size that left its form the task button.
+                if self.button_form(w).is_none() {
+                    self.map_window(w);
+                }
                 return;
             }
             (true, false) => {
@@ -378,6 +381,7 @@ impl State {
                     s.map_managed(w);
                 }
                 s.refresh_owned();
+                s.relieve_owner(w);
                 s.take_early_dialogs(w);
             })
         });
@@ -647,6 +651,8 @@ impl State {
         if !ruled {
             match self.parent_window(w) {
                 Some(_) => self.take_home_desktop(w),
+                // X still has the desktop that it was last minimized on.
+                None if self.win(w).is_some_and(Window::no_size) => {}
                 None => self.x11_premap_desktop(w),
             }
         }

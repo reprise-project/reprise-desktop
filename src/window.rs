@@ -49,6 +49,7 @@ pub use draw::{FrameBatch, ShadowCache};
 pub use geometry::SizeLimits;
 pub(crate) use geometry::client_limits;
 use geometry::{FAR, client_rect};
+pub(crate) use owners::sizeless_owner;
 pub use place::{
     CSD_HEADER, Carried, ResizeAnchor, anchored_position, area_client, below_top_bar, beside,
     cascade_from, cascade_position, centre_on, first_configure_size, fit_size, landing,
@@ -920,6 +921,12 @@ impl Window {
         self.owned
     }
 
+    /// An X11 window of one pixel, X's least, as the one that owns the forms of a Delphi program
+    /// under Wine: the first form has its task button until it is minimized.
+    pub fn no_size(&self) -> bool {
+        (self.x11()).is_some_and(|x| !self.override_redirect && x.geometry().size == (1, 1).into())
+    }
+
     pub fn is_modal(&self) -> bool {
         match &self.kind {
             Kind::Xdg(_) => self.modal,
@@ -957,7 +964,7 @@ impl Window {
     }
 
     pub fn is_resizable(&self) -> bool {
-        self.size_limits().resizable()
+        self.size_limits().resizable() && !self.no_size()
     }
 
     pub fn client_glass(&self) -> &[ClientGlass] {
@@ -1083,7 +1090,8 @@ impl State {
 
     /// [`crate::taskbar::task_title`]; empty for a window that is gone.
     pub fn window_name(&self, w: WindowId) -> String {
-        self.win(w).map(|x| crate::taskbar::task_title(&self.app_index, x)).unwrap_or_default()
+        let title = |x| crate::taskbar::task_title(&self.app_index, &self.windows, x);
+        self.win(w).map(title).unwrap_or_default()
     }
 
     /// The process a window's prompt rights ([`crate::mapfocus::is_prompt`]) are judged by: its

@@ -1348,6 +1348,10 @@ impl XWaylandShellHandler for State {
         if !or {
             self.configure_initial(w);
         }
+        // Spelunky maps its form first, which has the button only with this owner.
+        if self.win(w).is_some_and(crate::window::Window::no_size) {
+            self.redraw_taskbars();
+        }
         // The tie can come after the surface already has its buffer.
         self.handle_commit(w);
     }
@@ -1406,7 +1410,8 @@ impl Premap {
         }
     }
 
-    /// The same test as `Window::placeable` for a window that is not mapped yet.
+    /// `placeable` is `Window::placeable` for a window that is not mapped yet, but for its
+    /// `no_size`.
     fn subject(&self) -> Subject {
         Subject {
             app: self.app.clone(),
@@ -1763,6 +1768,8 @@ impl XwmHandler for State {
     fn minimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
         if let Some(w) = self.mapped_x11(&window) {
             self.set_minimized(w, true);
+        } else if let Some(w) = self.window_for_x11(&window) {
+            self.map_minimized(w);
         }
     }
 

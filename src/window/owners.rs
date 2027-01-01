@@ -1,4 +1,7 @@
+use smithay::xwayland::X11Surface;
+
 use crate::compositor::State;
+use crate::xwayland::Managed;
 
 use super::{DialogTag, Handle, Window, WindowId};
 
@@ -40,6 +43,14 @@ pub(super) fn owner_chain_has<T: Copy + Eq + std::hash::Hash>(
     false
 }
 
+/// The owner of `w` that has [`Window::no_size`], also behind one that its program never shows, as
+/// Inno Setup's wizard has.
+pub(crate) fn sizeless_owner<'a>(windows: &'a [Window], w: &Window) -> Option<&'a Window> {
+    let parent = w.parent_handle()?;
+    let behind = || windows.iter().find(|x| x.no_size() && x.x11_pid == w.x11_pid);
+    (windows.iter().find(|x| x.handle() == parent).or_else(behind)).filter(|x| x.no_size())
+}
+
 /// [`State::prompt_rank`], the lowest first. A box that is no consent prompt ranks with its
 /// program's other dialogs until a prompt waits behind it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -72,6 +83,33 @@ impl State {
             parent = win.parent_handle();
         }
         None
+    }
+
+    /// The form that has the task button of `owner`, one of [`Window::no_size`]: the first made, as
+    /// they may come back in another order, and a splash screen or a tool window only alone.
+    pub(crate) fn button_form(&self, owner: WindowId) -> Option<WindowId> {
+        (self.windows.iter())
+            .filter(|x| x.mapped && !x.override_redirect && x.x11_kind() == Managed::Normal)
+            .filter(|x| sizeless_owner(&self.windows, x).is_some_and(|o| o.id == owner))
+            .min_by_key(|x| (x.csd, x.x11().map(X11Surface::window_id)))
+            .map(|x| x.id)
+    }
+
+    /// X11 `w` asks to be minimized: one of [`Window::no_size`] maps so, for its task button.
+    pub(crate) fn map_minimized(&mut self, w: WindowId) {
+        if let Some(win) = self.win_mut(w).filter(|x| !x.mapped && x.no_size()) {
+            win.asked_minimized = true;
+            win.last_frame = None;
+            self.map_window(w);
+        }
+    }
+
+    /// `w` maps: its owner of [`Window::no_size`] that was restored for it leaves it the button.
+    pub(super) fn relieve_owner(&mut self, w: WindowId) {
+        let owner = self.win(w).and_then(|x| sizeless_owner(&self.windows, x));
+        if let Some(o) = owner.filter(|o| o.mapped && !o.minimized).map(|o| o.id) {
+            self.unmap_window(o);
+        }
     }
 
     /// Recompute every [`Window::owned`] after a window mapped, unmapped, went away or changed

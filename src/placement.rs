@@ -89,6 +89,7 @@ impl Window {
         self.override_redirect
             || self.x11_kind() != crate::xwayland::Managed::Normal
             || self.is_owned()
+            || self.no_size()
             || self.is_modal()
             || self.file_dialog
     }

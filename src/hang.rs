@@ -1165,7 +1165,7 @@ mod tests {
         let win = h.state.win(t.id).unwrap();
         let marked = "Notes (Not Responding)";
         assert_eq!(win.caption_title(), marked, "the caption");
-        assert_eq!(crate::taskbar::task_title(&[], win), marked);
+        assert_eq!(crate::taskbar::task_title(&[], &[], win), marked);
         let entry = crate::switcherview::Entry::Window(t.id);
         assert_eq!(h.state.entry_title(entry), marked);
         assert_eq!(win.title(), "Notes", "the client's own title is untouched");
