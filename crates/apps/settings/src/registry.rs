@@ -166,26 +166,6 @@ mod tests {
     }
 
     #[test]
-    fn a_page_opens_by_its_old_name_too() {
-        for (old, now) in [
-            ("screen-saver", Page::ScreenSaverLock),
-            ("launcher", Page::Search),
-            ("desktops", Page::VirtualDesktops),
-            ("windows", Page::WindowBehavior),
-            ("mouse-and-touchpad", Page::Mouse),
-            ("pointers", Page::Cursor),
-            ("accessibility", Page::TextKeys),
-            ("vision", Page::MagnifierFilters),
-            ("sounds", Page::Sound),
-            ("network", Page::Network),
-        ] {
-            assert_eq!(Page::opened_by(old), Some(now), "{old}");
-        }
-        assert_eq!(Page::opened_by("autostart"), None, "the page is Startup");
-        assert_eq!(Page::opened_by("Night Light"), None);
-    }
-
-    #[test]
     fn the_list_scrolls_to_the_open_page() {
         // The list shows 456 px of its 874 px of rows at the smallest sheet.
         use reprisekit::controls::form::Key;

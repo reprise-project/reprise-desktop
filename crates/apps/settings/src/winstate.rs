@@ -70,7 +70,7 @@ impl Saved {
                 size: size(0).zip(size(1)).unwrap_or(DEFAULT),
                 text_size: text_size.and_then(|n| u32::try_from(n).ok()),
             },
-            page: text("page").and_then(repriseconf::pages::Page::opened_by),
+            page: text("page").and_then(repriseconf::pages::Page::named),
             slideshow: text("slideshow").unwrap_or_default().into(),
             custom_colors,
         }
