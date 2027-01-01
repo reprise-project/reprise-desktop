@@ -399,6 +399,7 @@ One prompt at a time has the keyboard, so a password typed for one never lands i
 - You can pick a waiting prompt at any time with a click, a touch, the taskbar or Alt+Tab. A token cannot.
 - A prompt that waited ignores input for its first half second.
 - When a box for the administrator's password, a drive's passphrase or a network's key goes by itself while you type, the rest of your keys go nowhere until you click or use a shortcut. One with no password in it yet gives the keyboard back, unless the program that draws it ended.
+- The same holds for the keyring's prompt, and for a [listed program's](#password-prompts-of-other-programs) password box that took the keyboard within those 10 s. You must have typed a letter on a keyboard, and since then not have clicked, tapped, used a shortcut or a volume key, or pressed `Enter`, `Esc` or a key with `Alt`. The space bar counts as a letter. Text from an input method or the on-screen keyboard does not count.
 - Waiting grants nothing. A prompt that is withdrawn or runs out of time closes as with `Esc`. For the background prompt that means the program goes on this once.
 - The location prompt waits unopened and is refused when it runs out of time. After a withdrawn keyring prompt, or a half typed password box that went by itself, a prompt that waited stays in view until you pick it.
 

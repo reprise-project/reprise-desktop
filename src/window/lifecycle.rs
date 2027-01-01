@@ -1272,10 +1272,15 @@ impl State {
         }
     }
 
-    /// Whether `w`, leaving, goes under a password being typed: the keyring's withdrawn prompt, or
-    /// a password box that is [`tagmark::WITHDRAWN`](reprisebus::tagmark) or whose program ended.
+    /// Whether `w`, leaving, goes under a password being typed. A foreign prompt does not say what
+    /// its field holds, so [`Turns::unsent`](crate::activation::Turns::unsent) decides.
     fn cuts_password(&self, w: WindowId) -> bool {
+        let half_typed = || {
+            let client = self.win(w).and_then(|x| x.wl_client());
+            (self.turns.unsent()).is_some_and(|u| client.is_none_or(|c| c.id() == *u))
+        };
         self.keyring_grant.closed == Some(w)
+            || self.is_foreign_prompt(w) && half_typed()
             || (self.win(w).filter(|x| x.asks && x.password))
                 .is_some_and(|x| x.withdrawn || self.connected_pid(w).is_none())
     }

@@ -236,6 +236,9 @@ pub struct Turns {
     prompts: u64,
     /// The client that heard the newest input, a turn or not.
     newest: Option<ClientId>,
+    /// The client that heard a letter, and since then no press and no key that answers a box
+    /// ([`Turns::answered`]).
+    unsent: Option<ClientId>,
     /// The newest input was a press, touch or tap.
     pressed: bool,
     /// The last input was for a program that joins networks, or since then for prompts alone.
@@ -319,6 +322,11 @@ impl Turns {
         }
         self.newest = client.map(|c| c.id());
         self.pressed = !key;
+        if types && client.is_some() {
+            self.unsent = self.newest.clone();
+        } else if client.is_none() || !key {
+            self.unsent = None;
+        }
         self.joining &= client.is_some();
         let portal = || client.is_some_and(crate::sandbox::is_portal_client);
         if self.moved(client.map(|c| c.id()), key, portal) {
@@ -409,6 +417,15 @@ impl Turns {
     pub fn only_keys_into(&self, m: Mark, client: Option<&ClientId>) -> bool {
         let into = || client.is_some() && self.last.as_ref().map(Option::as_ref) == Some(client);
         self.others == m.others && (self.count == m.count || self.count == m.count + 1 && into())
+    }
+
+    /// The newest key, one that may answer a box: Enter, Esc or an access key.
+    pub fn answered(&mut self) {
+        self.unsent = None;
+    }
+
+    pub fn unsent(&self) -> Option<&ClientId> {
+        self.unsent.as_ref()
     }
 
     /// Whether `client` heard the user's newest input, within [`PICK_GRACE`] before `now`: what it

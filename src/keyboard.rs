@@ -531,6 +531,11 @@ impl State {
             if matches!(sym, keys::KEY_Return | keys::KEY_KP_Enter) {
                 self.note_enter(to.as_ref());
             }
+            if matches!(sym, keys::KEY_Return | keys::KEY_KP_Enter | keys::KEY_Escape)
+                || k.mods & keys::MOD_ALT != 0
+            {
+                self.turns.answered();
+            }
             if !matches!(routed.route, KeyRoute::Client | KeyRoute::Swallow) {
                 self.keys_nowhere = false;
             }
