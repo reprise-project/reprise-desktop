@@ -978,6 +978,7 @@ pub fn is_consent(pid: i32, app_id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::{Harness, TestClient, Toplevel};
     use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
 
     const EDITOR: usize = 0x10;
@@ -1871,9 +1872,67 @@ mod tests {
     }
 
     #[test]
+    fn a_half_typed_password_goes_nowhere_once_another_programs_box_goes_by_itself() {
+        use crate::harness::keys::{
+            KEY_BACKSPACE, KEY_D, KEY_ENTER, KEY_ESC, KEY_LEFTALT, KEY_TAB,
+        };
+        type During = fn(&mut Harness, &mut TestClient, Toplevel);
+        type Leave = fn(&mut Harness, TestClient, Toplevel);
+        fn taps(h: &mut Harness, codes: &[u32]) {
+            codes.iter().for_each(|&code| h.tap_key(code));
+        }
+        let closes: Leave = |h, mut c, b| {
+            c.destroy(b);
+            h.roundtrip(&mut c);
+        };
+        let ends: Leave = |h, c, _| {
+            c.hang_up();
+            h.until("the box goes", |s| s.windows.len() == 1);
+        };
+        let letter: During = |h, _, _| taps(h, &[KEY_D]);
+        let access_key: During = |h, _, _| {
+            h.tap_key(KEY_D);
+            h.key(KEY_LEFTALT, true);
+            h.tap_key(KEY_D);
+            h.key(KEY_LEFTALT, false);
+        };
+        let clicked: During = |h, c, b| {
+            h.tap_key(KEY_D);
+            h.click_into(c, b);
+        };
+        let rows: [(&str, During, Leave, bool); 10] = [
+            ("empty", |_, _, _| {}, closes, false),
+            ("a letter", letter, closes, true),
+            ("a letter, and its program ends", letter, ends, true),
+            ("a letter taken out again", |h, _, _| taps(h, &[KEY_D, KEY_BACKSPACE]), closes, true),
+            ("on to the next field", |h, _, _| taps(h, &[KEY_D, KEY_TAB]), closes, true),
+            ("Enter", |h, _, _| taps(h, &[KEY_D, KEY_ENTER]), closes, false),
+            ("a second try", |h, _, _| taps(h, &[KEY_D, KEY_ENTER, KEY_D]), closes, true),
+            ("Esc", |h, _, _| taps(h, &[KEY_D, KEY_ESC]), closes, false),
+            ("an access key", access_key, closes, false),
+            ("Cancel clicked", clicked, closes, false),
+        ];
+        for pid in [TEST_PROMPTER_PID, TEST_LISTED_PROMPT_PID] {
+            for (what, during, leaves, parks) in rows {
+                let mut h = Harness::new();
+                let (editor, _clients) = typed_into_editor(&mut h);
+                let mut c = h.connect_as(pid);
+                let b = h.map_modal_of(&mut c, "asks", None, (300, 200));
+                assert_eq!(h.state.focused, Some(b.id), "{pid} {what}");
+                let arm = h.state.keyring_grant.arm_of(b.id).unwrap();
+                arm.focused(Instant::now() - reprisekit::controls::form::CONSENT_ARM);
+                during(&mut h, &mut c, b);
+                leaves(&mut h, c, b);
+                assert_eq!(h.state.keys_nowhere, parks, "{pid} {what}");
+                let holds = (!parks).then_some(editor);
+                assert_eq!(h.state.focused, holds, "{pid} {what}");
+            }
+        }
+    }
+
+    #[test]
     fn keys_after_a_password_box_whose_program_ended_go_nowhere_until_the_person_acts() {
         use crate::harness::keys::{KEY_D, KEY_ENTER, KEY_LEFTALT, KEY_TAB};
-        use crate::harness::{Harness, TestClient, Toplevel};
         use crate::window::FIXED_DIALOG_TAG;
         const APP: &str = "org.example.App";
         type Then<'a> = &'a dyn Fn(&mut Harness, &mut TestClient, Toplevel);

@@ -71,6 +71,12 @@ impl State {
         x.asks && (x.password || self.prompt_pid(x.id).is_some_and(is_drives))
     }
 
+    /// Whether `w` is the keyring's box or that of a `[focus] prompts` program, which opened as a
+    /// prompt.
+    pub(crate) fn is_foreign_prompt(&self, w: WindowId) -> bool {
+        self.win(w).is_some_and(|x| !x.asks) && self.keyring_grant.arm_ref(w).is_some()
+    }
+
     /// What the person types or presses in the administrator's password box `w` is no turn against
     /// the start that it asks for. `was`: the turn count before that input, or as `w` opens.
     pub(crate) fn renew_start(&self, w: WindowId, was: u64) {
