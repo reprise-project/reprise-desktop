@@ -1685,7 +1685,6 @@ mod tests {
 
     #[test]
     fn a_sticky_ctrl_holds_in_a_window_and_an_input_method_that_sends_its_keys_back() {
-        use crate::harness::KeyHeard;
         const CTRL: u32 = 4;
         let bound = "[[keybinds]]\nkeys = \"Ctrl+s\"\naction = \"center\"\n";
         let bound = crate::config::Config::parse(bound).unwrap().keybinds;
@@ -1712,17 +1711,12 @@ mod tests {
                 h.roundtrip(&mut m);
                 for want in want {
                     h.roundtrip(&mut c);
-                    c.side.key_log.clear();
+                    let before = c.presses_read().len();
                     m.side.ims[0].grab_keys.clear();
                     h.key(code, true);
                     h.roundtrip(&mut m);
                     h.roundtrip(&mut c);
-                    let log = &c.side.key_log;
-                    let mods = log.iter().rev().find_map(|k| match k {
-                        KeyHeard::Mods(m) => Some(*m),
-                        KeyHeard::Key(..) => None,
-                    });
-                    let window = mods.filter(|_| log.contains(&KeyHeard::Key(code, true)));
+                    let window = c.presses_read().get(before).map(|&(_, mods)| mods);
                     let method = &m.side.ims[0];
                     let method = method.grab_mods.last().filter(|_| !method.grab_keys.is_empty());
                     assert_eq!((window, method.copied()), (want, want), "{what}, slow: {slow}");
