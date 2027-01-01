@@ -638,6 +638,8 @@ mod tests {
             &failed(),
             &kit_tr!("keys-too-early"),
             &tr!("polkit-finger-waits"),
+            &tr!("polkit-password-waits"),
+            "A jelszó ellenőrzése az olvasó leállása után jön (legfeljebb 30 mp).",
             "The account is locked due to 3 failed logins.",
             "(9 minutes left to unlock)",
             "Place your finger on the fingerprint reader",

@@ -27,6 +27,7 @@ polkit-asked-by-own = Olyan program kéri, amelyet nem rendszergazda telepített
 polkit-asked-by-unknown = Nem állapítható meg, hogy melyik program kéri.
 # In the line under the password while the box does not have the keyboard.
 polkit-finger-waits = Az ujjlenyomat-olvasó használatához kattintson erre az ablakra.
+polkit-password-waits = A jelszó ellenőrzése az olvasó leállása után jön (legfeljebb 30 mp).
 # Enter or OK came after keys the box dropped while it was not yet taking input; the field was cleared.
 
 ## Helper status

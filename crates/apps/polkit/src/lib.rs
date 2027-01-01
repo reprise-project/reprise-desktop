@@ -74,9 +74,6 @@ struct Active {
     /// The status line shows why the last attempt failed; the next conversation's
     /// info text does not hide it, an error or another user's pick does.
     failure_shown: bool,
-    /// The last info text held back by `failure_shown`, shown once the user submits
-    /// while the helper still waits on that step.
-    held: Option<String>,
     /// This conversation reported an error, which says why it may end unreachable.
     explained: bool,
     /// The person turned to the box, before which no finger answers it: it has had the keyboard, or
@@ -104,7 +101,6 @@ impl Active {
             sent: None,
             notice: None,
             failure_shown: false,
-            held: None,
             explained: false,
             focused: false,
             after_finger: false,
@@ -169,7 +165,6 @@ impl Active {
         let user = self.dialog.user();
         self.dialog.open(&first.get(&user));
         self.notice = None;
-        self.held = None;
         self.explained = false;
         let Some(waker) = waker else {
             return;
@@ -352,9 +347,9 @@ impl PolkitApp {
                 a.dialog.set_status(&tr!("polkit-finger-waits"));
             }
             Report::Info(t) => {
-                if a.failure_shown {
-                    a.held = Some(t.clone());
-                } else {
+                if a.sent.is_some() {
+                    a.dialog.set_status(&tr!("polkit-password-waits"));
+                } else if !a.failure_shown {
                     a.dialog.set_status(&t);
                 }
                 a.notice.get_or_insert(t);
@@ -373,8 +368,12 @@ impl PolkitApp {
                 {
                     self.first.learn(user, &tag.prompt);
                 }
+                let sent = a.sent.take();
+                if sent.is_some() {
+                    a.dialog.set_status("");
+                }
                 // Text sent under another prompt was dropped: ask again.
-                let dropped = a.sent.take().is_some_and(|s| s != tag);
+                let dropped = sent.is_some_and(|s| s != tag);
                 if dropped || *a.dialog.tag() != tag {
                     a.dialog.ask(tag);
                 }
@@ -426,15 +425,12 @@ impl PolkitApp {
             a.begin(waker.as_ref(), &self.first);
         }
         a.dialog.set_busy(true);
-        // Asked for: the password goes straight in. Not yet: the helper is
-        // still on an earlier step, whose text says what it waits for.
-        if a.prompted {
+        if a.listening && !a.prompted {
+            a.dialog.set_status(&tr!("polkit-password-waits"));
+        } else if a.prompted || a.failure_shown {
             a.dialog.set_status("");
-        } else if a.failure_shown {
-            a.dialog.set_status(a.held.as_deref().unwrap_or(""));
         }
         a.failure_shown = false;
-        a.held = None;
         a.prompted = false;
         if tag.n > a.prompts {
             a.sent = Some(tag.clone());
@@ -1012,26 +1008,46 @@ mod tests {
 
     #[test]
     fn a_submit_during_the_reader_step_shows_what_it_waits_for() {
-        // The reader's text replaces the last failure.
-        let mut app = PolkitApp::default();
-        let (a, _a_rx) = request("a");
-        app.handle(Msg::Begin(a));
-        open(&mut app);
-        app.report(Report::Prompt { text: "Password:".into(), echo: false });
-        app.report(Report::Done(Verdict::Failed));
-        // The next conversation, now on the reader step.
-        let (session, passwords) = helper::Session::detached();
-        app.active.as_mut().unwrap().session = Some((session, "root".into()));
-        app.report(Report::Info("Place your finger on the fingerprint reader".into()));
-        type_ok(&mut app, "hunter2");
-        let act = app.active.as_ref().unwrap();
-        assert_eq!(act.dialog.status(), "Place your finger on the fingerprint reader");
-        // The password waits in the conversation for its prompt.
-        assert_eq!(
-            passwords.try_recv().ok().map(|a| a.text.to_string()).as_deref(),
-            Some("hunter2")
-        );
-        assert_eq!(act.attempts, 1);
+        const FINGER: &str = "Place your finger on the fingerprint reader";
+        let asks = || Report::Prompt { text: "Password:".into(), echo: false };
+        // Whether the reader is on before the password, which starts the conversation otherwise.
+        for early in [true, false] {
+            // The line replaces the last failure.
+            let mut app = PolkitApp::default();
+            let (a, _a_rx) = request("a");
+            app.handle(Msg::Begin(a));
+            open(&mut app);
+            app.report(asks());
+            app.report(Report::Done(Verdict::Failed));
+            let passwords = attach(&mut app, "root");
+            let status = |app: &PolkitApp| app.active.as_ref().unwrap().dialog.status().to_string();
+            app.event(app.runas(), Event::Focus(true), &mut test_ctx());
+            if early {
+                app.report(Report::FingerWaits);
+                app.report(Report::Info(FINGER.into()));
+            }
+            type_ok(&mut app, "hunter2");
+            let waits = tr!("polkit-password-waits");
+            assert_eq!(status(&app), if early { waits.as_str() } else { "" });
+            app.report(Report::Info(FINGER.into()));
+            assert_eq!(status(&app), waits, "early {early}");
+            app.report(Report::Error("Failed to match fingerprint".into()));
+            assert_eq!(status(&app), "Failed to match fingerprint");
+            app.report(Report::Info(FINGER.into()));
+            assert_eq!(status(&app), waits, "early {early}: the reader goes on");
+            // The password waits in the conversation for its prompt.
+            assert_eq!(sent(&passwords), [(1, "Password:".into(), "hunter2".into())]);
+            app.report(asks());
+            assert_eq!(status(&app), "", "early {early}");
+            assert_eq!(app.active.as_ref().unwrap().attempts, 1);
+            // The reader stopped before the password is sent.
+            app.report(Report::Done(Verdict::Failed));
+            let _passwords = attach(&mut app, "root");
+            app.report(Report::FingerWaits);
+            app.report(asks());
+            type_ok(&mut app, "hunter2");
+            assert_eq!(status(&app), "", "early {early}: nothing to wait for");
+        }
     }
 
     #[test]
