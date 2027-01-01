@@ -413,6 +413,8 @@ These come up over another prompt:
 
 Any program can have polkit ask in another program's name (`pkcheck -p`, its own `pkexec`), and such a box waits like the rest. Keys from an on-screen keyboard program such as `squeekboard` do not count as typing, since any program can send them. A program that itself started the Reprise program you type into can still ask as that one ([Same-user code](#out-of-scope-and-known-gaps)).
 
+The first line of the administrator's password box names the program that asks. For a program outside `/usr`, `/opt` and the folder of the snaps it shows the path and says that no administrator installed it. A script goes by its interpreter or by the program it was started from, and a Flatpak app by the ID it was published with. The line is a help, not a check: a program of yours can pass there as any installed one.
+
 The keyring's prompt waits under a network box you type into and gets the keyboard once that box closes.
 
 ### Prompts for another program

@@ -7,16 +7,13 @@
 //! over another caller's request runs nothing. A request [`parse_end`] refuses shows polkit's
 //! message under a could-not-check line, since pkexec also takes forms it does not parse and still
 //! ends the processes.
-//!
-//! The asking program's name in the inspect box is a speed bump, not a check: any program of the
-//! desktop user can exec a Reprise program after it asks and then reads as that one.
 
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::Read;
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStringExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use reprise_taskmgr_helper::PATH;
 use reprise_taskmgr_helper::privs::{Ends, Run};
@@ -25,14 +22,12 @@ use reprisekit::person;
 
 const END_ACTION: &str = "org.reprise.taskmgr.end-process";
 const INSPECT_ACTION: &str = "org.reprise.taskmgr.inspect";
-/// Characters of a name read off `/proc` or a desktop entry that the box shows.
+/// Characters of a name read off `/proc` that the box shows.
 const NAME_MAX: usize = 40;
 /// Characters shown of polkit's message, which holds a command line the caller wrote. It fits the
 /// longest one the helper takes ([`longest_end_message`]), since pkexec runs some forms the agent
 /// cannot parse.
 pub(crate) const MESSAGE_MAX: usize = 768;
-/// Root-owned, unlike the user's directory and `XDG_DATA_DIRS`.
-const SYSTEM_APPS: [&str; 2] = ["/usr/share/applications", "/usr/local/share/applications"];
 
 /// The arguments of `helper` in the command line of a pkexec that runs it with no option of its own.
 pub(crate) fn helper_args(cmdline: &[u8], helper: &str) -> Option<Vec<OsString>> {
@@ -95,6 +90,11 @@ pub(crate) fn root_cmdline(proc: &Path, pid: u32) -> Option<Vec<u8>> {
     read_at(&dir, c"cmdline")
 }
 
+pub(crate) fn euid(proc: &Path, pid: u32) -> Option<u32> {
+    let dir = File::open(proc.join(pid.to_string())).ok()?;
+    effective_uid(&text(read_at(&dir, c"status")?))
+}
+
 /// The parent of process `pid` under `proc` while it runs with euid 0: whom pkexec checks.
 pub(crate) fn root_parent(proc: &Path, pid: u32) -> Option<u32> {
     let dir = File::open(proc.join(pid.to_string())).ok()?;
@@ -154,20 +154,12 @@ fn printable(s: &str) -> String {
     person::printable(s, NAME_MAX)
 }
 
-/// The text to show in place of polkit's `message`. `caller` and `subject` are the pids polkitd
-/// names. Reads `/proc`, NSS and desktop entries.
-pub fn message(
-    action_id: &str,
-    message: &str,
-    caller: Option<u32>,
-    subject: Option<u32>,
-) -> Option<String> {
+/// The text to show in place of polkit's `message`. `caller` is the pid polkitd names. Reads
+/// `/proc` and NSS.
+pub fn message(action_id: &str, message: &str, caller: Option<u32>) -> Option<String> {
     match action_id {
         END_ACTION => Some(end_message(Path::new("/proc"), message, caller)),
-        INSPECT_ACTION => {
-            let program = program_name(subject?)?;
-            Some(crate::tr!("polkit-inspect", program = program))
-        }
+        INSPECT_ACTION => Some(crate::tr!("polkit-inspect")),
         _ => None,
     }
 }
@@ -227,27 +219,6 @@ fn named(end: &Ends, found: &[Option<Found>]) -> String {
     lines.join("\n")
 }
 
-/// The program `pid` runs: a Reprise program's desktop entry name, else its executable's file name.
-fn program_name(pid: u32) -> Option<String> {
-    let pid = i32::try_from(pid).ok()?;
-    let name = match reprisefs::multicall::program_of(pid) {
-        Some(program) => entry_name(program).unwrap_or_else(|| program.to_string()),
-        None => {
-            let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
-            exe.file_name()?.to_string_lossy().into_owned()
-        }
-    };
-    Some(printable(&name))
-}
-
-fn entry_name(program: &str) -> Option<String> {
-    use reprisefs::apps::{DesktopId, find_file_in, parse_desktop_any, read_desktop_file};
-    let id = DesktopId::named(program)?;
-    let dirs: Vec<PathBuf> = SYSTEM_APPS.iter().map(PathBuf::from).collect();
-    let text = read_desktop_file(&find_file_in(&dirs, &id)?).ok()?;
-    Some(parse_desktop_any(&text, &id)?.name)
-}
-
 /// Polkit's End message for the helper's command line `args` after `--end-process`, from the
 /// policy file.
 #[cfg(test)]
@@ -279,6 +250,7 @@ pub(crate) fn longest_end_message() -> String {
 mod tests {
     use super::*;
     use reprise_taskmgr_helper::privs::MAX_TARGETS;
+    use std::path::PathBuf;
 
     fn cmdline(args: &[&str]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -590,18 +562,6 @@ mod tests {
 
     #[test]
     fn other_actions_keep_polkits_message() {
-        assert_eq!(message("org.freedesktop.policykit.exec", "m", Some(1), Some(1)), None);
-        assert_eq!(message(INSPECT_ACTION, "m", None, None), None);
-    }
-
-    #[test]
-    fn the_inspect_box_names_the_asking_programs_executable() {
-        let exe = std::env::current_exe().unwrap();
-        let file = exe.file_name().unwrap().to_string_lossy();
-        let shown = message(INSPECT_ACTION, "m", None, Some(std::process::id())).unwrap();
-        assert_eq!(
-            shown,
-            format!("{} wants to show details for every user's processes.", printable(&file))
-        );
+        assert_eq!(message("org.freedesktop.policykit.exec", "m", Some(1)), None);
     }
 }

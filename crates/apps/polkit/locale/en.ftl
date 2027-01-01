@@ -16,6 +16,15 @@ run-as-following-user = The following user:
 run-as-only-user = Type the password of this user:
 run-as-user-name = &User name:
 run-as-password = &Password:
+# The first line of the box, above what the password is for. $program is the name of the program
+# that asks, such as GParted or Terminal.
+polkit-asked-by = Asked by: { $program }
+# $app is the ID of a sandboxed app, such as org.gnome.Boxes.
+polkit-asked-by-flatpak = Asked by: { $app } (Flatpak)
+# The program lies outside the system's folders, such as in the home folder, and its file can have
+# any name. $path is that file with its folders.
+polkit-asked-by-own = Asked by a program that no administrator installed: { $path }
+polkit-asked-by-unknown = Reprise cannot tell which program asks for this.
 # Enter or OK came after keys the box dropped while it was not yet taking input; the field was cleared.
 
 ## Helper status
@@ -63,8 +72,7 @@ polkit-process-unchecked =
         [one] Reprise could not check which process this ends.
        *[other] Reprise could not check which processes this ends.
     }
-# $program is the name of the program asking, such as Task Manager.
-polkit-inspect = { $program } wants to show details for every user's processes.
+polkit-inspect = Show details for every user's processes?
 
 ## Drives
 # Opening a disk image (.iso, .img). $own is yes when the user's own password is asked, no when it is
