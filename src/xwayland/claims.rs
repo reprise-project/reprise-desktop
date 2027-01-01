@@ -1,9 +1,9 @@
 //! The sandbox mark of the X11 selections Reprise puts on the seat (docs/security.md, "X11").
 //! A claim offering a file type ([`reprisefs::dropdata::FILE_TYPES`]) goes on the seat marked at
 //! once, and only a census may take the mark off ([`Claims::answered`]). Each seat offer carries
-//! its claim and mark. A program may keep an offer for as long as it likes, and a read gets what
-//! the X11 clipboard holds then, so every type is read only through an offer of the current claim
-//! ([`Claims::read`]). A reader takes the mark from the offer it reads: a file type is read
+//! its claim and mark. The seat keeps its offer until a new X11 owner has listed its types, and a
+//! read then gets what that owner holds, so every type is read only through an offer of the current
+//! claim ([`Claims::read`]). A reader takes the mark from the offer it reads: a file type is read
 //! through a marked offer at once, through an unmarked one after a census of its own, which
 //! refuses the read and marks the claim when it no longer clears ([`Claims::read_answered`]). A
 //! claim of text alone is marked by the focus rule, or as the copy it renews

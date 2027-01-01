@@ -1193,6 +1193,33 @@ mod tests {
     }
 
     #[test]
+    fn a_replaced_copy_is_let_go_by_the_offer_a_program_without_the_keyboard_keeps() {
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.reader", 300, 200);
+        c.data_device();
+        h.roundtrip(&mut c);
+        let picture: Arc<[u8]> = vec![7; 1 << 20].into();
+        h.state.clip_offer_each(vec![("image/png".into(), picture.clone())], Mark::Host);
+        h.roundtrip(&mut c);
+        let (mut pasted, pipe) = std::io::pipe().expect("pipe");
+        let offer = c.side.selection.as_ref().expect("the offer");
+        offer.receive("image/png".into(), std::os::fd::AsFd::as_fd(&pipe));
+        drop(pipe);
+        h.roundtrip(&mut c);
+
+        let mut other = h.connect();
+        h.map_toplevel(&mut other, "test.other", 300, 200);
+        h.state.clip_copy("newer");
+        h.roundtrip(&mut c);
+        assert_eq!(c.selection_mimes(), ["image/png"], "the reader keeps its offer");
+        assert!(h.paste(&mut c, "image/png").is_empty(), "a read of the old offer");
+        let mut whole = Vec::new();
+        std::io::Read::read_to_end(&mut pasted, &mut whole).expect("the paste under way");
+        assert!(whole == picture[..], "a paste under way ends whole: {} bytes", whole.len());
+        h.until("only the test holds the picture", |_| Arc::strong_count(&picture) == 1);
+    }
+
+    #[test]
     fn a_sandboxed_programs_selection_reaches_other_programs_marked_its_history_copy_too() {
         use reprisefs::dropdata::{SANDBOXED, SANDBOXED_APP};
         const UTF8: &str = "text/plain;charset=utf-8";
