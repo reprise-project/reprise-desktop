@@ -27,6 +27,8 @@ polkit-asked-by-own = Asked by a program that no administrator installed: { $pat
 polkit-asked-by-unknown = Reprise cannot tell which program asks for this.
 # In the line under the password while the box does not have the keyboard.
 polkit-finger-waits = Click this box to use the fingerprint reader.
+# In the same line, once the password is sent while the fingerprint reader still waits for a finger.
+polkit-password-waits = Your password is checked once the reader stops (up to 30 s).
 # Enter or OK came after keys the box dropped while it was not yet taking input; the field was cleared.
 
 ## Helper status
