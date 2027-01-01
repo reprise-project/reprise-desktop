@@ -2,7 +2,9 @@
 //! a driven connector's do ([`Harness::output`]); clients connect over a socket pair.
 
 use reprisebus::mutex::lock;
-use std::{os::fd::AsFd, os::unix::net::UnixStream, sync::Arc, time::Duration};
+use std::{
+    collections::VecDeque, os::fd::AsFd, os::unix::net::UnixStream, sync::Arc, time::Duration,
+};
 
 use smithay::{
     backend::{
@@ -1701,6 +1703,19 @@ impl TestClient {
             .collect()
     }
 
+    /// Each press its `wl_keyboard`s heard, with the modifiers it is read with.
+    pub fn presses_read(&self) -> Vec<(u32, u32)> {
+        let (mut mods, mut read) = (0, Vec::new());
+        for heard in &self.side.key_log {
+            match *heard {
+                KeyHeard::Mods(m) => mods = m,
+                KeyHeard::Key(code, true) => read.push((code, mods)),
+                KeyHeard::Key(_, false) => {}
+            }
+        }
+        read
+    }
+
     pub fn qh(&self) -> QueueHandle<ClientSide> {
         self.queue.handle()
     }
@@ -2197,8 +2212,16 @@ impl TestClient {
             grab_mods: Vec::new(),
             grab_group: 0,
             echo: None,
+            behind: 0,
+            unanswered: VecDeque::new(),
         });
         i
+    }
+
+    /// Input method `i` sends its answers once `behind` more events have come to its grab.
+    pub fn im_falls_behind(&mut self, i: usize, behind: usize) {
+        self.side.ims[i].behind = behind;
+        self.side.echo_grab(i);
     }
 
     /// Input method `i` commits `text` to the focused text input, at the serial of the `done`s
@@ -2530,6 +2553,8 @@ pub struct InputMethod {
     pub grab_group: u32,
     /// The virtual keyboard it sends all its grab hears back through at once, as fcitx5 does.
     pub echo: Option<usize>,
+    behind: usize,
+    unanswered: VecDeque<im_grab::Event>,
 }
 
 impl InputMethod {
@@ -2904,25 +2929,44 @@ heard!(ClientSide, ZwpInputMethodV2, usize, |st, _, ev, &i| {
 });
 
 heard!(ClientSide, ZwpInputMethodKeyboardGrabV2, usize, |st, _, ev, &i| {
-    let echo = st.ims[i].echo.map(|vk| st.vks[vk].clone());
+    let im = &mut st.ims[i];
     match ev {
-        im_grab::Event::Key { time, key, state, .. } => {
+        im_grab::Event::Key { key, state, .. } => {
             let down = state == wc::WEnum::Value(wl_keyboard::KeyState::Pressed);
-            st.ims[i].grab_keys.push((key, down));
-            if let Some(vk) = echo {
-                vk.key(time, key, u32::from(down));
-            }
+            im.grab_keys.push((key, down));
         }
-        im_grab::Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
-            st.ims[i].grab_mods.push(mods_depressed | mods_latched);
-            st.ims[i].grab_group = group;
-            if let Some(vk) = echo {
-                vk.modifiers(mods_depressed, mods_latched, mods_locked, group);
-            }
+        im_grab::Event::Modifiers { mods_depressed, mods_latched, group, .. } => {
+            im.grab_mods.push(mods_depressed | mods_latched);
+            im.grab_group = group;
         }
-        _ => {}
+        _ => return,
     }
+    im.unanswered.push_back(ev);
+    st.echo_grab(i);
 });
+
+impl ClientSide {
+    fn echo_grab(&mut self, i: usize) {
+        let im = &mut self.ims[i];
+        let ready = im.unanswered.len().saturating_sub(im.behind);
+        for ev in im.unanswered.drain(..ready) {
+            let Some(vk) = im.echo.map(|vk| &self.vks[vk]) else {
+                continue;
+            };
+            match ev {
+                im_grab::Event::Key { time, key, state, .. } => vk.key(time, key, state.into()),
+                im_grab::Event::Modifiers {
+                    mods_depressed,
+                    mods_latched,
+                    mods_locked,
+                    group,
+                    ..
+                } => vk.modifiers(mods_depressed, mods_latched, mods_locked, group),
+                _ => {}
+            }
+        }
+    }
+}
 
 impl wc::Dispatch<wl_data_device::WlDataDevice, ()> for ClientSide {
     fn event(

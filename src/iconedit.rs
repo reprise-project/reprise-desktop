@@ -12,7 +12,6 @@ use reprisekit::gridstep::Step;
 use reprisekit::selection::Mods;
 use reprisekit::textedit::{EditKey, FieldPress};
 use reprisekit::tr;
-use smithay::input::keyboard::Keycode;
 
 use crate::{
     clipboard::{FileClip, file_offers},
@@ -21,6 +20,7 @@ use crate::{
     desktopview::DesktopCommand::{self, Item},
     desktopview::aimed_in,
     dialog::Dialog,
+    dialogview::DialogKey,
     dragview::{DragSource, DropOp, DropTarget},
     fsjobs::Action,
     keys,
@@ -372,8 +372,8 @@ impl State {
         self.relayout_desktop();
     }
 
-    pub(crate) fn rename_key(&mut self, code: Keycode, syms: &[u32]) {
-        for &sym in syms {
+    pub(crate) fn rename_key(&mut self, k: &DialogKey) {
+        for &sym in &k.syms {
             match sym {
                 keys::KEY_Return | keys::KEY_KP_Enter | keys::KEY_Tab | keys::KEY_ISO_Left_Tab => {
                     return self.commit_rename();
@@ -382,11 +382,9 @@ impl State {
                 _ => {}
             }
         }
-        let keyboard = self.keyboard();
-        let Some(key) = crate::editkeys::from_keyboard(&keyboard, self, code) else {
-            return;
-        };
-        self.rename_edit(key);
+        if let Some(key) = k.edit.clone() {
+            self.rename_edit(key);
+        }
     }
 
     /// Typed, or the input method's delete or commit.

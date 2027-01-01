@@ -505,7 +505,6 @@ impl State {
                         }
                         false
                     }
-                    KeyRoute::Field(Editor::Rename) => false,
                     KeyRoute::Field(_) | KeyRoute::Overview | KeyRoute::Displays => {
                         field_key = Some(crate::dialogview::DialogKey::of(mods, &h));
                         false
@@ -556,8 +555,8 @@ impl State {
             keyboard.advertise_modifier_state(self);
         }
         // The input method's grab hears it too, unless the key told it: one made since the press
-        // gets no release. A change by a key that it sent itself would come back over a newer one.
-        if keyboard.modifier_state() != mods_before && !self.input_method_types() {
+        // gets no release.
+        if keyboard.modifier_state() != mods_before {
             self.ime_grab_modifiers();
         }
         self.follow_layout();
@@ -638,7 +637,6 @@ impl State {
             | KeyRoute::NotifyCenter(_)
             | KeyRoute::TrayFlyout(_)
             | KeyRoute::Region(_)) => self.step_key(&r, k.mods, field_key.as_ref()),
-            KeyRoute::Field(Editor::Rename) => self.rename_key(code, &k.syms),
             KeyRoute::Field(editor) => {
                 if let Some(k) = field_key {
                     self.editor_key(editor, &k);
@@ -800,7 +798,7 @@ impl State {
         // The lock and the login screen repeat only Backspace: no password character is kept.
         if press.syms.iter().any(|s| once.contains(s))
             || (lock && !press.syms.contains(&keys::KEY_BackSpace))
-            || (field && route != KeyRoute::Field(Editor::Rename) && key.is_none())
+            || (field && key.is_none())
             || (route == KeyRoute::Field(Editor::Dialog)
                 && (press.mods & keys::MOD_ALT != 0 || (typed && message_box())))
         {
@@ -864,7 +862,6 @@ impl State {
         match (&route, key) {
             (KeyRoute::Lock, _) => crate::lockview::repeat_backspace(self),
             (KeyRoute::Greeter, _) => crate::greeterview::repeat_backspace(self),
-            (KeyRoute::Field(Editor::Rename), _) => self.rename_key(code, &press.syms),
             (route, key) if steps(route, &press.syms) => {
                 self.step_key(route, press.mods, key.as_ref());
                 crate::access::touch(self);

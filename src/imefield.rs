@@ -41,6 +41,7 @@ use crate::{
     compose::Compose,
     compositor::State,
     dialogview::DialogKey,
+    keyboard::XkbMask,
     keyroute::KeyRoute,
     raster::Rect,
     textinput::{Call, Data, Tap},
@@ -439,25 +440,32 @@ impl State {
             return false;
         };
         if pressed {
-            self.field_key_code(editor, key);
+            let (seat, _) = self.xkb_mask();
+            if let Some(m) = self.ime.answered {
+                self.set_xkb_mask(XkbMask {
+                    depressed: m.depressed,
+                    latched: m.latched,
+                    locked: m.locked,
+                    layout_locked: m.layout_effective,
+                    ..Default::default()
+                });
+            }
+            let k = self.field_key(key);
+            // Before the key acts: a window that it brings up sets its own layout.
+            self.set_xkb_mask(seat);
+            self.editor_key(editor, &k);
         }
         true
     }
 
-    /// Evdev key `key` typed into `editor`'s field as the keyboard stands now.
-    pub fn field_key_code(&mut self, editor: Editor, key: u32) {
+    /// Evdev key `key` as the keyboard stands now.
+    pub fn field_key(&mut self, key: u32) -> DialogKey {
         let keyboard = self.keyboard();
         let code = Keycode::new(key + 8);
-        let syms = self.with_xkb(|xkb, _| xkb.key_get_syms(code).iter().map(|s| s.raw()).collect());
-        let k = DialogKey {
-            syms,
+        DialogKey {
+            syms: self.with_xkb(|xkb, _| xkb.key_get_syms(code).iter().map(|s| s.raw()).collect()),
             mods: crate::keys::mask(&keyboard.modifier_state()),
             edit: crate::editkeys::from_keyboard(&keyboard, self, code),
-        };
-        self.restart_caret();
-        match editor {
-            Editor::Rename => self.rename_key(code, &k.syms),
-            _ => self.editor_key(editor, &k),
         }
     }
 
@@ -880,5 +888,15 @@ mod harness_tests {
         h.roundtrip(&mut other);
         assert_eq!(query(&h), "aq", "another virtual keyboard types by its own keymap");
         assert_eq!(m.side.ims[0].grab_keys.len(), 2, "past the grab");
+
+        m.side.ims[0].echo = Some(vk);
+        m.im_falls_behind(0, 6);
+        h.key(KEY_LEFTSHIFT, true);
+        h.tap_key(KEY_B);
+        h.key(KEY_LEFTSHIFT, false);
+        h.roundtrip(&mut m);
+        m.im_falls_behind(0, 0);
+        h.roundtrip(&mut m);
+        assert_eq!(query(&h), "aqB", "a key sent back after Shift went up");
     }
 }

@@ -20,7 +20,7 @@ use smithay::{
         SeatHandler,
         keyboard::{
             GrabStartData as KeyboardGrabStartData, KeyboardGrab, KeyboardInnerHandle,
-            KeyboardSource, KeymapFile, ModifiersState, SerializedMods,
+            KeyboardSource, KeyboardTarget, KeymapFile, ModifiersState, SerializedMods,
         },
     },
     reexports::{
@@ -86,10 +86,12 @@ pub struct Ime {
     parked: Option<Parked>,
     /// The modifiers its keyboard grab last heard, so each state reaches it once.
     heard: Option<SerializedMods>,
+    /// Those its virtual keyboard last set while the grab lives, which its keys are read with.
+    pub answered: Option<SerializedMods>,
     cursors: HashMap<ObjectId, TiState>,
     pub vk: VkKeymap,
-    /// While a virtual keyboard's key is routed: whether it is the input method's own.
-    vk_key: Option<bool>,
+    /// While a virtual keyboard's key is routed.
+    vk_key: bool,
     /// The surface whose field was on as the keyboard was withheld from it, and the text that waits
     /// for the program to turn one on again.
     pub owed: Option<(WlSurface, String)>,
@@ -145,9 +147,10 @@ impl Ime {
             grab_object: None,
             parked: None,
             heard: None,
+            answered: None,
             cursors: HashMap::new(),
             vk: VkKeymap::default(),
-            vk_key: None,
+            vk_key: false,
             owed: None,
             paste: None,
             compose: None,
@@ -278,13 +281,8 @@ impl TextInputActivation for State {
 }
 
 impl VirtualKeyboardHandler for State {
-    /// A key is routed as the seat's keys are (`State::route_key`), under the device's keymap and
-    /// past the input method's grab; modifiers go on the xkb state as the device set them. A key
-    /// the seat already holds is the input method's echo of it and goes through the consent
-    /// prompts' checks to the client alone and not through the seat: the seat would absorb a second
-    /// press of it, and the input method's grab would then miss its release. A key an app's session
-    /// pressed into the grab ([`VkKeymap::app_keys`]) comes back from that input method as the
-    /// app's input either way.
+    /// Unless it answers the input method's grab ([`State::answers_grab`]), a key goes past it to
+    /// `State::route_key` under the device's keymap, and modifiers go on the xkb state.
     fn process_virtual_keyboard_event(&mut self, event: InputEvent<VirtualKeyboardBackend>) {
         let keyboard = self.keyboard();
         match event {
@@ -302,20 +300,28 @@ impl VirtualKeyboardHandler for State {
                     k.held = false;
                     self.ime.vk.app_keys.insert(code, *k);
                 }
+                let answers = self.answers_grab(&device);
                 // An input method may swallow the release of a key it echoed:
                 // the next press of that key is an echo all the same.
                 let echoed = if key_state == KeyState::Pressed {
-                    if held {
+                    // The seat would absorb a second press of a key it holds, and the grab would
+                    // then miss its release.
+                    let echoes = held || answers;
+                    if echoes {
                         self.ime.vk.echoed.insert(echo.clone());
                     } else {
                         self.ime.vk.echoed.remove(&echo);
                         self.ime.vk.refused.remove(&echo);
                     }
-                    held
+                    // The press may have moved the keyboard to a window that heard no key of it.
+                    if !held {
+                        self.vk_keymap(&device);
+                    }
+                    echoes
                 } else {
                     self.ime.vk.echoed.remove(&echo)
                 };
-                self.ime.vk_key = Some(self.input_methods_own(&device));
+                self.ime.vk_key = true;
                 let as_app = (app.map(|k| k.session))
                     .or((from_im && self.ime.vk.app_turn).then_some(self.ime.vk.turn_session));
                 self.ime.vk.app_answered |= from_im && self.ime.vk.app_turn;
@@ -337,17 +343,12 @@ impl VirtualKeyboardHandler for State {
                         }
                         false => self.ime.vk.refused.remove(&echo),
                     };
-                    // The press of a modifier went to the grab alone, so
-                    // the client gets the seat's modifiers with the key.
+                    // The input method sends the modifiers of its answers by themselves.
                     if !refused {
-                        keyboard.input_forward(self, code, key_state, serial, time, true);
+                        keyboard.input_forward(self, code, key_state, serial, time, !answers);
                     }
                 } else {
                     let pressed = key_state == KeyState::Pressed;
-                    // The press may have moved the keyboard to a window that heard no key of it.
-                    if pressed {
-                        self.vk_keymap(&device);
-                    }
                     let device_source = *self
                         .ime
                         .vk
@@ -359,7 +360,7 @@ impl VirtualKeyboardHandler for State {
                 if key_state == KeyState::Released && app.is_some_and(|k| !k.held) {
                     self.ime.vk.app_keys.remove(&code);
                 }
-                self.ime.vk_key = None;
+                self.ime.vk_key = false;
             }
             InputEvent::DeviceRemoved { device } => {
                 if let Some(source) = self.ime.vk.sources.remove(&device) {
@@ -387,26 +388,25 @@ impl VirtualKeyboardHandler for State {
                     return;
                 }
                 self.vk_keymap(&device);
-                let before = self.ime.vk.active.is_none().then(|| self.xkb_mask());
-                let mods_before = keyboard.modifier_state();
-                let from_im = self.input_methods_own(&device);
-                match before {
-                    // The input method echoes the group its grab heard before the seat's switch.
-                    Some((now, _)) if from_im => self.set_xkb_mask(crate::keyboard::XkbMask {
+                if self.answers_grab(&device) {
+                    let serialized = SerializedMods {
                         depressed: mods_depressed,
                         latched: mods_latched,
                         locked: mods_locked,
-                        ..now
-                    }),
-                    _ => keyboard.with_xkb_state(self, |mut ctx| {
-                        ctx.set_modifier_mask(mods_depressed, mods_latched, mods_locked, group)
-                    }),
+                        layout_effective: group,
+                    };
+                    self.ime.answered = Some(serialized);
+                    if let Some(client) = self.client_hearing_keys() {
+                        let (seat, serial) = (self.seat.clone(), SERIAL_COUNTER.next_serial());
+                        let mods = ModifiersState { serialized, ..Default::default() };
+                        client.modifiers(&seat, self, mods, serial);
+                    }
+                    return;
                 }
-                // The seat's key changed the state on its way to the grab, so Smithay
-                // saw no change; the window still hears the mask (a swallowed Shift release).
-                if keyboard.modifier_state() == mods_before {
-                    keyboard.advertise_modifier_state(self);
-                }
+                let before = self.ime.vk.active.is_none().then(|| self.xkb_mask());
+                keyboard.with_xkb_state(self, |mut ctx| {
+                    ctx.set_modifier_mask(mods_depressed, mods_latched, mods_locked, group)
+                });
                 if let Some((before, _)) = before {
                     let owned = self.ime.vk.mods.entry(device).or_default();
                     owned.claim(&before, mods_depressed, mods_latched, mods_locked);
@@ -418,14 +418,11 @@ impl VirtualKeyboardHandler for State {
 }
 
 impl State {
-    fn input_methods_own(&self, device: &VirtualKeyboardDevice) -> bool {
-        let client = self.ime.im.as_ref().and_then(|im| im.client());
-        client.is_some_and(|c| Some(c) == device.client())
-    }
-
-    /// Whether the key being routed is one the input method sent.
-    pub(crate) fn input_method_types(&self) -> bool {
-        self.ime.vk_key == Some(true)
+    /// Whether what `device` sends answers the input method's grab. It goes to the client alone,
+    /// in the order it comes: the seat's keys may have changed since the one that it answers.
+    fn answers_grab(&self, device: &VirtualKeyboardDevice) -> bool {
+        let grab = self.seat.input_method().keyboard_grab_client();
+        grab.is_some() && grab == device.client()
     }
 
     fn vk_keymap(&mut self, device: &VirtualKeyboardDevice) {
@@ -894,7 +891,7 @@ impl KeyboardGrab<State> for SplitGrab {
         {
             k.held = false;
         }
-        if data.ime.vk_key.is_none() && self.split.goes_to_grab(keycode.raw(), pressed, grab) {
+        if !data.ime.vk_key && self.split.goes_to_grab(keycode.raw(), pressed, grab) {
             if pressed && app {
                 let im = self.handle.keyboard_grab_client().map(|c| c.id());
                 if data.ime.vk.app_im != im {
@@ -1087,6 +1084,7 @@ impl State {
                 self.keyboard().advertise_modifier_state(self);
             }
             self.ime.heard = None;
+            self.ime.answered = None;
             // The app may still hold a key whose echo comes after the grab.
             let held = self.keyboard().pressed_keys();
             (self.ime.vk.app_keys).retain(|k, a| a.held && held.contains(k));
@@ -1261,7 +1259,8 @@ impl State {
         };
         for (code, _, pressed) in keys {
             if pressed {
-                self.field_key_code(editor, code);
+                let k = self.field_key(code);
+                self.editor_key(editor, &k);
             }
         }
         self.redraw_editor(editor);
@@ -1948,15 +1947,9 @@ mod harness_tests {
         let mut m = input_method(&mut h, true);
         let vk = m.virtual_keyboard();
         h.roundtrip(&mut m);
-        h.key(KEY_LEFTSHIFT, true);
-        h.key(KEY_A, true);
-        m.vk_key(vk, KEY_A, true);
-        h.roundtrip(&mut m);
-        h.key(KEY_A, false);
-        m.vk_key(vk, KEY_A, false);
-        h.roundtrip(&mut m);
+        shift_down_echoed(&mut h, &mut m, vk);
         h.roundtrip(&mut c);
-        assert_eq!(last_mods(&c), Some(SHIFT_MASK), "Shift came with the echoed key");
+        assert_eq!(last_mods(&c), Some(SHIFT_MASK));
         h.key(KEY_LEFTSHIFT, false);
         m.side.vks[vk].destroy();
         m.release_grab(0);
@@ -2124,6 +2117,50 @@ mod harness_tests {
                 assert_eq!(m.side.ims[0].grab_group, to, "{case}: the grab hears it");
                 assert_eq!(h.state.xkb_mask().0.depressed, 0, "{case}");
             }
+        }
+    }
+
+    #[test]
+    fn a_key_sent_back_late_keeps_the_modifiers_of_its_press() {
+        let (shift, a, b, quote) = (KEY_LEFTSHIFT, KEY_A, KEY_B, KEY_APOSTROPHE);
+        let tap = |code| [(code, true), (code, false)];
+        let shifted = |code| [(shift, true), (code, true), (code, false), (shift, false)];
+        let keys = [
+            tap(quote).as_slice(),
+            &tap(b),
+            &tap(b),
+            &shifted(a),
+            &tap(b),
+            &tap(quote),
+            &shifted(quote),
+        ]
+        .concat();
+        let (up, down) = (0, SHIFT_MASK);
+        let want = [
+            (quote, up),
+            (b, up),
+            (b, up),
+            (shift, up),
+            (a, down),
+            (b, up),
+            (quote, up),
+            (shift, up),
+            (quote, down),
+        ];
+        for behind in 0..=14 {
+            let (mut h, mut c, mut m, vk) = echoing_input_method("layout = \"us\"");
+            m.side.ims[0].echo = Some(vk);
+            m.im_falls_behind(0, behind);
+            for &(code, down) in &keys {
+                h.key(code, down);
+                h.roundtrip(&mut m);
+            }
+            m.im_falls_behind(0, 0);
+            h.roundtrip(&mut m);
+            h.roundtrip(&mut c);
+            assert_eq!(c.presses_read(), want, "behind {behind}");
+            assert_eq!(last_mods(&c), Some(up), "behind {behind}");
+            assert_eq!(c.keys_heard(), keys, "behind {behind}");
         }
     }
 

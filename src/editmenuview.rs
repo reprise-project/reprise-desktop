@@ -121,11 +121,7 @@ impl State {
             Editor::EmojiView => self.emoji_key(k),
             Editor::NotifyReply => crate::notifyview::key(self, k),
             Editor::StartRename => self.start_rename_key(k),
-            Editor::Rename => {
-                if let Some(e) = k.edit.clone() {
-                    self.rename_edit(e);
-                }
-            }
+            Editor::Rename => self.rename_key(k),
         }
     }
 }

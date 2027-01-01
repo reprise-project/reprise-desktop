@@ -357,6 +357,24 @@ mod tests {
     }
 
     #[test]
+    fn a_window_picked_through_an_input_method_gets_back_its_layout() {
+        let (mut h, mut c, a, _) = two_windows(true);
+        c.side.shells[0].toplevel.set_title("aha".into());
+        h.roundtrip(&mut c);
+        let mut m = h.grabbing_input_method();
+        let vk = m.virtual_keyboard();
+        m.side.ims[0].echo = Some(vk);
+        h.state.toggle_launcher();
+        h.roundtrip(&mut m);
+        for code in [KEY_A, KEY_H, KEY_A, KEY_ENTER] {
+            h.tap_key(code);
+            h.roundtrip(&mut m);
+        }
+        assert_eq!(h.state.focused, Some(a));
+        assert_eq!(h.state.active_layout(), 1, "hu");
+    }
+
+    #[test]
     fn a_windows_dialogs_start_on_its_layout_and_keep_their_own_switch() {
         let (mut h, mut c, ..) = two_windows(true);
         let current = |h: &crate::harness::Harness| h.state.key_input.layouts.current;
