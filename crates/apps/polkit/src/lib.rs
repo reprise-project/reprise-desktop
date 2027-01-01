@@ -87,6 +87,8 @@ struct Active {
     after_finger: bool,
     /// The status line asks for the click that starts the fingerprint reader.
     finger_waits: bool,
+    /// This conversation started the fingerprint reader.
+    listening: bool,
 }
 
 impl Active {
@@ -107,6 +109,7 @@ impl Active {
             focused: false,
             after_finger: false,
             finger_waits: false,
+            listening: false,
         }
     }
 
@@ -134,7 +137,17 @@ impl Active {
         starts
     }
 
-    fn listen(&self) {
+    /// The next touch is meant for the lock. A password already sent goes on.
+    fn lock(&mut self, waker: Option<&repriseapp::Waker>, first: &FirstPrompts) {
+        self.after_finger = true;
+        self.focused = false;
+        if self.listening && self.prompts == 0 && !self.dialog.busy() {
+            self.begin(waker, first);
+        }
+    }
+
+    fn listen(&mut self) {
+        self.listening = true;
         if let Some((session, _)) = &self.session {
             session.listen();
         }
@@ -151,6 +164,7 @@ impl Active {
         self.reports = None;
         self.prompted = false;
         self.prompts = 0;
+        self.listening = false;
         self.sent = None;
         let user = self.dialog.user();
         self.dialog.open(&first.get(&user));
@@ -221,8 +235,8 @@ impl PolkitApp {
             Msg::Locked(locked) => {
                 if std::mem::replace(&mut self.locked, locked) != locked {
                     self.finger = Some((None, Instant::now()));
-                    if let Some(a) = &mut self.active {
-                        a.after_finger = true;
+                    if let Some(a) = self.active.as_mut().filter(|_| locked) {
+                        a.lock(self.waker.as_ref(), &self.first);
                     }
                 }
             }
@@ -880,6 +894,76 @@ mod tests {
             open(&mut app);
             after.iter().for_each(|&l| app.handle(Msg::Locked(l)));
             reads_after(&mut app, starts, what);
+        }
+    }
+
+    #[test]
+    fn the_lock_hangs_up_on_a_reader_that_no_password_went_to() {
+        let asks = || Report::Prompt { text: "Password:".into(), echo: false };
+        let typed = |app: &mut PolkitApp| {
+            let d = &mut app.active.as_mut().unwrap().dialog;
+            d.form.focus_id("password");
+            d.form.ask_paste();
+            let ev = d.form.paste("half");
+            d.event(ev);
+        };
+        type Before<'a> = &'a dyn Fn(&mut PolkitApp);
+        let cases: [(&str, Before, bool); 4] = [
+            (
+                "the reader is on",
+                &|app| {
+                    app.report(Report::FingerWaits);
+                    typed(app);
+                },
+                true,
+            ),
+            ("no reader", &typed, false),
+            (
+                "PAM went on to the password",
+                &|app| {
+                    app.report(Report::FingerWaits);
+                    app.report(asks());
+                    typed(app);
+                },
+                false,
+            ),
+            (
+                "a password is sent",
+                &|app| {
+                    app.report(Report::FingerWaits);
+                    type_ok(app, "hunter2");
+                },
+                false,
+            ),
+        ];
+        for (what, before, hangs_up) in cases {
+            let mut app = PolkitApp::default();
+            let (a, done) = request("a");
+            app.handle(Msg::Begin(a));
+            open(&mut app);
+            let _answers = attach(&mut app, "root");
+            app.event(app.runas(), Event::Focus(true), &mut test_ctx());
+            before(&mut app);
+            let field = |app: &PolkitApp| app.active.as_ref().unwrap().dialog.password().len();
+            let was = field(&app);
+            app.handle(Msg::Locked(true));
+            assert!(done.is_empty(), "{what}: the request goes on");
+            assert_eq!(app.active.as_ref().unwrap().session.is_none(), hangs_up, "{what}");
+            assert_eq!(field(&app), if hangs_up { 0 } else { was }, "{what}");
+
+            app.handle(Msg::Locked(false));
+            typed(&mut app);
+            let was = field(&app);
+            app.handle(Msg::Locked(true));
+            assert_eq!(field(&app), was, "{what}: no reader was on this time");
+
+            app.report(Report::FingerWaits);
+            app.event(app.runas(), Event::Focus(true), &mut test_ctx());
+            assert!(app.active.as_ref().unwrap().finger_waits, "{what}: the next one waits");
+            let key = KeyInput::pressed(keysym::BACKSPACE, None, Mods::default());
+            app.event(app.runas(), Event::Key(key), &mut test_ctx());
+            app.handle(Msg::Locked(false));
+            assert!(app.active.as_ref().unwrap().listening, "{what}: a key ahead of the news");
         }
     }
 
