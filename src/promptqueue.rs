@@ -1723,12 +1723,10 @@ mod tests {
         key(h, code, false);
     }
 
-    /// The box that password agent `agent` opens for `asker`.
-    fn admin_box(h: &mut Harness, agent: i32, asker: i32) -> (TestClient, Toplevel) {
-        let mut p = h.connect_as(agent);
+    /// The box that password agent `p` opens for `asker`.
+    fn admin_box(h: &mut Harness, p: &mut TestClient, asker: i32) -> Toplevel {
         let tag = reprisebus::tagmark::PASSWORD.onto(&Asker::process(asker as u32).onto(""));
-        let t = h.map_dialog(&mut p, POLKIT, None, &tag, (300, 150));
-        (p, t)
+        h.map_dialog(p, POLKIT, None, &tag, (300, 150))
     }
 
     /// Whether a window that process `pid` opens now has the keyboard.
@@ -1788,6 +1786,15 @@ mod tests {
                 s.handle_key((KEY_D + 8).into(), true, InputTime::now());
             });
         };
+        let two_starts = || {
+            let mut h = desk();
+            let (e, editor) = h.client("editor", 800, 600);
+            h.state.input_to_reprise();
+            for started in [STARTED, TOO] {
+                grant(started, h.state.turns.count());
+            }
+            (h, e, editor)
+        };
         for (what, agent, asker, during, after, pid, front) in [
             ("typed", AGENT, STARTED, typed, at_once, STARTED, true),
             ("Cancel clicked", AGENT, STARTED, clicked, at_once, STARTED, true),
@@ -1802,24 +1809,31 @@ mod tests {
             ("by a program", AGENT, STARTED, by_a_program, at_once, STARTED, false),
             ("typed on in the editor", AGENT, STARTED, typed, types_on, STARTED, false),
         ] {
-            let mut h = desk();
-            let (_e, editor) = h.client("editor", 800, 600);
-            h.state.input_to_reprise();
-            for started in [STARTED, TOO] {
-                grant(started, h.state.turns.count());
-            }
+            let (mut h, _e, editor) = two_starts();
             age(LAUNCH_GRACE * 2 / 3);
-            let (mut p, b) = admin_box(&mut h, agent, asker);
+            let mut p = h.connect_as(agent);
+            let b = admin_box(&mut h, &mut p, asker);
             during(&mut h, &mut p, b, editor.id);
             close(&mut h, &mut p, b);
             after(&mut h);
             assert_eq!(opens_in_front(&mut h, pid), front, "{what}");
         }
+        for (next, takes) in [(STARTED, true), (UNASKED, false)] {
+            let (mut h, _e, editor) = two_starts();
+            let mut p = h.connect_as(AGENT);
+            let b = admin_box(&mut h, &mut p, STARTED);
+            tap(&mut h, KEY_ENTER);
+            close(&mut h, &mut p, b);
+            let b = admin_box(&mut h, &mut p, next);
+            let front = if takes { b.id } else { editor.id };
+            assert_eq!(h.state.focused, Some(front), "its next box at once, same program: {takes}");
+        }
         for turned in [false, true] {
             let mut h = desk();
             let _e = h.client("editor", 800, 600);
             grant(STARTED, crate::activation::LOGIN_TURNS);
-            let (mut p, b) = admin_box(&mut h, AGENT, STARTED);
+            let mut p = h.connect_as(AGENT);
+            let b = admin_box(&mut h, &mut p, STARTED);
             if turned {
                 tap(&mut h, KEY_D);
             }
