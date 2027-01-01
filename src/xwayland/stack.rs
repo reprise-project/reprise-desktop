@@ -55,7 +55,7 @@ mod tests {
     use super::*;
     use crate::harness::{
         Harness,
-        x11::{X11Client, x_answer},
+        x11::{X11Client, await_x, x_answer, x_once},
     };
     use crate::window::WindowId;
     use crate::xwayland::{helper::top_of, tests::typing_beside_x11};
@@ -129,5 +129,60 @@ mod tests {
         assert_stacked(&mut h, &x, &[menu, active, late], "behind");
         h.state.focus_window(late);
         assert_stacked(&mut h, &x, &[late, menu, active], "clicked");
+    }
+    #[test]
+    fn the_wheel_in_a_hole_of_an_x11_window_goes_to_the_x11_window_below() {
+        use smithay::backend::input::{Axis, AxisSource, InputTime};
+        use x11rb::protocol::{Event, xproto::*};
+
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let below = h.map_x11(&x, "below", 400, 200);
+        let xid = Harness::create_x11(&x, "above", (300, 200), None, &[], None);
+        let part = |width| [Rectangle { x: 0, y: 0, width, height: 200 }];
+        x.cut_out(xid, Some(&part(100)));
+        let above = h.show_x11(&x, xid);
+        for w in [below, above] {
+            h.state.move_to(w, 100, 100);
+            let heard = ChangeWindowAttributesAux::new().event_mask(EventMask::BUTTON_PRESS);
+            x.conn().change_window_attributes(h.x11_id(w), &heard).unwrap();
+        }
+        let frame = h.state.win(above).unwrap().geom.client;
+        // `w` hears the wheel at column `at` of the two windows.
+        let hears = |h: &mut Harness, w: WindowId, at: i32, what: &str| {
+            let want = h.x11_id(w);
+            h.x11_handled(&x, above, what);
+            h.pointer_to(f64::from(100 + frame.x + at), f64::from(100 + frame.y + 50));
+            let end = std::time::Instant::now() + crate::harness::CEILING;
+            loop {
+                let notch = smithay::input::pointer::AxisFrame::new(InputTime::now())
+                    .source(AxisSource::Wheel)
+                    .value(Axis::Vertical, 15.0)
+                    .v120(Axis::Vertical, 120);
+                h.from(crate::inputproto::InputSource::Physical, |s| s.handle_wheel(notch));
+                let heard = x_once(h, &x, |c| {
+                    await_x(c, |e| match e {
+                        Event::ButtonPress(e) => Some(e.event),
+                        _ => None,
+                    })
+                });
+                // Xwayland may take the wheel before the window manager's last request.
+                if heard == want {
+                    break;
+                }
+                assert!(std::time::Instant::now() < end, "{what}");
+            }
+        };
+        hears(&mut h, below, 200, "opened with a hole");
+        x.cut_out(xid, Some(&part(300)));
+        hears(&mut h, above, 200, "the hole closed");
+        x.cut_out(xid, Some(&part(100)));
+        hears(&mut h, below, 200, "cut out again");
+        x.cut_out(xid, None);
+        x.conn().configure_window(xid, &ConfigureWindowAux::new().width(400)).unwrap();
+        h.x11_handled(&x, above, "wider");
+        h.x11_settle(above);
+        hears(&mut h, above, 350, "whole and wider");
     }
 }

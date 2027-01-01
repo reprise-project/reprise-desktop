@@ -1681,6 +1681,17 @@ impl XwmHandler for State {
         }
     }
 
+    fn shape_changed(&mut self, _xwm: XwmId, window: X11Surface) {
+        if let Some(w) = self.mapped_x11(&window)
+            && let Some(surface) = window.wl_surface()
+        {
+            self.pointers.looked_at = None;
+            crate::capture::window_committed(self, w, true, false);
+            self.thumbs_commit(w);
+            self.redraw_surface(&surface, None);
+        }
+    }
+
     fn demands_attention_request(&mut self, _xwm: XwmId, window: X11Surface) {
         self.x11_demands_attention(&window, true);
     }
