@@ -1419,6 +1419,7 @@ impl Premap {
             size: Some(self.size),
             own_place: self.own_place,
             user_size: self.user_size,
+            beside: false,
             shadow: self.shadow,
         }
     }
@@ -1500,7 +1501,9 @@ impl State {
         let p = Premap::of(x, owned, self.x11_user_size(x));
         let now = Instant::now();
         let restored = crate::session::restored_app_of(self, || client_pid(x), &p.app, now);
-        let want = self.plan_for(&p.subject(), None, Some(restored))?;
+        let beside = self.opens_beside(&p.app, client_pid(x), None);
+        let subject = Subject { beside, ..p.subject() };
+        let want = self.plan_for(&subject, None, Some(restored))?;
         let out = self.placement_output(Some(&want));
         p.size(
             &self.config.theme.metrics,

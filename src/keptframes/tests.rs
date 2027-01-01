@@ -448,6 +448,44 @@ fn a_picture_in_picture_video_takes_and_leaves_no_kept_frame_of_its_browser() {
     assert_eq!(kept(&h), Some(left));
 }
 
+#[test]
+fn a_window_beside_a_sized_one_of_its_process_takes_and_leaves_no_kept_size_until_it_is_sized() {
+    let mut h = one_screen();
+    let mut c = h.connect();
+    leave_at(&mut h, &mut c, (400, 300), (900, 700));
+    let set = h.state.output_set();
+    let kept = |h: &Harness| {
+        let k = h.state.wm.kept.get(&set, APP).expect("kept");
+        (k.x, k.y, k.width, k.height)
+    };
+    let splash = h.map_toplevel(&mut c, APP, 900, 700);
+    h.resize_self(&mut c, splash, 420, 260);
+    let browser = h.map_toplevel(&mut c, APP, 900, 700);
+    let popup = h.map_toplevel(&mut c, APP, 400, 300);
+    let mut other = h.connect_as(i32::MAX - 7);
+    let copy = h.map_toplevel(&mut other, APP, 900, 700);
+    for (row, t, size) in [
+        ("beside a splash screen that took its own size", browser, (900, 700)),
+        ("beside the browser", popup, (0, 0)),
+        ("of another process", copy, (900, 700)),
+    ] {
+        assert_eq!(asked_client(&h, t), size, "{row}");
+    }
+    close(&mut h, &mut other, copy);
+    close(&mut h, &mut c, splash);
+    h.state.move_to(browser.id, 200, 100);
+    close(&mut h, &mut c, browser);
+    let left = kept(&h);
+    assert_eq!((left.0, left.1), (200, 100), "the browser's, though the popup is still up");
+    close(&mut h, &mut c, popup);
+    assert_eq!(kept(&h), left, "the popup went last");
+    h.map_toplevel(&mut c, APP, 900, 700);
+    let second = h.map_toplevel(&mut c, APP, 400, 300);
+    resize(&mut h, &mut c, second, 640, 480);
+    h.state.remember_open_windows();
+    assert_eq!((kept(&h).2, kept(&h).3), (640, 480), "sized by hand");
+}
+
 fn subject(title: &str, size: Option<(i32, i32)>) -> crate::placement::Subject {
     crate::placement::Subject {
         app: APP.into(),
@@ -459,6 +497,7 @@ fn subject(title: &str, size: Option<(i32, i32)>) -> crate::placement::Subject {
         size,
         own_place: false,
         user_size: None,
+        beside: false,
         shadow: Default::default(),
     }
 }
@@ -561,8 +600,10 @@ fn an_x11_box_opens_at_its_own_size_beside_its_owner_at_the_kept_one() {
     let kind = x.atom("_NET_WM_WINDOW_TYPE_DIALOG");
     let (owner, kind) = (h.x11_id(main), ("_NET_WM_WINDOW_TYPE", &[kind][..]));
     let find = h.map_x11_owned_set(&x, APP, (500, 300), owner, kind);
+    let popup = h.map_x11(&x, APP, 400, 300);
     let asked = |w| h.state.win(w).unwrap().x11().unwrap().last_configure().size;
     assert_eq!((asked(main), asked(find)), ((900, 700).into(), (500, 300).into()));
+    assert_eq!(asked(popup), (400, 300).into(), "a second window without an owner");
 }
 
 #[test]

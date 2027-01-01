@@ -125,6 +125,7 @@ impl State {
             own_size: false,
             asked_size: None,
             sized: false,
+            beside: false,
             took_own: false,
             sized_at: None,
             way: None,
