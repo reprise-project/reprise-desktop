@@ -527,7 +527,13 @@ impl State {
                 .and_then(|f| f.client());
             let sym = k.syms.first().copied().unwrap_or(0);
             let types = crate::keymonitor::types_text(sym, k.mods);
-            self.count_key(to.as_ref(), types);
+            // The Remote Desktop server taps these to follow its client; a person's own press of
+            // them there looks the same.
+            let follows = self.inputproto.source == InputSource::Remote
+                && matches!(sym, keys::KEY_Caps_Lock | keys::KEY_Num_Lock);
+            if !follows {
+                self.count_key(to.as_ref(), types);
+            }
             if matches!(sym, keys::KEY_Return | keys::KEY_KP_Enter) {
                 self.note_enter(to.as_ref());
             }
