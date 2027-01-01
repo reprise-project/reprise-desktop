@@ -66,8 +66,9 @@ pub enum Req {
     Opened(u32),
     Property(u32, u32),
     DragActions,
-    /// Whether an X client holds the pointer grab as override-redirect `window` shows.
-    Grabbed(u32),
+    /// Whether an X client holds the pointer grab while these override-redirect windows show, and
+    /// whether that closes them.
+    Grabbed(Vec<u32>, bool),
     /// Disconnect the X client owning `window` if X-Resource says it is `pid`.
     KillOwner {
         window: u32,
@@ -96,7 +97,7 @@ pub enum Back {
     EmulatedModes(u32, Vec<[u32; 4]>),
     Idle,
     DragActions(Vec<DndAction>),
-    Grabbed(u32),
+    Grabbed(Vec<u32>, bool),
     /// An X11 program rang the bell from the window at the top of this X window's tree (a child
     /// of the root), or from none (a core `Bell`).
     Bell(Option<u32>),
@@ -426,7 +427,7 @@ fn run(
                     return Ok(());
                 }
             }
-            Req::Grabbed(window) => {
+            Req::Grabbed(windows, close) => {
                 let status = conn
                     .grab_pointer(
                         false,
@@ -445,7 +446,7 @@ fn run(
                     conn.flush()?;
                 }
                 if status == GrabStatus::ALREADY_GRABBED
-                    && back.send(Back::Grabbed(window)).is_err()
+                    && back.send(Back::Grabbed(windows, close)).is_err()
                 {
                     return Ok(());
                 }

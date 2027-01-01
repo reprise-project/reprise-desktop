@@ -1171,8 +1171,8 @@ impl Harness {
         self.draw_self(c, t, argb);
     }
 
-    /// A `w`x`h` xdg popup on toplevel `t`, mapped with its first buffer, that asks for the
-    /// seat's grab under the last keyboard enter's serial, as a menu does.
+    /// A mapped `w`x`h` xdg popup on `t` that asks for the seat's grab as a menu does: under the
+    /// serial of the press that is held, else of the last keyboard enter.
     pub fn map_popup(&mut self, c: &mut TestClient, t: Toplevel, w: i32, h: i32) -> Popup {
         self.map_popup_with(c, t, w, h, |p| p.set_anchor_rect(0, 0, 1, 1))
     }
@@ -1210,7 +1210,9 @@ impl Harness {
     ) -> Popup {
         let p = c.popup(Some(&c.side.shells[t.shell].xdg), (w, h), place);
         if grabs {
-            p.popup.grab(c.seat(), c.side.enter_serial);
+            let side = &c.side;
+            let pressed = side.buttons.last().is_some_and(|&(_, down)| down);
+            p.popup.grab(c.seat(), if pressed { side.button_serial } else { side.enter_serial });
         }
         p.surface.commit();
         self.roundtrip(c);

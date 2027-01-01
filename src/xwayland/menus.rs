@@ -42,13 +42,49 @@ pub fn maybe_menu(x: &X11Surface) -> bool {
     x.is_override_redirect() && matches!(x.window_type(), None | Some(WmWindowType::Dialog))
 }
 
-/// Asks the helper again about the shown windows that may be menus: Wine grabs the pointer for a
-/// right-click menu only after it shows.
+/// The shown windows that may be menus and are not known as such. One that fills a screen is a
+/// game's, which grabs the pointer too.
+fn unknown(state: &State) -> Vec<X11Window> {
+    let fills = |x: &X11Surface| {
+        let shown = x.last_configure();
+        state.scene.outputs().iter().any(|o| shown.contains_rect(reprisescene::output_rect(o)))
+    };
+    (state.windows.iter().filter(|w| w.mapped))
+        .filter_map(Window::x11)
+        .filter(|x| maybe_menu(x) && !fills(x))
+        .map(X11Surface::window_id)
+        .filter(|id| !state.xwayland.grabbing.contains(id))
+        .collect()
+}
+
+/// Asks the helper again about windows that may be menus: Wine grabs the pointer for a right-click
+/// menu only after it shows. [`close_asked`] follows a yes.
 pub fn ask_again(state: &State) {
-    for x in state.windows.iter().filter(|w| w.mapped).filter_map(Window::x11) {
-        if maybe_menu(x) && !state.xwayland.grabbing.contains(&x.window_id()) {
-            state.xwayland.send(Req::Grabbed(x.window_id()));
-        }
+    let asked = unknown(state);
+    if !asked.is_empty() {
+        state.xwayland.send(Req::Grabbed(asked, true));
+    }
+}
+
+/// The helper's yes to [`ask_again`], or to the question as one of `windows` came.
+pub(super) fn grabbed(state: &mut State, mut windows: Vec<X11Window>, close: bool) {
+    windows.retain(|&w| state.window_for_x11_id(w).is_some());
+    state.xwayland.grabbing.extend(&windows);
+    if close {
+        state.xwayland.closing = windows;
+        close_asked(state);
+    }
+}
+
+/// Closes the menus that a press asked about. While a button is held, or the menu that the press
+/// opened in a Wayland program is up, they wait for the next release.
+pub fn close_asked(state: &mut State) {
+    if state.pointer().is_grabbed() {
+        return;
+    }
+    let asked = std::mem::take(&mut state.xwayland.closing);
+    if asked.iter().any(|w| state.xwayland.grabbing.contains(w)) {
+        dismiss(state);
     }
 }
 
@@ -107,10 +143,14 @@ pub fn keyboard_move_closes(to_x11: Option<bool>) -> bool {
 }
 
 /// Presses once for the open X11 menus, then gives the pointer back to what lies under it. Not
-/// while the pointer is grabbed or the screen is locked.
+/// while the pointer is grabbed or the screen is locked. With none known, asks for them.
 pub fn dismiss(state: &mut State) {
     #[cfg(test)]
     DISMISSES.set(DISMISSES.get() + 1);
+    let pointer = state.pointer();
+    if pointer.is_grabbed() || state.desktop_locked() {
+        return;
+    }
     let mut menus = Vec::new();
     let mut windows = Vec::new();
     let mut popups = Vec::new();
@@ -130,15 +170,12 @@ pub fn dismiss(state: &mut State) {
     }
     if !due(&menus, &state.xwayland.pressed) {
         state.xwayland.pressed = menus;
+        ask_again(state);
         return;
     }
     let Some((surface, origin)) = target else {
         return;
     };
-    let pointer = state.pointer();
-    if pointer.is_grabbed() || state.desktop_locked() {
-        return;
-    }
     let Some((at, btn)) = press_at(state.output_area(), &windows, &popups) else {
         return;
     };
@@ -163,7 +200,11 @@ pub fn dismiss(state: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harness::x11::{await_x, x_once};
+    use crate::harness::x11::{X11Client, await_x, x_once};
+    use crate::harness::{Harness, LEFT, TestClient, Toplevel};
+    use crate::window::WindowId;
+    use x11rb::connection::Connection as _;
+    use x11rb::protocol::{Event, xproto::ConnectionExt as _};
 
     const POPUP: Option<&str> = Some("_NET_WM_WINDOW_TYPE_POPUP_MENU");
     const DIALOG: Option<&str> = Some("_NET_WM_WINDOW_TYPE_DIALOG");
@@ -232,8 +273,6 @@ mod tests {
 
     #[test]
     fn an_open_x11_menu_hears_the_press_and_no_window_is_under_it() {
-        use x11rb::connection::Connection as _;
-        use x11rb::protocol::{Event, xproto::ConnectionExt as _};
         // X's button, and where on the screens: the last window fills the last of them.
         for (kind, screens, button, at) in [
             (POPUP, 2, 1, (0, 479)),
@@ -241,7 +280,7 @@ mod tests {
             (DIALOG, 2, 1, (0, 479)),
             (POPUP, 1, 10, (0, 479)),
         ] {
-            let mut h = crate::harness::Harness::new();
+            let mut h = Harness::new();
             let outputs: Vec<_> =
                 (1..=screens).map(|n| h.output(&format!("TEST-{n}"), 640, 480)).collect();
             let x = h.connect_x11();
@@ -273,11 +312,164 @@ mod tests {
         }
     }
 
+    /// A menu on the screen whose program grabs the pointer only then, and a Wayland window.
+    fn late_menu() -> (Harness, X11Client, WindowId, TestClient, Toplevel) {
+        let mut h = Harness::new();
+        h.output("TEST-1", 640, 480);
+        h.add_touchscreen();
+        let x = h.connect_x11();
+        let program = h.map_x11(&x, "test.program", 200, 100);
+        let (mut c, t) = h.client("test.wayland", 200, 100);
+        c.bind_touch();
+        h.roundtrip(&mut c);
+        h.state.move_to(t.id, 400, 300);
+        let menu = h.map_x11_override(&x, 80, 40, DIALOG);
+        // The helper's answer to this comes after the one about the menu, which finds no grab.
+        h.set_x11_property(&x, menu, "_NET_WM_ICON", &[1, 1, u32::MAX]);
+        h.until("the icon", |s| s.win(menu).is_some_and(|w| w.icon.is_some()));
+        h.x_grab(&x, h.x11_id(program), false);
+        (h, x, menu, c, t)
+    }
+
+    fn grab_known(h: &mut Harness) {
+        h.until("the grab is known", |s| !s.xwayland.grabbing.is_empty());
+    }
+
+    #[test]
+    fn a_press_elsewhere_closes_a_menu_that_grabbed_after_it_showed() {
+        type Act = fn(&mut Harness, &mut TestClient, Toplevel);
+        // And how many button events the Wayland window hears.
+        let rows: [(&str, Act, usize); 8] = [
+            ("the desktop", |h, _, _| h.click(620.0, 200.0), 0),
+            (
+                "a button held in a window",
+                |h, _, t| {
+                    let (x, y) = h.centre(t.id);
+                    h.pointer_to(x, y);
+                    h.button(LEFT, true);
+                    grab_known(h);
+                    assert!(h.state.xwayland.pressed.is_empty(), "the click stays the window's");
+                    h.button(LEFT, false);
+                },
+                2,
+            ),
+            (
+                "a menu that the press opens, and a click that closes it",
+                |h, c, t| {
+                    let (x, y) = h.centre(t.id);
+                    h.pointer_to(x, y);
+                    h.button(LEFT, true);
+                    grab_known(h);
+                    h.roundtrip(c);
+                    h.map_popup(c, t, 80, 40);
+                    h.button(LEFT, false);
+                    h.click(620.0, 200.0);
+                },
+                2,
+            ),
+            (
+                "a double click",
+                |h, _, t| {
+                    let (x, y) = h.centre(t.id);
+                    h.click(x, y);
+                    h.click(x, y);
+                },
+                4,
+            ),
+            (
+                "a window moved",
+                |h, _, t| {
+                    let at = h.state.win(t.id).unwrap().frame_rect();
+                    let (x, y) = (f64::from(at.x + at.width / 2), f64::from(at.y + 8));
+                    h.pointer_to(x, y);
+                    h.button(LEFT, true);
+                    h.pointer_to(x - 50.0, y);
+                    grab_known(h);
+                    h.button(LEFT, false);
+                    let now = h.state.win(t.id).unwrap().frame_rect();
+                    assert_eq!((now.x, now.y), (at.x - 50, at.y));
+                },
+                0,
+            ),
+            (
+                "another program's panel",
+                |h, c, _| {
+                    h.map_panel(c);
+                    h.click(100.0, 15.0);
+                },
+                2,
+            ),
+            (
+                "a finger",
+                |h, _, t| {
+                    let (x, y) = h.centre(t.id);
+                    h.tap(x, y);
+                },
+                0,
+            ),
+            ("the Start menu by key", |h, _, _| h.state.toggle_start_from_keys(), 0),
+        ];
+        for (what, act, clicks) in rows {
+            let (mut h, x, _, mut c, t) = late_menu();
+            act(&mut h, &mut c, t);
+            let press = |e: &Event| match e {
+                Event::ButtonPress(e) => Some((e.detail, (e.root_x, e.root_y))),
+                _ => None,
+            };
+            let heard = x_once(&mut h, &x, |c| await_x(c, press));
+            assert_eq!(heard, (1, (0, 479)), "{what}");
+            let more = x_once(&mut h, &x, |c| {
+                c.get_input_focus().unwrap().reply().unwrap();
+                std::iter::from_fn(|| c.poll_for_event().unwrap()).find_map(|e| press(&e))
+            });
+            assert_eq!(more, None, "{what}");
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.buttons.len(), clicks, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_press_that_asked_about_a_menu_closes_nothing_else() {
+        for reopens in [false, true] {
+            let (mut h, x, menu, ..) = late_menu();
+            h.pointer_to(620.0, 200.0);
+            h.button(LEFT, true);
+            grab_known(&mut h);
+            h.hide_x11(&x, menu);
+            if reopens {
+                h.map_x11_override(&x, 80, 40, DIALOG);
+                grab_known(&mut h);
+            }
+            h.button(LEFT, false);
+            let left = (&h.state.xwayland.closing, &h.state.xwayland.pressed);
+            assert_eq!(left, (&vec![], &vec![]), "{reopens}");
+        }
+        let (mut h, _x, ..) = late_menu();
+        h.pointer_to(620.0, 200.0);
+        h.button(LEFT, true);
+        grab_known(&mut h);
+        crate::lockview::lock(&mut h.state);
+        assert!(h.state.xwayland.closing.is_empty(), "the lock let the button go");
+    }
+
+    #[test]
+    fn a_window_that_fills_a_screen_may_be_no_menu() {
+        for (size, menu) in [((80, 40), true), ((640, 480), false)] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 640, 480);
+            h.output("TEST-2", 640, 480);
+            let x = h.connect_x11();
+            let xid = Harness::create_x11_override(&x, (640, 0), size, None);
+            h.show_x11(&x, xid);
+            assert_eq!(unknown(&h.state) == [xid], menu, "{size:?}");
+        }
+    }
+
     #[test]
     fn a_menu_open_at_the_lock_hears_a_press_before_the_first_key_after_it() {
-        use x11rb::protocol::{Event, xproto::ConnectionExt as _, xproto::GrabMode};
+        use x11rb::protocol::xproto::GrabMode;
         for kind in [POPUP, DIALOG] {
-            let mut h = crate::harness::Harness::new();
+            let mut h = Harness::new();
             h.output("TEST-1", 640, 480);
             let x = h.connect_x11();
             let program = h.map_x11(&x, "test.program", 200, 100);

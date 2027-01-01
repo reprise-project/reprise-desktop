@@ -132,6 +132,8 @@ pub struct Xwayland {
     /// The override-redirect windows of no type or a dialog's that showed while an X client held
     /// the pointer grab: menus to `menus::is_open_menu`.
     grabbing: Vec<X11Window>,
+    /// Those of `grabbing` that `menus::close_asked` closes once nothing grabs the pointer.
+    closing: Vec<X11Window>,
     /// The USSize each X window gave at its first map ([`State::x11_user_size`]), until it is
     /// destroyed.
     asked: std::collections::HashMap<X11Window, Option<(i32, i32)>>,
@@ -217,6 +219,7 @@ impl Xwayland {
             claims: claims::Claims::default(),
             pressed: Vec::new(),
             grabbing: Vec::new(),
+            closing: Vec::new(),
             asked: Default::default(),
             called: Default::default(),
             startups: Vec::new(),
@@ -560,11 +563,7 @@ fn start_helper(state: &mut State, display: u32) -> Option<helper::Helper> {
         helper::Back::DragActions(actions) => {
             state.x11_drag_actions(actions);
         }
-        helper::Back::Grabbed(window) => {
-            if state.window_for_x11_id(window).is_some() {
-                state.xwayland.grabbing.push(window);
-            }
-        }
+        helper::Back::Grabbed(windows, close) => menus::grabbed(state, windows, close),
         helper::Back::Bell(window) => state.x11_bell(window),
         helper::Back::Maximize(window, change) => {
             state.x11_maximize_axis(window, change);
@@ -1342,7 +1341,7 @@ impl XWaylandShellHandler for State {
         self.note_shadow(w);
         self.xwayland.send(helper::Req::Opened(id));
         if maybe_menu {
-            self.xwayland.send(helper::Req::Grabbed(id));
+            self.xwayland.send(helper::Req::Grabbed(vec![id], false));
         }
         // The class and title are known now and the surface has no buffer yet: the first one has
         // the size the rules or the app's memory give it.
@@ -1920,6 +1919,7 @@ impl XwmHandler for State {
         self.xwayland.claims.reset();
         self.xwayland.pressed.clear();
         self.xwayland.grabbing.clear();
+        self.xwayland.closing.clear();
         self.xwayland.asked.clear();
         self.xwayland.called.clear();
         self.xwayland.startups.clear();
