@@ -193,7 +193,7 @@ impl State {
             behind: false,
             keyboard_seq: None,
             layout: None,
-            desktop: 0,
+            desktop: self.desktops.current,
             sticky: false,
             keep_awake: false,
             tab_hidden: false,
