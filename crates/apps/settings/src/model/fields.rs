@@ -16,7 +16,6 @@ mod held {
     pub type Int = i64;
     pub type Tenths = i64;
     pub type Flag = bool;
-    pub type Names = Vec<String>;
     pub type Strings = Vec<String>;
     pub type Set = Vec<String>;
 }
@@ -225,7 +224,7 @@ settings! {
     /// Empty for the interface's and its scheme's.
     background: Text("colors", "background") = String::new();
     /// The desktop's system icons, in order.
-    system_icons: Names("", "system_icons") = c.system_icons.clone();
+    system_icons: Set("", "system_icons") = c.system_icons.clone();
     /// The widgets standing on the desktop, by name.
     desktop_widgets: Set("", "desktop_widgets") =
         c.desktop_widgets.iter().map(|k| k.name().into()).collect::<Vec<String>>();

@@ -448,7 +448,6 @@ fn main() {
     reprisefs::configfile::set_path(Some(config_path.clone()));
     let first_login = cli.after_crash.is_none() && startread::first_login(&config_path);
     let (config_stamp, (config, config_notice, config_file)) = startread::config(&config_path);
-    config.warn_retired();
     if let Some(notice) = &config_notice {
         log::warn!("{}", notice.body);
     }

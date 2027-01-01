@@ -45,8 +45,6 @@ pub struct Config {
     pub script_open: reprisefs::program::ScriptOpen,
     pub confirm_scripts: bool,
     pub task_manager: Option<String>,
-    /// Keys and names of an older file, which still loads; [`Config::warn_retired`] names them.
-    pub retired: Vec<String>,
     /// Includes `[accessibility] text_size`.
     pub theme: Theme,
     pub startmenu_banner: String,
@@ -156,7 +154,6 @@ impl Default for Config {
             script_open: reprisefs::program::ScriptOpen::Run,
             confirm_scripts: true,
             task_manager: None,
-            retired: Vec::new(),
             theme: Theme::default(),
             startmenu_banner: "Reprise Desktop".into(),
             startmenu_style: Interface::Classic,
@@ -279,18 +276,6 @@ impl Config {
             && (self.color_scheme.as_deref())
                 .and_then(reprisekit::glass::contrast::Contrast::named)
                 .is_some()
-    }
-
-    pub fn warn_retired(&self) {
-        if !self.retired.is_empty() {
-            log::warn!("{} no longer has an effect", self.retired.join(", "));
-        }
-        if self.retired.iter().any(|k| k == "renderer" || k.ends_with(".hdr")) {
-            log::warn!("Reprise renders with OpenGL ES and drives no HDR");
-        }
-        if self.retired.iter().any(|k| k.ends_with(".color_profile")) {
-            log::warn!("config: an output's ICC profile is set with icc_profile, a path");
-        }
     }
 }
 

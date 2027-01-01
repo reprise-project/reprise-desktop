@@ -577,12 +577,6 @@ fn system_icons_keep_their_order_and_the_bin() {
 }
 
 #[test]
-fn older_icon_names_load_as_the_current_ones() {
-    let s = load("system_icons = [\"my-computer\", \"my-network-places\", \"recycle-bin\"]\n");
-    assert_eq!(s.system_icons, ["computer", "recycle-bin"]);
-}
-
-#[test]
 fn a_new_interface_resets_the_scheme_and_the_unset_defaults() {
     let text = "[appearance]\ncolor_scheme = \"Brick\"\n[taskbar]\npinned = false\n";
     let loaded = load(text);
@@ -689,7 +683,6 @@ fn save_round_trips_every_field() {
                 *v = if *v < *high { *v + 1 } else { *low };
             }
             Field::Flag(_, at) => *at.get_mut(&mut s) ^= true,
-            Field::Names(_, at) => at.get_mut(&mut s).retain(|n| n != "home"),
             Field::Strings(_, at) | Field::Set(_, at) => at.get_mut(&mut s).push("more".into()),
         }
     }
@@ -903,17 +896,6 @@ fn a_list_written_on_one_line_is_changed_and_what_is_no_list_is_refused() {
         let out = save(&text, &want, &base).unwrap();
         assert!(out.starts_with(&head) && out.contains(" },\n] # mine\n"), "{out}");
     }
-}
-
-#[test]
-fn an_old_screen_order_action_reads_as_its_direction() {
-    let text = "[[keybinds]]\nkeys = \"Super+F9\"\naction = \"move-output-prev\"\n";
-    let s = load(text);
-    assert!(
-        (s.shortcuts).contains(&Shortcut::new("Super+F9", "move-output-left", "")),
-        "{:?}",
-        s.shortcuts
-    );
 }
 
 #[test]

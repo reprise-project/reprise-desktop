@@ -144,7 +144,6 @@ impl Action {
         if action == "spawn" {
             return Ok(Action::Spawn(command.ok_or("spawn needs a command")?.to_string()));
         }
-        let action = repriseconf::keybind::current_name(action);
         if let Some((_, a)) = NAMED_ACTIONS.iter().find(|(n, _)| *n == action) {
             return Ok(a.clone());
         }
