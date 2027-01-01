@@ -416,18 +416,19 @@ impl Agent {
         };
         // NSS can block on the network (LDAP, SSSD); off the executor, so
         // the connection keeps serving CancelAuthentication meanwhile.
-        let (users, names, me, shown, asker, app_id) = blocking::unblock(move || {
+        let (users, names, me, shown, asker, app_id, who) = blocking::unblock(move || {
             // What a launcher starts can become pkexec itself: the subject, its parent, is then the
             // launcher.
             let pkexec = caller.filter(|&c| {
                 pid.is_some() && crate::taskmgr::root_parent(Path::new("/proc"), c) == pid
             });
-            let shown = crate::taskmgr::message(&action, &policy_message, caller, pid)
+            let shown = crate::taskmgr::message(&action, &policy_message, caller)
                 .or_else(|| crate::accounts::message(&action, &policy_message, caller));
             let users = users_of(&identities);
             let names: Vec<_> = users.iter().map(|u| crate::accounts::named(u)).collect();
             let app_id = flatpak_app(Path::new("/proc"), caller, pid);
-            (users, names, current_user(), shown, pkexec.or(pid), app_id)
+            let who = crate::who::line(Path::new("/"), caller, pid, app_id.as_deref());
+            (users, names, current_user(), shown, pkexec.or(pid), app_id, who)
         })
         .await;
         log::info!("authentication for {action_id} as one of {users:?}");
@@ -439,11 +440,12 @@ impl Agent {
         let users =
             (users.into_iter().zip(names)).map(|(login, shown)| User { login, shown }).collect();
         let (done, wait) = async_channel::bounded(1);
+        let message = shown
+            .or_else(|| image_message(action_id, purpose))
+            .unwrap_or_else(|| paragraph(message));
         let request = Request {
             cookie: cookie.to_string(),
-            message: shown
-                .or_else(|| image_message(action_id, purpose))
-                .unwrap_or_else(|| paragraph(message)),
+            message: format!("{who}\n{message}"),
             purpose,
             users,
             selected,

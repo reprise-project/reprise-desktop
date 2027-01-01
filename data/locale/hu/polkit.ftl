@@ -16,6 +16,15 @@ run-as-following-user = A következő felhasználó:
 run-as-only-user = Írja be ennek a felhasználónak a jelszavát:
 run-as-user-name = &Felhasználónév:
 run-as-password = &Jelszó:
+# The first line of the box, above what the password is for. $program is the name of the program
+# that asks, such as GParted or Terminal.
+polkit-asked-by = Kéri: { $program }
+# $app is the ID of a sandboxed app, such as org.gnome.Boxes.
+polkit-asked-by-flatpak = Kéri: { $app } (Flatpak)
+# The program lies outside the system's folders, such as in the home folder, and its file can have
+# any name. $path is that file with its folders.
+polkit-asked-by-own = Olyan program kéri, amelyet nem rendszergazda telepített: { $path }
+polkit-asked-by-unknown = Nem állapítható meg, hogy melyik program kéri.
 # Enter or OK came after keys the box dropped while it was not yet taking input; the field was cleared.
 
 ## Helper status
@@ -63,8 +72,7 @@ polkit-process-unchecked =
         [one] A Reprise nem tudta ellenőrizni, hogy ez melyik folyamatot állítja le.
        *[other] A Reprise nem tudta ellenőrizni, hogy ez mely folyamatokat állítja le.
     }
-# $program is the name of the program asking, such as Task Manager.
-polkit-inspect = { $program } meg szeretné jeleníteni minden felhasználó folyamatainak részleteit.
+polkit-inspect = Megjeleníti minden felhasználó folyamatainak részleteit?
 
 ## Drives
 # Opening a disk image (.iso, .img). $own is yes when the user's own password is asked, no when it is

@@ -733,7 +733,7 @@ fn cached_statx(p: &Path, flags: libc::c_int, mask: libc::c_uint) -> Option<libc
 }
 
 /// `statx` of `p` with `flags`, leaving an automount point unmounted (`AT_NO_AUTOMOUNT`).
-pub(crate) fn statx(p: &Path, flags: libc::c_int, mask: libc::c_uint) -> Option<libc::statx> {
+pub fn statx(p: &Path, flags: libc::c_int, mask: libc::c_uint) -> Option<libc::statx> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
     let flags = flags | libc::AT_NO_AUTOMOUNT;
