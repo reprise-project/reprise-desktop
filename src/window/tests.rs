@@ -3155,6 +3155,32 @@ fn a_focused_modal_box_stacks_over_an_on_top_window_until_the_focus_leaves() {
 }
 
 #[test]
+fn a_question_that_loses_the_keyboard_stays_with_its_own_window() {
+    const NOTES: i32 = i32::MAX - 822;
+    const PAINT: i32 = i32::MAX - 823;
+    let prompt = (crate::mapfocus::TEST_NETWORK_PID, "fixed-dialog password-box");
+    for (pid, tag) in [(NOTES, ""), prompt] {
+        let mut h = forgetful();
+        let mut p = h.connect_as(PAINT);
+        let paint = h.map_toplevel(&mut p, "test.paint", 500, 400);
+        let save_as = h.map_modal(&mut p, "test.paint", paint, (300, 200));
+        let mut c = h.connect_as(pid);
+        let notes = h.map_toplevel(&mut c, "test.notes", 400, 300);
+        let find = h.map_dialog(&mut c, "test.notes", Some(notes), "", (200, 100));
+        let question = h.map_dialog(&mut c, "test.notes", Some(notes), tag, (200, 100));
+        h.state.win_mut(question.id).unwrap().modal = true;
+        for (how, pick) in PICKS {
+            h.state.focus_window(notes.id);
+            assert_eq!(h.state.focused, Some(question.id), "{pid} {how}");
+            pick(&mut h, paint.id);
+            assert_eq!(h.state.focused, Some(save_as.id), "{pid} {how}");
+            let order = [notes, find, question, paint, save_as].map(|w| w.id);
+            assert_eq!(stacking(&h), order, "{pid} {how}");
+        }
+    }
+}
+
+#[test]
 fn a_box_answering_end_task_stacks_over_an_on_top_task_manager_while_it_has_the_keyboard() {
     const EDITOR: i32 = i32::MAX - 820;
     const TASKMGR: i32 = i32::MAX - 821;
