@@ -1063,7 +1063,6 @@ mod tests {
                 focused: true,
                 turns: Default::default(),
                 heir: None,
-                guarded: false,
                 at: Instant::now() - ago,
             },
         }
@@ -2127,13 +2126,59 @@ mod tests {
     }
 
     #[test]
-    fn a_listed_programs_modal_box_maps_behind_without_recent_input() {
-        let mut h = crate::harness::Harness::new();
-        let (editor, [_c, mut kio]) = typed_into_editor(&mut h);
-        h.state.turns.age_client_input(PROMPT_INPUT);
-        h.state.input_to_reprise();
-        h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
-        assert_eq!(h.state.focused, Some(editor));
+    fn a_listed_programs_box_without_recent_input_is_a_prompt_once_it_has_the_keyboard() {
+        // Every test shares the launches, so no other one names this process.
+        const STARTED: i32 = i32::MAX - 6104;
+        #[derive(PartialEq)]
+        enum Then {
+            Nothing,
+            Pick,
+            CloseFront,
+            CloseLocked,
+        }
+        for (what, over_editor, modal, then, prompt) in [
+            ("over an editor", true, true, Then::Nothing, false),
+            ("over an editor, picked", true, true, Then::Pick, true),
+            ("over an editor that closes", true, true, Then::CloseFront, true),
+            ("over an editor that closes under the lock", true, true, Then::CloseLocked, true),
+            ("no window open", false, true, Then::Nothing, true),
+            ("no window open, not modal", false, false, Then::Nothing, false),
+        ] {
+            let mut h = Harness::new();
+            let (mut kio, mut front) = if over_editor {
+                let (editor, [c, kio]) = typed_into_editor(&mut h);
+                h.state.turns.age_client_input(PROMPT_INPUT);
+                (kio, Some((editor, c)))
+            } else {
+                h.output("o", 800, 600);
+                (h.connect_as(TEST_LISTED_PROMPT_PID), None)
+            };
+            h.state.input_to_reprise();
+            if then == Then::CloseLocked {
+                crate::lockview::lock(&mut h.state);
+            }
+            let asks = match modal {
+                true => h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200)),
+                false => h.map_toplevel(&mut kio, "org.kde.kiod6", 300, 200),
+            };
+            let editor = front.as_ref().map(|(editor, _)| *editor);
+            assert_eq!(h.state.focused, editor.or(Some(asks.id)), "{what}");
+            match then {
+                Then::Nothing => {}
+                Then::Pick => h.state.pick_window(asks.id),
+                Then::CloseFront | Then::CloseLocked => {
+                    front = None;
+                    h.dispatch();
+                    crate::lockview::unlock(&mut h.state);
+                }
+            }
+            grant(STARTED, h.state.turns.count());
+            let mut c = h.connect_as(STARTED);
+            let started = h.map_toplevel(&mut c, "started", 300, 200);
+            let in_front = if prompt { asks.id } else { started.id };
+            assert_eq!(h.state.focused, Some(in_front), "{what}, a started window opens");
+            drop(front);
+        }
     }
 
     #[test]

@@ -840,10 +840,6 @@ impl State {
             }
             OnMap::Focus if held => self.place_under_prompt(w),
             OnMap::Focus => {
-                // Armed before the keyboard enters, which starts the guard.
-                if kept && returning.is_some_and(|l| l.guarded) {
-                    self.keyring_grant.arm_window(w);
-                }
                 // The question of a restored window that it comes over.
                 let asks = (self.focused.filter(|_| restored_focus == Some(RestoredFocus::Front)))
                     .filter(|&f| self.owner(f).is_some());
@@ -1190,7 +1186,6 @@ impl State {
             focused: self.focused == Some(w),
             turns: self.turns.mark(),
             heir: None,
-            guarded: self.keyring_grant.arm_ref(w).is_some(),
             at: std::time::Instant::now(),
         })
     }

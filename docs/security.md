@@ -383,11 +383,11 @@ Any unsandboxed program can focus any window through `ActivateWindow` on `org.re
 - The prompter is known by its installed program file. A sandboxed app's window or an X11 window never counts as its.
 - When `reprise-netagent` withdraws its request, Reprise closes the prompter's first window from the 5 s after that request, which may be another program's unlock prompt. That program sees it cancelled. If the window had the keyboard, your keys then go nowhere until you click or use a shortcut, not even into a window that opens. A prompt that shows only after the request was withdrawn stays until you close it.
 
-**Listed programs.** A modal dialog of a program in `[focus] prompts` gets the keyboard within 10 s of your last input in a program's window, but not from Reprise's own taskbar, menus or boxes. The default list is `ksecretd` (KDE wallet) and `kiod6` (KDE file transfers), and Settings > Privacy > Password Prompts... edits it. Its other windows open behind.
+**Listed programs.** A modal dialog of a program in `[focus] prompts` gets the keyboard within 10 s of your last input in a program's window, but not from Reprise's own taskbar, menus or boxes. It also gets it by [the rules for every window](#when-a-new-window-gets-the-keyboard), such as while no window has it. The default list is `ksecretd` (KDE wallet) and `kiod6` (KDE file transfers), and Settings > Privacy > Password Prompts... edits it. Its other windows follow only those rules.
 
 - A bare name matches only a file of that name that a package installed under `/usr`, not in `/usr/local`. An absolute path matches that file. Windows of sandboxed apps and X11 windows never count.
 - The list is not a security boundary. An unsandboxed program can pass as a listed one, by a mount namespace, a preloaded library or an inherited connection.
-- Any program that reaches a listed one over D-Bus can have it show a box in those 10 s. `kiod6` shows the wording of the program that asked and gives it the name and password you type. A sandboxed app that may talk to `org.kde.kpasswdserver6` can read them that way.
+- Any program that reaches a listed one over D-Bus can have it show a box in those 10 s or while no window has the keyboard. `kiod6` shows the wording of the program that asked and gives it the name and password you type. A sandboxed app that may talk to `org.kde.kpasswdserver6` can read them that way.
 
 Both kinds of box ignore keys, clicks, taps, pastes, drops and text from an input method for half a second each time they get the keyboard, so the end of what you typed elsewhere does not land there. A click on the keyring's prompt while another window has the keyboard only gives it the keyboard.
 
@@ -399,7 +399,7 @@ One prompt at a time has the keyboard, so a password typed for one never lands i
 - You can pick a waiting prompt at any time with a click, a touch, the taskbar or Alt+Tab. A token cannot.
 - A prompt that waited ignores input for its first half second.
 - When a box for the administrator's password, a drive's passphrase or a network's key goes by itself while you type, the rest of your keys go nowhere until you click or use a shortcut. One with no password in it yet gives the keyboard back, unless the program that draws it ended.
-- The same holds for the keyring's prompt, and for a [listed program's](#password-prompts-of-other-programs) password box that took the keyboard within those 10 s. You must have typed a letter on a keyboard, and since then not have clicked, tapped, used a shortcut or a volume key, or pressed `Enter`, `Esc` or a key with `Alt`. The space bar counts as a letter. Text from an input method or the on-screen keyboard does not count.
+- The same holds for the keyring's prompt, and for a [listed program's](#password-prompts-of-other-programs) password box. You must have typed a letter on a keyboard, and since then not have clicked, tapped, used a shortcut or a volume key, or pressed `Enter`, `Esc` or a key with `Alt`. The space bar counts as a letter. Text from an input method or the on-screen keyboard does not count.
 - Waiting grants nothing. A prompt that is withdrawn or runs out of time closes as with `Esc`. For the background prompt that means the program goes on this once.
 - The location prompt waits unopened and is refused when it runs out of time. After a withdrawn keyring prompt, or a half typed password box that went by itself, a prompt that waited stays in view until you pick it.
 
@@ -440,7 +440,7 @@ What a token or a start gives:
 
 - It ends at your next turn. The press, key or drop that made it is no turn against it, nor is a password typed into `reprise-polkit` or `reprise-drives` while Reprise works on it. One exception keeps the whole 30 s: the first window of a program that got the token from another program, not from Reprise, such as one it launched slowly.
 - What you type or press in the administrator's password box is no turn against the start that the box asks for. The start has 30 s again from each such key or press, and from the box opening. It ends when you turn to anything else meanwhile, such as a password manager to copy from. Keys that a program sends give it no new time, and a start by the session itself is not kept. A panel of the program gets no key while you type there.
-- The keyring's prompt, and a listed program's password box that took the keyboard within its 10 s, do not say who asks. What you type or press there keeps every start that still counts, with 30 s again. The windows of those programs wait under the box and hear nothing while it is up.
+- The keyring's prompt, and a listed program's password box, do not say who asks. What you type or press there keeps every start that still counts, with 30 s again. The windows of those programs wait under the box and hear nothing while it has the keyboard.
 - Accepted: a program that you started can bring the keyring's prompt or a listed program's box up again and again, and open in front later than 30 s, until you touch something else.
 - A program whose window comes after you turned opens behind. Typing on in the old window after you started a program by a key is such a turn.
 - When a started program's window closes while it has the keyboard, the program's next window may take its place within the same 30 s.
