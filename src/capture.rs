@@ -645,7 +645,7 @@ fn render_scene_into(
     let clear = clear_color(&config.theme.colors);
     let wanted = crate::glass::wanted(config);
     glass.update_copy_backdrop(renderer, scene, drawn_from, clear, wanted, under);
-    let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
+    let parts = Parts { scene, cursor, cursors, pointer, scanout: false, marks: &[] };
     let shown = (output, fitted.as_ref());
     let (elements, clear) =
         scene_elements(renderer, copy_frames, parts, shown, origin, with_cursor, clear);
@@ -1180,7 +1180,7 @@ fn render_recorded(
     let (renderer, readbacks) = capture_renderer(backend, captures)?;
     let mut picture = match on {
         Some(o) => {
-            let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
+            let parts = Parts { scene, cursor, cursors, pointer, scanout: false, marks: &[] };
             let corner = Point::from((f64::from(frame.x), f64::from(frame.y)));
             crate::render::pointer_elements(renderer, parts, &o, pointer - corner)
         }
@@ -1401,7 +1401,7 @@ fn fill_cursor(state: &mut State, session: &CursorSessionRef, frame: Frame) {
         log::warn!("cursor capture on {}: {e}", output.name());
         return frame.fail(CaptureFailureReason::Unknown);
     }
-    let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
+    let parts = Parts { scene, cursor, cursors, pointer, scanout: false, marks: &[] };
     let (elements, hotspot) = cursor_image(renderer, parts, Scale::from(scale));
     let at = ((told.size.w, told.size.h).into(), scale, Transform::Normal);
     let drawn =
@@ -2368,6 +2368,7 @@ mod tests {
             cursors: &mut s.cursors,
             pointer: pointer.unwrap_or_default(),
             scanout: false,
+            marks: &[],
         };
         output_elements(renderer, parts, output, Point::default(), pointer.is_some())
     }

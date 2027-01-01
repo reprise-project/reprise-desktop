@@ -494,6 +494,7 @@ mod tests {
                 cursors: &mut s.cursors,
                 pointer: Default::default(),
                 scanout: false,
+                marks: &[],
             };
             let (elements, spot) = crate::render::cursor_image(&mut renderer, parts, scale.into());
             let [drawn] = <[_; 1]>::try_from(elements).ok().expect("one element");

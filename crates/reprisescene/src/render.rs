@@ -66,6 +66,12 @@ impl View {
     }
 }
 
+/// What the screen alone shows right over the first of `over`'s leaves that draws; no capture has it.
+pub struct Mark {
+    pub over: Vec<NodeId>,
+    pub strips: Vec<SolidColorRenderElement>,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Pass<'a> {
     pub(crate) view: &'a View,
@@ -351,7 +357,16 @@ where
     /// leaves and leaves outside the view make none. Each leaf's element keeps its Id from frame to
     /// frame, so a moved, hidden, restacked or changed node is damaged in its old and new places.
     pub fn render_elements(&self, renderer: &mut R, view: &View) -> Vec<SceneElement<R>> {
-        self.elements(renderer, view, None, Mode::Screen)
+        self.marked_elements(renderer, view, &[])
+    }
+
+    pub fn marked_elements(
+        &self,
+        renderer: &mut R,
+        view: &View,
+        marks: &[Mark],
+    ) -> Vec<SceneElement<R>> {
+        self.elements(renderer, view, None, Mode::Screen, marks)
     }
 
     /// What glass shows through: [`Scene::render_elements`] without the subtrees
@@ -359,7 +374,7 @@ where
     /// [`CustomNode::in_backdrop`] keeps. The Ids are the full render's, so a damage tracker of its
     /// own sees only what changed in the backdrop.
     pub fn backdrop_elements(&self, renderer: &mut R, view: &View) -> Vec<SceneElement<R>> {
-        self.elements(renderer, view, None, Mode::Backdrop)
+        self.elements(renderer, view, None, Mode::Backdrop, &[])
     }
 
     /// What [`Mode::Below`] keeps under `node`'s subtree, less the leaves outside `within`
@@ -373,7 +388,7 @@ where
     ) -> Vec<SceneElement<R>> {
         let passed = Cell::new(false);
         let mode = Mode::Below { anchor: node.into(), passed: &passed };
-        self.elements(renderer, view, within, mode)
+        self.elements(renderer, view, within, mode, &[])
     }
 
     /// Whether a leaf that the backdrop leaves out meets one of `areas` (layout) below `node`; a
@@ -489,8 +504,10 @@ where
         view: &View,
         within: Option<Rectangle<i32, Logical>>,
         mode: Mode,
+        marks: &[Mark],
     ) -> Vec<SceneElement<R>> {
         let mut out = Vec::new();
+        let mut marks: Vec<&Mark> = marks.iter().collect();
         let scanout = mode.offers_planes(view);
         let pass = Pass { view, within, mode, hoist: true, stop: None };
         self.walk(
@@ -500,7 +517,11 @@ where
             false,
             pass,
             None,
-            &mut |_, n, pos, alpha, _, clip| {
+            &mut |id, n, pos, alpha, _, clip| {
+                if let Some(i) = marks.iter().position(|m| m.over.contains(&id)) {
+                    let strips = marks.swap_remove(i).strips.iter();
+                    out.extend(strips.cloned().map(SceneElement::Solid));
+                }
                 out.extend(Self::leaf_element(renderer, n, pos, alpha, view, clip, scanout))
             },
         );

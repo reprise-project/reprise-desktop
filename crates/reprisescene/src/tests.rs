@@ -7,7 +7,10 @@ use smithay::{
             Color32F, ContextId, DebugFlags, Frame, ImportDma, ImportDmaWl, ImportMem, ImportMemWl,
             Renderer, RendererSuper, Texture, TextureFilter,
             damage::OutputDamageTracker,
-            element::{Element, Id, Kind, solid::SolidColorRenderElement},
+            element::{
+                Element, Id, Kind,
+                solid::{SolidColorBuffer, SolidColorRenderElement},
+            },
             sync::SyncPoint,
             test::{DummyError, DummyFramebuffer},
             utils::CommitCounter,
@@ -19,7 +22,7 @@ use smithay::{
     wayland::compositor::SurfaceData,
 };
 
-use crate::{CustomElement, CustomNode, Input, NodeId, Scene, SceneElement, View};
+use crate::{CustomElement, CustomNode, Input, Mark, NodeId, Scene, SceneElement, View};
 
 // Smithay's DummyRenderer cannot import memory; this one can. `ImportAll` comes from Smithay's
 // blanket impl, which with its `use_system_lib` feature would also want `ImportEgl` here.
@@ -1032,6 +1035,31 @@ fn a_picture_without_a_leaf_draws_the_rest_of_its_subtree() {
     assert_eq!(els[0].geometry(v.scale), prect(0, 0, 10, 10));
     assert_eq!(s.render_elements(&mut TestRenderer, &v).len(), 2, "the screen keeps both");
     let _ = kept;
+}
+
+#[test]
+fn a_mark_draws_over_the_first_leaf_it_names_and_goes_with_it() {
+    let mut s = TestScene::new();
+    let root = s.root();
+    let w = s.tree_create(root);
+    let frame = s.rect_create(w, (10, 10), RED);
+    let body = s.rect_create(w, (10, 10), RED);
+    let menu = s.rect_create(w, (10, 10), RED);
+    let strip = SolidColorBuffer::new((10, 3), RED);
+    let strip = SolidColorRenderElement::from_buffer(&strip, (0, 0), 1.0, 1.0, Kind::Unspecified);
+    let id = strip.id().clone();
+    let marks = [Mark { over: vec![frame.into(), body.into()], strips: vec![strip] }];
+    let v = view(100, 100);
+    let at = |s: &TestScene| {
+        let els = s.marked_elements(&mut TestRenderer, &v, &marks);
+        els.iter().position(|e| *e.id() == id)
+    };
+    assert_eq!(at(&s), Some(1), "over the body, under the menu");
+    s.set_enabled(body, false);
+    assert_eq!(at(&s), Some(1), "over the frame alone");
+    s.set_enabled(w, false);
+    assert_eq!(at(&s), None);
+    let _ = menu;
 }
 
 #[test]

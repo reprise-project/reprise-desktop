@@ -520,7 +520,7 @@ pub fn output_elements(
         magnifier.outputs.len() - 1
     });
     let z = &mut magnifier.outputs[i];
-    let Parts { scene, cursor, cursors, pointer, scanout } = parts;
+    let Parts { scene, cursor, cursors, pointer, scanout, marks } = parts;
     let p = (pointer.x - f64::from(geo.loc.x), pointer.y - f64::from(geo.loc.y));
     let on_output = geo.to_f64().contains(pointer);
     let scale = output.current_scale().fractional_scale();
@@ -541,7 +541,7 @@ pub fn output_elements(
             Err(e) => {
                 log::warn!("magnifier: {e}");
                 z.zoom = Zoom::OFF;
-                let parts = Parts { scene, cursor, cursors, pointer, scanout };
+                let parts = Parts { scene, cursor, cursors, pointer, scanout, marks };
                 return picture(renderer, parts, output, (0, 0).into(), true);
             }
         },
@@ -549,7 +549,7 @@ pub fn output_elements(
     let frame = z.frame.insert(frame);
     let unzoomed = picture(
         renderer,
-        Parts { scene, cursor, cursors, pointer, scanout: false },
+        Parts { scene, cursor, cursors, pointer, scanout: false, marks },
         output,
         (0, 0).into(),
         false,
@@ -573,7 +573,7 @@ pub fn output_elements(
         let at = Point::from(zoom.on_screen(p));
         out.extend(crate::render::pointer_elements(
             renderer,
-            Parts { scene, cursor, cursors, pointer, scanout: false },
+            Parts { scene, cursor, cursors, pointer, scanout: false, marks: &[] },
             output,
             at,
         ));

@@ -164,7 +164,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         }
     }
     advance(state, &output);
-    let border = crate::captureborder::elements(state, &output);
+    let (border, marks) = crate::captureborder::elements(state, &output);
     let source = state.copy_source(&output).cloned();
     let (fade, fade_next) = crate::sessionfade::element(state, &output);
     let (pointer, own) =
@@ -237,7 +237,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         crate::magnifier::output_elements(
             magnifier,
             renderer,
-            Parts { scene, cursor, cursors, pointer, scanout: planes },
+            Parts { scene, cursor, cursors, pointer, scanout: planes, marks: &marks },
             (&output, &output),
             view,
             clear,
@@ -423,7 +423,7 @@ fn render_copy(
     let picture = crate::magnifier::output_elements(
         magnifier,
         &mut b.renderer,
-        Parts { scene, cursor, cursors, pointer, scanout: false },
+        Parts { scene, cursor, cursors, pointer, scanout: false, marks: &[] },
         (output, source),
         view,
         clear,
@@ -540,7 +540,7 @@ pub(super) fn pointer_frame(
     if !geo.to_f64().contains(pointer) {
         return (!s.pointer_shown).then_some(Some(Ended::Empty(Drew::Pointer)));
     }
-    let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
+    let parts = Parts { scene, cursor, cursors, pointer, scanout: false, marks: &[] };
     let elements =
         crate::render::pointer_elements(&mut b.renderer, parts, output, pointer - geo.loc.to_f64());
     let [element] = elements.as_slice() else {

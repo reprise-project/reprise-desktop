@@ -355,6 +355,7 @@ mod tests {
                 cursors: &mut s.cursors,
                 pointer: Point::default(),
                 scanout: false,
+                marks: &[],
             };
             let shown = (&b, fitted.as_ref());
             let white = Color32F::new(1.0, 1.0, 1.0, 1.0);
@@ -393,6 +394,7 @@ mod tests {
                 cursors: &mut s.cursors,
                 pointer: Point::default(),
                 scanout: false,
+                marks: &[],
             };
             let start = (0, 0).into();
             let picture = crate::render::untinted_elements(&mut renderer, parts, &a, start, false);
@@ -429,6 +431,7 @@ mod tests {
                 cursors: &mut s.cursors,
                 pointer: Point::from((-1.0, -1.0)),
                 scanout: false,
+                marks: &[],
             };
             let fitted = (reprisescene::own_size(b) != reprisescene::own_size(a)).then_some(a);
             let (view, black) = (s.magnifier.zoom_of(a), Color32F::BLACK);
