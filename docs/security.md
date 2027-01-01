@@ -75,10 +75,17 @@ All X11 programs, Flatpaks with X11 access too, share one Xwayland server, and n
 
 - **Access.** Xwayland wants the random cookie in `$XDG_RUNTIME_DIR/xauth_reprise-<n>` (`0600`, `XAUTHORITY`). A Flatpak without X11 access does not get it.
 - **The display.** Reprise holds the display's lock file and sockets from login to the end of the session, so `DISPLAY` never names another server. When X11 programs cannot run, it stays held and refuses connections.
-- **A busy server.** Any X11 program can keep the X server from answering Reprise. Once Reprise has waited 10 seconds, in one wait or in several of at least a second close together, it ends the server and shows a notice. That closes every X11 program. Wayland programs go on, and the next X11 program starts a new server. An X11 program that sends too fast is held back, and the other X11 programs wait with it.
+- **A busy server.** Any X11 program can keep the X server from answering Reprise. Once Reprise has waited 10 seconds, in one wait or in several of at least a second close together, it ends the server and shows a notice. That closes every X11 program. Wayland programs go on, and the next X11 program starts a new server. An X11 program that sends too fast is held back, and the other X11 programs wait with it. Of the messages and property changes that X11 programs send to Reprise, such as a request for a tray icon, at most 64 wait, and the rest are dropped.
 - **Cut-out windows.** Reprise shows an X11 window only inside its visible shape, and a click beside it goes to what lies below. A shape of more than 8192 rectangles, or more than 16 million pixels large, does not count: the window shows whole. After eight shapes with too many rectangles Reprise reads no shape until the X server starts again, and every window that opens or changes its shape shows whole.
 - **Processes.** Reprise takes a window's process from Xwayland's own connection data, never from `_NET_WM_PID`. Ending an `ssh -X` window disconnects it and leaves the local `ssh` alone.
 - **Always on top.** A program may keep its own window on top (`_NET_WM_STATE_ABOVE`), but not a sandboxed one or one whose process Reprise cannot place, unless its window names one that is on top as its owner. A dock is on top by itself. The window gets no keyboard by that and stays under the lock, prompts, a full-screen window and a modal box you type into.
+
+**Tray icons.** An X11 program can put an icon of the old kind (freedesktop System Tray) among those of the taskbar:
+
+- It may show any picture, 16 to 64 pixels large. A program has at most 8 icons, all together 64.
+- The icon gets your clicks and the place of the pointer at a click. A program that holds a click back also gets the pointer's way and the wheel until your next press, for a second at most. Reprise sends it no keys, and no click while the desktop is locked.
+- A sandboxed program's icon carries its app's name. Accepted: a sandboxed program with X11 access can draw on the icon of another X11 program, or have another one's window shown as an icon.
+- Accepted: another X11 program could take a click that you make on an icon. X11 programs can click in each other's windows anyway.
 
 **The clipboard.** X11 programs can read and set the clipboard and the primary selection of Wayland programs only while an X11 window has the focus and the desktop is unlocked. They always hear the types of a copy, since a clipboard manager puts an older copy into a clipboard that it takes for empty. While an X11 window has the focus:
 

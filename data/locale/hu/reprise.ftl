@@ -877,6 +877,8 @@ misc-config-open = A fájl megnyitásához kattintson ide.
 
 ## X11
 
+# The tip of a tray icon when Wine does not say which program it is.
+misc-tray-wine = Wine-program
 misc-xwayland-down-title = Az X11-programok nem futtathatók
 misc-xwayland-down-body = Az Xwayland nem indult el. Az X11-et igénylő programok a következő bejelentkezésig nem nyílnak meg.
 misc-xwayland-ended-title = Az X11-programok bezárultak

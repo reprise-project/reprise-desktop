@@ -2684,6 +2684,8 @@ pub struct ClientSide {
     pub declines_drags: bool,
     /// The drops the data device heard.
     pub drops: u32,
+    /// All that the data device heard of drags.
+    pub drag_events: u32,
     /// Each `ext_background_effect_manager_v1.capabilities` heard: whether it offered blur.
     pub blur_offers: Vec<bool>,
 }
@@ -2931,6 +2933,7 @@ impl wc::Dispatch<wl_data_device::WlDataDevice, ()> for ClientSide {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        st.drag_events += u32::from(!matches!(ev, wl_data_device::Event::Selection { .. }));
         match ev {
             wl_data_device::Event::DataOffer { id } => st.offers.push((id, Vec::new())),
             wl_data_device::Event::Selection { id } => st.selection = id,

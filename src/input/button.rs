@@ -59,6 +59,7 @@ impl State {
         self.look_under_pointer();
         // Every press ends the last.
         if state == ButtonState::Pressed {
+            self.x11_icon_pressed();
             self.last_press.end();
             self.xwayland.early_move = None;
             let under =

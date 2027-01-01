@@ -889,6 +889,8 @@ misc-config-open = Click here to open the file.
 
 ## X11
 
+# The tip of a tray icon when Wine does not say which program it is.
+misc-tray-wine = Wine program
 misc-xwayland-down-title = X11 programs cannot run
 misc-xwayland-down-body = Xwayland would not start. Programs that need X11 will not open until you log on again.
 misc-xwayland-ended-title = X11 programs were closed

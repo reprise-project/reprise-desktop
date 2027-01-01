@@ -1,7 +1,7 @@
 //! The sandbox filter: which globals a client may see and bind, by its security context and what
 //! its process shows (docs/security.md, "Sandboxed programs").
 
-use reprisebus::peer::{Placement, placement};
+use reprisebus::peer::{AppIdentity, Placement, placement};
 use reprisebus::pidfd;
 use reprisefs::apps::AppId;
 use reprisefs::dropdata::Mark;
@@ -263,6 +263,11 @@ pub fn x11_client(pid: Option<u32>, own: u32, proc: &std::path::Path) -> X11Clie
 /// window asks, as [`x11_sandbox_app`] is only a name to show.
 pub fn x11_host(pid: i32, proc: &std::path::Path) -> bool {
     u32::try_from(pid).is_ok_and(|p| matches!(place_pid(p, proc), Placement::Host { .. }))
+}
+
+/// The app X client `pid` runs as, read under `proc`.
+pub fn x11_identity(pid: u32, proc: &std::path::Path) -> AppIdentity {
+    place_pid(pid, proc).into()
 }
 
 /// Read under `proc` through a pidfd opened now.

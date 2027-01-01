@@ -189,6 +189,8 @@ pub enum Offer {
     },
     X11(X11Offer),
     Reprise(DragSource),
+    /// Of a drag that Reprise refused. Its target hears of none.
+    Refused,
 }
 
 /// An X11 target's offer, shared with the drag motion `coalesce` holds for it.
@@ -227,7 +229,7 @@ impl OfferData for Offer {
         match self {
             Offer::Wl { data, .. } => data.disable(),
             Offer::X11(o) => o.lock().disable(),
-            Offer::Reprise(_) => {}
+            Offer::Reprise(_) | Offer::Refused => {}
         }
     }
 
@@ -235,7 +237,7 @@ impl OfferData for Offer {
         match self {
             Offer::Wl { data, .. } => data.drop(),
             Offer::X11(o) => OfferData::drop(&*o.lock()),
-            Offer::Reprise(_) => {}
+            Offer::Reprise(_) | Offer::Refused => {}
         }
     }
 
@@ -244,6 +246,7 @@ impl OfferData for Offer {
             Offer::Wl { data, .. } => data.validated(),
             Offer::X11(o) => o.lock().validated(),
             Offer::Reprise(s) => s.reprise_target(),
+            Offer::Refused => false,
         }
     }
 }
@@ -283,7 +286,9 @@ impl DndFocus<State> for PointerFocus {
     ) -> Option<Offer> {
         data.flush_motion();
         data.dnd_actions_changed();
-        let source = Arc::new(data.drag_source_for(source)?);
+        let Some(source) = data.drag_source_for(source).map(Arc::new) else {
+            return Some(Offer::Refused);
+        };
         match self.target(data) {
             Target::X11(x) => DndFocus::enter(&*x, data, dh, source, seat, location, serial)
                 .map(|o| Offer::X11(X11Offer { window: x.into(), data: Arc::new(Mutex::new(o)) })),
@@ -406,6 +411,10 @@ impl State {
         if let Some(s) = self.drag_source() {
             return Some(s);
         }
+        // The press on a tray icon is Reprise's own, and nobody holds it.
+        if self.seat_buttons.is_empty() && self.dnd.x11_finger.is_none() {
+            return None;
+        }
         let xwm = self.xwayland.wm_id()?;
         if !source.is_client_local(&xwm) {
             log::debug!("refusing a drag Reprise does not carry");
@@ -431,7 +440,10 @@ mod tests {
     };
     use crate::{input::BTN_RIGHT, window::WindowId};
     use x11rb::connection::Connection as _;
-    use x11rb::protocol::{Event, xproto::ConnectionExt as _};
+    use x11rb::protocol::{
+        Event,
+        xproto::{ConnectionExt as _, EventMask, GrabMode, GrabStatus},
+    };
 
     /// The desk's touchscreen, once the server offers its programs touch.
     fn add_x11_touchscreen(h: &mut Harness, window: WindowId) {
@@ -494,6 +506,53 @@ mod tests {
             let drops = std::mem::take(&mut c.side.drops);
             assert_eq!(drops, u32::from(drags), "{button} pressed in {from:?}");
         }
+
+        // A program that freezes the X pointer keeps the press on its tray icon down.
+        let _tray = crate::tray::headless(&mut h.state);
+        let icon = crate::xwayland::tray::tests::dock(&mut h, &x, 20);
+        let press = |h: &mut Harness| {
+            x_once(h, &x, |c| {
+                let (sync, free) = (GrabMode::SYNC, GrabMode::ASYNC);
+                let grab =
+                    c.grab_pointer(false, xid, EventMask::NO_EVENT, sync, free, 0u32, 0u32, 0u32);
+                assert_eq!(grab.unwrap().reply().unwrap().status, GrabStatus::SUCCESS);
+            });
+            h.pointer_to(500.0, 760.0);
+            h.state.x11_icon_clicked(icon, LEFT, (500, 760));
+            h.until("the icon is pressed", |s| s.pointer().is_grabbed());
+        };
+        let thaw = |h: &mut Harness, text| {
+            x_once(h, &x, |c| c.ungrab_pointer(0u32).unwrap().check().unwrap());
+            crate::xwayland::tray::tests::retitle(h, &x, icon, text);
+        };
+        let later = |ms| crate::harness::clock::advance(std::time::Duration::from_millis(ms));
+        press(&mut h);
+        later(900);
+        thaw(&mut h, "answered");
+        h.until("the press ends with the answer", |s| !s.pointer().is_grabbed());
+        press(&mut h);
+        later(200);
+        h.dispatch();
+        assert!(h.state.pointer().is_grabbed(), "the limit of the press before");
+        later(800);
+        h.until("the press ends by itself", |s| !s.pointer().is_grabbed());
+        thaw(&mut h, "after the limit");
+        press(&mut h);
+        c.side.drag_events = 0;
+        x.drag_text(xid);
+        h.x11_handled(&x, source, "from the icon");
+        h.pointer_to(tx - 20.0, ty);
+        h.pointer_to(tx, ty);
+        h.roundtrip(&mut c);
+        c.side.buttons.clear();
+        h.button(LEFT, true);
+        h.pointer_to(tx - 20.0, ty);
+        thaw(&mut h, "after the late answer");
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.buttons, [(LEFT, true)], "the person holds this press");
+        h.button(LEFT, false);
+        h.roundtrip(&mut c);
+        assert_eq!((c.side.buttons.len(), c.side.drag_events), (2, 0), "no drag was held");
     }
 
     #[test]

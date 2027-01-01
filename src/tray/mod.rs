@@ -15,6 +15,7 @@ pub mod settings;
 #[cfg(test)]
 mod tests;
 pub mod view;
+mod x11;
 
 pub(crate) use customize::customize_refresh;
 pub use customize::{Remembered, apply_choices, customize, system_icons};
@@ -31,11 +32,15 @@ pub use place::{Order, behaviour_of, chevron_shown, mutes, overflow_enabled, pla
 pub use pointer::recording_cell;
 pub use pointer::{Clicked, bell_cell, click_item, has_menu, is_displays_cell, press, scroll_item};
 
+pub(crate) use dbus::{MAX_REGISTRATIONS, MAX_REGISTRATIONS_PER_APP};
+pub(crate) use x11::{drop_all_x11, show_x11};
+
 use icons::drawn_sizes;
 use menu::{menu_open_for, open_layout};
 use place::{Change, merge_item};
 
 use crate::compositor::State;
+use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use crate::lockview::Origin;
 use crate::spawn::SessionEnv;
 use builtin::Builtin;
@@ -95,6 +100,8 @@ pub struct TrayItem {
     pub art: Option<TrayArt>,
     /// Its key is one of [`place::REPRISE_ITEMS`] and the installed program of that name serves it.
     pub ours: bool,
+    /// The X window of an icon of the old X11 kind, which no bus serves.
+    pub x11: Option<u32>,
 }
 
 /// One of the icons an item names, decoded at the drawn sizes.
@@ -387,6 +394,14 @@ impl ClickKind {
             ClickKind::Activate => "Activate",
             ClickKind::SecondaryActivate => "SecondaryActivate",
             ClickKind::ContextMenu => "ContextMenu",
+        }
+    }
+
+    fn button(self) -> u32 {
+        match self {
+            ClickKind::Activate => BTN_LEFT,
+            ClickKind::SecondaryActivate => BTN_MIDDLE,
+            ClickKind::ContextMenu => BTN_RIGHT,
         }
     }
 }
@@ -770,8 +785,16 @@ pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
             restore::clicked(state, owner);
         }
     }
-    if let Some(tray) = state.tray.as_mut() {
-        tray.send(cmd);
+    let Some(tray) = state.tray.as_mut() else {
+        return;
+    };
+    match &cmd {
+        TrayCommand::Click { id, x, y, kind, .. }
+            if let Some(window) = tray.item(id).and_then(|i| i.x11) =>
+        {
+            state.x11_icon_clicked(window, kind.button(), (*x, *y));
+        }
+        _ => tray.send(cmd),
     }
 }
 

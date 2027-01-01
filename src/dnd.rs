@@ -532,7 +532,7 @@ pub struct Dnd {
     drag: Option<Drag>,
     /// The finger whose motion the seat's touch is handling, and its point, while an X11
     /// program's drag it holds waits for its first target.
-    x11_finger: Option<(TouchSlot, Point<f64, Logical>)>,
+    pub(crate) x11_finger: Option<(TouchSlot, Point<f64, Logical>)>,
     /// The finger of an X11 program's drag the pointer's left button is held for
     /// (`x11_drag_pointer`).
     x11_press: Option<TouchSlot>,

@@ -15,6 +15,7 @@ mod sockets;
 mod stack;
 mod startup;
 mod states;
+pub mod tray;
 mod wine;
 mod xsettings;
 
@@ -129,6 +130,8 @@ pub struct Xwayland {
     claims: claims::Claims,
     /// The X11 menus `menus::dismiss` has pressed for.
     pressed: Vec<X11Window>,
+    /// The surface of the X11 tray's window (`tray`).
+    tray_surface: Option<WlSurface>,
     /// The override-redirect windows of no type or a dialog's that showed while an X client held
     /// the pointer grab: menus to `menus::is_open_menu`.
     grabbing: Vec<X11Window>,
@@ -218,6 +221,7 @@ impl Xwayland {
             bmp: Default::default(),
             claims: claims::Claims::default(),
             pressed: Vec::new(),
+            tray_surface: None,
             grabbing: Vec::new(),
             closing: Vec::new(),
             asked: Default::default(),
@@ -565,10 +569,13 @@ fn start_helper(state: &mut State, display: u32) -> Option<helper::Helper> {
         }
         helper::Back::Grabbed(windows, close) => menus::grabbed(state, windows, close),
         helper::Back::Bell(window) => state.x11_bell(window),
-        helper::Back::Maximize(window, change) => {
+        helper::Back::Maximize(window, change, _waits) => {
             state.x11_maximize_axis(window, change);
         }
-        helper::Back::Started(window, id) => state.x11_started(window, id),
+        helper::Back::Started(window, id, _waits) => state.x11_started(window, id),
+        helper::Back::TrayIcon(icon) => crate::tray::show_x11(state, *icon),
+        helper::Back::TrayPlaced(click, spot) => state.x11_icon_placed(click, spot),
+        helper::Back::TrayPressed => state.x11_icon_pressed(),
         helper::Back::UserDpi(dpi) => state.x11_user_dpi(&dpi),
         #[cfg(test)]
         helper::Back::Listening => state.xwayland.listening = true,
@@ -1311,6 +1318,10 @@ impl XWaylandShellHandler for State {
     /// Xwayland draws X11 window `x` into `wl`, which maps on its first buffer. The helper reads
     /// its icon and, for what may be a menu, whether an X client holds the pointer grab.
     fn surface_associated(&mut self, _xwm: XwmId, wl: WlSurface, x: X11Surface) {
+        if (self.xwayland.helper.as_ref()).is_some_and(|h| h.tray.load(SeqCst) == x.window_id()) {
+            self.xwayland.tray_surface = Some(wl);
+            return;
+        }
         if let Some(old) = self.window_for_x11(&x) {
             self.destroy_window(old);
         }
@@ -1927,6 +1938,7 @@ impl XwmHandler for State {
         self.xwayland.pressed.clear();
         self.xwayland.grabbing.clear();
         self.xwayland.closing.clear();
+        crate::tray::drop_all_x11(self);
         self.xwayland.asked.clear();
         self.xwayland.called.clear();
         self.xwayland.startups.clear();

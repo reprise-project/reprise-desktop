@@ -40,9 +40,9 @@ pub(super) fn split_service(service: &str) -> (String, String) {
 
 /// Each item costs a match rule per [`super::ITEM_SIGNALS`] entry, and the bus daemon caps rules
 /// per connection.
-pub(super) const MAX_REGISTRATIONS: usize = 64;
+pub(crate) const MAX_REGISTRATIONS: usize = 64;
 /// By [`Identities::cap_key`].
-pub(super) const MAX_REGISTRATIONS_PER_APP: usize = 8;
+pub(crate) const MAX_REGISTRATIONS_PER_APP: usize = 8;
 
 pub(super) struct Published {
     pub(super) key: String,
