@@ -75,6 +75,9 @@ type-here-cue = Click here to type
 asks-elsewhere = This window does not have the keyboard. Switch to it to answer.
 # Enter came after keys typed before the box was ready, so nothing was sent.
 keys-too-early = Keys came too early, so the field was cleared.
+# Enter or the button came in a file dialog (one row) or Open With (two) after text typed as the
+# window came up.
+keys-before-prompt = This window came up as you typed. Check your choice, then confirm it again.
 wpa-key-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
 # A level beside or under its slider, also read as the slider's value, a zoom in a status bar, and
 # a list's percent cell as a reader hears it.

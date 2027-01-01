@@ -65,6 +65,10 @@ impl FileDlg {
         {
             list.clear_multiselectable();
         }
+        if self.again {
+            let said = tr!("keys-before-prompt");
+            tree.push(root, "again", access::live_text(self.again_rect(&lay), &said));
+        }
         let l = label(tree, "filename label", lay.filename_label, &labels.filename);
         let filename = widgets::access_edit(
             &self.filename,

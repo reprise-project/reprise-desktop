@@ -33,7 +33,7 @@ use crate::pointer::{Nav, PartCarry};
 use crate::raster::{Canvas, Rect};
 use crate::selection::Mods;
 use crate::text::{TextRenderer, access_key, split_mnemonic};
-use crate::textedit::{FieldPress, TextEdit};
+use crate::textedit::{EditKey, FieldPress, TextEdit};
 use crate::theme::{TextUnits, Theme};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -274,6 +274,9 @@ pub fn extra_w(client_w: i32) -> i32 {
     client_w - MARGIN - FIELD_X
 }
 
+/// What the file list gives up for the line over File name ([`FileDlg::again`]).
+const AGAIN_H: i32 = 24;
+
 const SHELL_H: i32 = FILENAME_Y - GAP_ROW - SHELL_Y;
 /// The view's part of the shell chrome's least height: a header and three rows.
 const SHELL_LEAST: i32 = 64;
@@ -512,6 +515,8 @@ pub struct FileDlg {
     fields: Fields,
     /// Ctrl and Shift select several files. Honoured in `Open` only.
     pub multiple: bool,
+    /// A line over File name asks to confirm the choice again.
+    pub again: bool,
     /// The folder picked is one to save in ([`FileDlg::set_saves`]).
     saves: bool,
     places: PlacesBar,
@@ -738,6 +743,7 @@ impl FileDlg {
         filetype.rows = filetype.rows.min(fit);
         let mut dlg = FileDlg {
             multiple: false,
+            again: false,
             saves: false,
             toolbar: ToolBar {
                 items: vec![
@@ -1594,6 +1600,21 @@ impl FileDlg {
             Focus::Search => Some(&nav.search.edit),
             _ => None,
         }
+    }
+
+    /// Whether `ek` writes in File name: text, or a delete that takes back typed text and no
+    /// selection, as a suggested name is.
+    pub fn writes_name(&self, ek: &EditKey) -> bool {
+        let name = &self.filename;
+        self.focus == Focus::FileName
+            && !self.popup_open()
+            && match ek {
+                EditKey::Insert(_) => true,
+                EditKey::Backspace { word: false } | EditKey::DeleteSurrounding { .. } => {
+                    !name.has_selection() || self.complete.typed(name) != name.text()
+                }
+                _ => false,
+            }
     }
 
     /// Where [`FileDlg::focused_edit`] draws in `r`; `None` for a field of the nav row. The rename

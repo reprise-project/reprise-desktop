@@ -384,6 +384,25 @@ pub fn armed(arm: &mut form::Arm, ev: &Event, now: std::time::Instant) -> bool {
     }
 }
 
+/// [`armed`] for a file dialog or Open With: [`asks_again`] counts only text typed in the wait.
+pub fn chooser_armed(arm: &mut form::Arm, ev: &Event, now: std::time::Instant) -> bool {
+    let text = |k| matches!(dialog_key(k), Some(form::Key::Edit(EditKey::Insert(_))));
+    match ev {
+        Event::Key(k) if !text(k) => arm.modifier(k.sym, now),
+        Event::SuperKey(k) => arm.modifier(k.sym, now),
+        _ => armed(arm, ev, now),
+    }
+}
+
+/// [`form::Arm::asks_again`] for `ev`, which would answer the prompt.
+pub fn asks_again(arm: &mut form::Arm, ev: &Event) -> bool {
+    let id = match ev {
+        Event::Key(k) => Some(k.sym),
+        _ => None,
+    };
+    arm.asks_again(id, std::time::Instant::now())
+}
+
 /// Shift_L to Hyper_R, and the ISO level and group shifts and locks.
 pub fn is_modifier(sym: u32) -> bool {
     matches!(sym, 0xffe1..=0xffee | 0xfe01..=0xfe0f)

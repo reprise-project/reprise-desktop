@@ -4,9 +4,9 @@
 
 use crate::appchooser::{Input, Output, Update, add_own};
 use crate::dialog;
-use repriseapp::keys::armed;
+use repriseapp::keys::{asks_again, chooser_armed};
 use repriseapp::openwith::ChooserInput;
-use repriseapp::{App, Ctx, Event, Reader, Reply, Waker, WinId};
+use repriseapp::{App, Ctx, Event, PointerInput, Reader, Reply, Waker, WinId};
 use reprisebus::asker::Asker;
 use reprisefs::apps::{AppEntry, DesktopId, listed_as};
 use reprisekit::access::Tree;
@@ -225,10 +225,20 @@ impl App for Choose {
                 self.resolve_icons(self.row_px);
                 return Reply::redraw();
             }
-            ev if !armed(&mut self.arm, &ev, Instant::now()) => return Reply::none(),
+            ev if !chooser_armed(&mut self.arm, &ev, Instant::now()) => return Reply::none(),
             ev => {
                 let lay = self.layout(ctx);
-                self.input_state.event(&mut self.ow, &lay, &ev, &ctx.theme.metrics)
+                let out = self.input_state.event(&mut self.ow, &lay, &ev, &ctx.theme.metrics);
+                // A press chooses by a double click on a program, which names it itself.
+                if let openwith::Event::Choose { .. } = out
+                    && !matches!(ev, Event::Pointer(PointerInput::Press { .. }))
+                {
+                    self.ow.again = asks_again(&mut self.arm, &ev);
+                    if self.ow.again {
+                        return Reply::redraw();
+                    }
+                }
+                out
             }
         };
         ctx.tick_while(self.ow.bar.ticking());
@@ -538,6 +548,12 @@ mod tests {
             "Enter right after the chooser maps picks nothing"
         );
         assert_eq!(app.out.lock().unwrap().choice, None);
+        app.event(repriseapp::MAIN, Event::KeyUp(key()), &mut ctx);
+        let typed = KeyInput::pressed('z'.into(), Some("z"), Mods::default());
+        app.event(repriseapp::MAIN, Event::Key(typed), &mut ctx);
+        app.arm.focused(Instant::now() - reprisekit::controls::form::CONSENT_ARM);
+        let first = app.event(repriseapp::MAIN, Event::Key(key()), &mut ctx);
+        assert!(first.handoffs == 0 && app.ow.again, "the first one after text asks again");
         app.event(repriseapp::MAIN, Event::KeyUp(key()), &mut ctx);
         app.arm.focused(Instant::now() - reprisekit::controls::form::CONSENT_ARM);
         let armed = app.event(repriseapp::MAIN, Event::Key(key()), &mut ctx);

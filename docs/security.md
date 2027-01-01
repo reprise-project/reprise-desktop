@@ -575,7 +575,9 @@ The choice lasts as long as the session, or as the permission when you tick Reme
 - The boxes for a network's key, password, PIN or login.
 - The password box when an Open or Save box connects to a share. The server's question there ignores its first 500 ms too, but does not wait for the picture after a wake.
 
-So what you type for another window cannot name a file, pick a program or land in a password field. If you typed in that time, the first `Enter`, OK or Connect after it sends nothing, clears the masked fields and says why. A pick from the clipboard history or the emoji panel still lands, unless the box was still waiting when the panel opened.
+So what you type for another window in that time cannot pick a file or a program, or land in a password field. Only File name in the file chooser takes text and `Backspace` at once, so that a name you type right away is whole.
+
+If you typed text in that time, the first `Enter`, or click on OK, Connect, Open or Save, sends nothing, clears the masked fields and says why. In the two choosers it also starts the 500 ms again. A double click on a file or a program in the list still opens it. A pick from the clipboard history or the emoji panel still lands, unless the box was still waiting when the panel opened.
 
 A click that gives such a box the keyboard counts at once when the box has been up for 500 ms, while keys still wait, but the second click of a double click only raises it. The same goes for the box for a file no program opens, and for the question before a launcher or a file without the execute permission may run. On the prompts at the top of this section, that click only raises them.
 

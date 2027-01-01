@@ -25,7 +25,7 @@ pub struct Arm {
     since: Option<Instant>,
     /// Keys that went down while the arm was shut: their repeats do not count either.
     held: Vec<u32>,
-    /// See [`Arm::take_dropped`].
+    /// See [`Arm::take_dropped`]. A host may have used the key all the same.
     dropped: bool,
     /// Whether the prompt draws as ready, set by [`Arm::settle`].
     ready: bool,
@@ -88,9 +88,20 @@ impl Arm {
         !self.ready
     }
 
-    /// Whether a key was dropped since this was last asked.
+    /// Whether a key came in the wait since this was last asked.
     pub fn take_dropped(&mut self) -> bool {
         std::mem::take(&mut self.dropped)
+    }
+
+    /// Whether a press that would answer the prompt (by key `id`, or the pointer) only has it ask
+    /// again, as a key came in the wait. The wait starts anew, so typing on answers nothing either.
+    pub fn asks_again(&mut self, id: Option<u32>, now: Instant) -> bool {
+        let again = self.take_dropped();
+        if again {
+            self.focused(now);
+            self.held.extend(id);
+        }
+        again
     }
 
     /// For a paste, a drop or a menu the host opens on its own.
@@ -105,7 +116,7 @@ impl Arm {
         self.take(id, now, true)
     }
 
-    /// [`Arm::key`] for a modifier, which types nothing and so does not count as dropped.
+    /// [`Arm::key`] for a key that types nothing, as a modifier, and so does not count as dropped.
     pub fn modifier(&mut self, id: u32, now: Instant) -> bool {
         self.take(id, now, false)
     }

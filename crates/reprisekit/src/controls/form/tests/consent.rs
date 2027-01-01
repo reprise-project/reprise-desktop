@@ -319,6 +319,20 @@ fn a_key_held_through_a_new_focus_counts_once_that_wait_passes() {
 }
 
 #[test]
+fn an_enter_that_only_asked_again_answers_nothing_while_it_stays_down() {
+    let mut a = Arm::default();
+    let t = Instant::now();
+    a.focused(t);
+    assert!(!a.key(0x61, t));
+    assert!(a.key(RETURN, t + CONSENT_ARM));
+    assert!(a.asks_again(Some(RETURN), t + CONSENT_ARM));
+    assert!(!a.key(RETURN, t + CONSENT_ARM * 3), "its repeat");
+    a.key_up(RETURN);
+    assert!(a.key(RETURN, t + CONSENT_ARM * 3));
+    assert!(!a.asks_again(Some(RETURN), t + CONSENT_ARM * 3));
+}
+
+#[test]
 fn a_plain_form_counts_every_key_and_press() {
     let mut f = prompt();
     let t = Instant::now();

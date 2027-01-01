@@ -472,6 +472,7 @@ fn only_a_completion_that_was_taken_counts_as_typed() {
         let mut d = multi(DlgMode::Open, false);
         type_over(&mut d, name, &["old/", "photo.jpg"]);
         assert_ne!(d.file_name(), name, "a tail shows");
+        assert!(d.writes_name(&EditKey::Backspace { word: false }), "which Backspace takes back");
         for k in keys {
             d.key(R, k.clone(), None, Mods::default());
         }

@@ -103,6 +103,10 @@ impl FileDlg {
     ) {
         let Paint { cs, s, .. } = *p;
         let labels = self.labels();
+        if self.again {
+            let (at, said) = (self.again_rect(lay).scaled(s), tr!("keys-before-prompt"));
+            draw_label(c, text, p, at, &said, cs.button_text, Align::Left, px);
+        }
         // Under the buttons: Cancel's right end overlaps the grip's square.
         crate::look::widgets::draw_size_grip(c, p, lay.grip.scaled(s));
         draw_label(
@@ -245,6 +249,9 @@ impl FileDlg {
         put("file name field", u.len(FIELD_LEAST) - lay.filename.width);
         if !chrome {
             put("look in label", lay.lookin_label.right() - lay.lookin.field.x);
+        }
+        if self.again {
+            put("again", width(&tr!("keys-before-prompt")) - self.again_rect(&lay).width);
         }
         put("file name label", lay.filename_label.right() - lay.filename.x);
         if self.has_types() && !chrome {

@@ -1,10 +1,10 @@
 use super::{
-    CANCEL_DY, CLIENT, FIELD_BUTTON_GAP, FIELD_BUTTON_LEAST, FIELD_X, FILENAME_H, FILENAME_Y,
-    FILETYPE_H, FILETYPE_Y, FileDlg, GAP_COL, GRIP, LABEL_DY, LOOKIN_H, LOOKIN_ICON_GAP,
-    LOOKIN_ICON_PX, LOOKIN_ICON_X, LOOKIN_LABEL_X, LOOKIN_X, LOOKIN_Y, Labels, Layout, MARGIN,
-    PLACES_H, ROW_LABEL_X, SAVEIN_LABEL_X, SHELL_H, SHELL_LEAST_W, SHELL_X, SHELL_Y, TOOLBAR_GAP,
-    TOOLBAR_MARGIN, TOOLBAR_VIEWS, TOOLBAR_Y, cancel_label, filename_label, filetype_label,
-    key_around, lookin_label, rows,
+    AGAIN_H, CANCEL_DY, CLIENT, FIELD_BUTTON_GAP, FIELD_BUTTON_LEAST, FIELD_X, FILENAME_H,
+    FILENAME_Y, FILETYPE_H, FILETYPE_Y, FileDlg, GAP_COL, GRIP, LABEL_DY, LOOKIN_H,
+    LOOKIN_ICON_GAP, LOOKIN_ICON_PX, LOOKIN_ICON_X, LOOKIN_LABEL_X, LOOKIN_X, LOOKIN_Y, Labels,
+    Layout, MARGIN, PLACES_H, ROW_LABEL_X, SAVEIN_LABEL_X, SHELL_H, SHELL_LEAST_W, SHELL_X,
+    SHELL_Y, TOOLBAR_GAP, TOOLBAR_MARGIN, TOOLBAR_VIEWS, TOOLBAR_Y, cancel_label, filename_label,
+    filetype_label, key_around, lookin_label, rows,
 };
 use crate::classic::widgets::{self, BUTTON_H, BUTTON_W};
 use crate::controls::combo;
@@ -248,6 +248,16 @@ impl FileDlg {
         filetype
     }
 
+    pub(super) fn again_h(&self, cm: &ControlMetrics) -> i32 {
+        if self.again { cm.text.len(AGAIN_H) } else { 0 }
+    }
+
+    pub(super) fn again_rect(&self, lay: &Layout) -> Rect {
+        let l = lay.filename_label;
+        let up = self.again_h(&self.drawn.controls.get());
+        Rect::new(l.x, l.y - up, lay.cancel.right() - l.x, l.height)
+    }
+
     pub(super) fn shell_layout(&self, r: Rect, cm: &ControlMetrics) -> Rc<shellview::Layout> {
         if self.glass() {
             return self.drawn.view.get(&self.shell, self.chrome_frame(r, cm).view, cm);
@@ -259,6 +269,7 @@ impl FileDlg {
         let shell_x = u(SHELL_X) + shift;
         let shell_w = (r.width - shell_x - u(MARGIN)).max(0);
         let shell_h = u(SHELL_Y + SHELL_H) - u(SHELL_Y) + dy;
+        let shell_h = (shell_h - self.again_h(cm)).max(0);
         let shell = Rect::new(r.x + shell_x, r.y + u(SHELL_Y), shell_w, shell_h);
         self.drawn.view.get(&self.shell, shell, cm)
     }

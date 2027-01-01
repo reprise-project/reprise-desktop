@@ -168,6 +168,8 @@ pub struct OpenWith {
     pub bar: RowBar,
     /// The list's rows in view at the last layout's text size: what the keys page and scroll by.
     rows: std::cell::Cell<usize>,
+    /// The heading asks to confirm the choice again.
+    pub again: bool,
     /// The client height the box must fit in: the list gives up height, down to [`MIN_ROWS`] rows.
     pub room: Option<i32>,
 }
@@ -285,6 +287,7 @@ impl OpenWith {
             pointer: Pointer::new(),
             bar: RowBar::default(),
             rows: std::cell::Cell::new(ROWS),
+            again: false,
             room: None,
         }
     }
@@ -342,6 +345,7 @@ impl OpenWith {
 
     fn prompt(&self) -> String {
         match self.unknown() {
+            _ if self.again => tr!("keys-before-prompt"),
             true => tr!("openwith-prompt-unknown", target = self.target.name()),
             false => prompt(self.target),
         }
@@ -711,7 +715,7 @@ impl OpenWith {
                 ic,
             );
         }
-        let prompt = match self.unknown() {
+        let prompt = match self.unknown() || self.again {
             true => wrap_capped(text, &self.prompt(), lay.prompt.width * s, px, false, 2),
             false => vec![self.prompt()],
         };
@@ -832,7 +836,11 @@ impl OpenWith {
                 lay.prompt.union(&lay.file),
             ),
         };
-        tree.push(root, "text", access::static_text(at, &words, true));
+        let mut heading = access::static_text(at, &words, true);
+        if self.again {
+            heading.set_live(access::accesskit::Live::Polite);
+        }
+        tree.push(root, "text", heading);
         if !self.host.is_empty() {
             let line = format!("{} {}", tr!("openwith-host"), self.host);
             tree.push(root, "host", access::static_text(lay.file, &line, true));
