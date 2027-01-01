@@ -182,7 +182,7 @@ impl State {
             .iter()
             .filter_map(|&m| windows.iter().find(|x| x.id == m))
             .map(|win| StripTab {
-                title: crate::taskbar::task_title(app_index, win),
+                title: crate::taskbar::task_title(app_index, windows, win),
                 icon: crate::icon::window_icon(icons, app_index, win, px).or_else(|| {
                     let glyph = fallback.get_or_insert_with(|| {
                         std::sync::Arc::new(reprisekit::icon::fallback(&config.theme, px))

@@ -81,10 +81,12 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use x11rb::connection::Connection as _;
     use x11rb::protocol::{
         Event,
-        xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask},
+        xproto::{AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, PropMode},
     };
+    use x11rb::wrapper::ConnectionExt as _;
 
     use super::*;
     use crate::harness::{
@@ -145,6 +147,89 @@ mod tests {
                 assert!(!x_once(&mut h, &x, |c| listed(c, &unserved)), "{unserved}");
             }
         }
+    }
+
+    #[test]
+    fn a_form_out_of_the_taskbar_has_the_button_of_an_owner_that_draws_nothing() {
+        let (mut h, x, (_files, typing)) = typing_beside_x11();
+        // No size and an empty shape, as the application window of a Delphi program.
+        let owner = Harness::create_x11(&x, "game.exe", (1, 1), None, &[], None);
+        x.cut_out(owner, Some(&[]));
+        let (name, text) = (AtomEnum::WM_NAME, AtomEnum::STRING);
+        (x.conn().change_property8(PropMode::REPLACE, owner, name, text, b"Game")).expect("title");
+        let form = |x: &X11Client, owner, props: &[(&str, &[u32])]| {
+            let id = Harness::create_x11(x, "game.exe", (300, 200), Some(owner), props, None);
+            x.set_atoms(id, STATE, &[SKIP_TASKBAR]);
+            id
+        };
+        let splash = form(&x, owner, &[("_MOTIF_WM_HINTS", &[2, 0, 0, 0, 0])]);
+        let main = form(&x, owner, &[]);
+        let never_shown = form(&x, owner, &[]);
+        let second = form(&x, never_shown, &[]);
+        let buttons = |s: &State| -> Vec<(WindowId, String)> {
+            (s.bars[0].slots.iter().flat_map(|b| &b.windows))
+                .filter(|&&w| w != typing)
+                .map(|&w| (w, s.window_name(w)))
+                .collect()
+        };
+        let game = |w| vec![(w, "Game".to_string())];
+        let early = h.show_x11(&x, main);
+        // One that asks for attention blinks, which draws the taskbar again.
+        h.state.focus_window(early);
+        h.run_for(1000);
+        assert_eq!(buttons(&h.state), [], "no owner yet");
+        x.conn().map_window(owner).expect("map_window");
+        x.conn().flush().expect("X flush");
+        h.until("its owner comes", |s| buttons(s) == game(early));
+        h.hide_x11(&x, early);
+        let mut places = Vec::new();
+        for (round, desktop) in [None, Some(0), Some(1)].into_iter().enumerate() {
+            let other = h.show_x11(&x, second);
+            assert_eq!(buttons(&h.state), game(other), "round {round}, the second form alone");
+            let form = h.show_x11(&x, main);
+            places.push(h.state.win(form).unwrap().frame_rect());
+            assert_eq!(buttons(&h.state), game(form), "round {round}, two forms");
+            h.state.focus_window(other);
+            let active = h.state.active_task_window();
+            assert_eq!(active, Some(form), "round {round}, the second in front");
+            h.hide_x11(&x, other);
+            assert_eq!(buttons(&h.state), game(form), "round {round}");
+            h.state.set_all_desktops(form, desktop.is_none());
+            if let Some(n) = desktop {
+                h.state.move_to_desktop(&[form], n);
+                h.state.switch_desktop(n);
+            }
+            h.state.focus_window(form);
+            h.hide_x11(&x, form);
+            assert_eq!(buttons(&h.state), [], "round {round}, no form and not minimized");
+            x.ask(owner, "WM_CHANGE_STATE", [3, 0, 0, 0, 0]);
+            h.until("its owner has the button", |s| !buttons(s).is_empty());
+            let app = h.state.window_for_x11_id(owner).expect("the owner");
+            assert_eq!(buttons(&h.state), game(app), "round {round}, minimized");
+            let win = h.state.win(app).unwrap();
+            assert!(win.minimized && !win.placeable() && !win.can_maximize(), "round {round}");
+            assert!(win.keyboard_seq.is_none() && win.attention.is_none(), "round {round}");
+            assert_eq!(h.state.desktop_of(app), desktop, "round {round}, minimized");
+            let left_up = h.show_x11(&x, second);
+            assert_eq!(buttons(&h.state), game(app), "round {round}, minimized but for a box");
+            h.hide_x11(&x, left_up);
+            h.state.set_minimized(app, false);
+        }
+        assert!(places.iter().all(|p| *p == places[0]), "minimized and back: {places:?}");
+        let alone = h.show_x11(&x, splash);
+        assert_eq!(buttons(&h.state), game(alone));
+        let form = h.show_x11(&x, main);
+        let app = h.state.window_for_x11_id(owner).expect("the owner");
+        h.state.handle_commit(app);
+        assert_eq!(buttons(&h.state), game(form), "its owner is painted once more");
+        x.conn().unmap_window(owner).expect("unmap_window");
+        x.conn().flush().expect("X flush");
+        h.until("its program hides the owner", |s| buttons(s).is_empty());
+        x.set_atoms(owner, STATE, &[SKIP_TASKBAR]);
+        x.conn().map_window(owner).expect("map_window");
+        x.conn().flush().expect("X flush");
+        h.until("the owner is back", |s| s.window_for_x11_id(owner).is_some());
+        assert_eq!(buttons(&h.state), [], "an owner out of the taskbar");
     }
 
     #[test]

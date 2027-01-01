@@ -583,7 +583,7 @@ pub(crate) mod tests {
             let win = h.state.win(id).unwrap();
             let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("none", &[]));
             (
-                crate::taskbar::task_title(index, win),
+                crate::taskbar::task_title(index, &[], win),
                 window_icon_waiting(&mut icons, index, win, 16).1,
             )
         };

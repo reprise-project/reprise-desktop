@@ -419,7 +419,16 @@ impl State {
             return false;
         }
         let listed = |x: &crate::window::Window| {
-            x.mapped && !x.is_owned() && (x.minimized || !x.skips_taskbar())
+            // A mapped owner has the button itself.
+            let owner = || {
+                crate::window::sizeless_owner(&self.windows, x)
+                    .filter(|o| !o.mapped && !o.skips_taskbar())
+            };
+            x.mapped
+                && !x.is_owned()
+                && (x.minimized
+                    || !x.skips_taskbar()
+                    || owner().is_some_and(|o| self.button_form(o.id) == Some(x.id)))
         };
         if listed(w) {
             return true;
@@ -433,7 +442,7 @@ impl State {
     }
 
     /// The focused window, or for a box without a button the nearest one up its owner chain with
-    /// one. None while that window is minimized.
+    /// one, or the form that has their owner's. None while that window is minimized.
     pub fn active_task_window(&self) -> Option<WindowId> {
         let mut at = self.focused?;
         // A parent cycle ends after one lap of the window list.
@@ -442,7 +451,9 @@ impl State {
             if self.has_task_button(win) {
                 return (!win.minimized).then_some(at);
             }
-            at = self.parent_window(at)?;
+            let owner = crate::window::sizeless_owner(&self.windows, win);
+            let form = owner.and_then(|o| self.button_form(o.id));
+            at = form.or_else(|| self.parent_window(at))?;
         }
         None
     }

@@ -26,7 +26,7 @@ impl State {
                 let k = bar.slots.get(i).and_then(|s| s.pin)?;
                 self.quicklaunch.get(k).map(|q| (q.name(&self.app_index), false))
             }
-            [w] => Some((crate::taskbar::task_title(&self.app_index, w), live(w))),
+            [w] => Some((self.window_name(w.id), live(w))),
             many @ [first, ..] => {
                 let app = first.entry_app(&self.app_index);
                 let name = crate::taskbar::group_name(&self.app_index, &app);

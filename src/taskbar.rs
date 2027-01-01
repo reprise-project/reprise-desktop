@@ -10,7 +10,7 @@ use crate::config::TaskbarButtons;
 use crate::menuview::Rows;
 use crate::quicklaunch::QuickItem;
 use crate::startmenu::MenuItem;
-use crate::window::WindowId;
+use crate::window::{Window, WindowId};
 use reprisekit::anim::{Ease, Tween};
 use reprisekit::raster::Rect;
 use reprisekit::tr;
@@ -992,14 +992,13 @@ pub fn group_click_pick<T: Copy + PartialEq>(
     recency.iter().rev().copied().find(|w| windows.contains(w)).or_else(|| windows.first().copied())
 }
 
-/// A lone window's title, else its app's [`group_name`], marked while it is hung
-/// ([`crate::window::Window::mark_hung`]).
-pub fn task_title(index: &[reprisefs::apps::AppEntry], win: &crate::window::Window) -> String {
-    let title = win.title();
-    win.mark_hung(match title.trim().is_empty() {
-        true => group_name(index, &win.entry_app(index)),
-        false => title,
-    })
+/// A lone window's title, else that of its owner of [`Window::no_size`], else its app's
+/// [`group_name`], marked while it is hung ([`Window::mark_hung`]).
+pub fn task_title(index: &[reprisefs::apps::AppEntry], windows: &[Window], win: &Window) -> String {
+    let owner = || crate::window::sizeless_owner(windows, win).map(Window::title);
+    let named = |t: &String| !t.trim().is_empty();
+    let title = Some(win.title()).filter(named).or_else(|| owner().filter(named));
+    win.mark_hung(title.unwrap_or_else(|| group_name(index, &win.entry_app(index))))
 }
 
 /// The Name of its desktop entry, else the id's last dotted segment, else `Window`.
