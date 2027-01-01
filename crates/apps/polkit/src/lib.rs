@@ -2,8 +2,8 @@
 //! password, polkitd calls us, we show a password box, and the password goes to
 //! polkit's own helper, which runs PAM. Nothing here checks a password.
 //!
-//! For a user with a finger enrolled, the helper's conversation starts as the dialog opens, so a
-//! PAM stack with `pam_fprintd` takes a finger in place of the password; see `helper`.
+//! For a user with a finger enrolled, the helper's conversation starts as the box gets the
+//! keyboard, so a PAM stack with `pam_fprintd` takes a finger in place of the password; see `helper`.
 //!
 //! No main window: the process lives for the session, and each request opens a
 //! modal dialog, one at a time; the rest queue.
@@ -78,6 +78,10 @@ struct Active {
     held: Option<String>,
     /// This conversation reported an error, which says why it may end unreachable.
     explained: bool,
+    /// The box has had the keyboard, before which no finger answers it.
+    focused: bool,
+    /// The status line asks for the click that starts the fingerprint reader.
+    finger_waits: bool,
 }
 
 impl Active {
@@ -95,6 +99,8 @@ impl Active {
             failure_shown: false,
             held: None,
             explained: false,
+            focused: false,
+            finger_waits: false,
         }
     }
 
@@ -102,6 +108,21 @@ impl Active {
     /// another program's box sends its password, just before the request that password leads to.
     fn untouched(&self) -> bool {
         self.attempts == 0 && !self.dialog.busy() && self.dialog.password().is_empty()
+    }
+
+    /// The box got the keyboard: the reader may start.
+    fn focus(&mut self) {
+        self.focused = true;
+        if std::mem::take(&mut self.finger_waits) {
+            self.dialog.set_status("");
+            self.listen();
+        }
+    }
+
+    fn listen(&self) {
+        if let Some((session, _)) = &self.session {
+            session.listen();
+        }
     }
 
     /// Hang up on any conversation in flight and start one for the user the dialog shows, the field
@@ -273,6 +294,11 @@ impl PolkitApp {
             return;
         };
         match r {
+            Report::FingerWaits if a.focused => a.listen(),
+            Report::FingerWaits => {
+                a.finger_waits = true;
+                a.dialog.set_status(&tr!("polkit-finger-waits"));
+            }
             Report::Info(t) => {
                 if a.failure_shown {
                     a.held = Some(t.clone());
@@ -404,9 +430,15 @@ impl PolkitApp {
         let Some(a) = self.active.as_mut() else {
             return Reply::none();
         };
+        let focused = matches!(ev, Event::Focus(true));
+        if focused {
+            a.focus();
+        }
         let ev = dialog_input(&mut a.dialog.form, &ev, ctx);
         let out = a.dialog.event(ev);
-        self.dialog_outcome(out)
+        let mut reply = self.dialog_outcome(out);
+        reply.redraw |= focused;
+        reply
     }
 
     fn dialog_outcome(&mut self, out: dialog::Outcome) -> Reply {
@@ -723,6 +755,23 @@ mod tests {
         app.access(win, &mut tree, &test_ctx());
         let window = tree.get(reprisekit::access::ROOT).unwrap();
         assert_eq!(window.description(), Some("Authentication is required."));
+    }
+
+    #[test]
+    fn a_box_without_the_keyboard_asks_for_the_click_that_starts_its_reader() {
+        let mut app = PolkitApp::default();
+        app.handle(Msg::Begin(request("a").0));
+        open(&mut app);
+        let (session, listens) = helper::Session::listening();
+        app.active.as_mut().unwrap().session = Some((session, "root".into()));
+        let status = |app: &PolkitApp| app.active.as_ref().unwrap().dialog.status().to_string();
+        app.report(Report::FingerWaits);
+        assert_eq!(status(&app), tr!("polkit-finger-waits"));
+        assert!(listens.try_recv().is_err());
+        assert!(app.event(app.runas(), Event::Focus(true), &mut test_ctx()).redraw);
+        assert_eq!((status(&app).as_str(), listens.try_recv()), ("", Ok(())));
+        app.report(Report::FingerWaits);
+        assert_eq!((status(&app).as_str(), listens.try_recv()), ("", Ok(())), "the next attempt's");
     }
 
     #[test]

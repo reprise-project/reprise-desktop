@@ -637,6 +637,7 @@ mod tests {
         let statuses = [
             &failed(),
             &kit_tr!("keys-too-early"),
+            &tr!("polkit-finger-waits"),
             "The account is locked due to 3 failed logins.",
             "(9 minutes left to unlock)",
             "Place your finger on the fingerprint reader",

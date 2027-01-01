@@ -415,6 +415,8 @@ Any program can have polkit ask in another program's name (`pkcheck -p`, its own
 
 The first line of the administrator's password box names the program that asks. For a program outside `/usr`, `/opt` and the folder of the snaps it shows the path and says that no administrator installed it. A script goes by its interpreter or by the program it was started from, and a Flatpak app by the ID it was published with. The line is a help, not a check: a program of yours can pass there as any installed one.
 
+The box reads a finger only once it has had the keyboard, so a second touch on the reader does not answer a box that opened behind your typing.
+
 The keyring's prompt waits under a network box you type into and gets the keyboard once that box closes.
 
 ### Prompts for another program
