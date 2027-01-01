@@ -1317,10 +1317,13 @@ impl State {
                 .is_some_and(|pid| mapfocus::runs_listed_prompt(pid, &self.config.focus.prompts))
     }
 
-    /// Whether `w`, mapping at `now`, is such a box within [`mapfocus::PROMPT_INPUT`] of the
-    /// user's press or key into a program.
+    /// Whether `w`, mapping at `now`, is such a box soon after the user's press or key into a
+    /// program, or before their first turn since log on, as the session's own starts count.
     pub(crate) fn listed_prompt(&self, w: WindowId, now: std::time::Instant) -> bool {
-        self.turns.client_input_within(mapfocus::PROMPT_INPUT, now) && self.is_listed_box(w)
+        let untouched =
+            self.turns.count() == crate::activation::LOGIN_TURNS && !self.welcome_holds();
+        (untouched || self.turns.client_input_within(mapfocus::PROMPT_INPUT, now))
+            && self.is_listed_box(w)
     }
 
     /// Notes `w`, mapping, where it is the keyring's prompt, before anything decides where it goes,

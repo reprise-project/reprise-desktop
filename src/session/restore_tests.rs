@@ -1204,6 +1204,20 @@ fn a_question_of_a_restored_window_under_another_flashes_the_button_of_its_windo
 }
 
 #[test]
+fn a_restored_window_waits_under_a_listed_programs_box() {
+    let (mut h, mut c) = restoring_apps(&["alpha", "bravo"], 1, |_| true, |_| false);
+    back(&mut h, &mut c, "alpha");
+    let mut wallet = h.connect_as(crate::mapfocus::TEST_LISTED_PROMPT_PID);
+    let asks = h.map_modal_of(&mut wallet, "org.kde.ksecretd", None, (300, 200));
+    assert_eq!(h.state.focused, Some(asks.id));
+    let bravo = back(&mut h, &mut c, "bravo");
+    assert_eq!(h.state.focused, Some(asks.id));
+    drop(wallet);
+    h.until("the box goes", |s| s.windows.len() == 2);
+    assert_eq!(h.state.focused, Some(bravo), "the window active at the save");
+}
+
+#[test]
 fn the_saved_active_window_leaves_the_keyboard_where_a_user_turn_put_it() {
     let (mut h, mut c) = restoring_apps(&["alpha", "bravo"], 1, |_| true, |_| false);
     back(&mut h, &mut c, "alpha");
