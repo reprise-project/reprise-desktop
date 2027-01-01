@@ -304,6 +304,8 @@ fn run(
     // When `focused` was last given the focus, and when to look where it went since: after it moved,
     // and once more where no event may tell.
     let (mut given, mut look_at, mut later_at) = (Instant::now(), None, None);
+    // When to name `focused`, whether or not its program asked to be active.
+    let mut name_at = None;
     let mut looks = Looks::default();
     // When to tell the active window again, as paced as the looks: a program may ask each time.
     let (mut tell_at, mut tells) = (None, Looks::default());
@@ -357,12 +359,17 @@ fn run(
                 Held::Awaited => later_at = Some(given + FOCUS_ANSWER),
             }
         }
+        if due(&mut name_at)
+            && let Some(f) = focused
+        {
+            keeper.name(f)?;
+        }
         if due(&mut tell_at) {
             tells.note(now);
             keeper.tell_active()?;
         }
         let mut wait = every.saturating_sub(counted.elapsed());
-        if let Some(at) = look_at.into_iter().chain(later_at).chain(tell_at).min() {
+        if let Some(at) = look_at.into_iter().chain(later_at).chain(name_at).chain(tell_at).min() {
             wait = wait.min(at.saturating_duration_since(Instant::now()));
         }
         let req = match rx.recv_timeout(wait) {
@@ -394,11 +401,13 @@ fn run(
                 (focused, given) = (Some(f), Instant::now());
                 // No event tells of a window that could not take it yet.
                 later_at = Some(given + FOCUS_GAP);
+                name_at = (!f.input).then_some(given + FOCUS_ANSWER);
             }
             Req::Refocus(f) => {
                 if keeper.keep(f, Pick::Again)? == Held::No {
                     given = Instant::now();
                 }
+                keeper.name(f)?;
                 focused = Some(f);
             }
             Req::Renew => keeper.renew()?,
@@ -642,11 +651,30 @@ impl FocusKeeper<'_> {
         self.set_active(f.window)
     }
 
+    /// Names `f` where it has the focus. Smithay leaves that open for one that comes back from
+    /// minimized: Wine restores it after it took the focus, and then asks for it to be active.
+    fn name(&self, f: Focus) -> Result<(), ConnectionError> {
+        let (property, kind) = (self.net_active_window, AtomEnum::WINDOW);
+        let named = self.conn.get_property(false, self.root, property, kind, 0, 1)?.reply();
+        if named.is_ok_and(|n| n.value32().and_then(|mut v| v.next()) != Some(f.window))
+            && self.focus_at().is_some_and(|at| self.is_within(f, at))
+            && self.is_focused(f)
+        {
+            self.set_active(f.window)?;
+        }
+        self.conn.flush()
+    }
+
+    /// Whether Reprise still focuses `f`.
+    fn is_focused(&self, f: Focus) -> bool {
+        self.now_focused.load(Ordering::SeqCst) == f.window
+    }
+
     /// Gives `f` the focus again when it is not held; how it was.
     fn keep(&self, f: Focus, pick: Pick) -> Result<Held, ConnectionError> {
         let now = self.now()?;
         let held = self.held(f, pick);
-        if held == Held::No && self.now_focused.load(Ordering::SeqCst) == f.window {
+        if held == Held::No && self.is_focused(f) {
             self.give(f, now)?;
         }
         self.conn.flush()?;
