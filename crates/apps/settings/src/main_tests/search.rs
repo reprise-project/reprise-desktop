@@ -202,7 +202,7 @@ fn a_page_handed_over_clears_a_query_that_hides_it() {
     };
     query(&mut a, "wifi");
     assert!(!a.sheet.list_mut().unwrap().shows(pagelist::Pick::Page(Page::Mouse.index())));
-    assert!(a.request(&page_request("mouse-and-touchpad")));
+    assert!(a.request(&page_request("mouse")));
     assert_eq!(registry::open(&a.sheet), Page::Mouse);
     assert_eq!(a.sheet.row.search.text(), "");
     assert!(a.search_hits.is_empty());

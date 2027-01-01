@@ -315,7 +315,7 @@ fn command(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> 
         return Ok(Command::Backup(backup));
     }
     let named = page.and_then(|name| {
-        let page = name.to_str().and_then(Page::opened_by);
+        let page = name.to_str().and_then(Page::named);
         if page.is_none() {
             log::warn!("--page {name:?} names no page");
         }

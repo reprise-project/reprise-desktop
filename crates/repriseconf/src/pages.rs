@@ -222,20 +222,6 @@ pub const CONTROL_PANEL: &[(Page, &str)] = &[
     (Page::RegionLanguage, "preferences-desktop-locale"),
 ];
 
-/// Old `--page` names, each still opening its renamed page.
-const ALIASES: &[(&str, Page)] = &[
-    ("screen-saver", Page::ScreenSaverLock),
-    ("launcher", Page::Search),
-    ("desktops", Page::VirtualDesktops),
-    ("windows", Page::WindowBehavior),
-    ("mouse-and-touchpad", Page::Mouse),
-    ("pointers", Page::Cursor),
-    ("accessibility", Page::TextKeys),
-    ("vision", Page::MagnifierFilters),
-    ("sounds", Page::Sound),
-    ("network", Page::Network),
-];
-
 impl Page {
     pub fn all() -> impl Iterator<Item = Page> {
         GROUPS.iter().flat_map(|(_, entries)| {
@@ -352,11 +338,6 @@ impl Page {
         let id = ids.next()?;
         ids.all(|other| other == id).then_some(id)
     }
-
-    /// The page `name` opens: its name, or an old one that the page went by.
-    pub fn opened_by(name: &str) -> Option<Page> {
-        Page::named(name).or_else(|| ALIASES.iter().find(|(old, _)| *old == name).map(|&(_, p)| p))
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -445,7 +426,7 @@ pub fn trail(entry: &str) -> Option<(Heading, String)> {
     let (label, found) = match program(entry) {
         Some(p) => (p.label(), Entry::Program(p.id)),
         None => {
-            let page = Page::opened_by(entry)?;
+            let page = Page::named(entry)?;
             (page.label(), Entry::Page(page))
         }
     };
@@ -670,7 +651,10 @@ mod tests {
                 assert_ne!(label, heading, "an entry under {heading} has its own name");
             }
         }
-        assert_eq!(trail("network"), Some((Heading::Network, "Airplane and Proxy".to_string())));
+        assert_eq!(
+            trail("airplane-and-proxy"),
+            Some((Heading::Network, "Airplane and Proxy".to_string()))
+        );
     }
 
     #[test]

@@ -123,8 +123,7 @@ fn export_and_import_take_a_file_and_run_without_a_window() {
 #[test]
 fn the_focus_argument_names_a_control_on_the_page() {
     let mouse_keys = Some((Page::PointerAlerts, Some("mouse_keys".to_string())));
-    assert_eq!(page_asked(&["--page", "accessibility", "--focus", "mouse_keys"]), mouse_keys);
-    assert_eq!(page_asked(&["--focus=mouse_keys", "--page=accessibility"]), mouse_keys);
+    assert_eq!(page_asked(&["--focus=mouse_keys", "--page=pointer-and-alerts"]), mouse_keys);
     assert_eq!(page_asked(&["--focus", "mouse_keys"]), None, "no page, no focus");
     assert_eq!(page_asked(&["--page", "pointer-and-alerts", "--focus", "mouse_keys"]), mouse_keys);
 }
@@ -156,13 +155,6 @@ fn focus_on_a_moved_control_opens_its_new_page() {
 }
 
 #[test]
-fn a_handed_old_name_opens_its_renamed_page() {
-    let mut a = app("old-name");
-    assert!(a.request(&page_request("vision")));
-    assert_eq!(registry::open(&a.sheet), Page::MagnifierFilters);
-}
-
-#[test]
 fn a_request_with_a_control_opens_its_page_with_the_keyboard_on_it() {
     let mut a = app("focus-request");
     let req = |page: &str, id: &str| instance::Request {
@@ -173,11 +165,11 @@ fn a_request_with_a_control_opens_its_page_with_the_keyboard_on_it() {
         let page = a.sheet.open();
         page.focus().map(|i| page.items[i].id)
     };
-    assert!(a.request(&req("accessibility", "slow_keys")));
+    assert!(a.request(&req("text-and-keys", "slow_keys")));
     assert_eq!(a.sheet.tabs.open, Page::TextKeys.index());
     assert!(!a.sheet.tabs.focused);
     assert_eq!(focused(&a), Some("slow_keys"));
-    assert!(a.request(&req("accessibility", "sticky_keys")), "the open page still moves the focus");
+    assert!(a.request(&req("text-and-keys", "sticky_keys")), "the open page still moves the focus");
     assert_eq!(focused(&a), Some("sticky_keys"));
 }
 
