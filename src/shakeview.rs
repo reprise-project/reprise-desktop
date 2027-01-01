@@ -84,6 +84,7 @@ fn shake(state: &mut State, w: WindowId, out: Option<Output>) {
     match crate::shake::toggle(state.wm.shake.memo.as_ref(), home, minimized, &others) {
         Toggle::Minimize(list) => {
             let mut done = Vec::new();
+            state.showing_desktop = true;
             state.bulk_minimize(&list, |state| {
                 for &x in &list {
                     state.set_minimized(x, true);
@@ -92,6 +93,7 @@ fn shake(state: &mut State, w: WindowId, out: Option<Output>) {
                     }
                 }
             });
+            state.showing_desktop = false;
             state.wm.shake.memo = Some(Memo { window: home, minimized: done });
         }
         Toggle::Restore(list) => {
