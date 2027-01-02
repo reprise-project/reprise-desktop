@@ -1,36 +1,30 @@
 //! Printers: a task pane beside a Details list of the CUPS printers, or under Glass the shell
 //! layout ([`shell`]), in client coordinates.
 
-use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, PointerInput};
-use reprisekit::access::{ROOT, Tree};
-use reprisekit::art::printbadge::{self, Badge};
-use reprisekit::controls::hosted::Hosted;
-use reprisekit::controls::listview::{self, Column, IconRows};
-use reprisekit::controls::menu::MenuItem;
-use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
-use reprisekit::pointer::Click;
-use reprisekit::raster::{Canvas, Rect};
-use reprisekit::textedit::keysym;
-use reprisekit::tr;
-
-use crate::cups::{self, Printer, PrinterState, Snapshot};
-use crate::worker::Cmd;
-use repriseapp::ctxmenu::{Popup, Step, item};
-use repriseapp::detailslist::{List, Press};
+use repriseapp::ctxmenu::item;
+use repriseapp::folderwin::{self, FolderWin, LIST_X, Parts};
 use repriseapp::print::cups::{NoTarget, target};
 use repriseapp::print::login_name;
 use repriseapp::scan::Device;
+use repriseapp::{Ctx, KeyInput};
+use reprisekit::art::printbadge::{self, Badge};
+use reprisekit::controls::listview::{self, Column};
+use reprisekit::controls::menu::MenuItem;
+use reprisekit::controls::shellview;
+use reprisekit::controls::taskpane::{self, Body, Section};
+use reprisekit::names::holds;
+use reprisekit::raster::{Canvas, Rect};
+use reprisekit::textedit::keysym;
+use reprisekit::tr;
 use std::ffi::OsString;
-use std::time::Instant;
+use std::ops::{Deref, DerefMut};
+
+use crate::cups::{self, Printer, PrinterState, Snapshot};
+use crate::worker::Cmd;
 
 mod shell;
-pub use shell::{ME, Part};
 
 pub const CLIENT: (i32, i32) = (900, 480);
-
-const PANE_W: i32 = 200;
-const LIST_X: i32 = 210;
-const LIST_Y: i32 = 1;
 
 const NAME_W: i32 = 170;
 const DOCS_W: i32 = 84;
@@ -41,6 +35,9 @@ const MODEL_W: i32 = CLIENT.0 - LIST_X - (NAME_W + DOCS_W + STATUS_W + COMMENT_W
 
 const TASKS: usize = 0;
 const DETAILS: usize = 1;
+
+const DOWN_PAD: i32 = 8;
+const DOWN_LINE_H: i32 = 15;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
@@ -55,20 +52,23 @@ pub enum Outcome {
     /// Scanner `name`'s Properties, by its device name.
     Scanner(String),
     Delete(String),
+    /// The folder opens the name's edit itself and never hands this to the host.
+    EditName,
     Rename {
         old: String,
         new: String,
     },
     BadName(String),
     Spawn(Vec<OsString>),
-    /// Text typed into the address that names nothing.
     NotFound(String),
 }
 
-#[derive(Clone, Debug, PartialEq)]
-enum Act {
-    Out(Outcome),
-    Rename,
+impl folderwin::Outcome for Outcome {
+    const NONE: Outcome = Outcome::None;
+    const REDRAW: Outcome = Outcome::Redraw;
+    const REFRESH: Outcome = Outcome::Refresh;
+    const SPAWN: fn(Vec<OsString>) -> Outcome = Outcome::Spawn;
+    const NOT_FOUND: fn(String) -> Outcome = Outcome::NotFound;
 }
 
 fn badges(p: &Printer, default: bool) -> Vec<Badge> {
@@ -94,16 +94,15 @@ pub fn cells(p: &Printer, s: &Snapshot) -> Vec<String> {
     ]
 }
 
-fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<Act>)> {
+fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<Outcome>)> {
     let name = &p.name;
-    let out = |o: Outcome| Some(Act::Out(o));
-    let send = |cmd: Cmd| out(Outcome::Do(cmd));
+    let send = |cmd: Cmd| Some(Outcome::Do(cmd));
     let is_default = s.default.as_deref() == Some(name.as_str());
     let jobs = s.documents_of(name).next().is_some();
     let stopped = p.state == PrinterState::Stopped;
     let mut rows = Vec::new();
     if menu {
-        rows.push((tr!("folder-open"), true, out(Outcome::Open(name.clone()))));
+        rows.push((tr!("folder-open"), true, Some(Outcome::Open(name.clone()))));
         rows.push((String::new(), false, None));
         rows.push((tr!("folder-set-default"), !is_default, send(Cmd::SetDefault(name.clone()))));
         rows.push(if stopped {
@@ -112,15 +111,15 @@ fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<A
             (tr!("folder-pause"), true, send(Cmd::Pause(name.clone())))
         });
         rows.push((tr!("folder-cancel-all"), jobs, send(Cmd::CancelAll(name.clone()))));
-        rows.push((tr!("folder-sharing"), true, out(Outcome::Sharing(name.clone()))));
+        rows.push((tr!("folder-sharing"), true, Some(Outcome::Sharing(name.clone()))));
         rows.push((String::new(), false, None));
-        rows.push((tr!("folder-delete"), true, out(Outcome::Delete(name.clone()))));
-        rows.push((tr!("folder-rename"), true, Some(Act::Rename)));
+        rows.push((tr!("folder-delete"), true, Some(Outcome::Delete(name.clone()))));
+        rows.push((tr!("folder-rename"), true, Some(Outcome::EditName)));
         rows.push((String::new(), false, None));
-        rows.push((tr!("folder-properties"), true, out(Outcome::Properties(name.clone()))));
+        rows.push((tr!("folder-properties"), true, Some(Outcome::Properties(name.clone()))));
         return rows;
     }
-    rows.push((tr!("folder-task-open"), true, out(Outcome::Open(name.clone()))));
+    rows.push((tr!("folder-task-open"), true, Some(Outcome::Open(name.clone()))));
     if !is_default {
         rows.push((tr!("folder-task-set-default"), true, send(Cmd::SetDefault(name.clone()))));
     }
@@ -130,21 +129,23 @@ fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<A
         (tr!("folder-task-pause"), true, send(Cmd::Pause(name.clone())))
     });
     rows.push((tr!("folder-task-cancel-all"), jobs, send(Cmd::CancelAll(name.clone()))));
-    rows.push((tr!("folder-task-share"), true, out(Outcome::Sharing(name.clone()))));
-    rows.push((tr!("folder-task-rename"), true, Some(Act::Rename)));
-    rows.push((tr!("folder-task-delete"), true, out(Outcome::Delete(name.clone()))));
-    rows.push((tr!("folder-task-properties"), true, out(Outcome::Properties(name.clone()))));
+    rows.push((tr!("folder-task-share"), true, Some(Outcome::Sharing(name.clone()))));
+    rows.push((tr!("folder-task-rename"), true, Some(Outcome::EditName)));
+    rows.push((tr!("folder-task-delete"), true, Some(Outcome::Delete(name.clone()))));
+    rows.push((tr!("folder-task-properties"), true, Some(Outcome::Properties(name.clone()))));
     rows
 }
 
-fn asks_admin(act: &Option<Act>, prompts: cups::Prompts) -> bool {
+fn asks_admin(act: &Option<Outcome>, prompts: cups::Prompts) -> bool {
     match act {
-        Some(Act::Out(
-            Outcome::Add | Outcome::Delete(_) | Outcome::Do(Cmd::Pause(_) | Cmd::Resume(_)),
-        ))
-        | Some(Act::Rename) => prompts.any,
-        Some(Act::Out(Outcome::Do(Cmd::SetDefault(_)))) => prompts.set_default,
-        Some(Act::Out(Outcome::Do(Cmd::CancelAll(_)))) => prompts.cancel_all,
+        Some(
+            Outcome::Add
+            | Outcome::Delete(_)
+            | Outcome::EditName
+            | Outcome::Do(Cmd::Pause(_) | Cmd::Resume(_)),
+        ) => prompts.any,
+        Some(Outcome::Do(Cmd::SetDefault(_))) => prompts.set_default,
+        Some(Outcome::Do(Cmd::CancelAll(_))) => prompts.cancel_all,
         _ => false,
     }
 }
@@ -264,8 +265,7 @@ pub fn check_name(old: &str, typed: &str, s: &Snapshot) -> Result<Option<String>
 }
 
 pub struct Folder {
-    pub pane: TaskPane,
-    pub list: List<IconRows>,
+    win: Parts<Outcome>,
     /// The printers shown: under the shell layout, those the search keeps of `all_names`.
     names: Vec<String>,
     all_names: Vec<String>,
@@ -273,16 +273,12 @@ pub struct Folder {
     default: Option<String>,
     /// Why a drop on the list's empty space has no printer to print on ([`Folder::drop_target`]).
     drop_nowhere: Option<NoTarget>,
-    popup: Option<Popup<Act>>,
-    tasks: Vec<Option<Act>>,
-    /// The printer an open menu acts on: a refresh that drops it closes the menu.
-    popup_for: Option<String>,
+    tasks: Vec<Option<Outcome>>,
     /// [`down`] of the last snapshot.
     down: Vec<(String, bool)>,
     prompts: cups::Prompts,
     /// The login name, whose own documents cancel without a password.
     user: String,
-    pub shell: shell::Shell,
     /// The printer icon at [`reprisekit::controls::detailspane::ICON`] px, for the details pane.
     pub folder_icon: Option<Canvas>,
     /// The scanners SANE found, and those the search keeps, listed after the printers.
@@ -301,42 +297,44 @@ impl Default for Folder {
     }
 }
 
-impl Folder {
-    pub fn popup(&mut self) -> Box<dyn Hosted + '_> {
-        Box::new(&mut self.popup)
+impl Deref for Folder {
+    type Target = Parts<Outcome>;
+    fn deref(&self) -> &Parts<Outcome> {
+        &self.win
     }
+}
 
+impl DerefMut for Folder {
+    fn deref_mut(&mut self) -> &mut Parts<Outcome> {
+        &mut self.win
+    }
+}
+
+impl Folder {
     pub fn new() -> Folder {
-        let mut shell = shell::Shell::default();
-        repriseapp::navrow::panel::set_place(&mut shell.nav, ME);
+        let sections = vec![
+            Section::links(tr!("folder-tasks"), Vec::new()),
+            Section::lines(tr!("folder-details"), Vec::new()),
+        ];
+        let columns = vec![
+            Column::new(&tr!("folder-column-name"), NAME_W),
+            Column::new(&tr!("folder-column-documents"), DOCS_W),
+            Column::new(&tr!("folder-column-status"), STATUS_W),
+            Column::new(&tr!("folder-column-comments"), COMMENT_W),
+            Column::new(&tr!("folder-column-location"), LOCATION_W),
+            Column::new(&tr!("folder-column-model"), MODEL_W),
+        ];
         Folder {
-            pane: TaskPane {
-                sections: vec![
-                    Section::links(tr!("folder-tasks"), Vec::new()),
-                    Section::lines(tr!("folder-details"), Vec::new()),
-                ],
-                ..Default::default()
-            },
-            list: List::new(vec![
-                Column::new(&tr!("folder-column-name"), NAME_W),
-                Column::new(&tr!("folder-column-documents"), DOCS_W),
-                Column::new(&tr!("folder-column-status"), STATUS_W),
-                Column::new(&tr!("folder-column-comments"), COMMENT_W),
-                Column::new(&tr!("folder-column-location"), LOCATION_W),
-                Column::new(&tr!("folder-column-model"), MODEL_W),
-            ]),
+            win: Parts::new(Folder::ME, sections, columns),
             names: Vec::new(),
             all_names: Vec::new(),
             all_cells: Vec::new(),
             default: None,
             drop_nowhere: None,
-            popup: None,
             tasks: Vec::new(),
-            popup_for: None,
             down: down(&Snapshot::default()),
             prompts: cups::Prompts::default(),
             user: login_name(),
-            shell,
             folder_icon: None,
             scanners: Vec::new(),
             shown_scanners: Vec::new(),
@@ -347,12 +345,7 @@ impl Folder {
     }
 
     pub fn refresh(&mut self, s: &Snapshot, icon: Option<&Canvas>) {
-        if let Some(name) = &self.popup_for
-            && s.printer(name).is_none()
-        {
-            self.popup = None;
-            self.menus_closed();
-        }
+        self.close_stale_menu(|name| s.printer(name).is_some());
         self.all_names = s.printers.iter().map(|p| p.name.clone()).collect();
         self.default = s.default.clone();
         self.all_cells = s
@@ -406,89 +399,21 @@ impl Folder {
         let i = self.names.iter().position(|n| n == name);
         let (_, r) = self.layout(ctx);
         self.list.select(i, r, ctx);
-        self.set_pane(s);
+        self.set_details(s);
     }
 
     pub fn shield(&mut self, prompts: cups::Prompts, s: &Snapshot) {
         self.prompts = prompts;
-        self.set_pane(s);
+        self.set_details(s);
     }
 
     pub fn prompts_for(&self, name: &str, s: &Snapshot) -> cups::Prompts {
         self.prompts.for_queue(s.documents_of(name), &self.user)
     }
 
-    fn set_pane(&mut self, s: &Snapshot) {
-        let mut rows = vec![taskpane::Row {
-            icon: None,
-            text: tr!("folder-task-add"),
-            enabled: s.running,
-            shield: self.prompts.any,
-        }];
-        let mut acts = vec![Some(Act::Out(Outcome::Add))];
-        let scanner = self.selected_scanner().cloned();
-        if let Some(d) = &scanner {
-            rows.push(taskpane::Row {
-                icon: None,
-                text: tr!("folder-task-scanner-properties"),
-                enabled: true,
-                shield: false,
-            });
-            acts.push(Some(Act::Out(Outcome::Scanner(d.name.clone()))));
-        }
-        if let Some(p) = self.selected(s) {
-            let prompts = self.prompts_for(&p.name, s);
-            for (text, enabled, act) in actions(p, s, false) {
-                rows.push(taskpane::Row {
-                    icon: None,
-                    text,
-                    enabled,
-                    shield: asks_admin(&act, prompts),
-                });
-                acts.push(act);
-            }
-        }
-        self.tasks = acts;
-        self.pane.sections[TASKS].body = Body::Links(rows);
-        self.pane.sections[DETAILS].body = Body::Lines(match &scanner {
-            Some(d) => [(self.scanner_label(d), true)]
-                .into_iter()
-                .chain(scanner_details(d).into_iter().map(|l| (l, false)))
-                .collect(),
-            None => details(self.selected(s), s),
-        });
-        self.pane.hot = None;
-        self.pane.settle_focus();
-        self.down = down(s);
-        self.sync_shell(s);
-    }
-
-    pub fn layout(&self, ctx: &Ctx) -> (Rect, Rect) {
-        if let Some(sl) = self.shell_layout(ctx) {
-            return (Rect::new(0, 0, 0, 0), sl.list);
-        }
-        let (w, h) = ctx.size;
-        let (pane_w, list_x) = (ctx.theme.text.len(PANE_W), ctx.theme.text.len(LIST_X));
-        (
-            Rect::new(0, 0, pane_w, h),
-            Rect::new(list_x, LIST_Y, (w - list_x).max(1), (h - LIST_Y).max(1)),
-        )
-    }
-
     pub fn fit_columns(&mut self, ctx: &Ctx) {
         let (_, r) = self.layout(ctx);
         self.list.fit_last(r, ctx);
-    }
-
-    fn pane_layout(&self, ctx: &Ctx) -> taskpane::Layout {
-        let (pane_r, _) = self.layout(ctx);
-        taskpane::layout(
-            &self.pane,
-            &ctx.text,
-            ctx.theme.fonts.size_px,
-            pane_r,
-            &ctx.theme.controls(),
-        )
     }
 
     pub fn begin_rename(&mut self) -> Outcome {
@@ -501,281 +426,6 @@ impl Folder {
         let name = name.clone();
         self.pane.focus = None;
         self.list.begin_rename(i, &name);
-        Outcome::Redraw
-    }
-
-    fn commit_rename(&mut self, s: &Snapshot) -> Outcome {
-        let Some((i, ed)) = self.list.view.edit.take() else {
-            return Outcome::None;
-        };
-        let Some(old) = self.names.get(i).cloned() else {
-            return Outcome::Redraw;
-        };
-        match check_name(&old, ed.text(), s) {
-            Ok(None) => Outcome::Redraw,
-            Ok(Some(new)) => Outcome::Rename { old, new },
-            Err(why) => {
-                self.list.begin_rename(i, ed.text());
-                Outcome::BadName(why)
-            }
-        }
-    }
-
-    fn popup_step(&mut self, step: Step<Act>) -> Outcome {
-        match step {
-            Step::Chosen(a) => {
-                self.popup = None;
-                self.menus_closed();
-                self.act(a)
-            }
-            Step::Closed => {
-                self.popup = None;
-                self.menus_closed();
-                Outcome::Redraw
-            }
-            Step::Redraw => Outcome::Redraw,
-            Step::None => Outcome::None,
-        }
-    }
-
-    fn act(&mut self, act: Option<Act>) -> Outcome {
-        match act {
-            Some(Act::Out(o)) => o,
-            Some(Act::Rename) => {
-                self.shell.focus = Part::List;
-                self.shell.cmdbar.blur();
-                self.begin_rename()
-            }
-            None => Outcome::Redraw,
-        }
-    }
-
-    pub fn press(&mut self, at: Click, button: u32, s: &Snapshot, ctx: &Ctx) -> Outcome {
-        let (x, y) = (at.x, at.y);
-        if let Some(p) = self.popup.as_mut() {
-            let step = p.press(x, y, ctx);
-            return self.popup_step(step);
-        }
-        let (pane_r, list_r) = self.layout(ctx);
-        if self.editing() {
-            let out = self.commit_rename(s);
-            if out != Outcome::Redraw {
-                return out;
-            }
-        }
-        if list_r.contains(x, y) {
-            self.pane.focus = None;
-            let press = self.list.press(at, button, list_r, ctx);
-            self.set_pane(s);
-            return match press {
-                Press::Row(i) if button == BTN_RIGHT => {
-                    self.open_menu(Some(i), x, y, s, ctx, false);
-                    Outcome::Redraw
-                }
-                Press::Row(_) => Outcome::Redraw,
-                Press::Activate(i) => match (self.names.get(i), self.scanner_at(i)) {
-                    (Some(n), _) => Outcome::Open(n.clone()),
-                    (None, Some(d)) => Outcome::Scanner(d.name.clone()),
-                    (None, None) => Outcome::Redraw,
-                },
-                Press::Background => {
-                    if button == BTN_RIGHT {
-                        self.open_menu(None, x, y, s, ctx, false);
-                    }
-                    Outcome::Redraw
-                }
-                Press::Column(_) | Press::Redraw => Outcome::Redraw,
-                Press::None => Outcome::None,
-            };
-        }
-        if pane_r.contains(x, y) && button == BTN_LEFT {
-            let lay = self.pane_layout(ctx);
-            let hit = taskpane::hit(&lay, x, y);
-            let ev = self.pane.click(hit, &lay);
-            return self.pane_event(ev);
-        }
-        Outcome::None
-    }
-
-    fn pane_event(&mut self, ev: taskpane::Event) -> Outcome {
-        match ev {
-            taskpane::Event::Row(TASKS, j) => {
-                let a = self.tasks.get(j).cloned().flatten();
-                self.act(a)
-            }
-            taskpane::Event::None => Outcome::None,
-            _ => Outcome::Redraw,
-        }
-    }
-
-    /// Outside the shell layout, Tab and F6 trade the keyboard between the list and the task pane
-    /// ([`TaskPane::tab_key`]). `None` for the list's keys.
-    fn pane_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Outcome> {
-        if k.mods.ctrl || k.mods.alt || self.shell_layout(ctx).is_some() {
-            return None;
-        }
-        let ev = match self.pane.tab_key(k.sym, k.mods.shift) {
-            true => taskpane::Event::Redraw,
-            false if self.pane.focus.is_some() => self.pane.key(k.sym)?,
-            false => return None,
-        };
-        if ev == taskpane::Event::Redraw {
-            let lay = self.pane_layout(ctx);
-            self.pane.reveal(&lay);
-        }
-        Some(self.pane_event(ev))
-    }
-
-    fn open_menu(
-        &mut self,
-        row: Option<usize>,
-        x: i32,
-        y: i32,
-        s: &Snapshot,
-        ctx: &Ctx,
-        by_keyboard: bool,
-    ) {
-        let scanner = row.and_then(|i| self.scanner_at(i)).map(|d| d.name.clone());
-        let rows: Vec<(MenuItem, Option<Act>)> =
-            match (row.and_then(|i| self.names.get(i)), scanner) {
-                (None, Some(name)) => vec![(
-                    item(&tr!("folder-properties"), true).bold(true),
-                    Some(Act::Out(Outcome::Scanner(name))),
-                )],
-                (Some(name), _) => match s.printer(name) {
-                    Some(p) => {
-                        let prompts = self.prompts_for(name, s);
-                        actions(p, s, true)
-                            .into_iter()
-                            .map(|(label, enabled, act)| {
-                                if label.is_empty() {
-                                    (MenuItem::Separator, None)
-                                } else {
-                                    let bold = matches!(act, Some(Act::Out(Outcome::Open(_))));
-                                    let shield = asks_admin(&act, prompts);
-                                    let row = item(&label, enabled).bold(bold).shield(shield);
-                                    (row, act.filter(|_| enabled))
-                                }
-                            })
-                            .collect()
-                    }
-                    None => Vec::new(),
-                },
-                (None, None) => vec![
-                    (
-                        item(&tr!("folder-add-printer"), s.running).shield(self.prompts.any),
-                        s.running.then_some(Act::Out(Outcome::Add)),
-                    ),
-                    (item(&tr!("folder-refresh"), true), Some(Act::Out(Outcome::Refresh))),
-                ],
-            };
-        self.popup_for = row.and_then(|i| self.names.get(i).cloned());
-        self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
-    }
-
-    pub fn motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Outcome {
-        if let Some(p) = self.popup.as_mut() {
-            return redraw(p.motion(x, y, ctx));
-        }
-        let (pane_r, list_r) = self.layout(ctx);
-        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-        let lit = self.pane.motion(pane_r, (x, y), &ctx.text, px, &cm);
-        if self.pane.bar.holding() {
-            return redraw(lit);
-        }
-        redraw(self.list.motion(x, y, list_r, ctx) || lit)
-    }
-
-    pub fn release(&mut self, ctx: &Ctx) -> Outcome {
-        redraw(self.list.release(ctx).redraw | self.pane.release())
-    }
-
-    /// Ahead of the window's other parts: what the open name box takes.
-    pub fn rename_pointer(&mut self, p: &PointerInput, ctx: &Ctx) -> Option<Outcome> {
-        let (_, list_r) = self.layout(ctx);
-        self.list.rename_pointer(p, list_r, ctx).map(redraw)
-    }
-
-    pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
-        redraw(self.list.leave(ctx) | self.pane.leave())
-    }
-
-    pub fn tick(&mut self, ctx: &Ctx) -> Outcome {
-        let (_, list_r) = self.layout(ctx);
-        let lay = self.pane_layout(ctx);
-        redraw(self.list.tick(list_r, ctx) | self.pane.tick(Instant::now(), &lay))
-    }
-
-    pub fn wheel(&mut self, rows: i32, ctx: &Ctx) -> Outcome {
-        let (_, r) = self.layout(ctx);
-        redraw(self.list.wheel(rows, r, ctx).draws())
-    }
-
-    pub fn wheel_across(&mut self, cols: i32, ctx: &Ctx) -> Outcome {
-        let (_, r) = self.layout(ctx);
-        redraw(self.list.wheel_across(cols, r, ctx))
-    }
-
-    pub fn key(&mut self, k: &KeyInput, s: &Snapshot, ctx: &Ctx) -> Outcome {
-        if let Some(p) = self.popup.as_mut() {
-            let step = p.key(k, ctx);
-            return self.popup_step(step);
-        }
-        if self.list.view.edit.is_some() {
-            match k.sym {
-                keysym::RETURN | keysym::KP_ENTER | keysym::TAB => return self.commit_rename(s),
-                keysym::ESCAPE => {
-                    self.list.view.edit = None;
-                    return Outcome::Redraw;
-                }
-                _ => {}
-            }
-            if let (Some(key), Some((_, ed))) = (k.edit.clone(), self.list.view.edit.as_mut()) {
-                ed.key(key);
-            }
-            return Outcome::Redraw;
-        }
-        if let Some(out) = self.shell_key(k, s, ctx) {
-            return out;
-        }
-        if self.part() != Part::List {
-            return Outcome::None;
-        }
-        if let Some(out) = self.pane_key(k, ctx) {
-            return out;
-        }
-        if self.pane.focus.is_some() {
-            return match k.sym {
-                keysym::F5 => Outcome::Refresh,
-                _ => Outcome::None,
-            };
-        }
-        let (_, r) = self.layout(ctx);
-        if let Some(moved) = self.list.key(k, r, ctx) {
-            self.set_pane(s);
-            return redraw(moved);
-        }
-        if let Some(d) = self.selected_scanner()
-            && matches!(k.sym, keysym::RETURN | keysym::KP_ENTER)
-        {
-            return Outcome::Scanner(d.name.clone());
-        }
-        let name = self.selected_name().map(str::to_string);
-        match (k.sym, name) {
-            (keysym::RETURN | keysym::KP_ENTER, Some(n)) if k.mods.alt => Outcome::Properties(n),
-            (keysym::RETURN | keysym::KP_ENTER, Some(n)) => Outcome::Open(n),
-            (_, Some(n)) if k.is_delete() => Outcome::Delete(n),
-            (keysym::F2, Some(_)) => self.begin_rename(),
-            (keysym::F5, _) => Outcome::Refresh,
-            (keysym::MENU, _) => self.menu_key(r, s, ctx),
-            (keysym::F10, _) if k.mods.shift => self.menu_key(r, s, ctx),
-            _ => Outcome::None,
-        }
-    }
-
-    fn menu_key(&mut self, r: Rect, s: &Snapshot, ctx: &Ctx) -> Outcome {
-        let (x, y) = self.list.menu_anchor(&self.list.layout(r, ctx));
-        self.open_menu(self.list.selected(), x, y, s, ctx, true);
         Outcome::Redraw
     }
 
@@ -828,86 +478,231 @@ impl Folder {
         Some((lay.body.x + 20, lay.body.y + lay.row_h() / 2 + i as i32 * lay.row_h()))
     }
 
-    pub fn editing(&self) -> bool {
-        self.list.view.edit.is_some()
-    }
-
-    pub fn draw(&mut self, c: &mut Canvas, ctx: &Ctx) {
-        let (pane_r, list_r) = self.layout(ctx);
-        self.list.settle(list_r, ctx);
-        let sl = self.shell_layout(ctx);
-        // The selection greys while the keyboard is off the list or a command's menu is open.
-        self.list.view.inactive = match sl {
-            Some(_) => self.part() != shell::Part::List || self.shell.cmdbar.menu_open(),
-            None => self.pane.focus.is_some(),
-        };
-        if let Some(sl) = sl {
-            self.draw_shell(c, &sl, ctx);
-            if let Some(p) = &self.popup {
-                p.draw(c, ctx);
-            }
-            return;
-        }
-        c.fill_rect(c.bounds(), ctx.theme.colors.window);
-        let pl = self.pane_layout(ctx);
-        let paint = ctx.theme.paint();
-        taskpane::draw(c, &ctx.text, &paint, &self.pane, &pl, ctx.theme.fonts.size_px);
-        taskpane::draw_gap(
-            c,
-            &paint,
-            &pl,
-            Rect::new(pane_r.right(), pane_r.y, list_r.x - pane_r.right(), pane_r.height),
-        );
-        self.list.draw(c, list_r, ctx);
-        if let Some(p) = &self.popup {
-            p.draw(c, ctx);
-        }
-    }
-
-    /// A reader asked to see `node` in the task pane; true when the pane moved.
-    pub fn reveal_task(&mut self, node: Rect, ctx: &Ctx) -> bool {
-        let lay = self.pane_layout(ctx);
-        self.pane.show(node, &lay)
-    }
-
     /// A reader asked to see printer `row`; true when the list moved.
     pub fn reveal(&mut self, row: usize, ctx: &Ctx) -> bool {
         let (_, r) = self.layout(ctx);
         self.list.reveal(row, r, ctx)
     }
-
-    pub fn access(&self, tree: &mut Tree, ctx: &Ctx) {
-        if let Some(sl) = self.shell_layout(ctx) {
-            return self.access_shell(tree, &sl, ctx);
-        }
-        let (_, list_r) = self.layout(ctx);
-        let pl = self.pane_layout(ctx);
-        let pane = taskpane::access(&self.pane, &pl, tree, ROOT);
-        let lay = self.list.layout(list_r, ctx);
-        let row = self.list.view.access_editing(
-            &lay,
-            &ctx.text,
-            ctx.theme.fonts.size_px,
-            tree,
-            ROOT,
-            "printers",
-            &tr!("folder-printers"),
-        );
-        let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
-        tree.set_focus(popup.or(pane).unwrap_or(row));
-    }
 }
 
-fn redraw(changed: bool) -> Outcome {
-    if changed { Outcome::Redraw } else { Outcome::None }
+impl FolderWin for Folder {
+    type Outcome = Outcome;
+    type Snapshot = Snapshot;
+    const ME: &'static str = "reprise-printers.desktop";
+    const LIST: &'static str = "printers";
+
+    fn list_name() -> String {
+        tr!("folder-printers")
+    }
+
+    /// Once there are scanners, each kind goes under its group's header.
+    fn filter(&mut self, s: &Snapshot) {
+        let keep = self.selected_name().map(str::to_string);
+        let keep_scanner = self.selected_scanner().map(|d| d.name.clone());
+        let edit = (self.list.view.edit.as_ref()).and_then(|(i, _)| self.names.get(*i).cloned());
+        let want = self.win.shell.nav.row.search.text().trim();
+        let shown: Vec<usize> =
+            (0..self.all_names.len()).filter(|&i| holds(&self.all_names[i], want)).collect();
+        self.names = shown.iter().map(|&i| self.all_names[i].clone()).collect();
+        let at = |name: Option<String>| name.and_then(|k| self.names.iter().position(|n| *n == k));
+        let (sel, edit_at) = (at(keep), at(edit));
+        self.shown_scanners = (self.scanners.iter())
+            .filter(|d| holds(&self.scanner_label(d), want))
+            .cloned()
+            .collect();
+        let printers = self.names.len();
+        let sel = sel.or_else(|| {
+            let name = keep_scanner?;
+            Some(printers + self.shown_scanners.iter().position(|d| d.name == name)?)
+        });
+        let icon = self.scanner_icon.as_ref().map(|i| std::rc::Rc::new(i.clone()));
+        let scanner_rows: Vec<listview::Row> = (self.shown_scanners.iter())
+            .map(|d| listview::Row::new(icon.clone(), scanner_cells(d, &self.scanner_label(d))))
+            .collect();
+        let view = &mut self.win.list.view;
+        view.rows = shown.iter().map(|&i| self.all_cells[i].clone()).collect();
+        view.rows.extend(scanner_rows);
+        view.groups = match self.shown_scanners.len() {
+            0 => Vec::new(),
+            _ => [(printers > 0).then(|| (tr!("folder-printers"), 0))]
+                .into_iter()
+                .flatten()
+                .chain([(tr!("folder-group-scanners"), printers)])
+                .map(|(title, first)| listview::Group { title, first })
+                .collect(),
+        };
+        let missed = s.running && !want.is_empty() && view.rows.is_empty();
+        view.note = missed.then(shellview::no_match);
+        view.top = view.top.min(view.rows.len().saturating_sub(1));
+        match (edit_at, view.edit.as_mut()) {
+            (Some(j), Some((i, _))) => *i = j,
+            _ => view.edit = None,
+        }
+        self.list.reselect(sel);
+        self.set_details(s);
+    }
+
+    fn set_details(&mut self, s: &Snapshot) {
+        let mut rows = vec![taskpane::Row {
+            icon: None,
+            text: tr!("folder-task-add"),
+            enabled: s.running,
+            shield: self.prompts.any,
+        }];
+        let mut acts = vec![Some(Outcome::Add)];
+        let scanner = self.selected_scanner().cloned();
+        if let Some(d) = &scanner {
+            rows.push(taskpane::Row {
+                icon: None,
+                text: tr!("folder-task-scanner-properties"),
+                enabled: true,
+                shield: false,
+            });
+            acts.push(Some(Outcome::Scanner(d.name.clone())));
+        }
+        if let Some(p) = self.selected(s) {
+            let prompts = self.prompts_for(&p.name, s);
+            for (text, enabled, act) in actions(p, s, false) {
+                rows.push(taskpane::Row {
+                    icon: None,
+                    text,
+                    enabled,
+                    shield: asks_admin(&act, prompts),
+                });
+                acts.push(act);
+            }
+        }
+        self.tasks = acts;
+        self.pane.sections[TASKS].body = Body::Links(rows);
+        self.pane.sections[DETAILS].body = Body::Lines(match &scanner {
+            Some(d) => [(self.scanner_label(d), true)]
+                .into_iter()
+                .chain(scanner_details(d).into_iter().map(|l| (l, false)))
+                .collect(),
+            None => details(self.selected(s), s),
+        });
+        self.pane.hot = None;
+        self.pane.settle_focus();
+        self.down = down(s);
+        self.sync_shell(s);
+    }
+
+    fn key_at(&self, row: usize) -> Option<String> {
+        self.names.get(row).cloned()
+    }
+
+    fn menu(&self, row: Option<usize>, s: &Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
+        if let Some(d) = row.and_then(|i| self.scanner_at(i)) {
+            let scanner = Outcome::Scanner(d.name.clone());
+            return vec![(item(&tr!("folder-properties"), true).bold(true), Some(scanner))];
+        }
+        let Some(name) = row.and_then(|i| self.names.get(i)) else {
+            let add = item(&tr!("folder-add-printer"), s.running).shield(self.prompts.any);
+            return vec![
+                (add, s.running.then_some(Outcome::Add)),
+                (item(&tr!("folder-refresh"), true), Some(Outcome::Refresh)),
+            ];
+        };
+        let prompts = self.prompts_for(name, s);
+        (s.printer(name).into_iter().flat_map(|p| actions(p, s, true)))
+            .map(|(label, enabled, act)| {
+                if label.is_empty() {
+                    return (MenuItem::Separator, None);
+                }
+                let bold = matches!(act, Some(Outcome::Open(_)));
+                let shield = asks_admin(&act, prompts);
+                let row = item(&label, enabled).bold(bold).shield(shield);
+                (row, act.filter(|_| enabled))
+            })
+            .collect()
+    }
+
+    fn organize(&self, _: &Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
+        shell::organize(self.selected_name(), self.prompts)
+    }
+
+    fn task(&self, _: usize, i: usize, _: &Snapshot) -> Option<Outcome> {
+        self.tasks.get(i).cloned().flatten()
+    }
+
+    fn activate(&mut self, row: usize, _: &Snapshot) -> Outcome {
+        match (self.names.get(row), self.scanner_at(row)) {
+            (Some(n), _) => Outcome::Open(n.clone()),
+            (None, Some(d)) => Outcome::Scanner(d.name.clone()),
+            (None, None) => Outcome::Redraw,
+        }
+    }
+
+    fn act(&mut self, picked: Option<Outcome>, _: &Snapshot) -> Outcome {
+        match picked {
+            Some(Outcome::EditName) => {
+                self.focus_list();
+                self.begin_rename()
+            }
+            picked => picked.unwrap_or(Outcome::Redraw),
+        }
+    }
+
+    fn commit_rename(&mut self, s: &Snapshot) -> Outcome {
+        let Some((i, ed)) = self.list.view.edit.take() else {
+            return Outcome::None;
+        };
+        let Some(old) = self.names.get(i).cloned() else {
+            return Outcome::Redraw;
+        };
+        match check_name(&old, ed.text(), s) {
+            Ok(None) => Outcome::Redraw,
+            Ok(Some(new)) => Outcome::Rename { old, new },
+            Err(why) => {
+                self.list.begin_rename(i, ed.text());
+                Outcome::BadName(why)
+            }
+        }
+    }
+
+    fn row_key(&mut self, k: &KeyInput, _: &Snapshot) -> Outcome {
+        if let Some(d) = self.selected_scanner()
+            && k.is_enter()
+        {
+            return Outcome::Scanner(d.name.clone());
+        }
+        match self.selected_name().map(str::to_string) {
+            Some(n) if k.is_enter() => Outcome::Properties(n),
+            Some(n) if k.is_delete() => Outcome::Delete(n),
+            Some(_) if k.sym == keysym::F2 => self.begin_rename(),
+            _ => Outcome::None,
+        }
+    }
+
+    fn down_lines(&self, list: Rect, ctx: &Ctx) -> Vec<(Rect, String, bool)> {
+        let (u, px) = (ctx.theme.text, ctx.theme.fonts.size_px);
+        let body = self.list.layout(list, ctx).body;
+        let (pad, line_h) = (u.len(DOWN_PAD), u.len(DOWN_LINE_H));
+        let w = (body.width - 2 * pad).max(1);
+        let mut y = body.y + pad;
+        let mut out = Vec::new();
+        for (text, bold) in &self.down {
+            let lines = reprisekit::text::wrap_bold(&ctx.text, text, w, px, *bold);
+            // An empty text is a gap of one line.
+            let end = y + line_h * lines.len().max(1) as i32;
+            for line in lines {
+                out.push((Rect::new(body.x + pad, y, w, line_h), line, *bold));
+                y += line_h;
+            }
+            y = end;
+        }
+        out
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cups::{Job, JobState};
-    use repriseapp::BTN_MIDDLE;
+    use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, PointerInput};
+    use reprisekit::access::Tree;
     use reprisekit::access::accesskit::Role;
+    use reprisekit::pointer::Click;
     use reprisekit::textedit::TextEdit;
 
     /// A press that never completes a double click.
@@ -1528,7 +1323,7 @@ mod tests {
         icon.fill_rect(Rect::new(1, 4, 14, 8), ctx.theme.colors.button_shadow);
         let mut f = folder(Some(&icon));
         f.list.view.selection.set_only(Some(1));
-        f.set_pane(&snap());
+        f.set_details(&snap());
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         f.draw(&mut c, &ctx);
         reprisekit::raster::write_preview(&c, "printers-folder.png");

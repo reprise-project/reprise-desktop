@@ -29,6 +29,7 @@ use std::sync::mpsc::Receiver;
 
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
+use repriseapp::folderwin::FolderWin as _;
 use repriseapp::formscroll;
 use repriseapp::keys::{dialog_input, sheet_dialog_input};
 use repriseapp::listjob::{landed, thread};
@@ -640,7 +641,7 @@ impl PrintersApp {
         use folder::Outcome as O;
         match out {
             O::None => Reply::none(),
-            O::Redraw => Reply::redraw(),
+            O::Redraw | O::EditName => Reply::redraw(),
             O::Add => self.open_wizard(),
             O::Refresh => {
                 self.send(Cmd::Refresh);
@@ -1196,7 +1197,7 @@ impl repriseapp::Extended for PrintersApp {
 
     fn popup(&mut self, win: WinId, ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
         if win == repriseapp::MAIN {
-            return Some(self.folder.popup());
+            return Some(Box::new(&mut self.folder.popup));
         }
         if self.queues.get(win).is_some() {
             return self.queues.get_mut(win).map(queue::Queue::popup);

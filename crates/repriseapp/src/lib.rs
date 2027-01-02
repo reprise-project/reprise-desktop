@@ -30,6 +30,7 @@ mod filebox;
 pub mod filedlg;
 mod flyout;
 mod focusreport;
+pub mod folderwin;
 pub mod fontdlg;
 pub mod formscroll;
 mod framecheck;

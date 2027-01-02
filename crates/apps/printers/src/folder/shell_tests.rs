@@ -1,7 +1,10 @@
 use super::*;
 use crate::cups::{Job, JobState};
 use crate::folder::tests::printer;
-use repriseapp::Mods;
+use repriseapp::ctxmenu::Step;
+use repriseapp::folderwin::Part;
+use repriseapp::{BTN_LEFT, Mods, PointerInput, navrow as nav};
+use reprisekit::access::Tree;
 use reprisekit::access::accesskit::Role;
 use reprisekit::controls::commandbar::Hit as BarHit;
 use reprisekit::controls::navrow::Focus;
@@ -71,7 +74,7 @@ fn shown(f: &Folder) -> Vec<String> {
 
 fn select(f: &mut Folder, i: Option<usize>) {
     f.list.view.selection.set_only(i);
-    f.set_pane(&snapshot());
+    f.set_details(&snapshot());
 }
 
 fn mid(r: Rect) -> (i32, i32) {
@@ -215,7 +218,7 @@ fn a_command_runs_on_its_printer_and_organize_renames_it_in_place() {
     f.shell_pointer(&press(x, y), &s, &ctx);
     assert!(f.popup.is_some());
     let step = (f.popup.as_mut().unwrap()).press(x, sl.command.bottom() + 8, &ctx);
-    assert_eq!(f.popup_step(step), Outcome::Redraw);
+    assert_eq!(f.popup_step(step, &s), Outcome::Redraw);
     assert_eq!(f.list.view.edit.as_ref().map(|(i, e)| (*i, e.text())), Some((1, "Laser")));
     assert_eq!(f.shell.cmdbar.bar.pressed, None);
     assert_eq!(f.shell.focus, Part::List);
@@ -279,7 +282,7 @@ fn control_panel_opens_settings_and_the_crumbs_refresh_refreshes() {
     let (x, y) = mid(bl.segments[0].chevron);
     f.shell_pointer(&press(x, y), &s, &ctx);
     assert!(f.popup.is_some(), "the headings");
-    f.popup_step(Step::Closed);
+    f.popup_step(Step::Closed, &s);
     assert_eq!(f.shell.nav.row.crumbs.open_menu, None);
 }
 
@@ -381,7 +384,10 @@ fn glass_to_blue_and_back_closes_menus_and_keeps_the_selection_and_the_list_focu
     assert_eq!(f.selected_name(), Some("Label Maker"));
     assert_eq!(f.shell.focus, Part::List);
     assert!(f.layout(&blue).0.width > 0, "the task pane is back");
+    f.key(&plain(keysym::F2), &s, &blue);
+    assert!(f.editing());
     assert!(f.follow_look(&s, &ctx));
+    assert!(!f.editing());
     assert_eq!(f.selected_name(), Some("Label Maker"));
     assert_eq!(f.shell.cmdbar.bar.pressed, None);
 }
@@ -394,7 +400,7 @@ fn a_name_with_a_newline_and_a_direction_override_stays_in_its_row_and_pane() {
     s.printers.push(printer(odd));
     let mut f = folder_for(&s, &ctx);
     f.list.view.selection.set_only(Some(3));
-    f.set_pane(&s);
+    f.set_details(&s);
     let mut tree = Tree::window("Printers", CLIENT);
     f.access(&mut tree, &ctx);
     let named: Vec<_> = (tree.nodes())
@@ -507,17 +513,17 @@ fn states() -> Vec<(String, Canvas)> {
     let states: [(&str, bool, Set); 6] = [
         ("selected", false, |f, s| {
             f.list.view.selection.set_only(Some(1));
-            f.set_pane(s);
+            f.set_details(s);
         }),
         ("none", false, |_, _| {}),
         ("command hot", false, |f, s| {
             f.list.view.selection.set_only(Some(0));
-            f.set_pane(s);
+            f.set_details(s);
             f.shell.cmdbar.bar.hot = Some(BarHit::Item(2));
         }),
         ("folded", true, |f, s| {
             f.list.view.selection.set_only(Some(1));
-            f.set_pane(s);
+            f.set_details(s);
         }),
         ("search", false, |f, s| {
             f.shell.nav.set_focus(Some(Focus::Search));
