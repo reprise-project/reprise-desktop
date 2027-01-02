@@ -104,15 +104,6 @@ fn halo(c: &SheetContent) -> SheetLayout {
     sheet_layout(&theme_for(Interface::Glass), &text(), SheetShape::Halo, c, false).unwrap()
 }
 
-fn on_backdrop(c: &Canvas) -> Canvas {
-    let mut bg = Canvas::new(c.width, c.height);
-    let w = c.width as i32;
-    bg.fill_rect(Rect::new(0, 0, w / 2, c.height as i32), Color::rgb(0x3A, 0x6E, 0xA5));
-    bg.fill_rect(Rect::new(w / 2, 0, w - w / 2, c.height as i32), Color::rgb(0xC8, 0xD4, 0xE0));
-    bg.blit_canvas(0, 0, c);
-    bg
-}
-
 const LONG_ACTS: [&str; 2] = ["Reply", "Later"];
 
 fn long() -> SheetContent<'static> {

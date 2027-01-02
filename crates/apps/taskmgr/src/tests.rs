@@ -2744,65 +2744,6 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
     reprisekit::check_pins!("pages", &got);
 }
 
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_pages() {
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let (mut ctx, mut t) = loaded(themed_ctx(reprisekit::interfaces::theme_for(i)));
-        t.take(with_others(notepads()), &mut ctx);
-        open_ark(&mut t, &mut ctx);
-        for k in 0..60 {
-            t.cpu.push(0.4 + (f64::from(k) * 0.4).sin() * 0.3);
-            t.mem.push(0.3);
-            t.swap.push(0.05);
-        }
-        for page in Page::ALL {
-            open(&mut t, &mut ctx, page);
-            if page == Page::Services {
-                list_services(&mut t, &mut ctx, service_rows(), true);
-            }
-            if page == Page::Networking {
-                t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
-            }
-            if page == Page::Users {
-                t.users.own = Some("2".into());
-                crate::userpage::tests::list_users(&mut t, &mut ctx, true);
-                click_row(&mut t, &mut ctx, 0);
-            }
-            let (w, h) = ctx.size;
-            for d in [1, 2] {
-                let mut c = Canvas::with_scale(w as u32, h as u32, d);
-                ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-                reprisekit::raster::write_preview(&c, &format!("taskmgr-{i:?}-{page:?}@{d}.png"));
-            }
-        }
-        open(&mut t, &mut ctx, Page::Services);
-        t.event(MAIN, alt('i'), &mut ctx);
-        for ch in "sy".chars() {
-            t.event(MAIN, typed(ch), &mut ctx);
-        }
-        let (w, h) = ctx.size;
-        for d in [1, 2] {
-            let mut c = Canvas::with_scale(w as u32, h as u32, d);
-            ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-            reprisekit::raster::write_preview(&c, &format!("taskmgr-{i:?}-filtered@{d}.png"));
-        }
-        ctx.size = pages::MIN;
-        t.event(MAIN, Event::Resized, &mut ctx);
-        let mut c = Canvas::new(pages::MIN.0 as u32, pages::MIN.1 as u32);
-        t.draw(MAIN, &mut c, &ctx);
-        reprisekit::raster::write_preview(&c, &format!("taskmgr-{i:?}-services-min.png"));
-        t.act(Act::SelectColumns, &mut ctx);
-        ctx.size = ctx.forms().text.size(t.pick.as_ref().unwrap().1.size());
-        let (w, h) = ctx.size;
-        for d in [1, 2] {
-            let mut c = Canvas::with_scale(w as u32, h as u32, d);
-            ctx.at_scale(d, |ctx| t.draw(PICK, &mut c, ctx));
-            reprisekit::raster::write_preview(&c, &format!("taskmgr-{i:?}-columns@{d}.png"));
-        }
-    }
-}
-
 pub(crate) fn right_click(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32)) {
     t.event(
         MAIN,

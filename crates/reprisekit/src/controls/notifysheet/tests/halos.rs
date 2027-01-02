@@ -128,21 +128,3 @@ fn a_halo_canvas_is_its_layout_with_the_icon_in_the_well() {
         assert_ne!(drawn.get(p.x, p.y), 0xFFE0_6A2E, "x{s}: a round picture");
     }
 }
-
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_halo_sheets() {
-    let t = text();
-    for dark in [false, true] {
-        for s in [1, 2] {
-            for case in 0..HALO_CASES.len() {
-                let c = halo_case(case, &glass(dark, s), &t);
-                let mode = if dark { "dark" } else { "light" };
-                crate::raster::write_preview(
-                    &on_backdrop(&c),
-                    &format!("notifysheet-halo-{case}-{mode}-x{s}.png"),
-                );
-            }
-        }
-    }
-}

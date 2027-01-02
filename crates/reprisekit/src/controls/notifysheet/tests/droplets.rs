@@ -478,62 +478,6 @@ fn the_bead_sits_on_the_drips_bead_then_at_its_tray_side_end() {
 }
 
 #[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_beads() {
-    for dark in [false, true] {
-        for s in [1, 2] {
-            let (c, _) = drip_bead(&glass(dark, s)).unwrap();
-            let mode = if dark { "dark" } else { "light" };
-            crate::raster::write_preview(
-                &on_backdrop(&c),
-                &format!("notifysheet-bead-{mode}-x{s}.png"),
-            );
-        }
-    }
-}
-
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_droplets() {
-    let t = text();
-    for dark in [false, true] {
-        for s in [1, 2] {
-            for case in 0..DROPLET_CASES.len() {
-                let c = droplet_case(case, &glass(dark, s), &t);
-                let mode = if dark { "dark" } else { "light" };
-                crate::raster::write_preview(
-                    &on_backdrop(&c),
-                    &format!("notifysheet-droplet-{case}-{mode}-x{s}.png"),
-                );
-            }
-        }
-    }
-}
-
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_sheets() {
-    let t = text();
-    for dark in [false, true] {
-        for s in [1, 2] {
-            for case in 0..4 {
-                let c = pin_case(case, &glass(dark, s), &t);
-                let mut bg = Canvas::new(c.width, c.height);
-                let w = c.width as i32;
-                bg.fill_rect(Rect::new(0, 0, w / 2, c.height as i32), Color::rgb(0x3A, 0x6E, 0xA5));
-                bg.fill_rect(
-                    Rect::new(w / 2, 0, w - w / 2, c.height as i32),
-                    Color::rgb(0xC8, 0xD4, 0xE0),
-                );
-                bg.blit_canvas(0, 0, &c);
-                let mode = if dark { "dark" } else { "light" };
-                crate::raster::write_preview(&bg, &format!("notifysheet-{case}-{mode}-x{s}.png"));
-            }
-        }
-    }
-}
-
-#[test]
 fn a_droplet_starts_as_a_bead_at_the_tray() {
     let rest = Rect::new(1000, 900, 360, 68);
     assert_eq!(drip_pose(0.0, rest, true), (Rect::new(1320, 928, 12, 12), 0.0));

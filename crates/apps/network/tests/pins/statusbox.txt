@@ -4,3 +4,6 @@ details glass 984888976ddd60af 97d2f6aa7314c60d
 tcp/ip classic 971ee391bcd37e66 c7249fbebe3a29f8
 tcp/ip blue 6f0c314e2293bfb4 c903ee226befc218
 tcp/ip glass 21923922d3aebe04 0fa60d2c92697eac
+tcp/ip automatic classic a6908a51087e8d12 de2779e2ec092b39
+tcp/ip automatic blue 37bf599d7ebf4d31 d97a032a79e21b5d
+tcp/ip automatic glass 1cdb3a44c78e3027 af4cc9274910066b

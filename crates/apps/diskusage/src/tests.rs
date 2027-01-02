@@ -1193,17 +1193,6 @@ fn commands_past_a_narrow_window_fold_into_more_whose_menu_runs_them() {
 }
 
 #[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_diskusage_preview() {
-    // Writes `target/diskusage-{classic,blue,glass}.png` and `cleanup-*.png`.
-    for (i, c, b) in drawn() {
-        let name = format!("{i:?}").to_lowercase();
-        reprisekit::raster::write_preview(&c, &format!("diskusage-{name}.png"));
-        reprisekit::raster::write_preview(&b, &format!("cleanup-{name}.png"));
-    }
-}
-
-#[test]
 fn browse_shows_the_folder_its_dialog_picks() {
     let t = tempfile::tempdir().unwrap();
     let r = t.path();
