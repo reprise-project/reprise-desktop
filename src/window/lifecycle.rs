@@ -786,7 +786,9 @@ impl State {
                 return false;
             }
             keyless = !a && !kept && self.keys_meant_elsewhere(w, self.focused);
-            let unfocused = self.opens_unfocused(w, a, kept).or(keyless.then_some(true));
+            // Wine makes a minimized window again to restore it, and may ask for no keyboard then.
+            let called = inherited.is_some() && self.dropped_on(w, std::time::Instant::now());
+            let unfocused = self.opens_unfocused(w, a, kept || called).or(keyless.then_some(true));
             on_top = unfocused == Some(true);
             let weighed = match returning {
                 _ if unfocused.is_some() => false,

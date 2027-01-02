@@ -1208,12 +1208,8 @@ impl State {
             })
     }
 
-    /// How `w`, mapping, opens when its program asks that it not be given the keyboard
-    /// ([`State::x11_shown_unfocused`]) and a window has it: `Some(true)` on top, where that
-    /// window is its program's or `w` would have taken the keyboard, else `Some(false)`, behind.
-    /// None weighs it as any other window, as one made again in the place of a window that had
-    /// the keyboard (`kept`). What would have given it the keyboard stays for its program's next
-    /// window: its launch, a handover, and a launch in place of the token it used up (`activated`).
+    /// `Some(on top)` where `w`, mapping, gets no keyboard, as its program asks: what would have
+    /// given it that stays for its program's next window. None weighs it as any other.
     pub(crate) fn opens_unfocused(&self, w: WindowId, activated: bool, kept: bool) -> Option<bool> {
         if self.win(w)?.opens_keyless() {
             return Some(true);
@@ -2684,6 +2680,44 @@ pub(crate) mod tests {
         h.state.input_to_reprise();
         click_middle(&mut h, heir);
         assert_eq!(h.state.opens_unfocused(splash, false, false), Some(false));
+    }
+
+    #[test]
+    fn a_window_called_back_and_made_again_has_the_keyboard_though_it_asks_for_none() {
+        type Meanwhile = fn(&mut crate::harness::Harness);
+        let none: Meanwhile = |_| {};
+        let late: Meanwhile = |h| h.state.departures[0].frame.at -= mapfocus::HANDOVER;
+        let (mut h, x, _term, other) = beside_x11(false);
+        // The X11 windows are this test process's.
+        let parent = i32::try_from(std::os::unix::process::parent_id()).expect("a pid");
+        let mut shell = h.connect_as(parent);
+        let starter = h.map_toplevel(&mut shell, "foot", 400, 300).id;
+        let mut vault = h.map_x11(&x, "vault", 300, 200);
+        let client = h.state.program_key(vault).expect("its program");
+        let call = |h: &mut crate::harness::Harness, front: WindowId, called: bool| {
+            h.state.focus_window(front);
+            let right = h.state.handover_from(Some(front), client, None);
+            h.state.drop_handover = called.then_some(right);
+        };
+        for (what, front, called, meanwhile, comes) in [
+            ("called", other, true, none, true),
+            ("by itself", starter, false, none, false),
+            ("typed elsewhere since", starter, true, |h| h.tap_key(KEY_A), false),
+            ("made again late", other, true, late, false),
+        ] {
+            h.state.set_minimized(vault, true);
+            call(&mut h, front, called);
+            let xid = h.hide_x11(&x, vault);
+            // Wine's WM_HINTS undo what minimizing set; here it is taken back.
+            x.set_atoms(xid, "_NET_WM_STATE", &[]);
+            x.set_property(xid, UNFOCUSED.0, UNFOCUSED.1);
+            meanwhile(&mut h);
+            vault = h.show_x11(&x, xid);
+            assert_eq!(h.state.focused, Some(if comes { vault } else { front }), "{what}");
+        }
+        call(&mut h, other, true);
+        h.map_x11_set(&x, "vault", (120, 80), UNFOCUSED);
+        assert_eq!(h.state.focused, Some(other), "a new window of it");
     }
 
     #[test]
