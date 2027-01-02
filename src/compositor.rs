@@ -273,7 +273,8 @@ pub struct State {
     pub arranged: Option<crate::menuview::Arranged>,
     /// The last window that left with the keyboard, for its program's next window.
     pub focus_handover: Option<crate::mapfocus::Handover>,
-    /// The last drop a program took or click on a tray icon of Wine, for its next window.
+    /// The last drop a program took, click on a tray icon of Wine or pick in an X11 menu, for its
+    /// next window.
     pub drop_handover: Option<crate::mapfocus::Handover>,
     /// Windows that hid or went within the flicker time, for the window made again in their place.
     pub departures: Vec<crate::mapfocus::Departure>,

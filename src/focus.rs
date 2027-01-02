@@ -10,7 +10,7 @@ use crate::compositor::State;
 use crate::keyroute::KeyRoute;
 use crate::mapfocus::{self, Typed};
 use crate::window::{Kind, Window, WindowId};
-use crate::xwayland::Managed;
+use crate::xwayland::{Managed, menus::is_menu};
 
 /// Welcome's app id.
 const WELCOME: &str = "reprise.welcome";
@@ -164,6 +164,19 @@ impl State {
         };
         self.drop_handover = Some(self.handover_from(self.keyed_window(), client, None));
         true
+    }
+
+    /// Notes a press or Enter in `w`: a row of an X11 menu may bring up its program's next window.
+    /// The heir is no menu: one may have the keyboard by then, but goes before that window.
+    pub(crate) fn note_menu_pick(&mut self, w: WindowId) {
+        let past_wm = |w| self.win(w).filter(|x| x.override_redirect);
+        let typed = |x: &Window| x.x11().is_some_and(|x| is_menu(x.window_type()));
+        // Wine types its menus as dialogs.
+        if past_wm(w).is_some_and(|x| x.wants_focus() || typed(x)) {
+            let heir = self.next_in_line(|w| past_wm(w).is_none());
+            let to = |client| self.handover_from(heir, client, None);
+            self.drop_handover = self.program_key(w).map(to);
+        }
     }
 
     /// Notes `w` asked to close from outside it ([`mapfocus::CLOSE_ANSWER`]): its program's answer
@@ -896,6 +909,9 @@ impl State {
             hears.is_some() && hears.as_ref() == client
         });
         self.turns.enter = front.map(|f| (f, mapfocus::since_boot()));
+        if let Some(f) = front {
+            self.note_menu_pick(f);
+        }
     }
 
     /// The process of the window in front, where the user's newest input is an Enter into it, and
@@ -2477,6 +2493,65 @@ pub(crate) mod tests {
                 assert_eq!(h.state.focused, Some(heir), "a parent it names itself");
             }
             assert_eq!(press_popup(&mut h, splash), Some(splash));
+        }
+    }
+
+    #[test]
+    fn a_row_picked_in_an_x11_menu_lets_its_programs_next_window_take_the_keyboard() {
+        type Act = fn(&mut crate::harness::Harness, WindowId);
+        fn key(h: &mut crate::harness::Harness, menu: WindowId, code: u32) {
+            h.state.focus_window(menu);
+            h.tap_key(code);
+        }
+        let press: Act = |h, menu| _ = press_popup(h, menu);
+        let tap: Act = |h, menu| {
+            let (x, y) = h.centre(menu);
+            h.tap(x, y);
+        };
+        let (wine, gtk) = ("_NET_WM_WINDOW_TYPE_DIALOG", "_NET_WM_WINDOW_TYPE_POPUP_MENU");
+        let cases: [(&str, &str, Act, bool); 9] = [
+            ("a press", wine, press, true),
+            ("a finger", wine, tap, true),
+            ("a press in a submenu", wine, |h, m| (0..2).for_each(|_| _ = press_popup(h, m)), true),
+            ("a press in a menu that never has the keyboard", gtk, press, true),
+            ("Enter", wine, |h, m| key(h, m, KEY_ENTER), true),
+            ("Esc", wine, |h, m| key(h, m, KEY_ESC), false),
+            ("a press in a notification", "_NET_WM_WINDOW_TYPE_NOTIFICATION", press, false),
+            ("typed on since", gtk, |h, m| (press_popup(h, m), h.tap_key(KEY_A)).1, false),
+            (
+                "another program's menu",
+                wine,
+                |h, m| {
+                    h.state.win_mut(m).expect("the menu").x11_pid = Some(JOB);
+                    press_popup(h, m);
+                },
+                false,
+            ),
+        ];
+        for x11_heir in [false, true] {
+            let (mut h, x, _term, heir) = beside_x11(x11_heir);
+            h.add_touchscreen();
+            for (what, kind, act, comes) in cases {
+                let menu = h.map_x11_override(&x, 120, 80, Some(kind));
+                act(&mut h, menu);
+                h.hide_x11(&x, menu);
+                assert_eq!(h.state.focused, Some(heir), "{what}: the menu goes");
+                let next = h.map_x11(&x, "vault", 300, 200);
+                assert_eq!(h.state.focused, Some(if comes { next } else { heir }), "{what}");
+                h.state.focus_window(heir);
+                let other = h.map_x11(&x, "vault", 200, 100);
+                assert_eq!(h.state.focused, Some(heir), "{what}: only the first one");
+                h.hide_x11(&x, next);
+                h.hide_x11(&x, other);
+            }
+            let mut polkit = h.connect_as(mapfocus::TEST_PROMPT_PID);
+            let prompt = h.map_toplevel(&mut polkit, "reprise.polkit", 200, 100).id;
+            h.state.focus_window(prompt);
+            let menu = h.map_x11_override(&x, 120, 80, Some(gtk));
+            press_popup(&mut h, menu);
+            h.hide_x11(&x, menu);
+            h.map_x11(&x, "vault", 300, 200);
+            assert_eq!(h.state.focused, Some(prompt), "a password box keeps the keyboard");
         }
     }
 

@@ -25,7 +25,7 @@ thread_local! {
 }
 
 /// Whether a window of type `kind` is a menu that holds the X pointer grab while open.
-fn is_menu(kind: Option<WmWindowType>) -> bool {
+pub(crate) fn is_menu(kind: Option<WmWindowType>) -> bool {
     matches!(
         kind,
         Some(
