@@ -12,7 +12,10 @@
 #
 # Without --with-blue, PNGs with "blue" in the name are skipped on both sides.
 # The gallery draws on one thread per heavy job (CARGO_BUILD_JOBS), else per CPU.
-# --expect: a PNG whose name matches REGEX may differ or be new; it is listed.
+# The pixel pins of the crates that the changes reach are tested too, also against those of BASE: a
+# picture that moved is listed with its two hashes, and stands in target/pixels/pins/HASH.png.
+#
+# --expect: a PNG whose name matches REGEX may differ or be new, a pin's line too; it is listed.
 # BASE must include the gallery's REPRISE_SCHEME=all mode.
 #
 # Both sides stay in target/pixels/base/ and target/pixels/tree/, one folder per
@@ -102,7 +105,7 @@ base_draws=$(files_with 'write_preview(' "$base_sha")
 base_ignores=$(files_with '#[ignore' "$base_sha")
 tree_draws=$(files_with 'write_preview(')
 tree_ignores=$(files_with '#[ignore')
-base_parts=() tree_parts=() left_out=()
+base_parts=() tree_parts=() left_out=() pins=()
 for crate in $(printf '%s\n' "${!dir[@]}" | sort); do
     in_base=() in_tree=()
     if [[ $crate == reprisekit ]]; then
@@ -113,6 +116,7 @@ for crate in $(printf '%s\n' "${!dir[@]}" | sort); do
     if within "$crate" "$tree_draws" && within "$crate" "$tree_ignores"; then in_tree+=("$crate"); fi
     if ((all)) || [[ -v affected[$crate] ]]; then
         base_parts+=("${in_base[@]}") tree_parts+=("${in_tree[@]}")
+        [[ ! -d $root/${dir[$crate]}/tests/pins ]] || pins+=("$crate")
     else
         left_out+=("${in_tree[@]}")
     fi
@@ -129,7 +133,7 @@ if ((${#left_out[@]})); then
 else
     reason=" (everything)"
 fi
-if ((${#base_parts[@]} + ${#tree_parts[@]} == 0)); then
+if ((${#base_parts[@]} + ${#tree_parts[@]} + ${#pins[@]} == 0)); then
     echo "0 PNGs compared$reason"
     exit $fail
 fi
@@ -199,9 +203,28 @@ check_out() {
     git -C "$tree" checkout -qf --detach "$base_sha" 2>/dev/null && git -C "$tree" clean -fdq
 }
 
-# render_base PART...: render BASE's parts into $kept.
-render_base() {
-    local part new=$cachedir/new gb
+# pin_tests TREE TEXT...: run the pin tests in TREE's files that hold one of TEXT. A pin that
+# differs fails its test, which $work/pins.log tells. A helper that compares pins is named pin_...
+pin_tests() (
+    cd "$1"
+    shift
+    mapfile -t files < <(git grep --untracked -lF "${@/#/-e}" -- '*.rs')
+    ((${#files[@]})) || exit 0
+    mapfile -t tests < <(git grep --untracked -hE \
+        '#\[test\]|\bfn |pins::check|check_pins!|\bpin_\w+\(' -- "${files[@]}" | awk '
+        /#\[test\]/ { test = 1; next }
+        test { sub(/.*fn /, ""); sub(/\(.*/, ""); name = $0; test = 0; next }
+        !/fn / && name { print name }' | sort -u)
+    read -ra flags < <(targets "${pins[@]}")
+    scripts/pin-env cargo test -q --no-fail-fast "${pins[@]/#/-p}" "${flags[@]}" -- \
+        "${tests[@]}" >"$work/pins.log" 2>&1 || true
+    grep -q '^test result' "$work/pins.log" ||
+        { echo "the pin tests did not run in $PWD"; tail -n 60 "$work/pins.log"; exit 1; }
+)
+
+# base_tree: make the kept worktree BASE's.
+base_tree() {
+    local gb
     if ! check_out; then
         rm -rf "$tree"
         git -C "$root" worktree prune
@@ -218,6 +241,12 @@ render_base() {
     # reprisekit's test harness then passes 8.5 GB, and with lto = "off" it peaks at 7 GB.
     mkdir -p "$tree/.cargo"
     printf '[build]\nincremental = false\n[profile.dev]\nlto = "off"\n' >>"$tree/.cargo/config.toml"
+}
+
+# render_base PART...: render BASE's parts into $kept.
+render_base() {
+    local part new=$cachedir/new
+    base_tree
     rm -rf "$new"
     render "$tree" "$new" "$@"
     for part in "$@"; do
@@ -267,7 +296,7 @@ echo "working tree: rendered in $((SECONDS - started)) s: ${tree_parts[*]}"
 skipped() { ((!with_blue)) && [[ ${1,,} == *blue* ]]; }
 expected() { [[ -n $expect && $1 =~ $expect ]]; }
 
-mapfile -t parts < <(printf '%s\n' "${base_parts[@]}" "${tree_parts[@]}" | sort -u)
+mapfile -t parts < <(printf '%s\n' "${base_parts[@]}" "${tree_parts[@]}" | grep . | sort -u)
 shopt -s nullglob
 compared=0 blue=0 na=0 nb=0 found=()
 for part in "${parts[@]}"; do
@@ -297,6 +326,44 @@ shopt -u nullglob
 ((na - nb <= 5 && nb - na <= 5)) || die "BASE rendered $na PNGs and the working tree $nb;" \
     "one render wrote elsewhere or skipped tests"
 ((${#found[@]} == 0)) || printf '%s\n' "${found[@]}" "both sides: $shots/base/ and $shots/tree/"
-((compared)) || die "no PNGs compared"
+((compared || ${#parts[@]} == 0)) || die "no PNGs compared"
+
+started=$SECONDS moved=
+if ((${#pins[@]})); then
+    pin_tests "$root" '#[test]'
+    # The gallery's pins are tests of its own, and its pictures are compared above.
+    moved=$(
+        git -C "$root" diff -U0 --diff-filter=MDR "$base_sha" -- '*tests/pins/*' ':!*/gallery*' |
+            awk '/^diff --git / { sub(/.* b\//, ""); file = $0; next }
+                /^[-+]/ && $NF ~ /^[0-9a-f]+$/ && length($NF) == 16 { print file ": " $0 }'
+        awk -v root="$root/" '/ differs:$/ { file = substr($1, length(root) + 1); next }
+            /^  .*: pinned/ { print file ":" $0 }' "$work/pins.log"
+    )
+    # New pins alone have no picture in BASE.
+    grep -qE '^[^:]+:( -|  .*: pinned)' <<<"$moved" || moved=
+    echo "pins: $(grep -c . <<<"$moved") lines moved, in $((SECONDS - started)) s, of: ${pins[*]}"
+fi
+if [[ -n $moved ]]; then
+    for i in "${!pins[@]}"; do within "${pins[i]}" "$moved" || unset "pins[i]"; done
+    # The name as a test gives it, or the folder before a name that it puts together.
+    mapfile -t names < <(cut -d: -f1 <<<"$moved" | sort -u |
+        sed -nE 's|.*tests/pins/(.*)\.txt$|"\1"|p; s|/[^/]*"$|/{|p' | sort -u)
+    export REPRISE_PIN_PICTURES=$work/pictures
+    pin_tests "$root" "${names[@]}"
+    exec 9>"$cachedir/lock"
+    flock 9
+    base_tree 9>&-
+    pin_tests "$tree" "${names[@]}" 9>&-
+    exec 9>&-
+    mkdir -p "$shots/pins" "$work/pictures"
+    grep -oE '\b[0-9a-f]{16}\b' <<<"$moved" | sort -u | while read -r hash; do
+        [[ ! -e $work/pictures/$hash.png ]] || mv "$work/pictures/$hash.png" "$shots/pins/"
+    done
+    while IFS= read -r line; do
+        if skipped "$line"; then continue; fi
+        if expected "$line"; then echo "expected, $line"; else echo "$line"; fail=1; fi
+    done <<<"$moved"
+    echo "their pictures: $shots/pins/HASH.png"
+fi
 echo "$compared PNGs compared, $blue Blue previews skipped, of: ${parts[*]}$reason"
 exit $fail

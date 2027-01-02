@@ -95,7 +95,7 @@ fn the_dark_hours_row_pins_its_pixels_in_every_look() {
         f.set_enabled(id, false);
     }
     let greyed = row_pins(&f, row);
-    check_rows("dark_hours_row", &["set hours", "greyed"], &[on, greyed]);
+    pin_rows("dark_hours_row", &["set hours", "greyed"], &[on, greyed]);
 }
 
 #[test]
@@ -842,7 +842,7 @@ fn the_use_for_row_with_monitors_pins_its_pixels_at_scale_1_and_2() {
         rows[0] != rows[2] && rows[0] != rows[4],
         "the second monitor and everywhere differ from all monitors"
     );
-    check_rows(
+    pin_rows(
         "use_for_monitors_row",
         &[
             "all monitors x1",
