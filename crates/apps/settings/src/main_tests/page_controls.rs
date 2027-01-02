@@ -9,7 +9,7 @@ use reprisekit::raster::Rect;
 
 #[test]
 fn the_drive_combo_shows_and_writes_on_insert() {
-    let dir = tmp("drive-insert");
+    let dir = scratch("drive-insert");
     let path = dir.file("config.toml", "[drives]\non_insert = \"mount\"\n");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let dp = Page::DefaultPrograms.index();
@@ -168,7 +168,7 @@ fn new_folder_on_the_start_menu_page_asks_for_its_name() {
 #[test]
 fn saved_layouts_and_a_quick_launch_button_go_only_after_the_question() {
     let (mut a, mut ctx) = (app("asks-first"), test_ctx());
-    let dir = tmp("asks-first-files");
+    let dir = scratch("asks-first-files");
     a.display.layouts = dir.file("displays.toml", "outputs_seen = \"0\"\n");
     let mine = "[Desktop Entry]\nType=Application\nName=Mine\nExec=mine\n";
     let button = dir.file("quick/mine.desktop", mine);
@@ -195,7 +195,7 @@ fn saved_layouts_and_a_quick_launch_button_go_only_after_the_question() {
 #[test]
 fn other_on_the_colour_button_opens_the_color_dialog_whose_ok_sets_the_desktop() {
     let mut a = app("othercolor");
-    let state = tmp("othercolor-state").join("settings.toml");
+    let state = scratch("othercolor-state").join("settings.toml");
     a.state_path = Some(state.clone());
     let mut ctx = test_ctx();
     let p = Page::Background.index();
@@ -215,13 +215,11 @@ fn other_on_the_colour_button_opens_the_color_dialog_whose_ok_sets_the_desktop()
     assert_eq!(a.want.background, "#0000FF");
     writes_landed(&mut a);
     assert_eq!(winstate::read_all(&state).custom_colors[0], BASIC[28]);
-    let _ = std::fs::remove_dir_all(state.parent().unwrap());
 }
 
 #[test]
 fn custom_on_the_glass_colour_list_opens_the_color_dialog_whose_ok_sets_the_glass() {
-    let path = tmp("glass-custom").join("config.toml");
-    std::fs::write(&path, "[appearance]\ninterface = \"glass\"\n").unwrap();
+    let path = scratch("glass-custom").file("config.toml", "[appearance]\ninterface = \"glass\"\n");
     let mut a = SettingsApp::open(path, "us".into());
     let mut ctx = test_ctx();
     let p = Page::Appearance.index();
@@ -678,7 +676,7 @@ fn ok_after_a_language_change_hides_the_sheet_until_accountsservice_has_it() {
     use crate::regionpage::{LANGUAGE, NOTE};
     for started_again in [false, true] {
         let mut a = app("region-ok");
-        a.region_conf = tmp("region-ok-conf").join("locale.conf");
+        a.region_conf = scratch("region-ok-conf").join("locale.conf");
         let english = reprisefs::region::Choice { language: "en_US.UTF-8".into(), formats: None };
         region_ready(&mut a, english, "en_US.UTF-8");
         let p = Page::RegionLanguage.index();
@@ -752,7 +750,7 @@ fn a_close_while_boltd_authorizes_or_the_manager_takes_the_proxy_waits_for_the_a
 fn after_apply_writes_locale_conf_the_note_says_changes_and_the_clock_wait_for_the_next_logon() {
     use crate::regionpage::{FORMATS, applied_next_logon, next_logon};
     let mut a = app("region-note");
-    a.region_conf = tmp("region-note-conf").join("locale.conf");
+    a.region_conf = scratch("region-note-conf").join("locale.conf");
     let english = reprisefs::region::Choice { language: "en_US.UTF-8".into(), formats: None };
     region_ready(&mut a, english, "en_US.UTF-8");
     let p = Page::RegionLanguage.index();
@@ -776,7 +774,7 @@ fn region_set(a: &mut SettingsApp, set: crate::regionhost::Set) {
 fn region_and_language_saves_locale_conf_on_apply_and_sets_the_system_at_once() {
     use crate::regionpage::{LANGUAGE, SYSTEM};
     let mut a = app("region");
-    a.region_conf = tmp("region-conf").join("locale.conf");
+    a.region_conf = scratch("region-conf").join("locale.conf");
     let p = Page::RegionLanguage.index();
     let english = reprisefs::region::Choice { language: "en_US.UTF-8".into(), formats: None };
     region_ready(&mut a, english.clone(), "en_US.UTF-8");
@@ -940,8 +938,7 @@ fn codec_rows_greyed(a: &SettingsApp) -> Vec<bool> {
 #[test]
 fn the_capture_status_reads_checking_then_the_codec_missing() {
     use repriseconf::recording::{AudioCodec, Codec, Probed};
-    let path = tmp("capture").join("config.toml");
-    std::fs::write(&path, "[recording]\ncodec = \"av1\"\n").unwrap();
+    let path = scratch("capture").file("config.toml", "[recording]\ncodec = \"av1\"\n");
     let mut a = SettingsApp::open(path, "us".into());
     a.ensure_capture();
     assert_eq!(capture_status(&a), "", "no probe before the page opens");
@@ -1090,7 +1087,7 @@ fn a_startup_remove_that_fails_says_why() {
 fn an_empty_photos_folder_is_listed_once_while_the_page_stays_open() {
     let mut a = app("saver-photos");
     let ctx = test_ctx();
-    let folder = tmp("saver-photos-empty");
+    let folder = scratch("saver-photos-empty");
     a.want.saver = "photos".into();
     a.want.blank_after = 10;
     a.want.saver_folder = folder.display().to_string();
@@ -1138,7 +1135,7 @@ fn a_tick_draws_the_savers_monitor_alone_once_its_picture_moved_and_none_comes_w
 #[test]
 fn photos_browse_fills_the_folder_and_ok_refuses_a_missing_one() {
     let mut a = app("saver-browse");
-    let folder = tmp("saver-browse-pics");
+    let folder = scratch("saver-browse-pics");
     a.want.saver = "photos".into();
     a.saver_dlg = Some(crate::saverdlg::SaverDialog::new(reprisekit::saver::Kind::Photos, &a.want));
     let pressed = |a: &mut SettingsApp, id: &'static str| {
@@ -1314,7 +1311,7 @@ fn every_page_combo_picks_the_row_under_the_pointer() {
 
 #[test]
 fn a_window_rule_added_and_removed_on_its_page_is_written_around_the_files_comments() {
-    let dir = tmp("window-rules");
+    let dir = scratch("window-rules");
     let path = dir.join("config.toml");
     let file = "terminal = \"foot\"  # mine\n\n# shells\n[[window_rules]]\napp_id = \"foot\"\nsize = [800, 600]  # big\n";
     std::fs::write(&path, file).unwrap();
@@ -1360,7 +1357,7 @@ fn a_window_rule_added_and_removed_on_its_page_is_written_around_the_files_comme
 
 #[test]
 fn a_rule_always_open_here_adds_or_removes_under_a_pending_edit_stays_so_after_apply() {
-    let dir = tmp("window-rules-merge");
+    let dir = scratch("window-rules-merge");
     let path = dir.join("config.toml");
     let file =
         "[[window_rules]]\napp_id = \"foot\"\n\n[[window_rules]]\napp_id = \"reprise.notepad\"\n";
@@ -1408,7 +1405,7 @@ fn a_rule_always_open_here_adds_or_removes_under_a_pending_edit_stays_so_after_a
 
 #[test]
 fn the_rule_dialog_writes_the_rule_it_opened_on_after_the_list_moves_under_it() {
-    let dir = tmp("window-rules-moved");
+    let dir = scratch("window-rules-moved");
     let path = dir.join("config.toml");
     let menu = "[[window_rules]]\napp_id = \"firefox\"\nfrom_menu = true\n\n";
     let rest =
@@ -1474,7 +1471,7 @@ fn the_rule_dialog_writes_the_rule_it_opened_on_after_the_list_moves_under_it() 
 
 #[test]
 fn a_double_click_on_a_rule_edits_it() {
-    let dir = tmp("window-rules-double-click");
+    let dir = scratch("window-rules-double-click");
     let path = dir.file("config.toml", "[[window_rules]]\napp_id = \"foot\"\n");
     let mut a = SettingsApp::open(path, "us".into());
     let mut ctx = test_ctx();
@@ -1586,7 +1583,7 @@ fn pick_mode(a: &mut SettingsApp, row: usize) {
 #[test]
 fn the_dark_preview_draws_the_schemes_dark_face_and_changes_no_key() {
     for i in ["classic", "blue", "glass"] {
-        let dir = tmp(&format!("face-preview-{i}"));
+        let dir = scratch(&format!("face-preview-{i}"));
         let path = dir.file("config.toml", format!("[appearance]\ninterface = \"{i}\"\n"));
         let mut a = SettingsApp::open(path, "us".into());
         a.open_page(Page::Appearance, None);
@@ -1720,7 +1717,7 @@ fn play_asks_for_the_selected_events_sound_from_the_picked_theme() {
     use repriseaudio::sounds::{Event, Sound};
     let mut a = app("sound-play");
     a.sound_player = record_sound;
-    let root = tmp("sound-play-themes");
+    let root = scratch("sound-play-themes");
     for f in
         ["deep/stereo/service-login.oga", "deep/stereo/dialog-warning.oga", "ocean/index.theme"]
     {
@@ -1759,7 +1756,7 @@ fn a_missing_picked_theme_plays_the_fallback_themes_sounds() {
     let mut a = app("sound-missing");
     a.sound_player = record_sound;
     a.want.sound_theme = "gone".into();
-    let root = tmp("sound-missing-themes");
+    let root = scratch("sound-missing-themes");
     for f in [&format!("{FALLBACK_THEME}/stereo/dialog-error.oga"), "deep/index.theme"] {
         let path = root.join(f);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1872,7 +1869,7 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
     let mut a = app("startup-chooser");
     let mut ctx = test_ctx();
     ctx.size = (1920, 1080);
-    let dir = tmp("startup-chooser-files");
+    let dir = scratch("startup-chooser-files");
     startup_files(&mut a, &dir);
     a.open_page(Page::Startup, None);
     a.event(MAIN, Event::Resized, &mut ctx);
@@ -1911,7 +1908,7 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
 #[test]
 fn startup_marks_an_entry_whose_program_is_gone() {
     let mut a = app("startup-gone");
-    let dir = tmp("startup-gone-files");
+    let dir = scratch("startup-gone-files");
     startup_files(&mut a, &dir);
     std::fs::create_dir_all(dir.join("autostart")).expect("mkdir");
     for (name, exec) in [("Old Sync", "/opt/no-such-sync/sync --tray"), ("Shell", "sh")] {
@@ -1929,7 +1926,7 @@ fn startup_marks_an_entry_whose_program_is_gone() {
 #[test]
 fn an_apply_startup_refuses_names_the_entries_and_why() {
     let mut a = app("startup-refused");
-    let dir = tmp("startup-refused-files");
+    let dir = scratch("startup-refused-files");
     startup_files(&mut a, &dir);
     for id in ["Backup", "Sync"] {
         startup_entry(&dir.join("xdg"), id);
@@ -1953,7 +1950,7 @@ fn an_apply_startup_refuses_names_the_entries_and_why() {
 #[test]
 fn startup_browse_adds_an_entry_from_an_applications_subfolder_under_its_desktop_id() {
     let mut a = app("startup-browse");
-    let dir = tmp("startup-browse-files");
+    let dir = scratch("startup-browse-files");
     let apps = startup_files(&mut a, &dir);
     a.browsed_startup(&apps.join("games/foo.desktop"));
     assert!(dir.join("autostart/games-foo.desktop").is_file());
@@ -1970,7 +1967,7 @@ fn startup_entry(dir: &Path, id: &str) {
 fn startup_add_picks_the_new_entry_and_scrolls_to_it() {
     let (mut a, mut ctx) = (app("startup-add-shows"), test_ctx());
     ctx.size = (900, 700);
-    let dir = tmp("startup-add-shows-files");
+    let dir = scratch("startup-add-shows-files");
     let apps = startup_files(&mut a, &dir);
     for i in 0..40 {
         startup_entry(&dir, &format!("a{i:02}"));
@@ -1995,7 +1992,7 @@ fn startup_add_picks_the_new_entry_and_scrolls_to_it() {
 fn startup_remove_asks_first_and_then_picks_the_row_beside_the_one_removed() {
     let (mut a, mut ctx) = (app("startup-ask"), test_ctx());
     ctx.size = (1920, 1080);
-    let dir = tmp("startup-ask-files");
+    let dir = scratch("startup-ask-files");
     startup_files(&mut a, &dir);
     for id in ["b", "c", "d"] {
         startup_entry(&dir, id);
@@ -2042,7 +2039,7 @@ fn startup_remove_asks_first_and_then_picks_the_row_beside_the_one_removed() {
 #[test]
 fn a_rescan_keeps_the_pick_on_its_entry_and_picks_no_other_when_it_is_gone() {
     let (mut a, ctx) = (app("startup-rescan-pick"), test_ctx());
-    let dir = tmp("startup-rescan-pick-files");
+    let dir = scratch("startup-rescan-pick-files");
     startup_files(&mut a, &dir);
     for id in ["b", "c"] {
         startup_entry(&dir, id);
@@ -2068,7 +2065,7 @@ fn a_rescan_keeps_the_pick_on_its_entry_and_picks_no_other_when_it_is_gone() {
 #[test]
 fn startup_add_on_a_stuck_home_writes_nothing_on_the_loop_and_lists_the_entry_once_it_lands() {
     let mut a = app("startup-add-stuck");
-    let dir = tmp("startup-add-stuck-files");
+    let dir = scratch("startup-add-stuck-files");
     let apps = startup_files(&mut a, &dir);
     let go = reprisebus::testbus::held(a.home());
     a.browsed_startup(&apps.join("games/foo.desktop"));
@@ -2082,7 +2079,7 @@ fn startup_add_on_a_stuck_home_writes_nothing_on_the_loop_and_lists_the_entry_on
 #[test]
 fn a_close_waits_for_a_startup_add_out_on_a_stuck_home() {
     let mut a = app("startup-add-close");
-    let dir = tmp("startup-add-close-files");
+    let dir = scratch("startup-add-close-files");
     let apps = startup_files(&mut a, &dir);
     let go = reprisebus::testbus::held(a.home());
     a.browsed_startup(&apps.join("games/foo.desktop"));
@@ -2097,7 +2094,7 @@ fn a_close_waits_for_a_startup_add_out_on_a_stuck_home() {
 #[test]
 fn startup_add_that_fails_on_a_stuck_home_says_why_once_it_lands() {
     let mut a = app("startup-add-fails");
-    let dir = tmp("startup-add-fails-files");
+    let dir = scratch("startup-add-fails-files");
     let apps = startup_files(&mut a, &dir);
     let gone = apps.join("gone.desktop");
     let said = |a: &SettingsApp| {
@@ -2117,7 +2114,7 @@ fn startup_add_greys_until_a_late_programs_read_lands() {
     let mut a = app("startup-slow");
     let mut ctx = test_ctx();
     ctx.size = (1920, 1080);
-    let dir = tmp("startup-slow-files");
+    let dir = scratch("startup-slow-files");
     startup_files(&mut a, &dir);
     a.open_page(Page::Startup, None);
     a.event(MAIN, Event::Resized, &mut ctx);
@@ -2139,7 +2136,7 @@ fn startup_add_greys_until_a_late_programs_read_lands() {
 #[test]
 fn startup_programs_read_late_open_the_chooser_only_over_the_startup_page() {
     let mut a = app("startup-late");
-    let dir = tmp("startup-late-files");
+    let dir = scratch("startup-late-files");
     let programs = crate::startuphost::installed_in(&[startup_programs(&dir)]);
     let land = |a: &mut SettingsApp| a.startup_programs_landed(programs.clone());
     a.open_page(Page::Mouse, None);

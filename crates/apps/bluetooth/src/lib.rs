@@ -1371,7 +1371,7 @@ mod tests {
     use super::*;
     use crate::bz::{Adapter, Ask, Device, Kind};
     use repriseapp::{Extended, KeyInput, MAIN, Mods};
-    use reprisebus::testsession::TestDir as _;
+    use reprisebus::testsession::{TestDir as _, scratch};
     use reprisekit::controls::tilelist;
     use reprisekit::textedit::{EditKey, keysym};
     use reprisekit::theme::FontConfig;
@@ -2336,8 +2336,7 @@ mod tests {
 
     #[test]
     fn the_run_question_starts_on_cancel_and_run_opens_only_the_file_it_showed() {
-        let dir = std::env::temp_dir().join(format!("reprise-bt-run-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("run");
         let path = dir.file("setup.exe", "MZ");
         let ran = dir.join("ran");
         let mut ctx = test_ctx();
@@ -2393,7 +2392,6 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(ran.exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2566,7 +2564,7 @@ mod tests {
 
     #[test]
     fn an_option_config_toml_does_not_take_is_told_and_stays_to_apply() {
-        let dir = std::env::temp_dir().join(format!("reprise-bt-config-{}", std::process::id()));
+        let dir = scratch("config");
         let config = dir.file("config.toml", "[bluetooth");
         let (mut a, rx) = wired();
         a.devices.set_obex(true);
@@ -2586,12 +2584,11 @@ mod tests {
         ));
         let sent = std::iter::from_fn(|| rx.try_recv().ok());
         assert_eq!(sent.filter(|c| matches!(c, bz::Cmd::Receive { .. })).count(), 0);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn apply_writes_only_the_options_changed_in_the_window() {
-        let dir = std::env::temp_dir().join(format!("reprise-bt-apply-{}", std::process::id()));
+        let dir = scratch("apply");
         let config = dir.file("config.toml", "[bluetooth]\nreceive_files = true\n");
         let (mut a, rx) = wired();
         let page = &mut a.devices.sheet.pages[devices::TAB_OPTIONS];
@@ -2609,7 +2606,6 @@ mod tests {
         let text = std::fs::read_to_string(config).unwrap();
         assert_eq!(text, "[bluetooth]\nreceive_files = true\nbattery_warning = 40\n");
         assert_eq!(std::iter::from_fn(|| rx.try_recv().ok()).next(), None);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

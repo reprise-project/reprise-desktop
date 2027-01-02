@@ -182,7 +182,7 @@ fn a_box_raised_from_the_chooser_names_the_chooser_as_its_parent() {
 fn a_refused_export_says_why_over_its_dialog_and_keeps_the_name() {
     use std::os::unix::fs::PermissionsExt;
     let mut ctx = test_ctx();
-    let (dir, mut a) = (tmp("export-refused-files"), app("export-refused"));
+    let (dir, mut a) = (scratch("export-refused-files"), app("export-refused"));
     let old = dir.file("old.toml", "old");
     std::fs::set_permissions(&old, PermissionsExt::from_mode(0o444)).unwrap();
     std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o555)).unwrap();
@@ -274,7 +274,7 @@ fn a_double_click_on_a_shortcut_edits_it_like_enter() {
 
 #[test]
 fn a_program_row_edits_its_keys_and_delete_forgets_it() {
-    let dir = tmp("programs");
+    let dir = scratch("programs");
     dir.file(
         "config.toml",
         "[[global_shortcuts]]\napp = \"org.example.NoSuchApp\"\nid = \"talk\"\n\
@@ -312,7 +312,7 @@ fn a_program_row_edits_its_keys_and_delete_forgets_it() {
 
 #[test]
 fn a_rebound_zoom_key_rewrites_the_magnifier_note() {
-    let dir = tmp("zoom-note");
+    let dir = scratch("zoom-note");
     dir.file("config.toml", "");
     let mut app = SettingsApp::open(dir.join("config.toml"), "us".into());
     let note = |app: &SettingsApp| {
@@ -329,7 +329,7 @@ fn a_rebound_zoom_key_rewrites_the_magnifier_note() {
 
 #[test]
 fn a_programs_taken_keys_name_the_program() {
-    let dir = tmp("program-taken");
+    let dir = scratch("program-taken");
     dir.file(
         "config.toml",
         "[[global_shortcuts]]\napp = \"org.example.NoSuchApp\"\nid = \"talk\"\n\
@@ -345,7 +345,7 @@ fn a_programs_taken_keys_name_the_program() {
 
 #[test]
 fn the_high_contrast_shortcut_is_taken_while_it_is_on() {
-    let dir = tmp("high-contrast-taken");
+    let dir = scratch("high-contrast-taken");
     let open = |on: bool| {
         let text = format!("[accessibility]\nhigh_contrast_shortcut = {on}\n");
         dir.file("config.toml", text);
@@ -366,7 +366,7 @@ fn the_high_contrast_shortcut_is_taken_while_it_is_on() {
 
 #[test]
 fn the_mouse_keys_chord_is_taken_while_the_keyboard_shortcuts_are_on() {
-    let dir = tmp("mouse-keys-taken");
+    let dir = scratch("mouse-keys-taken");
     let open = |on: bool| {
         let text = format!("[accessibility]\nshortcuts = {on}\n");
         dir.file("config.toml", text);
@@ -428,7 +428,7 @@ fn audio_devices_greys_without_a_shown_sounds_entry() {
         |a: &SettingsApp| a.sheet.pages[Page::Sound.index()].enabled(pages::AUDIO_DEVICES).unwrap();
     let mut a = app("audio-devices");
     assert!(!enabled(&a), "greyed with no entry");
-    let dir = tmp("audio-devices-apps");
+    let dir = scratch("audio-devices-apps");
     dir.file(
         "reprise-sound.desktop",
         "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n",
@@ -441,7 +441,7 @@ fn audio_devices_greys_without_a_shown_sounds_entry() {
 #[test]
 fn open_program_starts_a_shown_entry_and_nothing_for_a_missing_one() {
     let mut a = app("open-program");
-    let dir = tmp("open-program-apps");
+    let dir = scratch("open-program-apps");
     dir.file(
         "reprise-sound.desktop",
         "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n",
@@ -466,7 +466,7 @@ fn open_program_starts_a_shown_entry_and_nothing_for_a_missing_one() {
 #[test]
 fn list_of_options_opens_the_installed_list_and_is_greyed_without_it() {
     let mut a = app("option-list");
-    let list = tmp("option-list-doc").file("config.example.toml", "");
+    let list = scratch("option-list-doc").file("config.example.toml", "");
     let page = Page::Advanced.index();
     for (file, on) in [(list.with_file_name("gone"), false), (list.clone(), true)] {
         a.option_list = file;

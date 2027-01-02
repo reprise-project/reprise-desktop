@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 fn row_of(a: &SettingsApp, keys: &str) -> usize {
     (a.want.shortcuts.iter())
@@ -12,8 +13,7 @@ fn restore_lit(a: &SettingsApp) -> bool {
 
 #[test]
 fn a_default_given_new_keys_keeps_its_row_after_apply_and_delete_turns_it_off_then_back() {
-    let path = tmp("shortcut-moved").join("config.toml");
-    std::fs::write(&path, "").unwrap();
+    let path = scratch("shortcut-moved").file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let e = row_of(&a, "Super+e");
     let n = a.want.shortcuts.len();
@@ -77,8 +77,8 @@ fn the_shortcut_box_writes_the_entry_it_opened_on_and_says_when_the_file_lost_it
     let program = |app: &str| {
         format!("[[global_shortcuts]]\napp = \"{app}\"\nid = \"talk\"\nkeys = \"Pause\"\n")
     };
-    let path = tmp("shortcut-moved-under-box").join("config.toml");
-    std::fs::write(&path, file_of(&["Super+F7", "Super+F8"], &program("b"))).unwrap();
+    let path = scratch("shortcut-moved-under-box")
+        .file("config.toml", file_of(&["Super+F7", "Super+F8"], &program("b")));
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let ctx = test_ctx();
     a.open_page(Page::Shortcuts, None);
@@ -139,7 +139,7 @@ fn the_shortcut_box_writes_the_entry_it_opened_on_and_says_when_the_file_lost_it
 
 #[test]
 fn a_row_picked_in_a_list_stays_picked_where_the_file_moves_it() {
-    let path = tmp("picks-moved").join("config.toml");
+    let path = scratch("picks-moved").join("config.toml");
     let text = |binds: &[&str], layouts: &str, rules: &[&str]| {
         let rule = |app: &&str| format!("[[window_rules]]\napp_id = \"{app}\"\n\n");
         let rules: String = rules.iter().map(rule).collect();
@@ -175,14 +175,12 @@ fn a_row_picked_in_a_list_stays_picked_where_the_file_moves_it() {
 
 #[test]
 fn restore_defaults_on_shortcuts_takes_every_bind_out_of_the_file() {
-    let path = tmp("shortcut-restore").join("config.toml");
-    std::fs::write(
-        &path,
+    let path = scratch("shortcut-restore").file(
+        "config.toml",
         "[[keybinds]]\nkeys = \"Super+e\"\naction = \"none\"\n\n\
          [[keybinds]]\nkeys = \"Super+f\"\naction = \"explorer\"\n\n\
          [[keybinds]]\nkeys = \"Super+F9\"\naction = \"lock\"\n",
-    )
-    .unwrap();
+    );
     let mut a = SettingsApp::open(path.clone(), "us".into());
     assert!(restore_lit(&a), "binds in the file count");
     assert_eq!(
@@ -251,13 +249,11 @@ fn a_shortcut_on_a_french_number_key_says_which_one_the_key_loses() {
 
 #[test]
 fn a_bind_on_the_high_contrast_chord_says_what_takes_it_while_that_shortcut_is_on() {
-    let path = tmp("shortcut-high-contrast").join("config.toml");
-    std::fs::write(
-        &path,
+    let path = scratch("shortcut-high-contrast").file(
+        "config.toml",
         "[accessibility]\nhigh_contrast_shortcut = true\n\n\
          [[keybinds]]\nkeys = \"Super+Alt+h\"\naction = \"explorer\"\n",
-    )
-    .unwrap();
+    );
     let mut a = SettingsApp::open(path, "us".into());
     let what = |a: &SettingsApp| a.shortcuts.rows[row_of(a, "Super+Alt+h")].cells[1].clone();
     assert_eq!(what(&a), "Explorer (taken by High Contrast on and off, set on Text and Keys)");

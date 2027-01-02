@@ -1088,6 +1088,7 @@ fn update_faces_in(home: &Path, file: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
     use zbus::Variant;
 
     #[test]
@@ -1535,13 +1536,6 @@ mod tests {
         assert_eq!(order, ["me", "al", "zed"]);
     }
 
-    fn scratch(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("accounts-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
     #[test]
     fn a_new_picture_replaces_only_the_face_files_you_keep() {
         let d = scratch("faces");
@@ -1562,7 +1556,6 @@ mod tests {
         update_faces_in(&d, &pic);
         assert_eq!(std::fs::read(d.join(".face")).unwrap(), b"new");
         assert_eq!(std::fs::read(d.join("beach.jpg")).unwrap(), b"photo");
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -1576,6 +1569,5 @@ mod tests {
         let icon = d.join(".face.icon");
         assert!(std::fs::symlink_metadata(&icon).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read(&icon).unwrap(), b"new");
-        std::fs::remove_dir_all(&d).unwrap();
     }
 }

@@ -77,19 +77,11 @@ pub fn set(state: &Path, on: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-
-    fn dir(tag: &str) -> PathBuf {
-        let d =
-            std::env::temp_dir().join(format!("repriseconf-welcome-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
+    use reprisebus::testsession::scratch;
 
     #[test]
     fn a_new_user_is_flagged_and_welcome_clears_it() {
-        let d = dir("new");
+        let d = scratch("new");
         let (config, state) = (d.join("config.toml"), d.join("reprise/state.toml"));
         assert!(mark_first_login(&config, &state));
         assert!(pending(&state).unwrap());
@@ -103,7 +95,7 @@ mod tests {
 
     #[test]
     fn take_is_true_once_then_false() {
-        let d = dir("take");
+        let d = scratch("take");
         let state = d.join("state.toml");
         assert_eq!(take(&state), Ok(false));
         assert!(!state.exists(), "nothing is written when the flag is not set");
@@ -117,7 +109,7 @@ mod tests {
 
     #[test]
     fn an_existing_config_or_state_is_not_a_first_login() {
-        let d = dir("old");
+        let d = scratch("old");
         let (config, state) = (d.join("config.toml"), d.join("state.toml"));
         std::fs::write(&config, "").unwrap();
         assert!(!mark_first_login(&config, &state));

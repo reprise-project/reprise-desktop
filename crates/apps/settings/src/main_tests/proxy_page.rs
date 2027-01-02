@@ -51,7 +51,7 @@ fn pick(a: &mut SettingsApp, id: &'static str) {
 
 #[test]
 fn apply_writes_the_file_and_the_manager_and_no_proxy_takes_both_back() {
-    let dir = tmp("proxy");
+    let dir = scratch("proxy");
     let file = dir.join("environment.d").join(proxy::FILE);
     let mut a = app("proxy-app");
     a.take_proxy(Proxy::open(file.clone(), record));
@@ -85,7 +85,7 @@ fn apply_writes_the_file_and_the_manager_and_no_proxy_takes_both_back() {
 
 #[test]
 fn a_wrong_field_fails_apply_and_writes_nothing() {
-    let dir = tmp("proxy-wrong");
+    let dir = scratch("proxy-wrong");
     let file = dir.join(proxy::FILE);
     let mut a = app("proxy-wrong-app");
     a.take_proxy(Proxy::open(file.clone(), record));
@@ -99,7 +99,7 @@ fn a_wrong_field_fails_apply_and_writes_nothing() {
 
 #[test]
 fn an_apply_while_the_manager_call_runs_is_sent_after_it() {
-    let dir = tmp("proxy-again");
+    let dir = scratch("proxy-again");
     let file = dir.join(proxy::FILE);
     let mut a = app("proxy-again-app");
     a.take_proxy(Proxy::open(file, record));
@@ -120,7 +120,7 @@ fn an_apply_while_the_manager_call_runs_is_sent_after_it() {
 
 #[test]
 fn a_refused_change_says_so_and_logs_only_the_variable_names() {
-    let dir = tmp("proxy-refused");
+    let dir = scratch("proxy-refused");
     let file = dir.join(proxy::FILE);
     let mut a = app("proxy-refused-app");
     a.take_proxy(Proxy::open(file.clone(), refuse));
@@ -138,7 +138,7 @@ fn a_refused_change_says_so_and_logs_only_the_variable_names() {
 
 #[test]
 fn a_change_the_manager_refused_is_sent_whole_with_the_next_apply() {
-    let dir = tmp("proxy-resend");
+    let dir = scratch("proxy-resend");
     let file = dir.join(proxy::FILE);
     let mut a = app("proxy-resend-app");
     a.take_proxy(Proxy::open(file, refuse));
@@ -166,7 +166,7 @@ fn a_change_the_manager_refused_is_sent_whole_with_the_next_apply() {
 
 #[test]
 fn the_page_shows_the_file_and_greys_the_modes_not_picked() {
-    let dir = tmp("proxy-show");
+    let dir = scratch("proxy-show");
     let file = dir.join(proxy::FILE);
     std::fs::write(&file, "auto_proxy=http://wpad.lan/wpad.dat\n").unwrap();
     let mut a = app("proxy-show-app");

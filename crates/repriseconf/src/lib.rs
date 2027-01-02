@@ -436,6 +436,7 @@ pub mod welcome;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::{TestDir as _, scratch};
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     /// Each key programs read, set wrong or out of range beside one that reads.
@@ -520,9 +521,7 @@ external_thumbnailers = false
 
     #[test]
     fn the_file_is_read_again_only_once_it_changes() {
-        let dir = std::env::temp_dir().join(format!("repriseconf-current-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("current");
         let path = dir.join("config.toml");
         let absent = read_at(path.clone());
         assert!(std::rc::Rc::ptr_eq(&absent, &read_at(path.clone())));
@@ -543,7 +542,6 @@ external_thumbnailers = false
         // The clock that stamps a file moves in steps.
         while set_mode(0o600) == closed {}
         assert_eq!(read_at(path.clone()).terminal, "vt", "its rights came back");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -563,19 +561,12 @@ external_thumbnailers = false
         assert_eq!(read().port, 4000, "not UTF-8");
         std::fs::remove_file(&path).unwrap();
         assert_eq!(read(), remote::RemoteDesktop::default(), "an absent file");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// [`current`]'s first read of a file holding `text`.
     fn read(text: &str) -> std::rc::Rc<config::Config> {
-        static FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = scratch(&format!("read-{n}"));
-        let path = dir.join("config.toml");
-        std::fs::write(&path, text).unwrap();
-        let cfg = read_at(path);
-        let _ = std::fs::remove_dir_all(&dir);
-        cfg
+        let path = scratch("read").file("config.toml", text);
+        read_at(path)
     }
 
     /// [`current`]'s read of `path`, its check waited for as long as it takes.
@@ -623,14 +614,6 @@ external_thumbnailers = false
             "current waits on a file that does not answer"
         );
         reader.join().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("repriseconf-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
     }
 
     #[test]
@@ -653,9 +636,7 @@ external_thumbnailers = false
 
     #[test]
     fn concurrent_edits_serialise_on_the_lock() {
-        let dir = std::env::temp_dir().join(format!("repriseconf-edit-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("edit");
         let path = dir.join("config.toml");
         let (holds, held) = std::sync::mpsc::channel();
         let slow = {
@@ -678,7 +659,6 @@ external_thumbnailers = false
         let r = edit(&path, |_| Err::<String, _>("no")).unwrap();
         assert_eq!(r, Err("no"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 1\nb = 2\n");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -708,14 +688,11 @@ external_thumbnailers = false
             assert_eq!(saved, Err(why.to_string()));
             assert_eq!(std::fs::read(&path).unwrap(), text);
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn an_edit_that_changes_nothing_writes_nothing() {
-        let dir = std::env::temp_dir().join(format!("repriseconf-noop-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("noop");
         let path = dir.join("config.toml");
         std::fs::write(&path, "a = 1\n").unwrap();
         let before = std::fs::metadata(&path).unwrap().ino();
@@ -725,13 +702,11 @@ external_thumbnailers = false
         let absent = dir.join("absent.toml");
         assert_eq!(edit::<()>(&absent, |_| Ok(String::new())).unwrap(), Ok(String::new()));
         assert!(!absent.exists());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn write_atomic_follows_a_symlink_and_keeps_the_mode() {
-        let dir = std::env::temp_dir().join(format!("repriseconf-atomic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("atomic");
         std::fs::create_dir_all(dir.join("dotfiles")).unwrap();
         let real = dir.join("dotfiles/config.toml");
         std::fs::write(&real, "old").unwrap();
@@ -744,7 +719,6 @@ external_thumbnailers = false
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
         assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn doc(s: &str) -> DocumentMut {

@@ -2,6 +2,7 @@ use super::*;
 use crate::permissions::{Held, Kind, by_id, by_token, permission_answers};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Extended, KeyInput, Mods, PointerInput};
 use reprisebus::testbus::until;
+use reprisebus::testsession::scratch;
 use repriseconf::pages::Hit;
 use reprisekit::access::accesskit::Role;
 use reprisekit::classic::widgets::BarHit;
@@ -45,16 +46,8 @@ mod sizes;
 #[path = "main_tests/text_fit.rs"]
 mod text_fit;
 
-fn tmp(tag: &str) -> PathBuf {
-    let p =
-        std::env::temp_dir().join(format!("reprise-settings-main-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&p);
-    std::fs::create_dir_all(&p).expect("temp dir");
-    p
-}
-
 fn app(tag: &str) -> SettingsApp {
-    SettingsApp::open(tmp(tag).join("config.toml"), "us".into())
+    SettingsApp::open(scratch(tag).join("config.toml"), "us".into())
 }
 
 /// Looks before the first wake, which can take the state away that `done` waits for.
@@ -234,8 +227,8 @@ fn find(a: &mut SettingsApp, ctx: &mut Ctx, query: &str) {
 
 #[test]
 fn icon_themes_list_by_name_only_those_holding_icons() {
-    let user = tmp("icon-themes-user");
-    let system = tmp("icon-themes-system");
+    let user = scratch("icon-themes-user");
+    let system = scratch("icon-themes-system");
     let index = |root: &Path, id: &str, text: &str| {
         std::fs::create_dir_all(root.join(id)).expect("mkdir");
         std::fs::write(root.join(id).join("index.theme"), text).expect("write");

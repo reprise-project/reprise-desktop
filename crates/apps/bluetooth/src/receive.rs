@@ -196,7 +196,7 @@ pub fn not_received(name: &str, sender: &str) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisebus::testsession::TestDir as _;
+    use reprisebus::testsession::{TestDir as _, scratch};
 
     #[test]
     fn safe_name_keeps_the_file_in_one_folder() {
@@ -235,8 +235,7 @@ mod tests {
 
     #[test]
     fn land_numbers_a_taken_name_and_never_follows_a_link() {
-        let dir = std::env::temp_dir().join(format!("reprise-bt-land-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("land");
         let incoming = dir.folder("in");
         let got = |name: &str| {
             let from = incoming.file(".reprise-session0-transfer0", name);
@@ -251,20 +250,17 @@ mod tests {
         assert_eq!(got("link.txt"), down.join("link (2).txt"));
         assert!(!outside.exists(), "the dangling link was not followed");
         assert_eq!(got("../up.txt"), down.join("_up.txt"));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_landed_file_has_a_new_file_s_mode_not_obexd_s() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("reprise-bt-mode-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("mode");
         let from = dir.file(".reprise-session0-transfer0", "x");
         std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o600)).unwrap();
         let to = land(&from, &dir.join("Downloads"), "a.txt").unwrap();
         let mode = std::fs::metadata(&to).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o666 & !reprisefs::ops::umask());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -319,13 +315,6 @@ mod tests {
         reprisefs::apps::parse_desktop(&text, &id.parse().unwrap()).unwrap()
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("reprise-bt-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     fn opened(open: &Open) -> &Opening {
         match open {
             Open::Now(o) | Open::Ask(o) => o,
@@ -365,7 +354,6 @@ mod tests {
             panic!("a text file opens at once: {txt:?}");
         };
         assert_eq!(o.argv[0], "pad");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -375,7 +363,6 @@ mod tests {
         let globs = MimeDb::parse(["50:application/x-msdownload:*.exe\n"]);
         let got = super::open(&path, &globs, &[], "xterm", Confirm::Ask);
         assert_eq!(got, Open::Now(reprisefs::props::shown_in_folder(&path)));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -386,7 +373,6 @@ mod tests {
         let apps = [entry("runner.desktop", "runner %f", "application/x-desktop")];
         let got = super::open(&path, &globs, &apps, "xterm", Confirm::Skip);
         assert_eq!(got, Open::Now(reprisefs::props::shown_in_folder(&path)));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

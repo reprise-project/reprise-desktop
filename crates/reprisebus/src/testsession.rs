@@ -225,6 +225,13 @@ pub fn alone_with_mounts() -> bool {
     run_again(&UNSHARE, |_| ())
 }
 
+/// A new empty folder at each call, also for the same `name`. It goes with the session.
+#[track_caller]
+pub fn scratch(name: &str) -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    dir().folder(format!("scratch/{name}-{}", NEXT.fetch_add(1, Relaxed)))
+}
+
 #[track_caller]
 fn run_again(wrap: &[&str], set: impl FnOnce(&mut Command)) -> bool {
     static NEXT: AtomicUsize = AtomicUsize::new(0);

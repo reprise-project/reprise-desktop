@@ -146,6 +146,7 @@ pub fn of_snap(file: &Path, name: &str) -> Entries {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
 
     fn entry(id: &str, text: &str) -> AppEntry {
         let text = format!("[Desktop Entry]\nType=Application\nName={id}\nExec=true\n{text}");
@@ -201,7 +202,7 @@ mod tests {
 
     #[test]
     fn a_packages_entries_are_its_desktop_files_in_the_applications_folders() {
-        let dir = std::env::temp_dir().join(format!("reprise-entries-{}", std::process::id()));
+        let dir = scratch("entries");
         let apps = dir.join("applications");
         std::fs::create_dir_all(apps.join("kde")).unwrap();
         let root = std::fs::canonicalize(&dir).unwrap();
@@ -211,13 +212,11 @@ mod tests {
         let brought = [("a.desktop", "a.desktop"), ("kde-b.desktop", "kde/b.desktop")]
             .map(|(id, f)| (id.parse().unwrap(), root.join("applications").join(f)));
         assert_eq!(entries_in(&files, &[apps]), brought.into());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_snaps_entries_are_those_snapd_wrote_for_that_instance() {
-        let dir = std::env::temp_dir().join(format!("reprise-snaps-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("snaps");
         let write = |file: &str, instance: &str| {
             let text = format!(
                 "[Desktop Entry]\nType=Application\nName=x\nExec=x\nX-SnapInstanceName={instance}\n"
@@ -229,7 +228,6 @@ mod tests {
         write("office+two_calc.desktop", "office_two");
         write("maps_maps.desktop", "maps");
         let entries = of_snap(&dir.join("office_writer.desktop"), "office");
-        std::fs::remove_dir_all(&dir).unwrap();
         let mut ids: Vec<_> = entries.keys().map(|id| id.stem().to_string()).collect();
         ids.sort();
         assert_eq!(ids, ["office_calc", "office_writer"]);
@@ -237,8 +235,7 @@ mod tests {
 
     #[test]
     fn a_flatpaks_entries_are_those_it_exports() {
-        let dir = std::env::temp_dir().join(format!("reprise-exports-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("exports");
         let file = dir.join("org.a.App.Calc.desktop");
         let is = |of: &str| {
             let text = format!("[Desktop Entry]\nType=Application\nName=Calc\nX-Flatpak={of}\n");
@@ -247,6 +244,5 @@ mod tests {
         };
         assert!(is("org.a.App"));
         assert!(!is("org.a.App.Calc"), "an app whose id begins with the other's");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

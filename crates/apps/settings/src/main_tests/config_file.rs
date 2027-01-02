@@ -1,9 +1,9 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 #[test]
 fn a_config_written_elsewhere_shows_on_the_open_sheet_and_apply_keeps_it() {
-    let path = tmp("config-changed").join("config.toml");
-    std::fs::write(&path, "").unwrap();
+    let path = scratch("config-changed").file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     a.want.slow_keys = true;
     std::fs::write(&path, "[accessibility]\nmouse_keys = true\n").unwrap();
@@ -21,7 +21,7 @@ fn a_config_written_elsewhere_shows_on_the_open_sheet_and_apply_keeps_it() {
 
 #[test]
 fn a_write_through_a_linked_config_shows_on_the_open_sheet() {
-    let dir = tmp("config-linked");
+    let dir = scratch("config-linked");
     let (link, file) = (dir.join("conf/config.toml"), dir.join("dotfiles/config.toml"));
     std::fs::create_dir(dir.join("conf")).unwrap();
     std::fs::create_dir(dir.join("dotfiles")).unwrap();
@@ -38,8 +38,7 @@ fn a_write_through_a_linked_config_shows_on_the_open_sheet() {
 
 #[test]
 fn a_config_written_elsewhere_keeps_the_selection_of_an_edit_typed_in() {
-    let path = tmp("config-caret").join("config.toml");
-    std::fs::write(&path, "").unwrap();
+    let path = scratch("config-caret").file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let id = "task_manager";
     let p = (0..a.sheet.pages.len()).find(|&i| a.sheet.pages[i].item(id).is_some()).unwrap();
@@ -95,7 +94,7 @@ fn the_outputs_of_one_apply_are_written_together_or_not_at_all() {
 
 #[test]
 fn a_missing_config_opens_on_the_defaults_without_an_error() {
-    let dir = tmp("missing");
+    let dir = scratch("missing");
     assert_eq!(
         read_config(&dir.join("config.toml"), config_text(&dir.join("config.toml"))),
         (String::new(), None)
@@ -104,8 +103,7 @@ fn a_missing_config_opens_on_the_defaults_without_an_error() {
 
 #[test]
 fn a_config_that_does_not_parse_names_its_line() {
-    let path = tmp("broken").join("config.toml");
-    std::fs::write(&path, "[general]\nx = \n").expect("write");
+    let path = scratch("broken").file("config.toml", "[general]\nx = \n");
     let (text, err) = read_config(&path, config_text(&path));
     assert_eq!(text, "[general]\nx = \n");
     let err = err.expect("a parse error for the box");
@@ -118,8 +116,7 @@ fn a_config_that_does_not_parse_names_its_line() {
 #[test]
 fn an_unreadable_config_is_reported() {
     // A directory where the file should be fails the read with EISDIR.
-    let path = tmp("unreadable").join("config.toml");
-    std::fs::create_dir_all(&path).expect("mkdir");
+    let path = scratch("unreadable").folder("config.toml");
     let (text, err) = read_config(&path, config_text(&path));
     assert_eq!(text, "");
     let err = err.expect("a read error for the box");
@@ -131,7 +128,7 @@ fn an_unreadable_config_is_reported() {
 
 #[test]
 fn restore_defaults_takes_only_the_pages_keys_out_of_the_file() {
-    let dir = tmp("restore-defaults");
+    let dir = scratch("restore-defaults");
     let path = dir.join("config.toml");
     std::fs::write(
         &path,
@@ -179,8 +176,7 @@ fn restore_defaults_takes_only_the_pages_keys_out_of_the_file() {
 
 #[test]
 fn the_start_menu_saves_its_changes_and_restore_defaults_takes_them_out() {
-    let path = tmp("startmenu-changes").join("config.toml");
-    std::fs::write(&path, "").unwrap();
+    let path = scratch("startmenu-changes").file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let lit =
         |a: &SettingsApp| match a.sheet.pages[Page::StartMenu.index()].item(propsheet::RESTORE) {
@@ -221,7 +217,7 @@ fn the_start_menu_saves_its_changes_and_restore_defaults_takes_them_out() {
 
 #[test]
 fn a_row_moved_here_and_renamed_in_the_file_shows_the_files_menu_and_a_box() {
-    let path = tmp("startmenu-met").join("config.toml");
+    let path = scratch("startmenu-met").join("config.toml");
     let file = "[[startmenu]]\nlabel = \"F\"\nitems = [{ label = \"x\", command = \"x\" }]\n";
     std::fs::write(&path, file).unwrap();
     let mut a = SettingsApp::open(path.clone(), "us".into());
@@ -250,7 +246,7 @@ tooltip = \"Edits text\"
 default = \"from-a-later-reprise\"
 hidden = true
 ";
-    let path = tmp("startmenu-idle").join("config.toml");
+    let path = scratch("startmenu-idle").join("config.toml");
     let text = format!("# My menu.\n{typo}\n{unknown}");
     std::fs::write(&path, &text).unwrap();
     let mut a = SettingsApp::open(path.clone(), "us".into());

@@ -59,42 +59,23 @@ impl Programs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new() -> Folder {
-            static NEXT: AtomicU32 = AtomicU32::new(0);
-            let name = (std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-            let dir = std::env::temp_dir().join(format!("reprise-open-{}-{}", name.0, name.1));
-            std::fs::create_dir(&dir).unwrap();
-            Folder(dir)
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use reprisebus::testsession::{TestDir as _, scratch};
 
     fn open(programs: &Programs, units: &[&str]) -> Option<String> {
-        let slice = Folder::new();
+        let slice = scratch("slice");
         for unit in units {
-            let dir = slice.0.join(unit);
-            std::fs::create_dir(&dir).unwrap();
+            let dir = slice.folder(unit);
             std::fs::write(dir.join("cgroup.events"), "populated 1\n").unwrap();
         }
-        programs.open(&slice.0).map(String::from)
+        programs.open(&slice).map(String::from)
     }
 
     #[test]
     fn another_program_of_the_app_counts_as_open_and_is_named() {
-        let dir = Folder::new();
+        let dir = scratch("apps");
         let entries: Entries = [("org.example.App", "App"), ("org.example.App.Tool", "Tool")]
             .map(|(id, name)| {
-                let file = dir.0.join(format!("{id}.desktop"));
+                let file = dir.join(format!("{id}.desktop"));
                 let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=x\n");
                 std::fs::write(&file, text).unwrap();
                 (format!("{id}.desktop").parse().unwrap(), file)
@@ -124,8 +105,8 @@ mod tests {
         assert_eq!(open("maps.helper").as_deref(), Some("Maps"));
         assert_eq!(open("maps_two.maps"), None);
 
-        let dir = Folder::new();
-        let file = dir.0.join("maps_atlas.desktop");
+        let dir = scratch("apps");
+        let file = dir.join("maps_atlas.desktop");
         let text = "[Desktop Entry]\nType=Application\nName=Atlas\nExec=x\n";
         std::fs::write(&file, text).unwrap();
         let mut programs = programs.clone();

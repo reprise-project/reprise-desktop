@@ -249,9 +249,10 @@ pub mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use reprisebus::testsession::scratch;
 
     pub fn root(name: &str, files: &[(&str, &str)]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("reprise-root-{name}-{}", std::process::id()));
+        let dir = scratch(name);
         for (file, text) in files {
             let path = dir.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -316,7 +317,6 @@ pub mod tests {
             ],
         );
         let called = Called::read(&dir);
-        std::fs::remove_dir_all(&dir).unwrap();
         for command in [
             "bindfs",
             "sshfs",
@@ -370,7 +370,6 @@ pub mod tests {
             ],
         );
         let called = Called::read(&dir);
-        std::fs::remove_dir_all(&dir).unwrap();
         for command in ["fd", "sd", "acpi", "ata_id", "resources", "grim", "notify", "duf"] {
             assert!(!names(&called, command), "{command}");
         }
@@ -397,7 +396,6 @@ pub mod tests {
             let text = "#!/usr/bin/env bash\n[[ -n $1 ]] || exit 0\nsbsign --key db.key \"$1\"\n";
             let dir = root("image", &[(hook, text)]);
             let called = Called::read(&dir);
-            std::fs::remove_dir_all(&dir).unwrap();
             let sbsign = "usr/bin/sbsign".to_string();
             let naming = called.naming(std::slice::from_ref(&sbsign));
             assert_eq!(naming, [&*format!("/{hook}")].into());
@@ -428,7 +426,6 @@ pub mod tests {
         link("nowhere", "systemd/system/gone.service");
         link("../profile", "profile.d/again.sh");
         let called = Called::read(&dir);
-        std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(called.unread, ["/etc/fstab", "/etc/greetd", "/etc/pam.d"]);
         assert!(names(&called, "hexyl") && !names(&called, "gtkgreet"));
     }

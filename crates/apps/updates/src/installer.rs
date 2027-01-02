@@ -2330,6 +2330,7 @@ mod tests {
 
     use super::*;
     use crate::startcalls::tests::root;
+    use reprisebus::testsession::scratch;
     use reprisekit::controls::form::CONSENT_ARM;
 
     fn test_ctx(text_size: u32) -> Ctx {
@@ -2355,8 +2356,7 @@ mod tests {
         let text = "[Flatpak Ref]\nName=org.example.Pinball\nUrl=https://dl.example.org/repo/\n\
                     GPGKey=a2V5\n";
         let app = reprisefs::software::flatpak_ref(text).unwrap();
-        let dir = std::env::temp_dir().join(format!("reprise-only-me-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("only-me");
         let link = Plan::FlatpakRef { at: Installation::System, job: RefInstall::new(app, &dir) };
         for mut plan in [bundle, link] {
             for (only_me, at) in [(true, Installation::User), (false, Installation::System)] {
@@ -2374,7 +2374,6 @@ mod tests {
                 assert_eq!(args[..2], ["install", at.flag()]);
             }
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -2453,7 +2452,6 @@ mod tests {
             let said = copy_stays(&plan, |other| Some(dir.join(other.flag())));
             assert_eq!(said.as_deref(), stays);
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -2469,7 +2467,6 @@ mod tests {
             let r = reprisefs::software::flatpak_ref(&text).unwrap();
             assert_eq!(has(&dir, &r), there, "{branch}");
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -2506,7 +2503,6 @@ mod tests {
         assert_ne!(Target::Uninstall(file.clone()).bus_name(), first);
         std::fs::write(&file, "another").unwrap();
         assert_ne!(name(), first);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -3179,7 +3175,7 @@ mod tests {
 
     #[test]
     fn the_settings_go_only_when_their_box_is_checked_and_the_program_is_closed() {
-        let root = std::env::temp_dir().join(format!("reprise-sheet-own-{}", std::process::id()));
+        let root = scratch("sheet-own");
         let app_id = "org.example.App";
         for dir in ["var/app", ".var/app"] {
             let version = if dir == "var/app" { "x86_64/stable" } else { "" };
@@ -3425,7 +3421,6 @@ mod tests {
             // A link to itself is one that root can't read either.
             std::os::unix::fs::symlink(place, dir.join("etc").join(place)).unwrap();
             let called = Called::read(&dir);
-            std::fs::remove_dir_all(&dir).unwrap();
             let note = command_note(&["hexyl".into()], &called.unread, "Kept.");
             assert_eq!(note.contains("could not check"), told, "{note}");
         }
@@ -3435,7 +3430,6 @@ mod tests {
     fn used(name: &str, list: &str, note: &str, files: &[(&str, &str)]) -> (Plan, Found) {
         let dir = root(name, files);
         let called = Called::read(&dir);
-        std::fs::remove_dir_all(&dir).unwrap();
         let mut found = Found { note: note.into(), ready: true, ..Found::default() };
         let shells = ["fish".to_string()].into();
         let plan = Plan::Remove("x;1;;".into());
@@ -3548,8 +3542,7 @@ mod tests {
 
     #[test]
     fn the_private_copy_goes_with_the_sheet_after_a_run() {
-        let dir = std::env::temp_dir().join(format!("reprise-install-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("install-test");
         std::fs::write(dir.join("foot.pkg.tar.zst"), b"x").unwrap();
         let app = Installer::new(Target::Install("/d/foot.pkg.tar.zst".into()));
         lock(&app.stop).copy = Some(dir.clone());

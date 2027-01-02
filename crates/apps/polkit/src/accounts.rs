@@ -115,13 +115,10 @@ fn message_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
 
     fn shown_for(action: &str, args: &[&str], euid: u32) -> String {
-        let proc = std::env::temp_dir().join(format!(
-            "reprise-polkit-accounts-{:?}-{}",
-            std::thread::current().id(),
-            std::process::id()
-        ));
+        let proc = scratch("accounts");
         let caller = proc.join("900");
         std::fs::create_dir_all(&caller).unwrap();
         let mut cmdline = b"pkexec\0".to_vec();
@@ -142,7 +139,6 @@ mod tests {
             login => Ok(Some(format!("/srv/{login}\u{202e}").into())),
         };
         let shown = message_in(&proc, action, "Polkit's\nown.", Some(900), &named, &home);
-        std::fs::remove_dir_all(proc).unwrap();
         shown.expect("one of the helper's actions")
     }
 

@@ -818,6 +818,7 @@ pub fn picked<'a>(lv: &ListView<IconRows>, d: &'a Defaults) -> Option<&'a FileTy
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
 
     pub(crate) fn app(
         id: &str,
@@ -871,8 +872,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_browsed_program_gets_an_entry_and_becomes_the_default() {
-        let dir = std::env::temp_dir().join(format!("reprise-dp-browse-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("dp-browse");
         let mut d = defaults();
         let n = d.apps.len();
         assert_eq!(
@@ -888,7 +888,6 @@ pub(crate) mod tests {
         assert_eq!(d.chosen("/opt/view", "text/x-rust", Some(&dir)).unwrap(), id);
         assert_eq!(d.apps.len(), n + 1, "picked again: the entry is reused");
         assert_eq!(d.apps[n].mime_types, ["text/plain", "text/x-rust"]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -29,7 +29,7 @@ fn opened(path: PathBuf) -> SettingsApp {
 #[test]
 fn the_background_list_picks_and_writes_a_builtin() {
     // Under Blue "(None)" is an empty image, which stands for none rather than Blue's default.
-    let dir = tmp("builtin");
+    let dir = scratch("builtin");
     let path = dir.file("config.toml", "[appearance]\ninterface = \"blue\"\n");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let at = backgroundpage::selected(&a.sheet.pages[Page::Background.index()]);
@@ -56,8 +56,7 @@ fn the_background_list_picks_and_writes_a_builtin() {
 
 #[test]
 fn the_background_list_marks_the_picture_of_the_look_picked_on_appearance() {
-    let path = tmp("look-picked").join("config.toml");
-    std::fs::write(&path, "[appearance]\ninterface = \"blue\"\n").unwrap();
+    let path = scratch("look-picked").file("config.toml", "[appearance]\ninterface = \"blue\"\n");
     let mut a = opened(path);
     for (look, picture) in [("glass", "reprise:flow/glass"), ("blue", "reprise:tarn/blue")] {
         let appearance = Page::Appearance.index();
@@ -73,7 +72,7 @@ fn the_background_list_marks_the_picture_of_the_look_picked_on_appearance() {
 
 #[test]
 fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
-    let dir = tmp("per-desktop");
+    let dir = scratch("per-desktop");
     let path = dir.file(
         "config.toml",
         "[workspaces]\ncount = 3\n[wallpaper]\nimage = \"reprise:tarn/blue\"\n",
@@ -122,7 +121,7 @@ fn browse_opens_on_the_own_wallpapers_folder_or_pictures_not_where_the_last_dial
         return;
     }
     repriseapp::filedlg::remember_as("reprise-settings");
-    let dir = tmp("browse-start");
+    let dir = scratch("browse-start");
     let export = dir.file("Other/settings.toml", "");
     let dunes = dir.file("Walls/dunes.jpg", b"x");
     let coast = dir.file("Walls/coast.jpg", b"x");
@@ -151,7 +150,7 @@ fn browse_opens_on_the_own_wallpapers_folder_or_pictures_not_where_the_last_dial
 
 #[test]
 fn a_slideshow_folder_survives_a_switch_to_picture_and_its_first_picture_reaches_the_monitor() {
-    let dir = tmp("slide-folder");
+    let dir = scratch("slide-folder");
     let (walls, trips) = (dir.join("Walls"), dir.join("Trips"));
     std::fs::create_dir_all(&walls).unwrap();
     std::fs::create_dir_all(&trips).unwrap();
@@ -190,7 +189,7 @@ fn a_slideshow_folder_survives_a_switch_to_picture_and_its_first_picture_reaches
 
 #[test]
 fn a_picture_added_to_the_slideshow_folder_becomes_the_monitors_first_slide() {
-    let dir = tmp("slide-relist");
+    let dir = scratch("slide-relist");
     let trips = dir.folder("Trips");
     trips.file("coast.jpg", b"x");
     let path = dir.file("config.toml", format!("[wallpaper]\nslideshow = {:?}\n", trips));
@@ -208,7 +207,7 @@ fn a_picture_added_to_the_slideshow_folder_becomes_the_monitors_first_slide() {
 #[test]
 fn the_monitor_follows_the_running_slideshows_picture() {
     // A folder picked shows its first picture until the compositor picks from it.
-    let dir = tmp("slide-live");
+    let dir = scratch("slide-live");
     let (trips, walks) = (dir.join("Trips"), dir.join("Walks"));
     for (folder, files) in [(&trips, ["coast.jpg", "lake.jpg"]), (&walks, ["fell.jpg", "moor.jpg"])]
     {
@@ -241,7 +240,7 @@ fn the_monitor_follows_the_running_slideshows_picture() {
 
 #[test]
 fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
-    let dir = tmp("per-monitor");
+    let dir = scratch("per-monitor");
     let path = dir.file("config.toml", "[wallpaper]\nimage = \"reprise:tarn/blue\"\n\n[[outputs]]\nname = \"HDMI-A-1\"\nscale = 2\n");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let mut ctx = test_ctx();
@@ -299,7 +298,7 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
 
 #[test]
 fn the_shared_picture_picked_for_one_monitor_stays_when_the_shared_one_changes() {
-    let dir = tmp("per-monitor-shared");
+    let dir = scratch("per-monitor-shared");
     let picture = dir.join("cat.png");
     for shared in ["reprise:tarn/blue", picture.to_str().unwrap()] {
         let path = dir.file("config.toml", format!("[wallpaper]\nimage = {shared:?}\n"));
@@ -346,7 +345,7 @@ fn the_shared_picture_picked_for_one_monitor_stays_when_the_shared_one_changes()
 
 #[test]
 fn a_picture_or_folder_whose_name_is_not_utf8_is_refused_when_picked() {
-    let dir = tmp("not-utf8");
+    let dir = scratch("not-utf8");
     let mut a = opened(dir.join("config.toml"));
     let before = a.want.clone();
     let picked = dir.join(std::ffi::OsStr::from_bytes(b"caf\xe9.png"));
@@ -360,7 +359,7 @@ fn a_picture_or_folder_whose_name_is_not_utf8_is_refused_when_picked() {
 
 #[test]
 fn a_desktop_without_its_own_picture_shows_the_slideshow() {
-    let dir = tmp("desktop-slides");
+    let dir = scratch("desktop-slides");
     let (walls, trips) = (dir.join("Walls"), dir.join("Trips"));
     std::fs::create_dir_all(&walls).unwrap();
     std::fs::create_dir_all(&trips).unwrap();
@@ -393,7 +392,7 @@ fn a_desktop_without_its_own_picture_shows_the_slideshow() {
 
 #[test]
 fn a_slideshow_folder_picked_for_all_monitors_takes_their_own_pictures_away() {
-    let dir = tmp("per-monitor-slides");
+    let dir = scratch("per-monitor-slides");
     let slides = dir.folder("Slides");
     let path = dir.join("config.toml");
     let own = |name: &str| {
@@ -411,7 +410,7 @@ fn a_slideshow_folder_picked_for_all_monitors_takes_their_own_pictures_away() {
 
 #[test]
 fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
-    let dir = tmp("restore-monitors");
+    let dir = scratch("restore-monitors");
     let path = dir.file(
         "config.toml",
         "[[outputs]]\nname = \"DP-1\"\nscale = 2\nwallpaper = \"reprise:fold/sand\"\n\
@@ -449,7 +448,7 @@ fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
 
 #[test]
 fn restore_defaults_takes_out_the_pages_keys_the_file_sets_at_their_defaults() {
-    let dir = tmp("restore-position");
+    let dir = scratch("restore-position");
     let path = dir.file(
         "config.toml",
         "[appearance]\ninterface = \"glass\"\n\n[wallpaper]\nposition = \"fill\"\n",
@@ -478,7 +477,7 @@ fn restore_defaults_takes_out_the_pages_keys_the_file_sets_at_their_defaults() {
 #[test]
 fn restore_defaults_follows_a_key_another_program_sets_at_its_default() {
     // A key at its default reads the same as one left out, but Restore Defaults follows it.
-    let dir = tmp("restore-external");
+    let dir = scratch("restore-external");
     let path = dir.join("config.toml");
     let glass = "[appearance]\ninterface = \"glass\"\n";
     std::fs::write(&path, glass).unwrap();
@@ -499,8 +498,7 @@ fn restore_defaults_follows_a_key_another_program_sets_at_its_default() {
 
 #[test]
 fn the_extensions_combo_follows_folder_options() {
-    let path = tmp("extensions-external").join("config.toml");
-    std::fs::write(&path, "").unwrap();
+    let path = scratch("extensions-external").file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let shown = |a: &SettingsApp| {
         a.sheet.pages[Page::Background.index()].combo_selected(backgroundpage::EXTENSIONS)
@@ -515,7 +513,7 @@ fn the_extensions_combo_follows_folder_options() {
 fn a_picture_files_position_reads_and_writes_as_the_desktop_places_it() {
     // Set as Desktop Background names a picture without a position, which shows as Fill.
     use reprisekit::wallpaper::Position;
-    let dir = tmp("file-position");
+    let dir = scratch("file-position");
     let path = dir.join("config.toml");
     let picture = dir.join("photo.jpg");
     let text = format!(
@@ -540,7 +538,7 @@ fn a_picture_files_position_reads_and_writes_as_the_desktop_places_it() {
 
 #[test]
 fn a_slideshow_under_the_default_builtin_fills_as_the_page_says() {
-    let dir = tmp("slideshow-position");
+    let dir = scratch("slideshow-position");
     let path = dir.join("config.toml");
     let text = format!(
         "[appearance]\ninterface = \"blue\"\n\n[wallpaper]\nslideshow = \"{}\"\n",
@@ -556,7 +554,7 @@ fn a_slideshow_under_the_default_builtin_fills_as_the_page_says() {
 
 #[test]
 fn fill_picked_for_one_monitor_under_the_default_builtin_fills_it() {
-    let dir = tmp("monitor-fill");
+    let dir = scratch("monitor-fill");
     let path = dir.join("config.toml");
     let picture = dir.join("hills.jpg");
     std::fs::write(
@@ -601,7 +599,7 @@ fn restore_defaults_names_each_setting_as_the_page_labels_it() {
 
 #[test]
 fn another_glass_colour_draws_the_monitor_and_the_row_icons_again() {
-    let path = tmp("glass-colour").join("config.toml");
+    let path = scratch("glass-colour").join("config.toml");
     let image = "reprise:flow/glass";
     let text = format!("[appearance]\ninterface = \"glass\"\n[wallpaper]\nimage = \"{image}\"\n");
     std::fs::write(&path, text).unwrap();
@@ -628,7 +626,7 @@ fn another_glass_colour_draws_the_monitor_and_the_row_icons_again() {
 #[test]
 fn a_users_picture_in_view_shows_its_thumbnail() {
     // Nothing is asked while another page is open or the row is scrolled away.
-    let dir = tmp("picture-thumbs");
+    let dir = scratch("picture-thumbs");
     let green = dir.join("green.png");
     let rgba: Vec<u8> = [0u8, 200, 0, 255].repeat(40 * 20);
     let thumb = reprisefs::thumbnails::Rgba { width: 40, height: 20, pixels: &rgba };
@@ -680,7 +678,7 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
 #[test]
 fn the_monitor_drops_the_old_looks_picture_when_the_look_changes_in_the_file() {
     // Classic has no picture of its own.
-    let path = tmp("look-external").join("config.toml");
+    let path = scratch("look-external").join("config.toml");
     let look = |i: &str| std::fs::write(&path, format!("[appearance]\ninterface = \"{i}\"\n"));
     look("glass").unwrap();
     let mut a = opened(path.clone());
@@ -709,7 +707,7 @@ fn the_monitor_drops_the_old_looks_picture_when_the_look_changes_in_the_file() {
 
 #[test]
 fn a_picture_that_does_not_answer_blanks_the_monitor_and_holds_up_no_other() {
-    let mut a = opened(tmp("hung-picture").join("config.toml"));
+    let mut a = opened(scratch("hung-picture").join("config.toml"));
     let shows_picture = |a: &mut SettingsApp| {
         let page = &mut a.sheet.pages[Page::Background.index()];
         let monitor = page.control_mut(backgroundpage::MONITOR);

@@ -1,5 +1,5 @@
 use super::*;
-use reprisebus::testsession::TestDir as _;
+use reprisebus::testsession::{TestDir as _, scratch};
 use std::collections::HashMap;
 
 /// With the noise programs leave beside what the account's owner changed.
@@ -292,21 +292,13 @@ fn night_light_hours_that_start_when_they_end_are_greyed_and_never_written() {
         ("The night light's From and To times must differ.", "22:00 to 22:00", true)
     );
     assert!(p.writes.is_empty());
-    let config = scratch("same-hours").join("config.toml");
-    std::fs::write(&config, "").unwrap();
+    let config = scratch("same-hours").file("config.toml", "");
     let w = Write::Config(same);
     assert_eq!(
         write(&config, None, &[&w]),
         Err("The night light's From and To times must differ.".into())
     );
     assert_eq!(std::fs::read_to_string(&config).unwrap(), "");
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("reprise-import-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
 }
 
 #[test]
@@ -634,5 +626,4 @@ fn gnome_settings_without_the_dconf_program_name_its_package() {
     assert_eq!(read_back.dconf_missing, None);
     assert_eq!(read_back.desktops.len(), 1);
     assert_eq!(read_back.desktops[0].0, "GNOME");
-    let _ = std::fs::remove_dir_all(&dir);
 }

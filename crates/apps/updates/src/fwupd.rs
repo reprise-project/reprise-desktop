@@ -863,6 +863,7 @@ mod tests {
         use reprisebus::testbus::bus;
 
         use reprisebus::testbus::connect;
+        use reprisebus::testsession::scratch;
 
         struct Fwupd {
             uri: String,
@@ -911,9 +912,7 @@ mod tests {
         fn a_background_refresh_hands_over_no_metadata_that_needs_a_password() {
             // fwupd prompts whatever the call's flags, so the six-hourly refresh asks polkit first.
             let bus = bus();
-            let dir =
-                std::env::temp_dir().join(format!("reprise-fwupd-refresh-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).unwrap();
+            let dir = scratch("fwupd-refresh");
             let metadata = dir.join("firmware.xml.zst");
             std::fs::write(&metadata, b"metadata").unwrap();
             std::fs::write(dir.join("firmware.xml.zst.jcat"), b"signature").unwrap();
@@ -943,7 +942,6 @@ mod tests {
                 refresh(&conn, false).await.unwrap();
                 assert_eq!(handed.load(Ordering::SeqCst), 2, "allowed without a password");
             });
-            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 }

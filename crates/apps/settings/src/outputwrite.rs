@@ -280,6 +280,7 @@ pub fn save(
 mod tests {
     use super::*;
     use crate::backgroundpage::{OwnKey, set_for_monitor};
+    use reprisebus::testsession::scratch;
 
     fn keys() -> OutputKeys {
         OutputKeys::default()
@@ -473,9 +474,7 @@ mod tests {
 
     #[test]
     fn saving_an_output_edits_the_file_in_place() {
-        let dir = std::env::temp_dir().join(format!("reprise-outputwrite-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("outputwrite");
         let path = dir.join("config.toml");
         std::fs::write(&path, "# mine\n").unwrap();
         let keys = OutputKeys { adaptive_sync: Some(VrrPolicy::On), ..keys() };
@@ -496,7 +495,6 @@ mod tests {
                     .into()
             )
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

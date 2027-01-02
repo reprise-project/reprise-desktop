@@ -116,22 +116,13 @@ impl Geometry {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn temp(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("repriseconf-fd-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
-    }
+    use reprisebus::testsession::{TestDir as _, scratch};
 
     #[test]
     fn a_save_over_a_file_that_is_not_utf8_replaces_it() {
-        let dir = temp("bad");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("filedialog.toml");
-        std::fs::write(&path, b"view = \"list\"\n\xff\xfe\n").unwrap();
+        let path = scratch("bad").file("filedialog.toml", b"view = \"list\"\n\xff\xfe\n");
         change(&path, "a", |e| e.sort = Some("size".into())).unwrap();
         assert_eq!(load(&path)["a"].sort.as_deref(), Some("size"));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn viewed(view: &str) -> impl FnOnce(&mut Entry) {
@@ -213,7 +204,7 @@ mod tests {
 
     #[test]
     fn two_writers_at_once_both_keep_their_keys() {
-        let dir = temp("race");
+        let dir = scratch("race");
         let file = dir.join("filedialog.toml");
         let rounds = 200;
         let go = std::sync::Barrier::new(2);
@@ -233,6 +224,5 @@ mod tests {
         });
         let (a, last) = (&load(&file)["a"], rounds - 1);
         assert_eq!((a.view.clone(), a.width), (Some(format!("v{last}")), Some(last)));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
