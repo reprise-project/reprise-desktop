@@ -346,7 +346,9 @@ Typing never waits for the bus. Reprise drops presses when 256 are waiting, or w
 
 ## Focus
 
-A new window opens behind the one you are in and flashes its task button, except in the cases below. Most of them need something you did just before. When the one in front closes, the keyboard goes back to one you used before, if any is left. A window that opened behind it from the same start that Reprise made through Wine, such as the program that an installer opens at its end, counts as used. While the desktop is locked no window takes the keyboard. After the unlock the window in front has it again, or the newest one opened meanwhile that shares a Wayland connection, process, session or owner with it.
+A new window opens behind the one you are in and flashes its task button, except in the cases below. Most of them need something you did just before. When the one in front closes, the keyboard goes back to one you used before, if any is left. A window that opened behind it from the same start that Reprise made through Wine, such as the program that an installer opens at its end, counts as used.
+
+While the desktop is locked no window takes the keyboard. After the unlock the window in front has it again, or the newest one opened meanwhile that shares a Wayland connection, process, session or owner with it. If none had it at the lock, as in a remote session that has just started, the one that would have it without the lock gets it.
 
 During Log Off, Restart and Turn Off, once you answered one program's question, the next program's question on this desktop comes in front. One in a window of its own comes first, and gets the keyboard only when the answered program's window closes. With none left, a program still open may be asking inside its window. The one you used last comes in front as the answered program closes, and as the list of open programs opens or gets the keyboard, but not over a program that stays open and keeps the keyboard. What comes in front so ignores clicks for its first half second.
 

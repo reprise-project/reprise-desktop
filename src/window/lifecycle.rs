@@ -757,7 +757,7 @@ impl State {
         crate::wake::show_prompt(self, w);
         self.restack();
         let mut activated = asked;
-        let locked = self.desktop_locked();
+        let locked = self.lock_keeps_focus();
         let bar_keys = self.bar_shared.keys.is_some();
         self.keyring_on_map(w);
         let inherited = self.come_back(w, last.is_none());

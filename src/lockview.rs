@@ -163,7 +163,8 @@ pub struct Lock {
     /// The layer surface holding the keyboard when the lock engaged; restored in preference to
     /// `prev_focus` on unlock if it still exists and is mapped.
     pub prev_focused_layer: Option<WlSurface>,
-    /// The desktop held the keyboard when the lock engaged; unlock leaves it there.
+    /// The desktop held the keyboard when the lock engaged; unlock leaves it there unless a window
+    /// opened since ([`State::lock_keeps_focus`]).
     pub prev_desktop: bool,
     /// The external locker drawing the lock screen, if one holds the lock (see `sessionlock`); the screen is hidden meanwhile.
     pub client: Option<ClientLock>,
@@ -956,6 +957,9 @@ fn refocus(state: &mut State, (prev, prev_layer, prev_desktop): Refocus) {
     state.rearm_consent();
     state.redraw_top_dialog();
     state.ping_focused();
+    if let Some(w) = state.focused {
+        state.restore_layout(w);
+    }
 }
 
 impl State {
@@ -972,10 +976,20 @@ impl State {
 
     /// The desktop's lock: the console's outside lock mode, the remote side's in it.
     pub fn desktop_locked(&self) -> bool {
+        self.desktop_lock().is_some()
+    }
+
+    fn desktop_lock(&self) -> Option<&Lock> {
         match crate::console::remote_side(self) {
-            true => self.lock.remote.is_some(),
-            false => self.console_locked(),
+            true => self.lock.remote.as_ref(),
+            false => self.lock.console.as_ref(),
         }
+    }
+
+    /// The desktop's lock gives the keyboard back to what had it. Where nothing had, as on a remote
+    /// log on, which locks before any window opens, one that maps is focused as without the lock.
+    pub fn lock_keeps_focus(&self) -> bool {
+        self.desktop_lock().is_some_and(|l| !l.prev_desktop)
     }
 
     /// Who sees the desktop and whether that view's lock is up: lock mode's remote side, else the

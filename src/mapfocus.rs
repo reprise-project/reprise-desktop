@@ -504,7 +504,8 @@ pub fn takes_focus_on_restore(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnMap {
-    /// Under the lock: placed but not focused; `unlock` hands the keyboard back.
+    /// Placed but not focused: the unlock gives the keyboard back to another
+    /// ([`State::lock_keeps_focus`](crate::compositor::State::lock_keeps_focus)).
     Locked,
     Elsewhere,
     Focus,
@@ -2208,9 +2209,14 @@ pub(crate) mod tests {
             ("a key into the lock", "editor", unlock, false),
             ("Welcome is up", "reprise.welcome", nothing, false),
         ];
-        for (what, app, first, takes) in rows {
+        for (locked, (what, app, first, takes)) in
+            [false, true].into_iter().flat_map(|l| rows.map(|r| (l, r)))
+        {
             let mut h = Harness::new();
             h.output("o", 800, 600);
+            if locked {
+                crate::lockview::lock(&mut h.state);
+            }
             grant(WELCOME, crate::activation::LOGIN_TURNS);
             let mut c = h.connect_as(WELCOME);
             let front = h.map_toplevel(&mut c, app, 400, 300);
@@ -2218,8 +2224,9 @@ pub(crate) mod tests {
             h.state.turns.age_client_input(PROMPT_INPUT);
             let mut kio = h.connect_as(TEST_LISTED_PROMPT_PID);
             let asks = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
+            crate::lockview::unlock(&mut h.state);
             let want = if takes { asks.id } else { front.id };
-            assert_eq!(h.state.focused, Some(want), "{what}");
+            assert_eq!(h.state.focused, Some(want), "{what}, locked {locked}");
         }
     }
 

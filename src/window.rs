@@ -421,7 +421,8 @@ pub struct Window {
     /// A prompt, by [`crate::mapfocus::is_prompt_window`] or as a `password` box of a program known
     /// for them: one at a time has the keyboard ([`crate::promptqueue`]). Set with `prompt`.
     pub asks: bool,
-    /// Mapped under the lock, until the unlock ([`State::take_opened_locked`]).
+    /// It mapped as [`crate::mapfocus::OnMap::Locked`], until the unlock
+    /// ([`State::take_opened_locked`]).
     pub opened_locked: bool,
     /// Mapped while another prompt had the keyboard, which has not come to its family since.
     pub waits: bool,
