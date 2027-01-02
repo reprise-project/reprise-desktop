@@ -493,6 +493,23 @@ pub(crate) mod tests {
         xid
     }
 
+    /// An icon of `x` as one of process `pid`, once the taskbar has it.
+    fn dock_of(h: &mut Harness, x: &X11Client, pid: u32) -> u32 {
+        let window = Harness::create_x11_override(x, (0, 0), (20, 20), None);
+        x.conn().sync().unwrap();
+        let app = AppIdentity::Host { desktop_id: None };
+        let icon = Icon { window, pid, app, class: None, title: None, picture: None };
+        h.state.xwayland.send(Req::TrayDock(Box::new(icon)));
+        h.until("the icon shows", |s| item(s, window).is_some());
+        window
+    }
+
+    fn click(h: &mut Harness, icon: u32, kind: ClickKind) {
+        let id = format!("x11:{icon:#x}");
+        let click = TrayCommand::Click { id, x: 450, y: 470, kind, token: None, by_key: false };
+        crate::tray::send(&mut h.state, click);
+    }
+
     pub(crate) fn retitle(h: &mut Harness, x: &X11Client, xid: u32, title: &str) {
         x_once(h, x, |c| {
             let (name, text) = (x_atom(c, "_NET_WM_NAME"), x_atom(c, "UTF8_STRING"));
@@ -531,16 +548,8 @@ pub(crate) mod tests {
             // Its X window reaches under the taskbar.
             let below = h.map_x11(&x, "below", 400 * scale, 400 * scale);
             h.state.move_to(below, 100, 100);
-            let [first, second] = [0; 2].map(|_| {
-                let window = Harness::create_x11_override(&x, (0, 0), (20, 20), None);
-                x.conn().sync().unwrap();
-                // Of no process: a click lets one open windows in front, in every test.
-                let (pid, app) = (u32::MAX, AppIdentity::Host { desktop_id: None });
-                let icon = Icon { window, pid, app, class: None, title: None, picture: None };
-                h.state.xwayland.send(Req::TrayDock(Box::new(icon)));
-                h.until("the icon shows", |s| item(s, window).is_some());
-                window
-            });
+            // Of no process: a click lets one open windows in front, in every test.
+            let [first, second] = [0; 2].map(|_| dock_of(&mut h, &x, u32::MAX));
             h.until("the tray has its surface", |s| s.xwayland.tray_surface.is_some());
             let drawn = item(&h.state, first).unwrap().icon.pixmaps.clone();
             let below = h.x11_id(below);
@@ -558,10 +567,7 @@ pub(crate) mod tests {
                 (second, BTN_RIGHT, ClickKind::ContextMenu, 3),
             ] {
                 h.button(button, true);
-                let id = format!("x11:{icon:#x}");
-                let click =
-                    TrayCommand::Click { id, x: 450, y: 470, kind, token: None, by_key: false };
-                crate::tray::send(&mut h.state, click);
+                click(&mut h, icon, kind);
                 let at = (450 * scale as i16, 470 * scale as i16);
                 let want = (icon, heard, [at, (at.0 - 9, at.1 - 9)]);
                 assert_eq!(press(&mut h, &x), want, "scale {scale}");
@@ -570,6 +576,56 @@ pub(crate) mod tests {
             }
             retitle(&mut h, &x, first, "after the clicks");
             assert!(item(&h.state, first).unwrap().icon.pixmaps == drawn, "scale {scale}");
+        }
+    }
+
+    #[test]
+    fn a_left_click_first_tells_the_icons_program_that_show_desktop_minimized_its_windows() {
+        use crate::mapfocus::tests::{reap, sleep_as};
+        let dir = crate::harness::scratch_dir("icon-tells");
+        let (wine, java) = (sleep_as(&dir, "wine-preloader"), sleep_as(&dir, "java"));
+        let left = ClickKind::Activate;
+        for (what, draws, other, kind, desktop, hears) in [
+            ("its own", java(), None, left, 0, true),
+            ("a right click", java(), None, ClickKind::ContextMenu, 0, false),
+            ("its own on another desktop", java(), None, left, 1, false),
+            ("another program's", java(), Some(wine()), left, 0, false),
+            ("one in Wine", wine(), Some(wine()), left, 0, true),
+            ("one outside Wine", wine(), Some(java()), left, 0, false),
+        ] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 640, 480);
+            let _tray = crate::tray::headless(&mut h.state);
+            let x = h.connect_x11();
+            let window = h.map_x11(&x, "app", 200, 100);
+            let runs = other.as_ref().unwrap_or(&draws).id();
+            h.state.win_mut(window).unwrap().x11_pid = Some(runs as i32);
+            let (xid, icon) = (h.x11_id(window), dock_of(&mut h, &x, draws.id()));
+            x_once(&mut h, &x, |c| {
+                for (window, events) in
+                    [(xid, EventMask::PROPERTY_CHANGE), (icon, EventMask::BUTTON_PRESS)]
+                {
+                    let events = ChangeWindowAttributesAux::new().event_mask(events);
+                    c.change_window_attributes(window, &events).unwrap().check().unwrap();
+                }
+            });
+            h.state.run_action(&crate::config::Action::ShowDesktop, 0);
+            h.state.switch_desktop(desktop);
+            click(&mut h, icon, kind);
+            let state = x.atom("WM_STATE");
+            let heard = x_once(&mut h, &x, |c| {
+                let told = std::cell::Cell::new(false);
+                await_x(c, |e| match e {
+                    Event::PropertyNotify(e) if e.atom == state => {
+                        told.set(true);
+                        None
+                    }
+                    Event::ButtonPress(_) => Some(told.get()),
+                    _ => None,
+                })
+            });
+            assert_eq!(heard, hears, "{what}");
+            other.into_iter().chain([draws]).for_each(reap);
         }
     }
 

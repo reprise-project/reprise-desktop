@@ -560,6 +560,7 @@ impl State {
         let (tree, mapped) = (win.tree, win.mapped);
         if !on {
             self.shown_desktops.forget(w);
+            self.wm.shake.forget(w);
         }
         let here = self.on_current_desktop(w);
         self.scene.set_enabled(tree, !on && mapped && here);

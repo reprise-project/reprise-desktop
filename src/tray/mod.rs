@@ -776,8 +776,16 @@ pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
         let x11 = item.x11.is_some();
         let primary = matches!(&cmd, TrayCommand::Click { kind: ClickKind::Activate, .. });
         let owner = primary.then(|| restore::owner(state, item)).flatten();
-        if x11 && pid.is_some_and(|p| state.note_wine_click(p)) {
+        let wine = x11 && pid.is_some_and(|p| state.note_wine_click(p));
+        if wine {
             (pid, app) = (None, None);
+        }
+        // Ahead of the click: the program hides a window that it takes for shown.
+        if let Some(owner) = owner.as_ref().filter(|_| x11) {
+            state.tell_minimized(|state, w| {
+                let its = restore::claims(state, owner, w) || wine && state.runs_in_wine(w.id);
+                its && state.on_current_desktop(w.id)
+            });
         }
         if let Some(pid) = pid {
             crate::mapfocus::grant(pid, state.turns.at_act());

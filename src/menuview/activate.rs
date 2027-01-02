@@ -598,8 +598,8 @@ impl Before {
 #[derive(Default)]
 pub struct ShownDesktops(Vec<ShownDesktop>);
 
-/// `minimized` leaves out the windows restored by other means, closed or moved to another desktop
-/// since; `focus` had the keyboard at the press.
+/// `minimized` leaves out the windows restored by other means, closed, moved to another desktop or
+/// told ([`State::tell_minimized`]) since; `focus` had the keyboard at the press.
 struct ShownDesktop {
     desktop: usize,
     focus: Option<WindowId>,
@@ -619,7 +619,6 @@ impl ShownDesktops {
         }
     }
 
-    /// `w` was restored by other means, closed or moved to another desktop.
     pub fn forget(&mut self, w: WindowId) {
         for r in &mut self.0 {
             r.minimized.retain(|&m| m != w);

@@ -130,7 +130,7 @@ fn due(state: &mut State) {
     }
 }
 
-fn claims(state: &State, owner: &Owner, win: &crate::window::Window) -> bool {
+pub(super) fn claims(state: &State, owner: &Owner, win: &crate::window::Window) -> bool {
     let app =
         || (state.desktop_id_of(&win.app_id())).filter(|id| crate::sandbox::sandboxed_as(win, id));
     match owner.pid {
