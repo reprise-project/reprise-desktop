@@ -405,7 +405,7 @@ pub fn draw_sample(
     let draw = |frames: Option<Frames>, message_w: i32| {
         sample::draw_appearance(&scaled, text, frames, size, message_w, desktop)
     };
-    let Some(style) = theme.look.style() else {
+    let Some(style) = scaled.look.style() else {
         return draw(None, 0);
     };
     let caption_text = caption_text(style);
@@ -690,13 +690,16 @@ mod tests {
         crate::pins::fonts();
         let text = TextRenderer::load(&FontConfig::default());
         let undimmed = |theme: &Theme| {
-            let mut flat = theme.clone();
-            let mut style = theme.look.style().unwrap().clone();
-            for l in &mut style.glass.as_mut().unwrap().lift {
-                l.dim = Dim::NONE;
-            }
-            flat.look = Look::Styled(std::sync::Arc::new(style));
-            flat
+            let flat = |look: &Look| {
+                let mut style = look.style().unwrap().clone();
+                for l in &mut style.glass.as_mut().unwrap().lift {
+                    l.dim = Dim::NONE;
+                }
+                style
+            };
+            let look = theme.look.clone();
+            let style = flat(&look).with_rescale(move |n| flat(&look.at_scale(n)));
+            Theme { look: Look::Styled(std::sync::Arc::new(style)), ..theme.clone() }
         };
         let luma = |px: u32| {
             let ch = |k: u32| f64::from((px >> k) & 0xFF);
