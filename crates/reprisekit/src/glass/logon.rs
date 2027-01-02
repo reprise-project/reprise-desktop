@@ -1297,7 +1297,6 @@ fn spinner(c: &mut Canvas, x: i32, y: i32, s: i32, step: u32, cs: Option<&ColorS
 
 /// The field is white in both modes, so its text takes the light scheme's ink; a High Contrast
 /// scheme draws it in its window colours.
-#[expect(clippy::too_many_arguments)]
 fn field(
     c: &mut Canvas,
     m: &Logon,
@@ -1361,7 +1360,6 @@ fn label(c: &mut Canvas, text: &TextRenderer, r: Rect, words: &str, px: u32, ink
 }
 
 /// Cut on its words to fit; the access key is underlined while `keys`.
-#[expect(clippy::too_many_arguments)]
 fn keyed_label(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1394,7 +1392,6 @@ fn left_label(
 }
 
 /// `pen` is the first word's x. With `marked`, `words` carry an access key's marker.
-#[expect(clippy::too_many_arguments)]
 fn inked(
     c: &mut Canvas,
     text: &TextRenderer,

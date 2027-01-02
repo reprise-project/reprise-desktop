@@ -196,7 +196,6 @@ pub fn draw_focus_ring(c: &mut Canvas, ring: Rect, s: i32, ink: Color) {
 
 /// From byte `first` (`edit_first_visible`); unfocused, without selection, caret and preedit. The
 /// 1 px that `inner` keeps to its frame takes the first glyph's ink, its caret and cut-off tails.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_edit(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -212,7 +211,6 @@ pub fn draw_edit(
 
 /// [`draw_edit`] while a drag would drop its text at byte `drop`: the caret's bar stands there,
 /// whatever the blink.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_edit_dropping(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -385,7 +383,6 @@ impl Theme {
 
 /// The device px the char at byte `at` inks alone, placed as the text's run puts it.
 #[cfg(test)]
-#[expect(clippy::too_many_arguments)]
 fn glyph_mask(
     text: &TextRenderer,
     px: u32,
@@ -407,7 +404,6 @@ fn glyph_mask(
 /// Pixels changed off the highlight, selected ink not `lit`, and `lit` ink lost against `lit` paper
 /// but in the last column before the next glyph. The text is drawn from `pen` in `line`.
 #[cfg(test)]
-#[expect(clippy::too_many_arguments)]
 pub(crate) fn off_highlight(
     text: &TextRenderer,
     px: u32,
@@ -468,7 +464,6 @@ pub(crate) type SelectedRow<'a> = (&'a str, std::ops::Range<usize>, i32, Rect);
 /// Where a selection over `rows` loses a glyph's edge at scale `s`: its `lit` ink beside a pixel of
 /// `room` that no glyph inks and that is `lit` with and without the selection.
 #[cfg(test)]
-#[expect(clippy::too_many_arguments)]
 pub(crate) fn lost_selected_ink(
     text: &TextRenderer,
     px: u32,
@@ -534,7 +529,6 @@ fn ink_mask(
 /// What the caret `on` adds to `off` does to `t`'s glyphs: the ink it changes, and its pixels near
 /// `lit` beside `lit` ink, where that ink's edge is lost.
 #[cfg(test)]
-#[expect(clippy::too_many_arguments)]
 pub(crate) fn caret_marks(
     text: &TextRenderer,
     px: u32,

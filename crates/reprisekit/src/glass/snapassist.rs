@@ -12,7 +12,6 @@ const SHEET: (Color, u32) = (Color::rgb(0xFF, 0xFF, 0xFF), 20);
 const LIT: (Color, u32) = (Color::rgb(0xFF, 0xFF, 0xFF), 40);
 const RADIUS: i32 = 8;
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     canvas: &mut Canvas,
     style: &Style,

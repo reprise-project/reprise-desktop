@@ -692,7 +692,6 @@ impl OpenWith {
 
     /// `lay` is laid out at the device font size, so its label widths are
     /// already device px.
-    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &self,
         c: &mut Canvas,

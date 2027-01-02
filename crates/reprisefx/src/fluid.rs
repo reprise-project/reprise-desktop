@@ -301,7 +301,6 @@ impl FluidPool {
 
     /// Shows no fluid without grids. `level` (`reprisekit::fluid::level`) fades the fluid and the
     /// dim.
-    #[allow(clippy::too_many_arguments)]
     pub fn element(
         &self,
         fx: &FluidFx,

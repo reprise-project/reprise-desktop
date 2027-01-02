@@ -840,7 +840,6 @@ impl ComboLit {
 /// item on the highlight, `cue` adds focus dots, hidden until the keyboard is used, and `lit` is
 /// the pointer's state. With a [`Part::ComboList`] the field is one button: the item stays plain,
 /// `cue` rings it, and it draws held while the list is open.
-#[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1008,7 +1007,6 @@ pub fn draw_list(
 
 /// A plain list highlights the whole row; a shell list (any item with an icon) indents the icon and
 /// highlights the label only.
-#[allow(clippy::too_many_arguments)]
 pub fn draw_list_rows(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1100,7 +1098,6 @@ pub fn draw_list_rows(
 
 /// `name` is `None` when a caption labels the combo through `push_labelled_by`. Returns the focused
 /// node: the highlighted row while open, else the field of an editable combo, else the combo.
-#[expect(clippy::too_many_arguments)]
 pub fn access(
     combo: &Combo,
     lay: &Layout,

@@ -208,7 +208,6 @@ fn fit_margins(a: i32, b: i32, len: i32) -> (i32, i32) {
 /// The source coordinate for target offset `d` on one axis. `src0`, `src_len`, `a`, `b` and the
 /// result are in an atlas magnified `k` times; for a `len` that is a multiple of `k` this is the
 /// scale-1 grid with every px repeated.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn nine_axis(
     d: i32,
     len: i32,
@@ -256,7 +255,6 @@ pub(super) fn nine_axis(
 /// The atlas px that a nine-grid of `from` drawn into `to` shows at (`x`, `y`), None outside `to`
 /// or in a skipped centre. `from` and `m` are in the atlas magnified `k` times, the result in its
 /// own px.
-#[allow(clippy::too_many_arguments)]
 pub fn nine_source(
     from: Rect,
     to: Rect,

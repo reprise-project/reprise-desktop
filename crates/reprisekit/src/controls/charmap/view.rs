@@ -153,7 +153,6 @@ pub fn grid_layout(f: &Form, cm: &crate::metrics::ControlMetrics) -> Option<Layo
 }
 
 /// The picked character goes large in the preview.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_window(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -176,7 +175,6 @@ pub fn draw_window(
 }
 
 /// Returns the focused node.
-#[expect(clippy::too_many_arguments)]
 pub fn access_window(
     f: &Form,
     map: &CharMap,

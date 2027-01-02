@@ -173,7 +173,6 @@ impl NavRow {
     /// A press on what [`hit`] returned; a press on [`Hit::Field`] is the host's and
     /// one on [`Hit::Splitter`] goes to [`NavRow::press_splitter`], both giving [`Event::None`].
     /// `extend` (Shift held) extends the search field's selection to the press.
-    #[expect(clippy::too_many_arguments)]
     pub fn press(
         &mut self,
         hit: Hit,
@@ -237,7 +236,6 @@ impl NavRow {
     }
 
     /// A part fires when the button comes up over it. `None` when the row held nothing.
-    #[allow(clippy::too_many_arguments)]
     pub fn release(
         &mut self,
         lay: &Layout,
@@ -277,7 +275,6 @@ impl NavRow {
     }
 
     /// The crumbs light only while the address is not `editing`. True when a part changed.
-    #[allow(clippy::too_many_arguments)]
     pub fn hover(
         &mut self,
         lay: &Layout,
@@ -321,7 +318,6 @@ impl NavRow {
 }
 
 /// The part at `(x, y)`; `None` off the row. `field` is the host's edit while it has one.
-#[allow(clippy::too_many_arguments)]
 pub fn hit(
     nr: &NavRow,
     lay: &Layout,
@@ -362,7 +358,6 @@ pub fn hit(
 /// Moves the caret of the address `field` or the search field to `x` for the primary selection's
 /// text ([`TextEdit::press_middle`](crate::textedit::TextEdit::press_middle)). Returns the part
 /// that took it, which the host focuses and pastes into.
-#[allow(clippy::too_many_arguments)]
 pub fn press_middle(
     search: &mut SearchField,
     field: &mut AddressBar,
@@ -388,7 +383,6 @@ pub fn press_middle(
 
 /// The pointer at `x` while a press on the address `field` or the search field is held, whether the
 /// selection moved with it. `None` when none is.
-#[allow(clippy::too_many_arguments)]
 pub fn sweep(
     search: &mut SearchField,
     field: &mut AddressBar,
@@ -404,7 +398,6 @@ pub fn sweep(
 }
 
 /// `None` off the row.
-#[allow(clippy::too_many_arguments)]
 pub fn shape(
     nr: &NavRow,
     lay: &Layout,
@@ -428,7 +421,6 @@ pub fn shape(
 /// [`Part::ClientTopEdge`] draws that edge under it, any other a closing line. `field` stands in
 /// for the crumbs, and the host draws its open lists last ([`addressbar::draw_list`]). `px` is the
 /// font's size at scale 1.
-#[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -463,7 +455,6 @@ pub fn draw(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_parts(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -504,7 +495,6 @@ pub struct Nodes {
 }
 
 /// The parts under `parent`, with `field` in place of the crumbs while the host edits it.
-#[allow(clippy::too_many_arguments)]
 pub fn access(
     nr: &NavRow,
     lay: &Layout,

@@ -547,7 +547,6 @@ fn row_room<I: Borrow<Canvas>>(
 }
 
 /// `row` is in device px.
-#[expect(clippy::too_many_arguments)]
 fn draw_heading_row(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -573,7 +572,6 @@ fn draw_heading_row(
 }
 
 /// `icons` is parallel to the items, at [`icon_px`] times the scale.
-#[expect(clippy::too_many_arguments)]
 pub fn draw<I: Borrow<Canvas>>(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -588,7 +586,6 @@ pub fn draw<I: Borrow<Canvas>>(
 }
 
 /// With `ring`, the row the keys move from (the selected one, else the first) has the focus mark.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_focused<I: Borrow<Canvas>>(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -823,7 +820,6 @@ pub(crate) fn span_group(tree: &mut Tree, g: NodeId, under: Vec<NodeId>) {
 /// A filter field over a list box; `names` are the field's and the list's. Returns the
 /// highlighted row's node, else the field's: the arrows move the highlight while the text stays in
 /// the field, so a reader follows the row.
-#[allow(clippy::too_many_arguments)]
 pub fn access_filtered(
     sf: &crate::controls::searchfield::SearchField,
     names: (&str, &str),

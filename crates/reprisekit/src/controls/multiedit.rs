@@ -2022,7 +2022,6 @@ pub fn in_full_rows(m: &Metrics, lay: &Layout, x: i32, y: i32) -> (i32, i32) {
 
 /// A selection drag held at (`x`, `y`), taken [`in_full_rows`]. On a `tick` the view first steps as
 /// [`drag_scroll`] decides there, then the selection extends to the position under it.
-#[expect(clippy::too_many_arguments)]
 pub fn select_drag(
     text: &TextRenderer,
     m: &Metrics,
@@ -2094,7 +2093,6 @@ fn tall_ink_reaches(c: &Canvas, rt: &TextRenderer, m: &Metrics, line: &str, plac
 /// start takes the inset column left of the text, so such rows share their left edge. Rows outside
 /// `c`'s clip are skipped, which is what a frame for [`Shown::changed`]'s rects draws with. On a
 /// blink-only frame the caret bar is the damage (an empty rect when it is scrolled out of view).
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -2301,7 +2299,6 @@ const FULL_VALUE_MAX: usize = 1 << 20;
 /// caret's and the anchor's rows (each line's last but the document's last ending in its line
 /// break) at the rect the row is drawn in, with the caret, the selection and the scroll position
 /// in px.
-#[allow(clippy::too_many_arguments)]
 pub fn access(
     edit: &MultiEdit,
     view: View,

@@ -79,7 +79,6 @@ pub fn size(sample: &TextRenderer) -> (i32, i32) {
 
 /// Clipped to `r`, a pangram `r` is too short for left out: `sample`'s rows in `ink`, the size
 /// numbers in `ui` at `ui_px`, at `s` device px per unit of `r`.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_rows(
     c: &mut Canvas,
     ui: &TextRenderer,

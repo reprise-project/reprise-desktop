@@ -453,7 +453,6 @@ pub enum Event {
 
 /// The caller draws the edit's lists last ([`draw_list`]). `focus` and `caret` are the edit's while
 /// editing.
-#[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,

@@ -76,7 +76,6 @@ impl Usb {
         1
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn acquire_devices(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,

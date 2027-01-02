@@ -226,7 +226,6 @@ impl Snapping {
     }
 
     /// The drop a release at (`x`, `y`) makes, and the rect its outline shows (`work` to maximize).
-    #[allow(clippy::too_many_arguments)]
     pub fn outlined_target(
         &self,
         output: &str,
@@ -258,7 +257,6 @@ impl Snapping {
     }
 
     /// Against `output`'s active zones.
-    #[allow(clippy::too_many_arguments)]
     pub fn band_drop(
         &self,
         output: &str,
@@ -293,7 +291,6 @@ impl Snapping {
     }
 
     /// Makes `layout` the active one and puts `w` into its zone. Returns the zones `w` lies on.
-    #[allow(clippy::too_many_arguments)]
     pub fn apply(
         &mut self,
         w: WindowId,
@@ -328,7 +325,6 @@ impl Snapping {
     }
 
     /// Puts `w` and the suggestion's members that `fills` into a group of their own.
-    #[allow(clippy::too_many_arguments)]
     pub fn apply_suggestion(
         &mut self,
         w: WindowId,

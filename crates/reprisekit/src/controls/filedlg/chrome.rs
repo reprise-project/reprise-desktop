@@ -1073,7 +1073,6 @@ impl FileDlg {
         ev
     }
 
-    #[expect(clippy::too_many_arguments)]
     fn nav_press(
         &mut self,
         h: navrow::Hit,

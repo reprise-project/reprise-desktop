@@ -144,7 +144,6 @@ impl TrayCustomize {
         self.draw_open_list(c, text, p, lay, px);
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw_page(
         &self,
         c: &mut Canvas,
@@ -195,7 +194,6 @@ impl TrayCustomize {
         self.draw_open_list(c, text, p, lay, px);
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw_page_parts(
         &self,
         c: &mut Canvas,
@@ -292,7 +290,6 @@ impl TrayCustomize {
     }
 
     /// `r` is in logical px.
-    #[allow(clippy::too_many_arguments)]
     fn draw_page_row(
         &self,
         c: &mut Canvas,

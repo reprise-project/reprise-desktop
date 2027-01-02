@@ -72,7 +72,6 @@ pub(crate) fn curve(level: Contrast, ink: Color) -> Option<&'static [u8; 256]> {
 
 /// [`Canvas::blit_mask`] with coverage read through [`curve`]. One mask per run, so glyphs that
 /// overlap take the curve once.
-#[expect(clippy::too_many_arguments)]
 pub(crate) fn ink_mask(
     canvas: &mut Canvas,
     x: i32,

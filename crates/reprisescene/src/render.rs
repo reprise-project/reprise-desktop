@@ -532,7 +532,6 @@ where
 impl<R: Renderer, D> Scene<R, D> {
     /// Visits the leaves `pass` keeps under `id` front to back. `origin` is its parent's layout
     /// position; `alpha`, `left_out` (of the backdrop) and `clip` (layout) are its ancestors'.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn walk(
         &self,
         id: NodeId,
@@ -613,7 +612,6 @@ impl<R: Renderer, D> Scene<R, D> {
     }
 
     /// `pos` (layout) and `alpha` are `n`'s own, its flags already applied.
-    #[allow(clippy::too_many_arguments)]
     fn walk_node(
         &self,
         id: NodeId,

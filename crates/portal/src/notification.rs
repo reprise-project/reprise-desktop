@@ -735,7 +735,6 @@ mod tests {
 
     #[zbus::interface(name = "org.freedesktop.Notifications")]
     impl FakeServer {
-        #[allow(clippy::too_many_arguments)]
         async fn notify(
             &self,
             _app_name: String,

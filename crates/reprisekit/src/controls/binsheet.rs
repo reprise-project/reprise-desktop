@@ -106,7 +106,6 @@ const DEFAULT_DAYS: u16 = 30;
 
 /// What Global and a drive's page share, each at its own x. `live` greys the lot when off; the
 /// trackbar and labels also grey while files are not moved.
-#[allow(clippy::too_many_arguments)]
 fn size_controls(
     check_x: i32,
     bar_x: i32,

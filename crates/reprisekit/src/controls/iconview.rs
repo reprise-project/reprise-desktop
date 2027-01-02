@@ -791,7 +791,6 @@ pub(crate) fn draw_edit(
 /// ([`TextEdit::unfocused`]). A box wider than the cell returns a wider canvas with the cell
 /// centred, so the caller offsets it by half the difference; a box running past the cell's foot
 /// returns a taller canvas, the cell at its top.
-#[allow(clippy::too_many_arguments)]
 pub fn draw_cell(
     theme: &Theme,
     text: &TextRenderer,
@@ -832,7 +831,6 @@ pub fn draw_cell(
 /// [`draw_cell`] renaming, with the edit box moved by the least that keeps it inside `room`
 /// (device px from the cell's origin, [`Rect::kept_in`]). The canvas holds the cell and the box,
 /// its edges on whole logical px; returns it with its origin from the cell's, in logical px.
-#[allow(clippy::too_many_arguments)]
 pub fn draw_cell_in(
     theme: &Theme,
     text: &TextRenderer,
@@ -873,7 +871,6 @@ pub fn draw_cell_in(
 }
 
 /// [`draw_cell`] into `c` at device px `pos`, in a `cell` sized in logical px.
-#[allow(clippy::too_many_arguments)]
 pub fn draw_cell_at(
     c: &mut Canvas,
     pos: (i32, i32),
@@ -893,7 +890,6 @@ pub fn draw_cell_at(
 }
 
 /// [`draw_cell_at`] with the rename box, in `c`'s device px, moved by its `shift`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_cell_with(
     c: &mut Canvas,
     pos: (i32, i32),
@@ -1238,7 +1234,6 @@ pub struct AccessIcon<'a, K> {
 /// a double click, and ShowContextMenu. A rename in progress (`rename`: the icon's index, its
 /// edit, and its box in `area`'s px, as drawn) is a text input under its option, read with `px`
 /// text. Returns the node with the focus: the rename field, else the focused icon, else the list.
-#[allow(clippy::too_many_arguments)]
 pub fn access(
     tree: &mut Tree,
     parent: NodeId,

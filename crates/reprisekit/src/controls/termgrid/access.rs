@@ -112,7 +112,6 @@ impl Transcript {
 
 /// Returns the terminal's node, for the focus. The bar's value is the view's first row, 0 at the
 /// oldest.
-#[allow(clippy::too_many_arguments)]
 pub fn access(
     snap: &Snapshot,
     now: &Rows,

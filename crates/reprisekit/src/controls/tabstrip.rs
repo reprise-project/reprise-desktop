@@ -313,7 +313,6 @@ pub fn focus_ring(open: Rect) -> Rect {
     Rect::new(open.x + 3, open.y + 3, open.width - 6, open.height - 4)
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,

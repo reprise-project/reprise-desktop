@@ -351,7 +351,6 @@ fn text_x(
 }
 
 /// `caret` is whether the field has the focus; it does not blink.
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -365,7 +364,6 @@ pub fn draw(
     draw_with(c, text, p, ud, lay, Caret::new(caret, true), spin, px);
 }
 
-#[expect(clippy::too_many_arguments)]
 fn draw_with(
     c: &mut Canvas,
     text: &TextRenderer,

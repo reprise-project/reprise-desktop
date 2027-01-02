@@ -364,7 +364,6 @@ async fn target_now(conn: &zbus::Connection, mut boot: BootTarget) -> Result<Boo
     Ok(boot)
 }
 
-#[expect(clippy::too_many_arguments)]
 fn start(
     state: &mut State,
     goal: Goal,
@@ -1116,7 +1115,6 @@ pub fn take_down(state: &mut State) -> Option<Ending> {
 /// the compositor for Log Off, else run `cmd`. A `cmd` that asks for a password runs before the
 /// fade, its prompt over the desktop, and the session winds down once the action is under way.
 /// A lingering Stand By or Hibernate gives up, so its late failure brings nothing back.
-#[expect(clippy::too_many_arguments)]
 fn go_on(
     state: &mut State,
     goal: Goal,

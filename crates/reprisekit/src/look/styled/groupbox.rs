@@ -8,7 +8,6 @@ use crate::raster::{Canvas, Rect};
 use crate::style::{GroupLabel, Part, State, Style};
 use crate::text::{Align, TextRenderer, split_mnemonic};
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_group_box(
     st: &Style,
     c: &mut Canvas,

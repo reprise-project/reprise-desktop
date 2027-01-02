@@ -17,7 +17,6 @@ const CONTRAST_DEFAULT_FOCUS_INSET: i32 = 4;
 
 /// `shield` puts the administrator shield before the label. `part` may lack some states (they draw
 /// its first frame) and may name its own label ink.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_button(
     st: &Style,
     part: Part,

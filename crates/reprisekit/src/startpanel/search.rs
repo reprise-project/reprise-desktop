@@ -148,7 +148,6 @@ pub fn italic(font: &FontConfig) -> Rc<TextRenderer> {
 }
 
 /// `line` from pen `x` on baseline `y`, ellipsized to what is left of `clip`; returns its width.
-#[expect(clippy::too_many_arguments)]
 pub fn line(
     canvas: &mut Canvas,
     face: &TextRenderer,
@@ -192,7 +191,6 @@ pub fn clear_rect(r: Rect, u: TextUnits) -> Rect {
 ///
 /// While `focused` it shows the canvas' preedit at the caret and reports its
 /// [`crate::textedit::TextSpot`] on the canvas, as `draw_edit` does.
-#[expect(clippy::too_many_arguments)]
 pub fn field(
     canvas: &mut Canvas,
     style: &Style,
@@ -299,7 +297,6 @@ pub fn field(
 }
 
 /// `detail` follows `name` in the pane's greyed ink; both are cut 2 px short of `r`'s right.
-#[expect(clippy::too_many_arguments)]
 pub fn result(
     canvas: &mut Canvas,
     style: &Style,

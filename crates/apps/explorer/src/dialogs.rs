@@ -908,7 +908,6 @@ impl Explorer {
     /// `no_bin` leads with the drive having no Recycle Bin for some or all of `paths`
     /// ([`reprisefs::bincap::delete_prompt`]). `empty_bin` is what the Recycle Bin's Empty task
     /// counted; `bin` is the items picked in the Recycle Bin, which Yes deletes for good.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn delete_question(
         &self,
         kind: ConfirmKind,

@@ -94,7 +94,6 @@ pub(super) fn draw_spot(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_task_button(
     canvas: &mut Canvas,
     style: &Style,
@@ -124,7 +123,6 @@ pub(super) fn label_pair(style: &Style, r: Rect, s: i32) -> i32 {
         .min(r.width / 2)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_labelled(
     canvas: &mut Canvas,
     style: &Style,

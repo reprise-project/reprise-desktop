@@ -358,7 +358,6 @@ pub fn hit(list: &PageList, lay: &Layout, x: i32, y: i32) -> Option<Pick> {
 }
 
 /// `strip` names the pages and the open one.
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -475,7 +474,6 @@ struct Shown<'a> {
 }
 
 /// Under a look with page inks the rows are task links, else plain list rows.
-#[expect(clippy::too_many_arguments)]
 fn draw_item_row(
     c: &mut Canvas,
     text: &TextRenderer,

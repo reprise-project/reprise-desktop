@@ -241,7 +241,6 @@ fn in_group(t: Target, g: usize) -> bool {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_command(
     c: &mut Canvas,
     text: &TextRenderer,

@@ -54,7 +54,6 @@ impl AppChooser {
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.AppChooser")]
 impl AppChooser {
-    #[allow(clippy::too_many_arguments)]
     async fn choose_application(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,

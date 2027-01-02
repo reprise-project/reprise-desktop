@@ -175,7 +175,6 @@ impl Drop for Turn<'_> {
 /// Show the dialog, modal on `parent`, holding `_turn` until it is answered; returns the chosen
 /// target, whether Remember was ticked, the delay set and the frame box, offered starting at
 /// `frame`, or None on Cancel or a frontend `Close`. Blocks.
-#[allow(clippy::too_many_arguments)]
 pub fn pick(
     _turn: Turn<'static>,
     purpose: Purpose,
@@ -295,7 +294,6 @@ fn build_tree(
     (TreeView::new(roots, reprisekit::controls::treeview::Style::Plain), index)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_form(
     purpose: Purpose,
     rows: &[Row],

@@ -290,7 +290,6 @@ pub fn hit(
     Some(Hit::Part(k))
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,

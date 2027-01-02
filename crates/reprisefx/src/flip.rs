@@ -130,7 +130,6 @@ impl FlipCard {
 
     /// `to_screen` maps texels to pixels, `drawn` counts the draws into `texture`, and no texel of
     /// `opaque` is translucent. None behind the eye or when the map collapses.
-    #[allow(clippy::too_many_arguments)]
     pub fn element(
         &self,
         fx: &FlipFx,

@@ -350,7 +350,6 @@ fn as_edit(hk: &HotKey, focused: bool) -> TextEdit {
     TextEdit::new(hk.shown(focused), false)
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -379,7 +378,6 @@ pub fn draw(
     draw_edit(c, text, &as_edit(hk, focused), inner, px, &ep, Caret::new(focused, caret), 0);
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn access(
     hk: &HotKey,
     field: Rect,

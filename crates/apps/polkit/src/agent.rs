@@ -378,7 +378,6 @@ struct Agent {
 
 #[zbus::interface(name = "org.freedesktop.PolicyKit1.AuthenticationAgent")]
 impl Agent {
-    #[expect(clippy::too_many_arguments)]
     async fn begin_authentication(
         &self,
         action_id: &str,

@@ -433,7 +433,6 @@ pub fn hit(cal: &Calendar, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
 }
 
 /// The picked day is ringed while `focused`; `hot` lights only in a look that lights days.
-#[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,

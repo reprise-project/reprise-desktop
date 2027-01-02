@@ -51,7 +51,6 @@ fn draw_plate(canvas: &mut Canvas, style: &Style, row: Rect, run: (i32, i32), s:
     canvas.blit_over(plate.x, plate.y, &c);
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     canvas: &mut Canvas,
     style: &Style,

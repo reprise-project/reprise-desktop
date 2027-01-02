@@ -144,7 +144,6 @@ fn pads(drop: bool, label: Option<&str>, m: &ToolbarMetrics) -> ButtonPads {
     }
 }
 
-#[expect(clippy::too_many_arguments)]
 fn main_width(
     big: bool,
     drop: bool,
@@ -265,7 +264,6 @@ pub fn fit(tb: &ToolBar, text: &TextRenderer, px: u32, r: Rect, cm: &ControlMetr
     Fit::new(tb, layout(tb, text, px, r, cm), r)
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_fit(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -404,7 +402,6 @@ pub fn draw_glass_separators(c: &mut Canvas, p: &Paint, tb: &ToolBar, rects: &[R
 
 /// With `glass_ink` ([`crate::look::ink_on_glass`]) over the frame's glass and without the
 /// separators: the host lays the label glow under the rest, then [`draw_glass_separators`].
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,

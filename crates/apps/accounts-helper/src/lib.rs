@@ -489,7 +489,6 @@ impl Walk {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn entry(
         &mut self,
         dir: &OwnedFd,
@@ -560,7 +559,6 @@ impl Walk {
     }
 
     /// `owner`: the uid owns the entry. `group`: the gid is its group.
-    #[allow(clippy::too_many_arguments)]
     fn change(
         &self,
         dir: &OwnedFd,

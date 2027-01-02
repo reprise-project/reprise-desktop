@@ -1017,7 +1017,6 @@ pub fn draw(
 
 /// With `ring`, the row the keys move from (the selected one, else the first that can be picked)
 /// carries the focus mark.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_focused(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1242,7 +1241,6 @@ pub fn draw_focused(
 /// triangle named after the row. The tree holds the rows in view and the selected row, each under
 /// its ancestors; rows scrolled out of view lie above or below the frame. Returns the node with the
 /// focus when the tree has it: the rename box while open, the selected row, else the tree.
-#[expect(clippy::too_many_arguments)]
 pub fn access(
     tv: &TreeView,
     lay: &Layout,
@@ -1270,7 +1268,6 @@ pub(crate) fn access_unlabelled(
     push_access(tv, lay, text, px, tree, parent, key, None)
 }
 
-#[expect(clippy::too_many_arguments)]
 fn push_access(
     tv: &TreeView,
     lay: &Layout,

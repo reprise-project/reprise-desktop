@@ -405,7 +405,6 @@ pub fn label_height(px: u32, s: i32) -> i32 {
 
 /// [`draw_page`] at `r`, then `label` in the row under it at font size `px` (device px). `selected`
 /// marks both as the look marks its items, `focused` adds the focus ring.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_thumb(
     c: &mut Canvas,
     p: &Paint,

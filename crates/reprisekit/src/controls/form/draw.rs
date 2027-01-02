@@ -70,7 +70,6 @@ impl Form {
 
 /// A check box's or radio's one-line label at `lr`'s origin, greyed as the style's `part` greys it.
 /// Returns the rect its focus dots go round.
-#[expect(clippy::too_many_arguments)]
 fn draw_choice_label(
     c: &mut Canvas,
     text: &TextRenderer,

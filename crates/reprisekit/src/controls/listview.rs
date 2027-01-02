@@ -1503,7 +1503,6 @@ pub fn cells_width<R: Rows>(rows: &R, i: usize, text: &TextRenderer, px: u32, u:
 
 /// The 100% width that shows column `i`'s title `col` (with the arrow while `sorted`) and every
 /// cell of `rows` whole, at least [`MIN_COL_W`], narrower or wider than it was: Size Column to Fit.
-#[allow(clippy::too_many_arguments)]
 pub fn fit_width<R: Rows>(
     rows: &R,
     i: usize,
@@ -1570,7 +1569,6 @@ fn draw_header<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Grou
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_title<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>>(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1894,7 +1892,6 @@ pub(crate) fn draw_list_heading(
 /// A group header in the already-scaled `r`: bold title in `ink` [`GROUP_TEXT_X`] in from the
 /// left edge in `title_box` (top offset, height), then `rule` its `y` down. Shared with the shell
 /// view's icon modes.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_group_header(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -2172,7 +2169,6 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
 
     /// [`ListView::access`] for a list whose rows rename in place: an open name edit is a text
     /// input under its row, and it takes the focus.
-    #[expect(clippy::too_many_arguments)]
     pub fn access_editing(
         &self,
         lay: &Layout,

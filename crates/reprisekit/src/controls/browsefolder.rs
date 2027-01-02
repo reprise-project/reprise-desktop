@@ -682,7 +682,6 @@ fn button_of(hit: Hit) -> Option<Focus> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_lines(
     c: &mut Canvas,
     text: &TextRenderer,

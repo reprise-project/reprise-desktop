@@ -178,7 +178,6 @@ struct ActionRow {
     bottom: Option<i32>,
 }
 
-#[expect(clippy::too_many_arguments)]
 fn action_row(
     text: &TextRenderer,
     actions: &[&str],

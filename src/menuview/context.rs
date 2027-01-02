@@ -31,7 +31,6 @@ impl State {
     }
 
     /// As menu `depth`, over the menus below it.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn push_context_menu_at(
         &mut self,
         depth: usize,

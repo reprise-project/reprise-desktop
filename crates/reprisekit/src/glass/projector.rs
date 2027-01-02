@@ -13,7 +13,6 @@ const MARK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const GREYED: u32 = 96;
 
 /// `canvas` is sized to `layout`, device px; each picture's lit screens are in `hilight`.
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     canvas: &mut Canvas,
     style: &Style,

@@ -154,7 +154,6 @@ pub(super) fn level_text(col: &Column) -> String {
 }
 
 /// `name` is a live program's, cut to its row.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn draw_column(
     c: &mut Canvas,
     text: &TextRenderer,

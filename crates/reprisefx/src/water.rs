@@ -350,7 +350,6 @@ fn rest_in(
 }
 
 impl Pool {
-    #[allow(clippy::too_many_arguments)]
     pub fn element(
         &self,
         fx: &WaterFx,

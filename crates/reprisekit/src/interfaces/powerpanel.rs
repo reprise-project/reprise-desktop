@@ -15,7 +15,6 @@ const ON_BAND: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
 /// `c` is a device-px canvas at scale 1 for output scale `s`; `text` and `px` are for `s`. Cancel
 /// and Restart Into... wear `cancel`'s look, Blue's in `v` when it is `None`.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_power_panel(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -77,7 +76,6 @@ pub fn draw_power_panel(
 }
 
 /// `row` is in logical px, `c` at `p.s`. The framed Turn Off Computer dialog draws it too.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_updates_box(
     c: &mut Canvas,
     text: &TextRenderer,

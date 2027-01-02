@@ -468,7 +468,6 @@ fn has_outputs(m: &Mixer) -> bool {
 
 /// The controls start at `x` in a body from `y`; the output list opens above its combo inside
 /// `body`.
-#[expect(clippy::too_many_arguments)]
 fn column_layout(
     col: &Column,
     text: &TextRenderer,
@@ -561,7 +560,6 @@ fn speakers(x: i32, y: i32, w: i32, k: i32) -> [Rect; 2] {
 }
 
 /// [`column_layout`] under Glass.
-#[expect(clippy::too_many_arguments)]
 fn glass_column_layout(
     col: &Column,
     text: &TextRenderer,
@@ -957,7 +955,6 @@ pub fn cut_title(
     cut.then(|| (i, col.title.clone()))
 }
 
-#[expect(clippy::too_many_arguments)]
 fn column_label(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -976,7 +973,6 @@ fn column_label(
 }
 
 /// `row` is the title cut to one row, for a column without an icon.
-#[expect(clippy::too_many_arguments)]
 fn draw_column(
     c: &mut Canvas,
     text: &TextRenderer,

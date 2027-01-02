@@ -63,7 +63,6 @@ impl Wallpaper {
         1
     }
 
-    #[allow(clippy::too_many_arguments)]
     #[zbus(name = "SetWallpaperURI")]
     async fn set_wallpaper_uri(
         &self,

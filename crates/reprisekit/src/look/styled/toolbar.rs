@@ -29,7 +29,6 @@ pub fn draw_button(
     true
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_label(
     st: &Style,
     c: &mut Canvas,

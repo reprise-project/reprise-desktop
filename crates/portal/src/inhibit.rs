@@ -372,7 +372,6 @@ pub struct Inhibit {
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Inhibit")]
 impl Inhibit {
-    #[allow(clippy::too_many_arguments)]
     async fn inhibit(
         &self,
         handle: ObjectPath<'_>,
@@ -440,7 +439,6 @@ impl Inhibit {
         left(conn, &self.frontend, &self.shared, &owner).await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn create_monitor(
         &self,
         _handle: ObjectPath<'_>,

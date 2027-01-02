@@ -32,7 +32,6 @@ pub mod tooltip;
 
 /// Classic draws `Hot` at rest. A default button in an inactive window (`p.active` false) draws as
 /// a plain one, and a greyed one shows no focus.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_button(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -50,7 +49,6 @@ pub fn draw_button(
 
 /// `shield` puts the administrator shield ([`crate::art::shield`]) before the label, for an action
 /// that asks for an administrator.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_shield_button(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -118,7 +116,6 @@ pub enum CalcKey {
 }
 
 /// Without a key part, a push button as [`draw_button`]; the key part has no default frame.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_calc_key(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -191,7 +188,6 @@ pub fn draw_button_face(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool, ptr: 
 
 /// `part` names the control the label belongs to, for a style's Disabled ink; a plain static label
 /// passes `None` and is drawn as Classic draws it.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_disabled_label(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -206,7 +202,6 @@ pub fn draw_disabled_label(
 }
 
 /// [`draw_disabled_label`] with the ink cut at `clip` above and below instead of at `r`.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_disabled_label_tall(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -329,7 +324,6 @@ pub fn draw_radio_disabled(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
     classic::widgets::draw_radio_disabled(c, p, b, checked)
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_group_box(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -844,7 +838,6 @@ pub fn draw_drop_list(c: &mut Canvas, p: &Paint, r: Rect) {
 }
 
 /// `hot` is a closed tab under the pointer, which only a style draws apart.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_tab(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -948,7 +941,6 @@ pub fn draw_doc_tab(
 
 /// The new-tab button after the tabs: `add` and `menu` (device px, empty for none) light on their
 /// own. The + and arrow draw at `glyph` times their 100% size.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_doc_adder(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1006,7 +998,6 @@ pub fn draw_doc_adder(
 
 /// `r` is scaled, `Left` goes towards the first tab. On the glass (`glass`) it is the new-tab
 /// part's wash and a glowing glyph. Greyed outranks the pointer.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_doc_arrow(
     c: &mut Canvas,
     p: &Paint,
@@ -1226,7 +1217,6 @@ pub fn draw_vertical_trackbar(
 }
 
 /// Static text, its access key underlined while [`Paint::access_keys`]; the same in every look.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_label(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1247,7 +1237,6 @@ pub fn draw_focus_ring(c: &mut Canvas, p: &Paint, ring: Rect, ink: Color) {
 
 /// A caption tab ([`crate::controls::captiontabs`]) in `r` over a window's caption band. A style
 /// draws titles in `caption_text`, Classic in `text` at `px`.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_caption_tab(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1323,7 +1312,6 @@ pub fn draw_spin_buttons(
 const MEDIA_BUTTON_H: i32 = 28;
 
 /// A push button with a transport glyph instead of a label.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_media_button(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1343,7 +1331,6 @@ pub fn draw_media_button(
 }
 
 /// A push button with `glyph` in a `size` px box instead of a label.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_glyph_button(
     c: &mut Canvas,
     text: &TextRenderer,

@@ -20,7 +20,6 @@ pub struct DynamicLauncher {
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.DynamicLauncher")]
 impl DynamicLauncher {
-    #[allow(clippy::too_many_arguments)]
     async fn prepare_install(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,

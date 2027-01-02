@@ -25,7 +25,6 @@ pub const ROW_H: i32 = 21;
 pub const FIELD_PAD: i32 = 3;
 
 /// `&File` underlines the F.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_label(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -53,7 +52,6 @@ pub fn draw_disabled_label(
 }
 
 /// Cuts the ink at `clip` above and below instead of at `r`.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_disabled_label_tall(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -184,7 +182,6 @@ pub fn draw_tab_focus(c: &mut Canvas, ring: Rect, s: i32, ink: Color) {
 }
 
 /// `default` adds a black ring; `pushed` is the pointer holding the button down.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_button(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -201,7 +198,6 @@ pub fn draw_button(
 }
 
 /// With `shield`, the administrator shield goes before the label.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_button_with_shield(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -247,7 +243,6 @@ pub const SHIELD_LEAD: i32 = crate::art::shield::W + 4;
 
 /// `ink` None etches the label. The shield, grey unless `enabled`, and the label are centred
 /// together.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_button_label(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -484,7 +479,6 @@ pub fn caption_colors(cs: &ColorScheme, active: bool) -> (Color, Color, Color) {
     }
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_caption_tab(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -842,7 +836,6 @@ pub fn caption_title_rect(caption: Rect, buttons: i32, s: i32) -> Rect {
     Rect::new(caption.x + 2 * s, caption.y, ramp - 2 * s, caption.height)
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_caption(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -880,7 +873,6 @@ pub fn draw_page(c: &mut Canvas, p: &Paint, page: Rect) {
 }
 
 /// A greyed tab etches its label.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_tab(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -939,7 +931,6 @@ pub fn draw_tree_box(c: &mut Canvas, cs: &ColorScheme, (cx, mid): (i32, i32), g:
     }
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_group_box(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -970,7 +961,6 @@ pub fn draw_group_box(
 
 /// `first` is the scroll offset the last draw kept, in the bullets of a secret field, which reads
 /// out those, never the value.
-#[allow(clippy::too_many_arguments)]
 pub fn access_edit(
     edit: &TextEdit,
     first: usize,

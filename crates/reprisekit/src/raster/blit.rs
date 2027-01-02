@@ -257,7 +257,6 @@ impl Canvas {
     /// `mask` is row-major coverage, `w * h` bytes (else a panic), laid from device px (x, y);
     /// `clip` is logical. Without `antialias` it is thresholded. Alpha rises with the coverage too,
     /// so clear px take partial ink.
-    #[expect(clippy::too_many_arguments)]
     pub fn blit_mask(
         &mut self,
         x: i32,
@@ -290,7 +289,6 @@ impl Canvas {
 
     /// [`Canvas::blit_mask`] with coverage read through `map` over px that have alpha; a clear px
     /// takes it as it is, for [`Canvas::ink_coverage`].
-    #[expect(clippy::too_many_arguments)]
     pub fn blit_mask_mapped(
         &mut self,
         x: i32,
@@ -324,7 +322,6 @@ impl Canvas {
 
     /// `plane` holds `w * h` px of red, green and blue coverage, which `lcd` lays across the px;
     /// `clip` is logical. The caller checks the px under it are opaque ([`Canvas::opaque_under`]).
-    #[expect(clippy::too_many_arguments)]
     pub fn blit_mask_lcd(
         &mut self,
         x: i32,
@@ -415,7 +412,6 @@ impl Canvas {
 
     /// Runs `f` on each device px of a `w` x `h` mask at device (x, y), inside logical `clip`, with
     /// coverage.
-    #[expect(clippy::too_many_arguments)]
     fn mask_pixels(
         &mut self,
         x: i32,

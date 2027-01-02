@@ -532,7 +532,6 @@ impl IconTheme {
         })
     }
 
-    #[expect(clippy::too_many_arguments)]
     fn find_named<T>(
         &self,
         name: &str,

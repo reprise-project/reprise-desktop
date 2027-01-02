@@ -388,7 +388,6 @@ pub fn pinned(pins: &[Pin], shares: &[Share]) -> PaneSection {
     PaneSection { title: tr!("pane-pinned-pinned"), rows }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn sections(
     place: &Place,
     parent: Option<Place>,
