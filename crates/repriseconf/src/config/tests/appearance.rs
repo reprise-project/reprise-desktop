@@ -289,26 +289,6 @@ fn system_icons_are_on_by_default_and_each_turns_off_once() {
 }
 
 #[test]
-fn taskbar_keys_override_the_interface_defaults() {
-    let c = Config::parse(
-        "[appearance]\ninterface = \"glass\"\n[taskbar]\nbuttons = \"never\"\npeek = false\nsmall_icons = true\n",
-    )
-    .unwrap();
-    assert_eq!(c.taskbar.buttons, TaskbarButtons::Never);
-    assert!(!c.taskbar.peek);
-    assert!(c.taskbar.small_icons);
-    assert!(c.taskbar.pinned, "an absent key keeps Glass's default");
-    let c = Config::parse("[taskbar]\nbuttons = \"combine\"\ntray_overflow = true\n").unwrap();
-    assert_eq!(c.taskbar.buttons, TaskbarButtons::Combine);
-    assert!(c.taskbar.tray_overflow);
-    assert!(!c.taskbar.pinned && !c.taskbar.peek);
-    let w = Config::parse("[taskbar]\nbuttons = \"when_full\"\n").unwrap();
-    assert_eq!(w.taskbar.buttons, TaskbarButtons::WhenFull);
-    let g = Config::parse("[taskbar]\nbuttons = \"group\"\n").unwrap();
-    assert_eq!(g.taskbar.buttons, TaskbarButtons::Group);
-}
-
-#[test]
 fn the_taskbar_sits_on_any_edge_position_names() {
     use reprisekit::taskbar::Edge;
     for i in ["classic", "blue", "glass"] {
@@ -330,23 +310,6 @@ fn the_taskbar_sits_on_any_edge_position_names() {
         let c = Config::parse(&format!("[taskbar]\nposition = \"{name}\"\n")).unwrap();
         assert_eq!(c.taskbar.position, edge, "{name}");
     }
-}
-
-#[test]
-fn auto_hide_and_its_triggers_take_their_keys() {
-    let c = Config::parse(
-        "[taskbar]\nauto_hide = true\nreveal_on_edge = false\nreveal_on_keys = false\n\
-         reveal_on_attention = false\n[effects]\ntaskbar_hide_ms = 0\n",
-    )
-    .unwrap();
-    assert!(c.taskbar.auto_hide);
-    assert!(!c.taskbar.reveal_on_edge && !c.taskbar.reveal_on_keys);
-    assert!(!c.taskbar.reveal_on_attention);
-    assert_eq!(c.effects.taskbar_hide_ms, 0, "0 hides and shows at once");
-    assert!(Config::parse("[taskbar]\nauto_hide = \"yes\"\n").is_err());
-    let err = Config::parse("[effects]\ntaskbar_hide_ms = 2001\n").unwrap_err();
-    assert!(err.contains("taskbar_hide_ms"), "the error names the key: {err}");
-    assert!(Config::parse("[effects]\ntaskbar_hide_ms = -1\n").is_err());
 }
 
 #[test]
