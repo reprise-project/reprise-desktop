@@ -350,6 +350,8 @@ impl State {
             self.capture_flush(cap);
         }
         self.inputproto.capture.active = None;
+        // No window heard of a modifier pressed or let go of meanwhile.
+        self.keyboard().advertise_modifier_state(self);
         let at = pos.map_or_else(|| self.pointer_location(), Point::from);
         self.set_cursor("default");
         self.pointer_led_to(at, InputTime::now());
@@ -548,6 +550,13 @@ mod tests {
         (portal, capture, peer)
     }
 
+    /// Over the border to [`neighbour`]'s computer.
+    fn cross(h: &mut Harness) {
+        h.pointer_to(790.0, 100.0);
+        let step = (20.0, 0.0);
+        assert!(h.from(InputSource::Physical, |s| s.capture_motion(step.into(), step.into())));
+    }
+
     #[test]
     fn a_click_right_after_a_capture_put_the_pointer_on_a_prompt_answers_nothing() {
         use crate::harness::{LEFT, clock::advance};
@@ -556,10 +565,7 @@ mod tests {
         let ((mut p, prompt), _app) = crate::consent::tests::prompt_and_window(&mut h);
         let on = crate::consent::tests::middle(&h, &prompt);
         let (mut portal, capture, _peer) = neighbour(&mut h);
-        h.pointer_to(790.0, 100.0);
-        assert!(h.from(InputSource::Physical, |s| {
-            s.capture_motion((20.0, 0.0).into(), (20.0, 0.0).into())
-        }));
+        cross(&mut h);
         advance(CONSENT_ARM);
         capture.release(0, 1, on.x, on.y);
         h.roundtrip(&mut portal.c);
@@ -627,6 +633,33 @@ mod tests {
         assert!(!on_window(&h), "the keypad");
         crate::tablet::tests::pen_to(&mut h, (700.0, 200.0));
         assert!(!on_window(&h), "a pen");
+    }
+
+    #[test]
+    fn a_held_key_ends_at_the_border_and_the_modifiers_count_as_they_are_on_the_way_back() {
+        use crate::harness::keys::{KEY_A, KEY_LEFTCTRL};
+        // Ctrl goes down before the border and up behind it, or down behind it and stays.
+        for before in [true, false] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 800, 600);
+            let (mut c, _) = h.client("test.app", 300, 200);
+            let (mut portal, capture, _peer) = neighbour(&mut h);
+            if before {
+                h.key(KEY_LEFTCTRL, true);
+            }
+            cross(&mut h);
+            h.roundtrip(&mut c);
+            let ended = [(KEY_LEFTCTRL, true), (KEY_LEFTCTRL, false)];
+            let heard = if before { &ended[..] } else { &[] };
+            assert_eq!(c.keys_heard(), heard, "before: {before}");
+            h.key(KEY_LEFTCTRL, !before);
+            capture.release(0, 1, 100.0, 100.0);
+            h.roundtrip(&mut portal.c);
+            h.tap_key(KEY_A);
+            h.roundtrip(&mut c);
+            let mods = if before { 0 } else { 4 };
+            assert_eq!(c.presses_read().last(), Some(&(KEY_A, mods)), "before: {before}");
+        }
     }
 
     #[test]
