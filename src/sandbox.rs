@@ -144,7 +144,7 @@ impl ClientSandbox {
             ClientSandbox { context, process, app_id, pid, pidfd, comm: None, scope: None };
         sandbox.comm = sandbox.read_live(|pid| reprisebus::procfile::comm(format!("/proc/{pid}")));
         if crate::mapfocus::scoped_start_waits() {
-            sandbox.scope = sandbox.read_live(app_scope);
+            sandbox.scope = sandbox.read_live(|pid| app_scope(pid, "/proc".as_ref()));
         }
         sandbox
     }
@@ -210,9 +210,9 @@ impl ClientSandbox {
     }
 }
 
-/// The unit of the app scope process `pid` runs in.
-fn app_scope(pid: i32) -> Option<String> {
-    let cgroup = reprisebus::procfile::text(format!("/proc/{pid}/cgroup")).ok()?;
+/// The unit of the app scope process `pid` runs in, read under `proc`.
+pub fn app_scope(pid: i32, proc: &std::path::Path) -> Option<String> {
+    let cgroup = reprisebus::procfile::text(proc.join(format!("{pid}/cgroup"))).ok()?;
     Some(crate::startfail::scope_of(&cgroup)?.file_name()?.to_str()?.to_string())
 }
 

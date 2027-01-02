@@ -622,7 +622,7 @@ impl State {
                     .and_then(|p| u32::try_from(p).ok());
                 reprisebus::tray::AppWindow {
                     id: w.id.raw(),
-                    app_id: w.entry_app(&self.app_index),
+                    app_id: w.stated_app(&self.app_index),
                     pid: pid.unwrap_or(0),
                     title: w.title(),
                     button: self.has_task_button(w),

@@ -209,6 +209,7 @@ impl State {
             bare_restore: false,
             restored_as: None,
             restored_rank: None,
+            started_as: None,
         });
         id
     }
@@ -371,6 +372,7 @@ impl State {
         if let Some(pid) = self.client_pid(w) {
             crate::startfail::showed(pid, Some(w));
         }
+        self.name_by_start(w);
         self.redraw_changed(|s| {
             s.hold_taskbars(|s| {
                 // An X11 window can name its parent before Reprise manages it.
