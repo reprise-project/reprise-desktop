@@ -695,12 +695,7 @@ mod tests {
     fn the_hosts_paste_edit_menu_and_drops_wait_with_the_dialog() {
         let dir = tmp();
         let mut pick = opened(Host::default(), dir.path(), None);
-        let paste = Event::Key(KeyInput {
-            sym: 'v' as u32,
-            utf8: None,
-            mods: Mods::CTRL,
-            edit: Some(reprisekit::textedit::EditKey::Paste),
-        });
+        let paste = Event::Key(KeyInput::for_tests('v' as u32, Mods::CTRL));
         let menu = Event::Pointer(PointerInput::Press {
             x: 10,
             y: 10,

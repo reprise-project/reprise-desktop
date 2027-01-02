@@ -282,8 +282,7 @@ mod tests {
     use reprisekit::textedit::keysym;
 
     fn key(sym: u32) -> Event {
-        let text = (sym == keysym::SPACE).then(|| " ".to_string());
-        Event::Key(repriseapp::KeyInput::pressed(sym, text.as_deref(), repriseapp::Mods::default()))
+        Event::Key(crate::tests::key_in(sym))
     }
 
     /// An Explorer in the Recycle Bin with its Properties up, writing to `config`.

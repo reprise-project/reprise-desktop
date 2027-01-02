@@ -899,7 +899,7 @@ mod tests {
     use repriseapp::Mods;
     use reprisekit::classic::widgets::scrollbar_parts;
     use reprisekit::controls::hosted::Chain;
-    use reprisekit::textedit::TextEdit;
+    use reprisekit::textedit::{EditKey, TextEdit};
 
     const TASK_WIREGUARD: usize = 0;
     const TASK_IMPORT: usize = 1;
@@ -1225,7 +1225,7 @@ mod tests {
         assert_eq!(f.press(one(x, y), BTN_RIGHT, &s, &ctx), Outcome::Redraw);
         assert_eq!(f.list.view.selection.single(), Some(1));
         assert!(f.popup.is_some());
-        let key = |sym| KeyInput { sym, utf8: None, mods: Mods::default(), edit: None };
+        let key = |sym| KeyInput::for_tests(sym, Mods::default());
         assert_eq!(f.key(&key(keysym::DOWN), &s, &ctx), Outcome::Redraw);
         assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Disable("/dev/2".into()));
         assert!(f.popup.is_none(), "picking a row closes the menu");
@@ -1243,12 +1243,7 @@ mod tests {
         let ctx = ctx();
         let s = snapshot();
         let mut f = folder();
-        let key = |sym, shift| KeyInput {
-            sym,
-            utf8: None,
-            mods: Mods { shift, ..Default::default() },
-            edit: None,
-        };
+        let key = |sym, shift| KeyInput::for_tests(sym, Mods { shift, ..Default::default() });
         let picked = |f: &Folder| f.popup.as_ref().map(|p| p.chain().levels()[0].hovered);
         f.list.view.selection.set_only(None);
         assert_eq!(f.key(&key(keysym::MENU, false), &s, &ctx), Outcome::None);
@@ -1283,7 +1278,7 @@ mod tests {
         f.refresh(&s, None);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         assert_eq!(f.press(two(x, y), BTN_LEFT, &s, &ctx), Outcome::VpnDown("/settings/7".into()));
-        let key = |sym| KeyInput { sym, utf8: None, mods: Mods::default(), edit: None };
+        let key = |sym| KeyInput::for_tests(sym, Mods::default());
         f.list.view.selection.set_only(None);
         f.list.view.selection.focus = None;
         assert_eq!(f.key(&key(keysym::DOWN), &s, &ctx), Outcome::Redraw);
@@ -1301,12 +1296,7 @@ mod tests {
         let mut f = folder();
         let (x, y) = row_point(&f, &ctx, 2);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
-        let key = |ctrl, shift, alt| KeyInput {
-            sym: keysym::DELETE,
-            utf8: None,
-            mods: Mods { ctrl, shift, alt },
-            edit: None,
-        };
+        let key = |ctrl, shift, alt| KeyInput::for_tests(keysym::DELETE, Mods { ctrl, shift, alt });
         for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
             for shift in [false, true] {
                 let k = key(ctrl, shift, alt);
@@ -1324,7 +1314,7 @@ mod tests {
         let ctx = ctx();
         let mut s = snapshot();
         let mut f = folder();
-        let alt_enter = KeyInput { sym: keysym::RETURN, utf8: None, mods: Mods::ALT, edit: None };
+        let alt_enter = KeyInput::for_tests(keysym::RETURN, Mods::ALT);
         select(&mut f, &s, 2);
         assert_eq!(f.key(&alt_enter, &s, &ctx), Outcome::VpnProperties("/settings/7".into()));
         select(&mut f, &s, 0);
@@ -1410,12 +1400,7 @@ mod tests {
         let (ctx, s) = (ctx(), snapshot());
         let mut f = folder();
         let press = |f: &mut Folder, sym: u32, shift: bool| {
-            let k = KeyInput {
-                sym,
-                utf8: None,
-                mods: Mods { shift, ..Default::default() },
-                edit: None,
-            };
+            let k = KeyInput::for_tests(sym, Mods { shift, ..Default::default() });
             f.key(&k, &s, &ctx)
         };
         let greyed = |f: &mut Folder| {
@@ -1685,7 +1670,7 @@ mod tests {
         let mut f = Folder::new();
         f.refresh(&s, None);
         f.list.view.selection.set_only(Some(0));
-        let key = |sym| KeyInput { sym, utf8: None, mods: Mods::default(), edit: None };
+        let key = |sym| KeyInput::for_tests(sym, Mods::default());
         assert_eq!(f.key(&key(keysym::PAGE_DOWN), &s, &ctx), Outcome::Redraw);
         let at = f.list.view.selection.single().expect("a row stays selected");
         assert!(at > 1, "PageDown moves past the next row, to row {at}");
@@ -1716,15 +1701,12 @@ mod tests {
         (f, s, ctx)
     }
 
-    fn key_in(
-        f: &mut Folder,
-        s: &nm::Snapshot,
-        ctx: &Ctx,
-        sym: u32,
-        edit: Option<reprisekit::textedit::EditKey>,
-    ) -> Outcome {
-        let k = KeyInput { sym, utf8: None, mods: Mods::default(), edit };
-        f.key(&k, s, ctx)
+    fn key_in(f: &mut Folder, s: &nm::Snapshot, ctx: &Ctx, sym: u32) -> Outcome {
+        f.key(&KeyInput::for_tests(sym, Mods::default()), s, ctx)
+    }
+
+    fn type_in(f: &mut Folder, s: &nm::Snapshot, ctx: &Ctx, text: &str) {
+        f.key(&KeyInput::keyless(EditKey::Insert(text.into())), s, ctx);
     }
 
     #[test]
@@ -1738,16 +1720,15 @@ mod tests {
         f.press(one(x, y), BTN_RIGHT, &s, &ctx);
         let mut out = Outcome::None;
         for _ in 0..4 {
-            out = key_in(&mut f, &s, &ctx, keysym::DOWN, None);
+            out = key_in(&mut f, &s, &ctx, keysym::DOWN);
         }
         assert_eq!(out, Outcome::Redraw);
-        assert_eq!(key_in(&mut f, &s, &ctx, keysym::RETURN, None), Outcome::Redraw);
+        assert_eq!(key_in(&mut f, &s, &ctx, keysym::RETURN), Outcome::Redraw);
         let (_, ed) = f.list.view.edit.as_ref().expect("the name opens for editing");
         assert_eq!(ed.text(), "Wired connection 1");
-        let typed = reprisekit::textedit::EditKey::Insert("Office".into());
-        key_in(&mut f, &s, &ctx, 0, Some(typed));
+        type_in(&mut f, &s, &ctx, "Office");
         assert_eq!(
-            key_in(&mut f, &s, &ctx, keysym::RETURN, None),
+            key_in(&mut f, &s, &ctx, keysym::RETURN),
             Outcome::RenameProfile {
                 device: "/dev/1".into(),
                 uuid: "uuid-3".into(),
@@ -1777,26 +1758,25 @@ mod tests {
 
     #[test]
     fn the_name_edit_takes_ctrl_c_x_v_offers_a_pick_and_pastes_a_middle_press_at_the_press() {
-        use reprisekit::textedit::EditKey;
         let (mut f, s, ctx) = renaming();
-        key_in(&mut f, &s, &ctx, keysym::F2, None);
-        let ctrl = |edit| KeyInput { sym: 0, utf8: None, mods: Mods::CTRL, edit: Some(edit) };
+        key_in(&mut f, &s, &ctx, keysym::F2);
+        let ctrl = |ch| KeyInput::for_tests(ch as u32, Mods::CTRL);
         fn edit(f: &mut Folder) -> &mut TextEdit {
             &mut f.list.view.edit.as_mut().unwrap().1
         }
         edit(&mut f).set_selection(0, 5);
-        assert_eq!(f.clipboard(&ctrl(EditKey::Copy), &ctx).copy.as_deref(), Some("Wired"));
-        assert_eq!(f.clipboard(&ctrl(EditKey::Cut), &ctx).copy.as_deref(), Some("Wired"));
-        assert!(f.clipboard(&ctrl(EditKey::Paste), &ctx).paste);
+        assert_eq!(f.clipboard(&ctrl('c'), &ctx).copy.as_deref(), Some("Wired"));
+        assert_eq!(f.clipboard(&ctrl('x'), &ctx).copy.as_deref(), Some("Wired"));
+        assert!(f.clipboard(&ctrl('v'), &ctx).paste);
         assert_eq!(f.paste("Office\nmore", &s), Outcome::Redraw);
         assert_eq!(edit(&mut f).text(), "Office connection 1");
 
         edit(&mut f).key(EditKey::Home { select: false });
         edit(&mut f).key(EditKey::Right { select: true, word: false });
-        f.key_up(&KeyInput::pressed(keysym::SHIFT_L, None, Mods::default()));
+        f.key_up(&KeyInput::for_tests(keysym::SHIFT_L, Mods::default()));
         let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
         assert_eq!(offered.as_deref(), Some("O"));
-        f.key_up(&KeyInput::pressed(keysym::SHIFT_L, None, Mods::default()));
+        f.key_up(&KeyInput::for_tests(keysym::SHIFT_L, Mods::default()));
         assert_eq!(
             repriseapp::keys::take_clipboard_for_tests().copy_primary,
             None,
@@ -1826,7 +1806,7 @@ mod tests {
     #[test]
     fn a_profile_that_starts_while_the_name_is_open_is_not_the_one_renamed() {
         let (mut f, s, ctx) = renaming();
-        key_in(&mut f, &s, &ctx, keysym::F2, None);
+        key_in(&mut f, &s, &ctx, keysym::F2);
         let mut other = s.clone();
         other.devices[0].profile = Some(nm::Profile {
             uuid: "uuid-9".into(),
@@ -1835,10 +1815,9 @@ mod tests {
             ..Default::default()
         });
         f.refresh(&other, None);
-        let typed = reprisekit::textedit::EditKey::Insert("Office".into());
-        key_in(&mut f, &other, &ctx, 0, Some(typed));
+        type_in(&mut f, &other, &ctx, "Office");
         assert_eq!(
-            key_in(&mut f, &other, &ctx, keysym::RETURN, None),
+            key_in(&mut f, &other, &ctx, keysym::RETURN),
             Outcome::RenameProfile {
                 device: "/dev/1".into(),
                 uuid: "uuid-3".into(),
@@ -1854,19 +1833,18 @@ mod tests {
         (p.id, p.generated) = ("netplan-ens18".into(), true);
         f.refresh(&s, None);
         assert_eq!(f.list.view.rows[0].cells[0], "Local Area Connection");
-        key_in(&mut f, &s, &ctx, keysym::F2, None);
+        key_in(&mut f, &s, &ctx, keysym::F2);
         let (_, ed) = f.list.view.edit.as_ref().expect("F2 opens the name");
         assert_eq!(ed.text(), "Local Area Connection");
         assert_eq!(
-            key_in(&mut f, &s, &ctx, keysym::RETURN, None),
+            key_in(&mut f, &s, &ctx, keysym::RETURN),
             Outcome::Redraw,
             "the name as shown renames nothing"
         );
-        key_in(&mut f, &s, &ctx, keysym::F2, None);
-        let typed = reprisekit::textedit::EditKey::Insert("Office".into());
-        key_in(&mut f, &s, &ctx, 0, Some(typed));
+        key_in(&mut f, &s, &ctx, keysym::F2);
+        type_in(&mut f, &s, &ctx, "Office");
         assert_eq!(
-            key_in(&mut f, &s, &ctx, keysym::RETURN, None),
+            key_in(&mut f, &s, &ctx, keysym::RETURN),
             Outcome::RenameProfile {
                 device: "/dev/1".into(),
                 uuid: "uuid-3".into(),
@@ -1885,7 +1863,7 @@ mod tests {
         let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &s);
         assert!(matches!(&items[4], MenuItem::Entry { enabled: false, .. }));
         assert_eq!(actions[4], None);
-        assert_eq!(key_in(&mut f, &s, &ctx, keysym::F2, None), Outcome::None);
+        assert_eq!(key_in(&mut f, &s, &ctx, keysym::F2), Outcome::None);
         assert!(!f.editing());
         assert_eq!(f.list.view.rows[0].cells[0], "Wired connection 1");
     }
@@ -1893,17 +1871,17 @@ mod tests {
     #[test]
     fn f2_opens_the_name_and_esc_or_the_same_name_renames_nothing() {
         let (mut f, s, ctx) = renaming();
-        key_in(&mut f, &s, &ctx, keysym::F2, None);
+        key_in(&mut f, &s, &ctx, keysym::F2);
         assert!(f.editing());
-        assert_eq!(key_in(&mut f, &s, &ctx, keysym::ESCAPE, None), Outcome::Redraw);
+        assert_eq!(key_in(&mut f, &s, &ctx, keysym::ESCAPE), Outcome::Redraw);
         assert!(!f.editing());
-        key_in(&mut f, &s, &ctx, keysym::F2, None);
-        assert_eq!(key_in(&mut f, &s, &ctx, keysym::RETURN, None), Outcome::Redraw);
+        key_in(&mut f, &s, &ctx, keysym::F2);
+        assert_eq!(key_in(&mut f, &s, &ctx, keysym::RETURN), Outcome::Redraw);
         let mut bare = s.clone();
         bare.devices[0] = wired();
         f.refresh(&bare, None);
         assert_eq!(f.list.view.rows[0].cells[0], "Local Area Connection");
-        assert_eq!(key_in(&mut f, &bare, &ctx, keysym::F2, None), Outcome::None);
+        assert_eq!(key_in(&mut f, &bare, &ctx, keysym::F2), Outcome::None);
         assert!(!f.editing(), "a row with no profile has nothing to rename");
     }
 }

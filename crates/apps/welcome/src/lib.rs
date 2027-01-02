@@ -1028,17 +1028,9 @@ mod tests {
     use std::sync::mpsc::Receiver;
 
     fn test_ctx(text_size: u32) -> Ctx {
-        Ctx::new(
-            reprisekit::theme::Theme::default(),
-            reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
-        .with_size((300, 300))
-        .with_text_size(text_size)
+        Ctx::for_tests(reprisekit::theme::Theme::default())
+            .with_size((300, 300))
+            .with_text_size(text_size)
     }
 
     #[test]
@@ -1056,13 +1048,7 @@ mod tests {
     }
 
     fn key(ch: char) -> Event {
-        let utf8 = Some(ch.to_string());
-        Event::Key(repriseapp::KeyInput {
-            sym: ch as u32,
-            edit: reprisekit::textedit::key_for(ch as u32, false, false, utf8.as_deref()),
-            utf8,
-            mods: Default::default(),
-        })
+        Event::Key(repriseapp::KeyInput::for_tests(ch as u32, Default::default()))
     }
 
     #[test]
@@ -1377,11 +1363,8 @@ mod tests {
         w.fit.wheel(&mut w.form, -1000);
         assert!(!shows(&mut app, &ctx));
         let picks = app.welcome(&ctx).picks.clone();
-        let down = repriseapp::KeyInput::pressed(
-            reprisekit::textedit::keysym::DOWN,
-            None,
-            Default::default(),
-        );
+        let down =
+            repriseapp::KeyInput::for_tests(reprisekit::textedit::keysym::DOWN, Default::default());
         app.event(repriseapp::MAIN, Event::Key(down), &mut ctx);
         assert_ne!(app.welcome(&ctx).picks, picks);
         assert!(shows(&mut app, &ctx));

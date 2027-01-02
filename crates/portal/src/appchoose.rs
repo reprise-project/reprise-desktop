@@ -532,7 +532,7 @@ mod tests {
     fn enter_chooses_only_once_the_chooser_has_had_the_keyboard_for_its_wait() {
         use repriseapp::{KeyInput, Mods};
         const RETURN: u32 = 0xff0d;
-        let key = || KeyInput { sym: RETURN, utf8: None, mods: Mods::default(), edit: None };
+        let key = || KeyInput::for_tests(RETURN, Mods::default());
         let input = Input {
             choices: vec!["zed".into()],
             last_choice: Some("zed".into()),
@@ -549,7 +549,7 @@ mod tests {
         );
         assert_eq!(app.out.lock().unwrap().choice, None);
         app.event(repriseapp::MAIN, Event::KeyUp(key()), &mut ctx);
-        let typed = KeyInput::pressed('z'.into(), Some("z"), Mods::default());
+        let typed = KeyInput::for_tests('z'.into(), Mods::default());
         app.event(repriseapp::MAIN, Event::Key(typed), &mut ctx);
         app.arm.focused(Instant::now() - reprisekit::controls::form::CONSENT_ARM);
         let first = app.event(repriseapp::MAIN, Event::Key(key()), &mut ctx);

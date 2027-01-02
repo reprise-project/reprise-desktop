@@ -2,13 +2,7 @@ use super::*;
 use repriseapp::{MAIN, Mods};
 
 fn test_ctx() -> Ctx {
-    Ctx::new(
-        reprisekit::theme::Theme::default(),
-        TextRenderer::load(&FontConfig::default()).into(),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size(charmap::CLIENT)
+    Ctx::for_tests(reprisekit::theme::Theme::default()).with_size(charmap::CLIENT)
 }
 
 fn window() -> CharMapWindow {
@@ -19,13 +13,7 @@ fn window() -> CharMapWindow {
 }
 
 fn key(sym: u32, ctrl: bool) -> Event {
-    let utf8 = char::from_u32(sym).filter(|c| c.is_ascii_graphic()).map(String::from);
-    Event::Key(KeyInput {
-        sym,
-        edit: reprisekit::textedit::key_for(sym, ctrl, false, utf8.as_deref()),
-        utf8,
-        mods: Mods { ctrl, ..Default::default() },
-    })
+    Event::Key(KeyInput::for_tests(sym, Mods { ctrl, ..Default::default() }))
 }
 
 fn press(at: (i32, i32), time: u32) -> Event {

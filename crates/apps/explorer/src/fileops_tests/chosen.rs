@@ -37,7 +37,7 @@ fn pick_old(ex: &mut Explorer, ctx: &mut Ctx) {
 }
 
 fn type_key(ex: &mut Explorer, c: char, ctx: &mut Ctx) {
-    let key = repriseapp::KeyInput::pressed(c as u32, Some(&c.to_string()), Default::default());
+    let key = repriseapp::KeyInput::for_tests(c as u32, Default::default());
     ex.event(MAIN, Event::Key(key), ctx);
 }
 

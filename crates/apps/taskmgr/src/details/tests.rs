@@ -365,7 +365,7 @@ fn the_parent_link_opens_the_parent_and_close_closes() {
 }
 
 fn alt_enter() -> Event {
-    Event::Key(KeyInput { sym: keysym::RETURN, utf8: None, mods: Mods::ALT, edit: None })
+    Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::ALT))
 }
 
 #[test]
@@ -453,11 +453,7 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     sent(&cmds);
 
     let ctrl_tab = |shift| {
-        Event::Key(KeyInput::pressed(
-            keysym::TAB,
-            None,
-            Mods { ctrl: true, shift, ..Mods::default() },
-        ))
+        Event::Key(KeyInput::for_tests(keysym::TAB, Mods { ctrl: true, shift, ..Mods::default() }))
     };
     t.event(win, ctrl_tab(true), &mut ctx);
     assert_eq!(t.details[0].list_tab(), Some(Tab::Files));
@@ -687,7 +683,7 @@ fn descriptors_proc_refuses_read_access_denied_in_the_empty_list() {
 }
 
 fn key(sym: u32, shift: bool) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: Mods { shift, ..Mods::default() }, edit: None })
+    Event::Key(KeyInput::for_tests(sym, Mods { shift, ..Mods::default() }))
 }
 
 #[test]

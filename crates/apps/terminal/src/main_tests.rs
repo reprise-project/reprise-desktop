@@ -81,13 +81,7 @@ fn quits(t: &mut Terminal, reply: Reply) -> bool {
 }
 
 fn test_ctx() -> Ctx {
-    Ctx::new(
-        Theme::default(),
-        TextRenderer::load(&FontConfig::default()).into(),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size((800, 600))
+    Ctx::for_tests(Theme::default()).with_size((800, 600))
 }
 
 fn argv(a: &[&str]) -> Vec<OsString> {
@@ -146,7 +140,7 @@ fn launch(cmd: &[&str]) -> Launch {
 }
 
 fn key(sym: u32, ctrl: bool, shift: bool) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: Mods { ctrl, shift, alt: false }, edit: None })
+    Event::Key(KeyInput::for_tests(sym, Mods { ctrl, shift, alt: false }))
 }
 
 fn centre(r: Rect) -> (i32, i32) {
@@ -789,13 +783,7 @@ fn a_narrow_window_folds_the_toolbar_into_a_more_menu() {
 }
 
 fn themed_ctx(theme: Theme) -> Ctx {
-    Ctx::new(
-        theme,
-        TextRenderer::load(&FontConfig::default()).into(),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size((640, 400))
+    Ctx::for_tests(theme).with_size((640, 400))
 }
 
 fn in_dir(dir: &std::path::Path, settings: Settings) -> Terminal {
@@ -2423,12 +2411,7 @@ fn output_in_one_caption_tab_redraws_only_its_window() {
     let o = t.options.as_mut().unwrap();
     o.sheet.pages[0].set_check("blink", false);
     o.sheet.set_apply_enabled(true);
-    let alt_a = Event::Key(KeyInput {
-        sym: u32::from(b'a'),
-        utf8: None,
-        mods: Mods::ALT,
-        edit: Some(reprisekit::textedit::EditKey::Insert("a".into())),
-    });
+    let alt_a = Event::Key(KeyInput::for_tests(u32::from(b'a'), Mods::ALT));
     assert!(t.event(OPTIONS, alt_a, &mut ctx).redraw_all, "Apply draws every window");
     assert!(!t.settings.blink, "Apply took the settings");
     for w in [MAIN, second, third] {

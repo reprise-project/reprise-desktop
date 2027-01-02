@@ -322,10 +322,7 @@ fn completing(ctx: Ctx) -> (Ctx, tempfile::TempDir, Explorer) {
     let typed = format!("{}/", dir.path().display());
     ex.address.set_place(&typed[..typed.len() - 1], None);
     ex.key(key_in(keysym::END), &mut ctx);
-    ex.key(
-        repriseapp::KeyInput::pressed('/' as u32, Some("/"), repriseapp::Mods::default()),
-        &mut ctx,
-    );
+    ex.key(repriseapp::KeyInput::for_tests('/' as u32, repriseapp::Mods::default()), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.address.combo.completing());
     assert_eq!(completion_rows(&ex), ["sub/", "a.txt"]);
     assert_eq!(ex.address.text(), typed);
@@ -480,10 +477,7 @@ fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut
     assert!(!ex.address.combo.completing());
 
     ex.focus = Focus::Address;
-    ex.key(
-        repriseapp::KeyInput::pressed('s' as u32, Some("s"), repriseapp::Mods::default()),
-        &mut ctx,
-    );
+    ex.key(repriseapp::KeyInput::for_tests('s' as u32, repriseapp::Mods::default()), &mut ctx);
     assert_eq!(completion_rows(&ex), ["sub/"]);
 }
 
@@ -491,7 +485,7 @@ fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut
 fn ctrl_l_focuses_the_address_with_its_text_selected() {
     let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.focus = Focus::View;
-    ex.key(repriseapp::KeyInput::pressed('l' as u32, None, repriseapp::Mods::CTRL), &mut ctx);
+    ex.key(repriseapp::KeyInput::for_tests('l' as u32, repriseapp::Mods::CTRL), &mut ctx);
     assert_eq!(ex.focus, Focus::Address);
     let edit = ex.address.combo.edit.as_ref().expect("the field's edit");
     assert_eq!(edit.selection(), 0..ex.address.text().len());
@@ -508,7 +502,7 @@ fn every_key_typed_after_a_click_into_the_address_lands_across_a_relist() {
     let (button, mods) = (crate::BTN_LEFT, repriseapp::Mods::default());
     let type_in = |ex: &mut Explorer, ctx: &mut Ctx, text: &str| {
         for c in text.chars() {
-            let key = repriseapp::KeyInput::pressed(c as u32, Some(&c.to_string()), mods);
+            let key = repriseapp::KeyInput::for_tests(c as u32, mods);
             ex.key(key, ctx);
         }
     };
@@ -548,10 +542,7 @@ fn a_relist_before_the_first_key_keeps_the_address_selected() {
     ex.refresh(&mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
 
-    ex.key(
-        repriseapp::KeyInput::pressed('x' as u32, Some("x"), repriseapp::Mods::default()),
-        &mut ctx,
-    );
+    ex.key(repriseapp::KeyInput::for_tests('x' as u32, repriseapp::Mods::default()), &mut ctx);
     assert_eq!(ex.address.text(), "x");
 }
 

@@ -1065,7 +1065,7 @@ mod tests {
     }
 
     fn key(sym: u32) -> KeyInput {
-        KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None }
+        KeyInput::for_tests(sym, repriseapp::Mods::default())
     }
 
     #[test]

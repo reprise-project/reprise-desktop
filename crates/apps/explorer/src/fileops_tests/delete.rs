@@ -55,7 +55,7 @@ fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection(
 
     let press = |ex: &mut Explorer, ctx: &mut Ctx, sym: u32, ctrl: bool, shift: bool, alt: bool| {
         let mods = repriseapp::Mods { ctrl, shift, alt };
-        let k = repriseapp::KeyInput::pressed(sym, None, mods);
+        let k = repriseapp::KeyInput::for_tests(sym, mods);
         ex.key(k, ctx)
     };
     let asked = |ex: &mut Explorer, ctx: &mut Ctx| {
@@ -131,7 +131,7 @@ fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection(
 }
 
 fn press_in_the_tree(ex: &mut Explorer, ctx: &mut Ctx, sym: u32, ctrl: bool, shift: bool) {
-    let k = repriseapp::KeyInput::pressed(sym, None, repriseapp::Mods { ctrl, shift, alt: false });
+    let k = repriseapp::KeyInput::for_tests(sym, repriseapp::Mods { ctrl, shift, alt: false });
     ex.key(k, ctx);
 }
 
@@ -273,7 +273,7 @@ fn properties_on_homes_node_opens_homes_sheet() {
     ex.focus = crate::Focus::Tree;
     let node = ex.bar_menu_state().node.expect("the node's rows");
     assert_eq!((node.folder, node.sheet), (false, true));
-    let k = repriseapp::KeyInput::pressed(keysym::RETURN, None, repriseapp::Mods::ALT);
+    let k = repriseapp::KeyInput::for_tests(keysym::RETURN, repriseapp::Mods::ALT);
     ex.key(k, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
     let home = Place::Home.path().and_then(|p| p.canonicalize().ok());

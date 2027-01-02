@@ -93,15 +93,15 @@ fn click(f: &mut Folder, r: Rect, s: &Snapshot, ctx: &Ctx) -> Option<Outcome> {
 }
 
 fn plain(sym: u32) -> KeyInput {
-    KeyInput::pressed(sym, None, Mods::default())
+    KeyInput::for_tests(sym, Mods::default())
 }
 
 fn ctrl(ch: char) -> KeyInput {
-    KeyInput::pressed(ch as u32, None, Mods::CTRL)
+    KeyInput::for_tests(ch as u32, Mods::CTRL)
 }
 
 fn typed(ch: char) -> KeyInput {
-    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::default())
+    KeyInput::for_tests(ch as u32, Mods::default())
 }
 
 fn crumbs(f: &Folder, ctx: &Ctx) -> reprisekit::controls::breadcrumb::Layout {
@@ -435,7 +435,7 @@ fn with_cups_down_the_list_says_why_and_only_add_a_printer_shows_greyed() {
 }
 
 fn alt(ch: char) -> KeyInput {
-    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::ALT)
+    KeyInput::for_tests(ch as u32, Mods::ALT)
 }
 
 #[test]
@@ -631,7 +631,7 @@ fn a_search_pick_is_offered_on_shift_up_and_a_middle_click_pastes_and_filters() 
         f.key(&typed(ch), &s, &ctx);
     }
     let shift = Mods::SHIFT;
-    f.key(&KeyInput::pressed(keysym::HOME, None, shift), &s, &ctx);
+    f.key(&KeyInput::for_tests(keysym::HOME, shift), &s, &ctx);
     f.key_up(&plain(keysym::SHIFT_L));
     let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
     assert_eq!(offered.as_deref(), Some("las"));

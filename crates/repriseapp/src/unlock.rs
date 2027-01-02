@@ -522,15 +522,9 @@ mod tests {
 
     fn ctx_on(themes: &std::path::Path, name: &str, text_size: u32) -> Ctx {
         use reprisekit::icontheme::{IconCache, IconTheme};
-        let fonts = Theme::default().fonts;
-        Ctx::new(
-            Theme::default(),
-            std::rc::Rc::new(TextRenderer::load(&fonts)),
-            IconCache::new(IconTheme::load(name, &[themes.to_path_buf()])),
-            crate::waker(),
-        )
-        .with_size(CLIENT)
-        .with_text_size(text_size)
+        let mut ctx = Ctx::for_tests(Theme::default()).with_size(CLIENT).with_text_size(text_size);
+        ctx.icons = IconCache::new(IconTheme::load(name, &[themes.to_path_buf()]));
+        ctx
     }
 
     fn icon_size(d: &Unlock) -> Option<(u32, u32)> {

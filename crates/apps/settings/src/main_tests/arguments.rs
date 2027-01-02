@@ -46,7 +46,7 @@ fn a_key_before_the_read_drops_the_named_control() {
     let mut ctx = test_ctx();
     a.open_page(Page::RemoteDesktop, Some("remote_border"));
     a.event(MAIN, Event::Resized, &mut ctx);
-    let tab = key_input(keysym::TAB, Mods::default(), None);
+    let tab = KeyInput::for_tests(keysym::TAB, Mods::default());
     a.event(MAIN, Event::Key(tab), &mut ctx);
     let after_key = focused_id(&a);
     assert_ne!(after_key, Some("remote_border"));

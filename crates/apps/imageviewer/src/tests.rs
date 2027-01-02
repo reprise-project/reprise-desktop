@@ -11,16 +11,10 @@ use reprisekit::interface::Interface;
 use reprisekit::pins::fnv;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
-use reprisekit::theme::{FontConfig, Theme};
+use reprisekit::theme::Theme;
 
 fn test_ctx() -> Ctx {
-    Ctx::new(
-        Theme::default(),
-        TextRenderer::load(&FontConfig::default()).into(),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size((320, 240))
+    Ctx::for_tests(Theme::default()).with_size((320, 240))
 }
 
 /// A `w` x `h` 24-bit BMP, each pixel's red its x and green its y.
@@ -70,13 +64,13 @@ fn opened(path: PathBuf) -> Viewer {
 }
 
 fn key(sym: u32, mods: Mods) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods, edit: None })
+    Event::Key(KeyInput::for_tests(sym, mods))
 }
 
 /// Presses `sym` and lets it go; the reply to the press.
 fn tap(v: &mut Viewer, sym: u32, mods: Mods, ctx: &mut Ctx) -> Reply {
     let reply = v.event(MAIN, key(sym, mods), ctx);
-    v.event(MAIN, Event::KeyUp(KeyInput { sym, utf8: None, mods, edit: None }), ctx);
+    v.event(MAIN, Event::KeyUp(KeyInput::for_tests(sym, mods)), ctx);
     reply
 }
 
@@ -662,14 +656,7 @@ fn a_right_click_during_a_slideshow_opens_its_menu() {
     });
     v.event(MAIN, right, &mut ctx);
     assert!(v.popup(MAIN, &ctx).is_some());
-    let letter = |ch: char| {
-        Event::Key(KeyInput {
-            sym: u32::from(ch),
-            utf8: Some(ch.to_string()),
-            mods: Mods::default(),
-            edit: None,
-        })
-    };
+    let letter = |ch: char| Event::Key(KeyInput::for_tests(u32::from(ch), Mods::default()));
     v.event(MAIN, letter('p'), &mut ctx);
     assert!(v.popup(MAIN, &ctx).is_none());
     assert_eq!(v.slide_due, None, "Pause pauses");
@@ -1178,7 +1165,7 @@ fn a_held_delete_takes_one_picture() {
     let mut ctx = test_ctx();
     let mut v = opened(dir.path().join("a.bmp"));
     let down = || key(keysym::DELETE, Mods::default());
-    let up = Event::KeyUp(KeyInput::pressed(keysym::DELETE, None, Mods::default()));
+    let up = Event::KeyUp(KeyInput::for_tests(keysym::DELETE, Mods::default()));
     for (ev, left) in [(down(), 2), (down(), 2), (up, 2), (down(), 1)] {
         v.event(MAIN, ev, &mut ctx);
         let there = ["a.bmp", "b.bmp", "c.bmp"].map(|n| dir.path().join(n).exists());
@@ -1231,12 +1218,7 @@ fn a_row_picked_from_the_menu_bar_redraws_the_bar_with_its_menu_closed() {
     std::fs::write(&v.config, "").unwrap();
     let mut ctx = test_ctx();
     let letter = |ch: char, alt: bool| {
-        Event::Key(KeyInput {
-            sym: ch as u32,
-            utf8: Some(ch.to_string()),
-            mods: Mods { alt, ..Mods::default() },
-            edit: None,
-        })
+        Event::Key(KeyInput::for_tests(ch as u32, Mods { alt, ..Mods::default() }))
     };
     v.event(MAIN, letter('f', true), &mut ctx);
     assert_eq!(v.bar.open, Some(menu::title::FILE));
@@ -1428,23 +1410,13 @@ fn the_context_menu_opens_on_a_right_click_and_the_menu_key_and_takes_access_key
     });
     v.event(MAIN, right, &mut ctx);
     assert!(v.popup(MAIN, &ctx).is_some());
-    let f = Event::Key(KeyInput {
-        sym: u32::from(b'f'),
-        utf8: Some("f".into()),
-        mods: Mods::default(),
-        edit: None,
-    });
+    let f = Event::Key(KeyInput::for_tests(u32::from(b'f'), Mods::default()));
     let shown = v.event(MAIN, f, &mut ctx);
     assert_eq!(shown.spawn, [reprisefs::apps::open_location_argv(&path)]);
     assert!(v.popup(MAIN, &ctx).is_none());
     press(&mut v, keysym::MENU, &mut ctx);
     assert!(v.popup(MAIN, &ctx).is_some());
-    let e = Event::Key(KeyInput {
-        sym: u32::from(b'e'),
-        utf8: Some("e".into()),
-        mods: Mods::default(),
-        edit: None,
-    });
+    let e = Event::Key(KeyInput::for_tests(u32::from(b'e'), Mods::default()));
     let edit = v.event(MAIN, e, &mut ctx);
     assert_eq!(edit.spawn, [vec![std::ffi::OsString::from("reprise-paint"), path.into()]]);
 }
@@ -1902,12 +1874,7 @@ fn the_sheet_lies_or_stands_as_the_picture_until_page_setup_turns_it() {
     step(&mut v);
     assert!(!sheet(&mut v, &ctx).0);
     let paper = repriseapp::print::PAGE_SETUP;
-    let landscape = Event::Key(KeyInput {
-        sym: u32::from('a'),
-        utf8: Some("a".into()),
-        mods: Mods::ALT,
-        edit: Some(reprisekit::textedit::EditKey::Insert("a".into())),
-    });
+    let landscape = Event::Key(KeyInput::for_tests(u32::from('a'), Mods::ALT));
     v.event(paper, landscape, &mut ctx);
     v.event(paper, key(keysym::RETURN, Mods::default()), &mut ctx);
     for _ in 0..5 {
@@ -2105,14 +2072,14 @@ mod glass {
     }
 
     fn alt_tap(v: &mut Viewer, ctx: &mut Ctx) {
-        let alt = KeyInput { sym: keysym::ALT_L, utf8: None, mods: Mods::default(), edit: None };
+        let alt = KeyInput::for_tests(keysym::ALT_L, Mods::default());
         v.event(MAIN, Event::Key(alt.clone()), ctx);
         v.event(MAIN, Event::KeyUp(alt), ctx);
     }
 
     fn letter(ch: char, alt: bool) -> Event {
         let mods = Mods { alt, ..Mods::default() };
-        Event::Key(KeyInput { sym: ch as u32, utf8: Some(ch.to_string()), mods, edit: None })
+        Event::Key(KeyInput::for_tests(ch as u32, mods))
     }
 
     #[test]
@@ -3983,25 +3950,15 @@ mod resizing {
     use repriseapp::resizeform;
 
     fn alt(v: &mut Viewer, ch: char, ctx: &mut Ctx) {
-        let ev = Event::Key(KeyInput {
-            sym: ch as u32,
-            utf8: Some(ch.to_string()),
-            mods: Mods::ALT,
-            edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
-        });
+        let ev = Event::Key(KeyInput::for_tests(ch as u32, Mods::ALT));
         v.event(RESIZE, ev, ctx);
     }
 
     /// Types `s` over the whole of the dialog's focused field.
     fn retype(v: &mut Viewer, s: &str, ctx: &mut Ctx) {
-        for k in [
-            reprisekit::textedit::EditKey::SelectAll,
-            reprisekit::textedit::EditKey::Insert(s.into()),
-        ] {
-            let ev =
-                Event::Key(KeyInput { sym: 0, utf8: None, mods: Mods::default(), edit: Some(k) });
-            v.event(RESIZE, ev, ctx);
-        }
+        v.event(RESIZE, key('a' as u32, Mods::CTRL), ctx);
+        let typed = KeyInput::keyless(reprisekit::textedit::EditKey::Insert(s.into()));
+        v.event(RESIZE, Event::Key(typed), ctx);
     }
 
     fn field(v: &Viewer, id: &str) -> String {
@@ -4270,19 +4227,9 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     let mut ctx = test_ctx();
     let mut v = Viewer::new(None);
     assert_eq!(v.bar.titles[menu::title::HELP].label, "Help");
-    let alt_h = Event::Key(KeyInput {
-        sym: u32::from(b'h'),
-        utf8: Some("h".into()),
-        mods: Mods::ALT,
-        edit: None,
-    });
+    let alt_h = Event::Key(KeyInput::for_tests(u32::from(b'h'), Mods::ALT));
     v.event(MAIN, alt_h, &mut ctx);
-    let a = Event::Key(KeyInput {
-        sym: u32::from(b'a'),
-        utf8: Some("a".into()),
-        mods: Mods::default(),
-        edit: None,
-    });
+    let a = Event::Key(KeyInput::for_tests(u32::from(b'a'), Mods::default()));
     v.event(MAIN, a, &mut ctx);
     let about = repriseapp::about::ABOUT;
     let kids = v.children(&ctx);
@@ -4462,13 +4409,7 @@ mod cropping {
     }
 
     fn alt(c: char) -> Event {
-        let mods = Mods::ALT;
-        Event::Key(KeyInput {
-            sym: c as u32,
-            utf8: None,
-            mods,
-            edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
-        })
+        Event::Key(KeyInput::for_tests(c as u32, Mods::ALT))
     }
 
     fn frame(v: &Viewer) -> Option<Rect> {

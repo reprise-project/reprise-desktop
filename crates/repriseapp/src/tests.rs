@@ -21,7 +21,6 @@ use reprisekit::icontheme::{IconCache, IconTheme};
 use reprisekit::interface::Interface;
 use reprisekit::interfaces::small_room;
 use reprisekit::raster::{Rect, Scrolled};
-use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use smithay_client_toolkit::data_device_manager::ReadPipe;
 use smithay_client_toolkit::reexports::calloop::EventLoop;
@@ -29,7 +28,6 @@ use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::shell::xdg::window::{DecorationMode, WindowDecorations};
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::time::Duration;
 use wayland_client::Connection;
 
@@ -433,8 +431,7 @@ impl crate::Extended for Picker {
 }
 
 pub(crate) fn test_ctx(theme: Theme) -> Ctx {
-    let text = Rc::new(TextRenderer::load(&theme.fonts));
-    Ctx::new(theme, text, IconCache::new(IconTheme::load("test", &[])), crate::waker())
+    Ctx::for_tests(theme)
 }
 
 #[test]
@@ -654,14 +651,8 @@ fn a_moved_tool_window_frame_redraws_every_window() {
 #[test]
 fn forms_within_take_the_largest_text_that_fits() {
     let theme = Theme::default();
-    let ctx = Ctx::new(
-        theme.with_text_size(200),
-        Rc::new(TextRenderer::load(&theme.fonts)),
-        IconCache::new(IconTheme::load("test", &[])),
-        crate::waker(),
-    )
-    .with_size((40, 30))
-    .with_text_size(200);
+    let mut ctx = Ctx::for_tests(theme.clone()).with_size((40, 30)).with_text_size(200);
+    ctx.theme = theme.with_text_size(200);
     let size = (100, 50);
     assert_eq!(ctx.forms_within(size, (400, 400)).fonts.size_px, 22);
     let t = ctx.forms_within(size, (160, 400));
@@ -1080,12 +1071,7 @@ fn a_flyouts_point_keeps_its_place_on_the_taskbar_when_the_output_changes_size()
 
 #[test]
 fn a_configure_at_a_new_size_moves_the_flyouts_anchor_for_the_program() {
-    let mut ctx = Ctx::new(
-        Theme::default(),
-        TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-        IconCache::new(IconTheme::load("test", &[])),
-        crate::waker(),
-    );
+    let mut ctx = Ctx::for_tests(Theme::default());
     assert_eq!(ctx.anchor(), (0, 0), "no flyout");
     ctx.flyout = Some(FlyoutPoint::on_output((1727, 1057), (1920, 1080)));
     ctx.size = (1920, 1080);

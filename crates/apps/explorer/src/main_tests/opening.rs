@@ -400,7 +400,7 @@ fn a_launcher_box_taller_than_the_screen_scrolls_whole_and_allows_only_once_its_
     assert_eq!(tree.get(ROOT).unwrap().role(), Role::AlertDialog);
     assert!(tree.nodes().any(|(_, n)| n.role() == Role::ScrollView));
 
-    let allow = KeyInput::pressed(u32::from(b'l'), Some("l"), Mods::ALT);
+    let allow = KeyInput::for_tests(u32::from(b'l'), Mods::ALT);
     let reply = app.event(win, repriseapp::Event::Key(allow.clone()), &mut ctx);
     assert!(reply.redraw && reply.spawn.is_empty(), "Alt+L shows Allow Launching first");
     let form = app.drop_form(win).expect("the box stays up").form;
@@ -438,7 +438,7 @@ fn a_held_letter_on_a_run_question_taller_than_the_screen_acts_once() {
     repriseapp::set_dialog_room(Some((700, 260)));
     ctx.size = (700, 260);
     app.event(win, repriseapp::Event::Resized, &mut ctx);
-    let run = KeyInput::pressed(u32::from(b'r'), Some("r"), Default::default());
+    let run = KeyInput::for_tests(u32::from(b'r'), Default::default());
     assert!(app.event(win, repriseapp::Event::Key(run.clone()), &mut ctx).redraw, "it scrolls");
     let again = app.event(win, repriseapp::Event::Key(run), &mut ctx);
     assert_eq!(again, repriseapp::Reply::none(), "held, it does no more");

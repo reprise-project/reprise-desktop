@@ -102,7 +102,7 @@ fn the_shortcut_box_writes_the_entry_it_opened_on_and_says_when_the_file_lost_it
         std::fs::write(&path, file).unwrap();
         a.config_touched.store(true, std::sync::atomic::Ordering::Release);
         assert!(a.wake().redraw_all, "the box too");
-        a.shortcut_event(Event::Key(key_input(keysym::RETURN, Mods::default(), None)), &ctx);
+        a.shortcut_event(Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default())), &ctx);
         let said = a.error.shown().map(|b| b.fields.text.clone());
         a.error.close();
         said
@@ -117,7 +117,7 @@ fn the_shortcut_box_writes_the_entry_it_opened_on_and_says_when_the_file_lost_it
     let said = change(&mut a, Some(row), file_of(&["Super+F7"], &program("b")), "Super+F10");
     assert!(said.is_some_and(|s| s.contains("changed or removed")));
     assert_eq!(added(&a), ["Super+F7"], "another entry stands in its row");
-    a.shortcut_event(Event::Key(key_input(keysym::RETURN, Mods::default(), None)), &ctx);
+    a.shortcut_event(Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default())), &ctx);
     assert_eq!(added(&a), ["Super+F7", "Super+F10"], "what was typed is added");
     assert!(a.apply());
 
@@ -225,7 +225,7 @@ fn super_shift_d_presses_no_access_key_on_the_shortcuts_page() {
     a.sheet.pages[Page::Shortcuts.index()].focus_id(pages::SC_EDIT);
     assert_eq!(holders(&a), PAGE);
     let shift = Mods::SHIFT;
-    let d = key_input(0x44, shift, Some("D"));
+    let d = KeyInput::for_tests(0x44, shift);
     a.event(MAIN, Event::SuperKey(d.clone()), &mut ctx);
     assert!(a.shortcut.is_none(), "Super+Shift+D opens no Add Shortcut box");
     a.event(MAIN, Event::Key(d), &mut ctx);
@@ -239,7 +239,7 @@ fn a_shortcut_on_a_french_number_key_says_which_one_the_key_loses() {
     ctx.logo_held = true;
     a.shortcut = Some((shortcutdlg::ShortcutDialog::new(None, a.taken_keys(None)), None));
     ctx.stands_for = Some(0x31);
-    let one = key_input(0x26, Mods::default(), Some("&"));
+    let one = KeyInput::for_tests(0x26, Mods::default());
     a.shortcut_event(Event::SuperKey(one), &ctx);
     let (d, _) = a.shortcut.as_ref().expect("the box");
     assert_eq!(d.value().keys, "Super+ampersand");

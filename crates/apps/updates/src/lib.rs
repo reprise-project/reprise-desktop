@@ -665,15 +665,7 @@ mod tests {
     #[test]
     fn the_window_resizes_and_its_least_size_follows_the_text() {
         use repriseapp::{Extended, MAIN};
-        let ctx = Ctx::new(
-            reprisekit::theme::Theme::default(),
-            repriseapp::start_text(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        );
+        let ctx = Ctx::for_tests(reprisekit::theme::Theme::default());
         let app = UpdatesApp::new(true);
         assert!(!app.fixed());
         assert_eq!(app.min_size(MAIN, &ctx), Some(window::LEAST));
@@ -1099,9 +1091,9 @@ mod tests {
                 IconTheme::load("test", &[])
             })
         };
-        let theme = reprisekit::theme::Theme::default();
-        let text = std::rc::Rc::new(reprisekit::text::TextRenderer::deferred(&theme.fonts));
-        let mut ctx = Ctx::new(theme, text, icons, repriseapp::waker());
+        let mut ctx = Ctx::for_tests(reprisekit::theme::Theme::default());
+        ctx.text = reprisekit::text::TextRenderer::deferred(&ctx.theme.fonts).into();
+        ctx.icons = icons;
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = UpdatesApp { msgs: Some(rx), ..UpdatesApp::new(true) };
         app.worker_msg(found(Ok(vec![update("a")])));
@@ -1263,10 +1255,7 @@ mod tests {
     #[test]
     fn a_held_arrow_scrolls_the_updates_on_until_the_release() {
         let theme = reprisekit::theme::Theme::default();
-        let text = std::rc::Rc::new(reprisekit::text::TextRenderer::load(&theme.fonts));
-        let icons = reprisekit::icontheme::IconTheme::load("test", &[]);
-        let icons = reprisekit::icontheme::IconCache::new(icons);
-        let mut ctx = Ctx::new(theme, text, icons, repriseapp::waker()).with_size(window::CLIENT);
+        let mut ctx = Ctx::for_tests(theme).with_size(window::CLIENT);
         let mut app = UpdatesApp::new(false);
         app.worker_msg(found(Ok((0..60).map(|i| update(&format!("p{i}"))).collect())));
         app.sync_window(&ctx);

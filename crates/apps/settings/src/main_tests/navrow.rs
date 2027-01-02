@@ -14,8 +14,7 @@ fn crumbs(a: &SettingsApp) -> Vec<&str> {
 }
 
 fn alt(sym: u32) -> KeyInput {
-    let mods = Mods::ALT;
-    key_input(sym, mods, None)
+    KeyInput::for_tests(sym, Mods::ALT)
 }
 
 fn labels(rows: Vec<(MenuItem, Option<navhost::Pick>)>) -> Vec<String> {

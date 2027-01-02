@@ -950,7 +950,6 @@ mod tests {
     use super::*;
     use repriseapp::Extended;
     use reprisekit::text::TextRenderer;
-    use reprisekit::theme::FontConfig;
 
     fn label_at(t: usize, r: usize) -> String {
         match &menus(false)[t].1[r] {
@@ -968,16 +967,7 @@ mod tests {
     }
 
     fn test_ctx() -> Ctx {
-        Ctx::new(
-            Theme::default(),
-            TextRenderer::load(&FontConfig::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
-        .with_size((300, 300))
+        Ctx::for_tests(Theme::default()).with_size((300, 300))
     }
 
     pub(crate) fn device(id: u32, name: &str) -> repriseaudio::Device {
@@ -1222,7 +1212,7 @@ mod tests {
         };
         v.event(repriseapp::MAIN, press(check.x + 2, clip.bottom() + 2), &mut ctx);
         assert_eq!(v.mixer.focus_rect(&v.mixer_layout(&ctx)).map(|_| ()), Some(()));
-        let tab = || KeyInput::pressed(keysym::TAB, None, repriseapp::Mods::default());
+        let tab = || KeyInput::for_tests(keysym::TAB, repriseapp::Mods::default());
         for _ in 0..3 {
             v.event(repriseapp::MAIN, Event::Key(tab()), &mut ctx);
             let r = v.mixer.focus_rect(&v.mixer_layout(&ctx)).unwrap();

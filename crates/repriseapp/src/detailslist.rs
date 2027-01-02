@@ -449,18 +449,7 @@ mod tests {
     use reprisekit::theme::Theme;
 
     fn ctx() -> Ctx {
-        Ctx::new(
-            Theme::default(),
-            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
-                &reprisekit::theme::FontConfig::default(),
-            )),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            crate::waker(),
-        )
-        .with_size((300, 200))
+        Ctx::for_tests(Theme::default()).with_size((300, 200))
     }
 
     struct Window(List);
@@ -559,7 +548,7 @@ mod tests {
         let ctx = ctx();
         let mut l: List = List::new(vec![Column::new("Name", 300)]);
         let mut key = |sym, width| {
-            let k = KeyInput::pressed(sym, None, crate::Mods::default());
+            let k = KeyInput::for_tests(sym, crate::Mods::default());
             (l.key(&k, Rect::new(0, 0, width, 100), &ctx), l.view.left)
         };
         assert_eq!(key(keysym::RIGHT, 400), (None, 0), "every column shows");
@@ -761,7 +750,7 @@ mod tests {
     }
 
     fn esc() -> KeyInput {
-        KeyInput { sym: keysym::ESCAPE, utf8: None, mods: Default::default(), edit: None }
+        KeyInput::for_tests(keysym::ESCAPE, Default::default())
     }
 
     #[test]

@@ -130,7 +130,7 @@ fn browse_opens_on_the_own_wallpapers_folder_or_pictures_not_where_the_last_dial
     let mut ctx = test_ctx();
     let mut pick = |a: &mut SettingsApp, name: &str| {
         a.add.as_mut().expect("the file dialog").type_file_name(name);
-        let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+        let enter = Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
         a.event(ADD_WIN, enter, &mut ctx);
         wake_until(a, "the dialog never closed", |a| a.add.is_none());
     };

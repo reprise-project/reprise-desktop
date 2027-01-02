@@ -2,7 +2,7 @@
 
 use crate::{Slot, WinId, heads};
 use reprisekit::controls::menu::MenuCtx;
-use reprisekit::icontheme::IconCache;
+use reprisekit::icontheme::{IconCache, IconTheme};
 use reprisekit::raster::Rect;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{TextUnits, Theme};
@@ -78,8 +78,15 @@ impl Ctx {
         self.flyout.map_or((0, 0), |p| p.anchor(self.size))
     }
 
+    /// A test's handle: `theme`'s font and an icon theme that nothing carries, in a 0x0 window.
+    #[doc(hidden)]
+    pub fn for_tests(theme: Theme) -> Ctx {
+        let text = Rc::new(TextRenderer::load(&theme.fonts));
+        Ctx::new(theme, text, IconCache::new(IconTheme::load("test", &[])), waker())
+    }
+
     /// A handle at 100% text in a 0x0 window.
-    pub fn new(theme: Theme, text: Rc<TextRenderer>, icons: IconCache, wake: Waker) -> Ctx {
+    pub(crate) fn new(theme: Theme, text: Rc<TextRenderer>, icons: IconCache, wake: Waker) -> Ctx {
         Ctx {
             theme,
             text_size: 100,

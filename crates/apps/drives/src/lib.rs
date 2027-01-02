@@ -1084,18 +1084,10 @@ mod tests {
     use reprisetray::Seen;
 
     fn test_ctx(text_size: u32) -> Ctx {
-        let theme = Theme::default();
-        Ctx::new(
-            theme.with_text_size(text_size),
-            TextRenderer::load(&theme.fonts).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
-        .with_size(unlock::CLIENT)
-        .with_text_size(text_size)
+        let mut ctx =
+            Ctx::for_tests(Theme::default()).with_size(unlock::CLIENT).with_text_size(text_size);
+        ctx.theme = ctx.theme.with_text_size(text_size);
+        ctx
     }
 
     fn recorded() -> (DrivesApp, reprisetray::Sent) {
@@ -1518,11 +1510,11 @@ mod tests {
 
     fn ctrl_v() -> Event {
         let sym = u32::from(b'v');
-        Event::Key(repriseapp::KeyInput::pressed(sym, None, repriseapp::Mods::CTRL))
+        Event::Key(repriseapp::KeyInput::for_tests(sym, repriseapp::Mods::CTRL))
     }
 
     fn enter() -> Event {
-        Event::Key(repriseapp::KeyInput::pressed(keysym::RETURN, None, Default::default()))
+        Event::Key(repriseapp::KeyInput::for_tests(keysym::RETURN, Default::default()))
     }
 
     #[test]

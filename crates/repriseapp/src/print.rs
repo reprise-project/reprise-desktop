@@ -1118,22 +1118,12 @@ mod tests {
     use super::*;
     use crate::Mods;
     use reprisekit::controls::printpreview::Zoom;
-    use reprisekit::text::TextRenderer;
+
     use reprisekit::textedit::keysym::{DOWN, RETURN, TAB, UP};
     use reprisekit::theme::Theme;
-    use std::rc::Rc;
 
     fn ctx() -> Ctx {
-        Ctx::new(
-            Theme::default(),
-            Rc::new(TextRenderer::load(&reprisekit::theme::FontConfig::default())),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            crate::waker(),
-        )
-        .with_size((640, 480))
+        Ctx::for_tests(Theme::default()).with_size((640, 480))
     }
 
     #[test]
@@ -1291,7 +1281,7 @@ mod tests {
     }
 
     fn key(sym: u32) -> Event {
-        Event::Key(crate::KeyInput::pressed(sym, None, Mods::default()))
+        Event::Key(crate::KeyInput::for_tests(sym, Mods::default()))
     }
 
     /// Print, while it looks for printers.

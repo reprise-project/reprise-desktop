@@ -2136,21 +2136,12 @@ mod tests {
 
     fn ctrl_v() -> Event {
         let sym = u32::from(b'v');
-        Event::Key(KeyInput::pressed(sym, None, Mods::CTRL))
+        Event::Key(KeyInput::for_tests(sym, Mods::CTRL))
     }
 
     /// The default theme and font, and an icon theme nothing carries.
     pub(crate) fn test_ctx(size: (i32, i32)) -> Ctx {
-        Ctx::new(
-            reprisekit::theme::Theme::default(),
-            reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
-        .with_size(size)
+        Ctx::for_tests(reprisekit::theme::Theme::default()).with_size(size)
     }
 
     fn lab_row() -> chooser::NetRow {
@@ -2226,7 +2217,7 @@ mod tests {
         };
         app.key.as_mut().unwrap().form.focus_id("key");
         key_ready(&mut app);
-        let ctrl = |ch: u8| Event::Key(KeyInput::pressed(u32::from(ch), None, Mods::CTRL));
+        let ctrl = |ch: u8| Event::Key(KeyInput::for_tests(u32::from(ch), Mods::CTRL));
         app.event(KEY, ctrl(b'v'), &mut ctx);
         assert!(repriseapp::keys::take_clipboard_for_tests().paste);
         app.event(KEY, Event::Pasted("hunter22".into()), &mut ctx);
@@ -2295,7 +2286,7 @@ mod tests {
     }
 
     fn enter() -> Event {
-        Event::Key(KeyInput::pressed(keysym::RETURN, None, Mods::default()))
+        Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()))
     }
 
     fn with_vpns(paths: &[&str]) -> (NetApp, async_channel::Receiver<nm::Cmd>) {
@@ -2429,7 +2420,7 @@ mod tests {
         app.tell("Import", "unreadable");
         let (text, win) = shown(&app).unwrap();
         assert!(text.contains("certificate"), "{text}");
-        let y = KeyInput::pressed(u32::from('y'), Some("y"), Mods::default());
+        let y = KeyInput::for_tests(u32::from('y'), Mods::default());
         app.event(win, Event::Key(y), &mut ctx);
         assert_eq!(
             next_cmd(&sent),
@@ -3365,9 +3356,8 @@ mod tests {
         assert_eq!(app.parent(win), Some(KEYS));
         let b = app.notices.up_mut().unwrap();
         b.consent_focused(std::time::Instant::now() - form::CONSENT_ARM);
-        let key = |alt| {
-            Event::Key(KeyInput::pressed('y' as u32, Some("y"), Mods { alt, ..Default::default() }))
-        };
+        let key =
+            |alt| Event::Key(KeyInput::for_tests('y' as u32, Mods { alt, ..Default::default() }));
         app.event(win, key(false), &mut ctx);
         assert!(sent.try_recv().is_err(), "a consent box's letter needs Alt");
         app.event(win, key(true), &mut ctx);
@@ -3442,7 +3432,7 @@ mod tests {
             "Forget k6ap? Its 2 saved profiles, with any keys or passwords, are deleted for every \
              user of this computer."
         );
-        let yes = Event::Key(KeyInput::pressed('y' as u32, Some("y"), Mods::default()));
+        let yes = Event::Key(KeyInput::for_tests('y' as u32, Mods::default()));
         app.event(win, yes, &mut ctx);
         assert_eq!(
             next_cmd(&sent),
@@ -3514,7 +3504,7 @@ mod tests {
 
     fn typed_in(app: &mut NetApp, ctx: &mut Ctx, win: WinId, s: &str) {
         for c in s.chars() {
-            let k = KeyInput::pressed(c as u32, Some(&c.to_string()), Default::default());
+            let k = KeyInput::for_tests(c as u32, Default::default());
             to(app, ctx, win, Event::Key(k));
         }
     }

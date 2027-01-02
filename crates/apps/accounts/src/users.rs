@@ -767,17 +767,7 @@ pub(crate) mod tests {
             for k in [1, 2] {
                 let theme = reprisekit::interfaces::glass_theme(mode);
                 let row_h = reprisekit::controls::navrow::height(&theme.controls());
-                let text = std::rc::Rc::new(reprisekit::text::TextRenderer::load(&theme.fonts));
-                let ctx = Ctx::new(
-                    theme,
-                    text,
-                    reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                        "test",
-                        &[],
-                    )),
-                    repriseapp::waker(),
-                )
-                .with_size((PANE_CLIENT.0, PANE_CLIENT.1 + row_h));
+                let ctx = Ctx::for_tests(theme).with_size((PANE_CLIENT.0, PANE_CLIENT.1 + row_h));
                 let mut u = Users::new();
                 u.restyle(true);
                 u.set_row(row_h);

@@ -891,7 +891,7 @@ fn a_title_dragged_back_to_its_place_or_cancelled_moves_nothing_and_sorts_nothin
     let to = repriseapp::PointerInput::Motion { x: edge.0, y: edge.1 };
     assert!(ex.pointer(to, &mut ctx).redraw, "the title follows");
     assert!(ex.sv.moving.is_some_and(|m| m.live));
-    let escape = repriseapp::KeyInput::pressed(reprisekit::textedit::keysym::ESCAPE, None, mods);
+    let escape = repriseapp::KeyInput::for_tests(reprisekit::textedit::keysym::ESCAPE, mods);
     ex.key(escape, &mut ctx);
     assert_eq!(ex.sv.moving, None);
     let release =

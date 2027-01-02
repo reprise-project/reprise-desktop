@@ -1529,7 +1529,7 @@ mod tests {
     use super::*;
     use reprisekit::controls::tilelist;
     use reprisekit::raster::Rect;
-    use reprisekit::text::TextRenderer;
+
     use reprisekit::textedit::keysym;
 
     #[test]
@@ -1557,16 +1557,7 @@ mod tests {
     use repriseapp::{Extended, KeyInput, Mods};
 
     fn test_ctx() -> Ctx {
-        Ctx::new(
-            Theme::default(),
-            TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
-        .with_size(users::CLIENT)
+        Ctx::for_tests(Theme::default()).with_size(users::CLIENT)
     }
 
     #[test]
@@ -1645,7 +1636,7 @@ mod tests {
             .refresh(vec![user(1000, "jo", true, true), user(1001, "al", false, false)], faces(2));
         let mut ctx = test_ctx();
         ctx.size = app.users.client();
-        let key = |sym| Event::Key(KeyInput { sym, utf8: None, mods: Mods::default(), edit: None });
+        let key = |sym| Event::Key(KeyInput::for_tests(sym, Mods::default()));
         assert!(app.users.list_focus);
         app.main_event(key(keysym::TAB), &mut ctx);
         let focused = app.users.form.focus().map(|i| app.users.form.items[i].id);
@@ -1757,12 +1748,8 @@ mod tests {
             app.open_props(1000);
             assert_eq!(shown(&app), Some((1001, true)));
             let win = app.asking.win().expect("a question is up");
-            let key = KeyInput {
-                sym,
-                utf8: None,
-                mods: Mods { alt, ..Default::default() },
-                edit: alt.then(|| reprisekit::textedit::EditKey::Insert("d".into())),
-            };
+            let key =
+                KeyInput::pressed(sym, alt.then_some("d"), Mods { alt, ..Default::default() });
             app.event(win, Event::Key(key), &mut ctx);
             assert_eq!(shown(&app), Some(want));
             assert!(app.asking.is_empty());
@@ -2223,7 +2210,7 @@ mod tests {
         let mut ctx = test_ctx();
         let key = |sym| {
             let mods = Mods::default();
-            Event::Key(KeyInput { sym, utf8: None, mods, edit: None })
+            Event::Key(KeyInput::for_tests(sym, mods))
         };
         let cm = ctx.theme.controls();
         let lay = tilelist::layout(&app.users.list, app.users.list_rect(), &cm);
@@ -2252,12 +2239,7 @@ mod tests {
         let mut ctx = test_ctx();
         ctx.size = app.users.client();
         let key = |ctrl, shift, alt| {
-            Event::Key(KeyInput {
-                sym: keysym::DELETE,
-                utf8: None,
-                mods: Mods { ctrl, shift, alt },
-                edit: None,
-            })
+            Event::Key(KeyInput::for_tests(keysym::DELETE, Mods { ctrl, shift, alt }))
         };
         for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
             for shift in [false, true] {
@@ -2432,12 +2414,7 @@ mod tests {
             app.event(MAIN, Event::Wake, &mut test_ctx());
             assert_eq!(app.asking.iter().map(|(_, a)| a).collect::<Vec<_>>(), [&asks]);
         }
-        let delete = KeyInput {
-            sym: 0x64,
-            utf8: None,
-            mods: Mods::ALT,
-            edit: Some(reprisekit::textedit::EditKey::Insert("d".into())),
-        };
+        let delete = KeyInput::for_tests(0x64, Mods::ALT);
         let win = app.asking.win().unwrap();
         app.event(win, Event::Focus(true), &mut test_ctx());
         app.event(win, Event::Key(delete.clone()), &mut test_ctx());

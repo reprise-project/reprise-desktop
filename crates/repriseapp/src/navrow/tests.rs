@@ -1,21 +1,11 @@
 use super::*;
 use crate::Mods;
 use reprisekit::interface::Interface;
-use reprisekit::text::TextRenderer;
-use std::rc::Rc;
 
 const ME: &str = "reprise-network.desktop";
 
 fn ctx() -> Ctx {
-    let theme = reprisekit::interfaces::theme_for(Interface::Glass);
-    let text = Rc::new(TextRenderer::load(&theme.fonts));
-    Ctx::new(
-        theme,
-        text,
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        crate::waker(),
-    )
-    .with_size((792, 400))
+    Ctx::for_tests(reprisekit::interfaces::theme_for(Interface::Glass)).with_size((792, 400))
 }
 
 fn nav() -> Nav {
@@ -25,19 +15,19 @@ fn nav() -> Nav {
 }
 
 fn key(sym: u32) -> KeyInput {
-    KeyInput::pressed(sym, None, Mods::default())
+    KeyInput::for_tests(sym, Mods::default())
 }
 
 fn typed(ch: char) -> KeyInput {
-    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::default())
+    KeyInput::for_tests(ch as u32, Mods::default())
 }
 
 fn alt(sym: u32) -> KeyInput {
-    KeyInput::pressed(sym, None, Mods::ALT)
+    KeyInput::for_tests(sym, Mods::ALT)
 }
 
 fn ctrl(ch: char) -> KeyInput {
-    KeyInput::pressed(ch as u32, None, Mods::CTRL)
+    KeyInput::for_tests(ch as u32, Mods::CTRL)
 }
 
 #[test]
@@ -231,7 +221,7 @@ fn a_shift_pick_is_offered_on_shift_up_and_a_middle_press_pastes_at_the_press() 
         n.key(&typed(ch));
     }
     let shift = Mods::SHIFT;
-    n.key(&KeyInput::pressed(keysym::HOME, None, shift));
+    n.key(&KeyInput::for_tests(keysym::HOME, shift));
     n.key_up(&key(keysym::SHIFT_L));
     assert_eq!(crate::keys::take_clipboard().copy_primary.as_deref(), Some("wire"));
     n.key_up(&key(keysym::SHIFT_L));

@@ -390,7 +390,7 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
 mod tests {
     use super::*;
     use reprisekit::controls::propsheet;
-    use reprisekit::text::TextRenderer;
+
     use reprisekit::theme::Theme;
     use std::sync::mpsc::Sender;
 
@@ -399,18 +399,7 @@ mod tests {
     use sheet::{TAB_DATE, TAB_ZONE};
 
     fn test_ctx() -> Ctx {
-        let theme = Theme::default();
-        let text = std::rc::Rc::new(TextRenderer::load(&theme.fonts));
-        Ctx::new(
-            theme,
-            text,
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
-        .with_size(sheet::CLIENT)
+        Ctx::for_tests(Theme::default()).with_size(sheet::CLIENT)
     }
 
     /// The app with an Apply under way, as Apply leaves it, and the sender its result lands on.
@@ -606,7 +595,7 @@ mod tests {
         app.waker = Some(repriseapp::waker());
         let ctrl = repriseapp::Mods::CTRL;
         let mut press = |sym| {
-            let key = repriseapp::KeyInput { sym, utf8: None, mods: ctrl, edit: None };
+            let key = repriseapp::KeyInput::for_tests(sym, ctrl);
             app.event(MAIN, Event::Key(key), &mut test_ctx());
             (app.ensure().sheet.tabs.open, app.offsets.is_some())
         };

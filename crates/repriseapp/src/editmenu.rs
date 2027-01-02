@@ -179,18 +179,7 @@ mod tests {
     use reprisekit::theme::Theme;
 
     fn ctx() -> Ctx {
-        Ctx::new(
-            Theme::default(),
-            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
-                &reprisekit::theme::FontConfig::default(),
-            )),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            crate::waker(),
-        )
-        .with_size((300, 200))
+        Ctx::for_tests(Theme::default()).with_size((300, 200))
     }
 
     fn cx(ctx: &Ctx) -> MenuCtx<'_> {
@@ -238,12 +227,7 @@ mod tests {
     }
 
     fn key(sym: u32, utf8: Option<&str>, shift: bool) -> Event {
-        Event::Key(KeyInput {
-            sym,
-            utf8: utf8.map(str::to_string),
-            mods: Mods { shift, ..Mods::default() },
-            edit: None,
-        })
+        Event::Key(KeyInput::pressed(sym, utf8, Mods { shift, ..Mods::default() }))
     }
 
     fn rows(m: &EditMenu) -> Vec<bool> {

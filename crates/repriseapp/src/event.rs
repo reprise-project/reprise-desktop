@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct KeyInput {
     /// X keysym (`reprisekit::textedit::keysym`); 0 for an input method's commit or delete.
     pub sym: u32,
@@ -18,6 +19,24 @@ impl KeyInput {
     pub fn pressed(sym: u32, utf8: Option<&str>, mods: Mods) -> Self {
         let edit = reprisekit::textedit::key_for(sym, mods.ctrl, mods.shift, utf8);
         KeyInput { sym, utf8: utf8.map(str::to_string), mods, edit }
+    }
+
+    /// A test's press of `sym`, a character's own number or a keysym from 0xfd00 on, which types
+    /// nothing. Nor does a character under Ctrl.
+    #[doc(hidden)]
+    pub fn for_tests(sym: u32, mods: Mods) -> Self {
+        let types = !mods.ctrl && !(0xfd00..=0xffff).contains(&sym);
+        let typed = char::from_u32(sym).filter(|c| types && !c.is_control());
+        KeyInput::pressed(sym, typed.map(String::from).as_deref(), mods)
+    }
+
+    /// An edit with no key of its own: an input method's, composed text or a screen reader's.
+    pub fn keyless(edit: EditKey) -> Self {
+        let utf8 = match &edit {
+            EditKey::Insert(s) => Some(s.clone()),
+            _ => None,
+        };
+        KeyInput { sym: 0, utf8, mods: Mods::default(), edit: Some(edit) }
     }
 
     /// Enter or keypad Enter, whatever is held with it.
@@ -337,12 +356,7 @@ mod tests {
 
     #[test]
     fn delete_is_a_delete_only_with_neither_ctrl_nor_alt_held() {
-        let key = |sym, ctrl, shift, alt| KeyInput {
-            sym,
-            utf8: None,
-            mods: Mods { ctrl, shift, alt },
-            edit: None,
-        };
+        let key = |sym, ctrl, shift, alt| KeyInput::for_tests(sym, Mods { ctrl, shift, alt });
         for sym in [keysym::DELETE, keysym::KP_DELETE] {
             assert!(key(sym, false, false, false).is_delete());
             assert!(key(sym, false, true, false).is_delete(), "Shift+Delete");

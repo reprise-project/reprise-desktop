@@ -166,10 +166,7 @@ mod tests {
 
     #[test]
     fn ok_hands_over_what_was_typed_and_leaves_no_password_in_the_box() {
-        let theme = reprisekit::theme::Theme::default();
-        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-        let icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
-        let mut ctx = Ctx::new(theme, text.into(), icons, crate::waker());
+        let mut ctx = Ctx::for_tests(reprisekit::theme::Theme::default());
         let asked = Login {
             message: "Password required for share private on nas".into(),
             user: "alice".into(),

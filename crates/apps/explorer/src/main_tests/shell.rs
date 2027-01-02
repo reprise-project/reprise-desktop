@@ -1253,11 +1253,11 @@ fn renaming(ctx: &mut Ctx, mode: Mode) {
         };
         let mods = |shift| repriseapp::Mods { shift, ..Default::default() };
         let mut keys: Vec<_> = ("a long name that takes more than one line gj".chars())
-            .map(|c| KeyInput::pressed(c as u32, Some(&c.to_string()), mods(false)))
+            .map(|c| KeyInput::for_tests(c as u32, mods(false)))
             .collect();
         for (sym, shift) in [(keysym::LEFT, true), (keysym::HOME, true), (keysym::BACKSPACE, false)]
         {
-            keys.push(KeyInput::pressed(sym, None, mods(shift)));
+            keys.push(KeyInput::for_tests(sym, mods(shift)));
         }
         for k in keys {
             let was = box_of(&app, ctx);
@@ -1270,7 +1270,7 @@ fn renaming(ctx: &mut Ctx, mode: Mode) {
             assert_eq!(frames.event(&mut app, Event::KeyUp(k), ctx), Frame::None);
         }
         for c in "swept".chars() {
-            let k = KeyInput::pressed(c as u32, Some(&c.to_string()), mods(false));
+            let k = KeyInput::for_tests(c as u32, mods(false));
             frames.event(&mut app, Event::Key(k.clone()), ctx);
             frames.event(&mut app, Event::KeyUp(k), ctx);
         }

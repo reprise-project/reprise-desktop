@@ -261,15 +261,7 @@ mod tests {
     use super::*;
 
     fn test_ctx() -> Ctx {
-        Ctx::new(
-            reprisekit::theme::Theme::default(),
-            reprisekit::text::TextRenderer::load(&Default::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
+        Ctx::for_tests(reprisekit::theme::Theme::default())
     }
 
     #[test]
@@ -351,12 +343,7 @@ mod tests {
         assert!(text.contains(&tr!("report-log")), "{text}");
         let win = a.told.win().unwrap();
         let sym = reprisekit::textedit::keysym::RETURN;
-        let enter = Event::Key(repriseapp::KeyInput {
-            sym,
-            edit: reprisekit::textedit::key_for(sym, false, false, None),
-            utf8: None,
-            mods: Default::default(),
-        });
+        let enter = Event::Key(repriseapp::KeyInput::for_tests(sym, Default::default()));
         let opened = a.event(win, enter, &mut ctx).spawn_each;
         assert_eq!(opened.len(), 1);
         assert!(opened[0].0.iter().any(|arg| *arg == *file.path().as_os_str()), "{opened:?}");

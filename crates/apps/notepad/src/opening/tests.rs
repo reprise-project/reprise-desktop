@@ -11,12 +11,7 @@ use reprisekit::controls::multiedit::MultiEdit;
 use std::time::Instant;
 
 fn letter(c: &str) -> Event {
-    Event::Key(KeyInput {
-        sym: u32::from(c.as_bytes()[0]),
-        utf8: Some(c.into()),
-        mods: repriseapp::Mods::default(),
-        edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
-    })
+    Event::Key(KeyInput::pressed(u32::from(c.as_bytes()[0]), Some(c), repriseapp::Mods::default()))
 }
 
 /// The next open waits on the returned sender.

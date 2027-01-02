@@ -713,18 +713,7 @@ mod tests {
 
     #[test]
     fn a_held_page_arrow_keeps_the_window_ticking() {
-        let ctx = Ctx::new(
-            reprisekit::theme::Theme::default(),
-            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
-                &reprisekit::theme::FontConfig::default(),
-            )),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            crate::waker(),
-        )
-        .with_size((398, 300));
+        let ctx = Ctx::for_tests(reprisekit::theme::Theme::default()).with_size((398, 300));
         let page = Form::new(vec![
             Item::label("l", Rect::new(20, 50, 100, 13), "Label"),
             Item::label("low", Rect::new(20, 370, 100, 13), "Low"),
@@ -759,19 +748,9 @@ mod tests {
 
     #[test]
     fn a_sheet_cut_short_grows_by_its_bar_until_the_window_is_tall_enough() {
-        let mut ctx = Ctx::new(
-            reprisekit::theme::Theme::default(),
-            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
-                &reprisekit::theme::FontConfig::default(),
-            )),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            crate::waker(),
-        )
-        .with_size((722, 800))
-        .with_text_size(200);
+        let mut ctx = Ctx::for_tests(reprisekit::theme::Theme::default())
+            .with_size((722, 800))
+            .with_text_size(200);
         let page = Form::new(vec![
             Item::group("group", Rect::new(21, 40, 320, 100), "Group"),
             Item::check("low", 20, 420, "Low"),
@@ -803,7 +782,7 @@ mod tests {
     #[test]
     fn alt_left_presses_only_a_round_back_button() {
         let ctx = test_ctx();
-        let alt_left = Event::Key(KeyInput::pressed(keysym::LEFT, None, Mods::ALT));
+        let alt_left = Event::Key(KeyInput::for_tests(keysym::LEFT, Mods::ALT));
         let back = || Item::button("back", Rect::new(6, 5, 25, 25), "< &Back", true, false);
         let mut plain = Form::new(vec![back()]);
         assert_eq!(form_input(&mut plain, &alt_left, &ctx), None);
@@ -821,12 +800,7 @@ mod tests {
             Control::HotKey(HotKey::new(None)),
         )]);
         form.focus_id("keys");
-        let key = |sym, ctrl| KeyInput {
-            sym,
-            utf8: None,
-            mods: Mods { ctrl, ..Default::default() },
-            edit: None,
-        };
+        let key = |sym, ctrl| KeyInput::for_tests(sym, Mods { ctrl, ..Default::default() });
         const CONTROL_L: u32 = 0xffe3;
         let _ = form_input(&mut form, &Event::Key(key(CONTROL_L, false)), &ctx);
         let shown = |form: &Form| match &form.items[0].control {
@@ -852,7 +826,7 @@ mod tests {
             Control::HotKey(HotKey::from_keys("Ctrl+t")),
         )]);
         form.focus_id("keys");
-        let key = |sym| KeyInput { sym, utf8: None, mods: Mods::default(), edit: None };
+        let key = |sym| KeyInput::for_tests(sym, Mods::default());
         const SUPER_L: u32 = 0xffeb;
         const SHIFT_L: u32 = 0xffe1;
         for sym in [SUPER_L, SHIFT_L] {
@@ -874,7 +848,7 @@ mod tests {
         let mut arm = form::Arm::default();
         let t0 = std::time::Instant::now();
         assert!(armed(&mut arm, &Event::Focus(true), t0));
-        let f = KeyInput { sym: 'f' as u32, utf8: None, mods: Mods::default(), edit: None };
+        let f = KeyInput::for_tests('f' as u32, Mods::default());
         let open = t0 + form::CONSENT_ARM;
         assert!(!armed(&mut arm, &Event::SuperKey(f.clone()), t0));
         assert!(!armed(&mut arm, &Event::SuperKey(f.clone()), open), "its repeat");
@@ -906,7 +880,7 @@ mod tests {
 
     #[test]
     fn a_picker_over_a_box_leaves_a_wait_that_was_over_as_it_was() {
-        let v = KeyInput { sym: 'v' as u32, utf8: None, mods: Mods::default(), edit: None };
+        let v = KeyInput::for_tests('v' as u32, Mods::default());
         for (had, back, types) in [
             (form::CONSENT_ARM, Some(Event::FocusKept), true),
             (form::CONSENT_ARM / 2, Some(Event::FocusKept), false),
@@ -940,7 +914,7 @@ mod tests {
             _ => unreachable!(),
         };
         const F5: u32 = 0xffc2;
-        let f5 = KeyInput { sym: F5, utf8: None, mods: Mods::default(), edit: None };
+        let f5 = KeyInput::for_tests(F5, Mods::default());
         let _ = form_input(&mut form, &Event::SuperKey(f5), &ctx);
         assert_eq!(keys(&form), "Super+F5");
         let wheel = PointerInput::Wheel {
@@ -954,8 +928,7 @@ mod tests {
         assert_eq!(keys(&form), "Super+WheelDown");
         // The Hungarian key above Tab, which types 0.
         ctx.before_sign = Some((0x30, 0x60));
-        let zero =
-            KeyInput { sym: 0x30, utf8: Some("0".into()), mods: Mods::default(), edit: None };
+        let zero = KeyInput::for_tests(0x30, Mods::default());
         let _ = form_input(&mut form, &Event::SuperKey(zero.clone()), &ctx);
         assert_eq!(keys(&form), "Super+grave");
         let _ = form_input(&mut form, &Event::Key(zero), &ctx);
@@ -963,18 +936,8 @@ mod tests {
     }
 
     fn blue_ctx() -> Ctx {
-        Ctx::new(
-            reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue),
-            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
-                &reprisekit::theme::FontConfig::default(),
-            )),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            crate::waker(),
-        )
-        .with_size((200, 100))
+        Ctx::for_tests(reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue))
+            .with_size((200, 100))
     }
 
     /// A held button dragged off asks for a redraw too.
@@ -1030,9 +993,8 @@ mod tests {
     }
 
     fn press(sym: u32, utf8: &str, alt: bool) -> KeyInput {
-        let utf8 = (!utf8.is_empty()).then(|| utf8.to_string());
-        let edit = reprisekit::textedit::key_for(sym, false, false, utf8.as_deref());
-        KeyInput { sym, utf8, mods: Mods { ctrl: false, shift: false, alt }, edit }
+        let utf8 = (!utf8.is_empty()).then_some(utf8);
+        KeyInput::pressed(sym, utf8, Mods { ctrl: false, shift: false, alt })
     }
 
     #[test]
@@ -1051,7 +1013,7 @@ mod tests {
     /// Never from a secret field; Ctrl+V asks only for a field.
     #[test]
     fn form_clipboard_copies_the_selection_and_asks_to_paste() {
-        let ctrl = |ch: u8| Event::Key(KeyInput::pressed(u32::from(ch), None, Mods::CTRL));
+        let ctrl = |ch: u8| Event::Key(KeyInput::for_tests(u32::from(ch), Mods::CTRL));
         let mut e = TextEdit::new("abc", false);
         e.key(EditKey::SelectAll);
         let field = Some(form::FocusedEdit::Line(&e));
@@ -1068,18 +1030,7 @@ mod tests {
     }
 
     fn test_ctx() -> Ctx {
-        Ctx::new(
-            reprisekit::theme::Theme::default(),
-            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
-                &reprisekit::theme::FontConfig::default(),
-            )),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            crate::waker(),
-        )
-        .with_size((200, 100))
+        Ctx::for_tests(reprisekit::theme::Theme::default()).with_size((200, 100))
     }
 
     /// Two presses further apart in time only place the caret.
@@ -1101,7 +1052,7 @@ mod tests {
             button: BTN_LEFT,
             mods: Default::default(),
         });
-        let two = Event::Key(KeyInput::pressed(u32::from(b'2'), Some("2"), Default::default()));
+        let two = Event::Key(KeyInput::for_tests(u32::from(b'2'), Default::default()));
         let typed_after = |gap: u32| {
             let mut form = Form::new(vec![Item::new(
                 "copies",
@@ -1160,7 +1111,7 @@ mod tests {
     #[test]
     fn form_input_copies_cuts_and_pastes_for_a_spinner() {
         let ctx = test_ctx();
-        let ctrl = |ch: u8| Event::Key(KeyInput::pressed(u32::from(ch), None, Mods::CTRL));
+        let ctrl = |ch: u8| Event::Key(KeyInput::for_tests(u32::from(ch), Mods::CTRL));
         let mut form = Form::new(vec![Item::new(
             "spin",
             Rect::new(0, 0, 50, 20),
@@ -1243,19 +1194,8 @@ mod tests {
     fn sheet_input_copies_cuts_and_pastes_for_the_search_field() {
         use reprisekit::controls::pagelist;
         use reprisekit::controls::propsheet::Hit;
-        let ctx = Ctx::new(
-            reprisekit::theme::Theme::default(),
-            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
-                &reprisekit::theme::FontConfig::default(),
-            )),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            crate::waker(),
-        )
-        .with_size((544, 424));
-        let ctrl = |ch: u8| Event::Key(KeyInput::pressed(u32::from(ch), None, Mods::CTRL));
+        let ctx = Ctx::for_tests(reprisekit::theme::Theme::default()).with_size((544, 424));
+        let ctrl = |ch: u8| Event::Key(KeyInput::for_tests(u32::from(ch), Mods::CTRL));
         let groups: &[(&str, &[pagelist::Item])] = &[("All", &[pagelist::Item::Page("One")])];
         let mut sheet = PropSheet::with_list(groups, vec![Form::new(Vec::new())], (398, 424));
         sheet.click(Some(Hit::Search(0)));
@@ -1299,7 +1239,7 @@ mod tests {
         let (end, bottom) = draw(&form);
         assert_eq!(end, Pos { line: 19, col: 7 }, "the caret ends the paste");
         assert!(bottom > 0, "the view follows the paste down");
-        let ctrl = |sym| Event::Key(KeyInput::pressed(sym, None, Mods::CTRL));
+        let ctrl = |sym| Event::Key(KeyInput::for_tests(sym, Mods::CTRL));
         form_input(&mut form, &ctrl(HOME), &ctx);
         assert_eq!(draw(&form), (Pos::default(), 0), "Ctrl+Home: the top");
         form_input(&mut form, &ctrl(END), &ctx);
@@ -1320,7 +1260,7 @@ mod tests {
             }
             f
         };
-        let enter = Event::Key(KeyInput::pressed(keysym::RETURN, None, Mods::default()));
+        let enter = Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
         let press = Event::Pointer(PointerInput::Press {
             x: 20,
             y: 20,

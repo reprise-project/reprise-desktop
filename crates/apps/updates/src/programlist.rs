@@ -557,11 +557,9 @@ mod tests {
 
     /// `theme` at the text size `pct`, as the host hands it to a program.
     fn ctx(theme: Theme, pct: u32) -> Ctx {
-        let theme = theme.with_text_size(pct);
-        let text = reprisekit::text::TextRenderer::load(&theme.fonts).into();
-        let icons = reprisekit::icontheme::IconTheme::load("test", &[]);
-        let icons = reprisekit::icontheme::IconCache::new(icons);
-        Ctx::new(theme, text, icons, repriseapp::waker()).with_size(CLIENT).with_text_size(pct)
+        let mut ctx = Ctx::for_tests(theme).with_size(CLIENT).with_text_size(pct);
+        ctx.theme = ctx.theme.with_text_size(pct);
+        ctx
     }
 
     fn posted(found: Listed) -> Receiver<Listed> {
@@ -578,7 +576,7 @@ mod tests {
         let lay = listview::layout(&app.list, app.list_rect(), &ctx.theme.controls());
         let key = |sym| {
             let mods = repriseapp::Mods::default();
-            Event::Key(repriseapp::KeyInput { sym, utf8: None, mods, edit: None })
+            Event::Key(repriseapp::KeyInput::for_tests(sym, mods))
         };
         press(&mut app, BTN_RIGHT, (lay.body.x + 9, lay.body.y + lay.row_h() + 2), &mut ctx);
         assert!(app.menu.is_some());

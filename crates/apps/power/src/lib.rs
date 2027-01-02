@@ -847,10 +847,7 @@ mod tests {
     use upower::Battery;
 
     fn ctx(theme: Theme) -> Ctx {
-        use reprisekit::icontheme::{IconCache, IconTheme};
-        let text = reprisekit::text::TextRenderer::load(&theme.fonts).into();
-        let icons = IconCache::new(IconTheme::load("test", &[]));
-        Ctx::new(theme, text, icons, repriseapp::waker()).with_size((10, 10))
+        Ctx::for_tests(theme).with_size((10, 10))
     }
 
     #[test]

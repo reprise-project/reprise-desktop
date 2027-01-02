@@ -127,13 +127,7 @@ pub(crate) fn png(w: u32, h: u32) -> Vec<u8> {
 /// Its icon theme is a name nothing carries, so every lookup answers `None`.
 pub(crate) fn test_ctx() -> Ctx {
     test_env();
-    Ctx::new(
-        Theme::default(),
-        TextRenderer::load(&FontConfig::default()).into(),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size((792, 573))
+    Ctx::for_tests(Theme::default()).with_size((792, 573))
 }
 
 pub(crate) fn glass(dark: bool) -> Ctx {
@@ -291,7 +285,7 @@ fn item(name: &str, is_dir: bool, size: u64, kind: &str, modified: Option<i64>) 
 }
 
 pub(crate) fn key_in(sym: u32) -> repriseapp::KeyInput {
-    repriseapp::KeyInput::pressed(sym, None, repriseapp::Mods::default())
+    repriseapp::KeyInput::for_tests(sym, repriseapp::Mods::default())
 }
 
 /// A temp folder holding `a.txt`, selected, and the folder `sub`. `tempdir` names start with a dot,
@@ -423,7 +417,7 @@ pub(crate) fn undo_at_a_link(ex: &mut Explorer, (folder, away): (&Path, &Path), 
 }
 
 pub(crate) fn alt(c: char) -> Event {
-    Event::Key(repriseapp::KeyInput::pressed(c as u32, Some(&c.to_string()), repriseapp::Mods::ALT))
+    Event::Key(repriseapp::KeyInput::for_tests(c as u32, repriseapp::Mods::ALT))
 }
 
 /// A search through `find`, which every system has, in place of plocate or fd.

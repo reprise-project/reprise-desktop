@@ -9,7 +9,7 @@ use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::multiedit::{self, FindOpts};
 use reprisekit::raster::Canvas;
-use reprisekit::textedit::{EditKey, keysym};
+use reprisekit::textedit::keysym;
 
 /// "line 000" to "line {n-1}".
 fn numbered(n: usize) -> String {
@@ -247,11 +247,11 @@ fn may_hold_never_misses_what_find_matches() {
 }
 
 fn key(sym: u32) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None })
+    Event::Key(KeyInput::for_tests(sym, repriseapp::Mods::default()))
 }
 
 fn ctrl(sym: u32) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: repriseapp::Mods::CTRL, edit: None })
+    Event::Key(KeyInput::for_tests(sym, repriseapp::Mods::CTRL))
 }
 
 /// Notepad over 60 numbered lines in pages of 64 bytes, 7 or 8 lines each.
@@ -308,16 +308,7 @@ fn typing_pasting_and_time_date_leave_a_paged_file_alone() {
     let mut np = paged_np(tmp.path());
     let mut ctx = test_ctx();
     let before = np.edit.text();
-    np.event(
-        MAIN,
-        Event::Key(KeyInput {
-            sym: 0x78,
-            utf8: Some("x".into()),
-            mods: repriseapp::Mods::default(),
-            edit: Some(EditKey::Insert("x".into())),
-        }),
-        &mut ctx,
-    );
+    np.event(MAIN, Event::Key(KeyInput::for_tests(0x78, repriseapp::Mods::default())), &mut ctx);
     np.event(MAIN, key(keysym::RETURN), &mut ctx);
     np.event(MAIN, key(keysym::F5), &mut ctx);
     np.event(MAIN, Event::Pasted("pasted".into()), &mut ctx);

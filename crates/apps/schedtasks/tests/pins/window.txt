@@ -8,9 +8,9 @@ properties Blue 085ee93c51206d94
 output Blue 2347498e487862f6
 new task Blue fd43dac22f943ff9
 date Blue f7d6ced397e78cb9
-window Glass b9a515a0668a201c
-properties Glass 8e1999f3d1e501dc
-output Glass 98bdc41e12626a8d
-new task Glass c6001184f5b930b7
-date Glass d6c1dd75f6d0981f
-window Glass, its bar folded b51b0e2dcc93816f
+window Glass aead0591f6303b0c
+properties Glass 9a75d71c8f6508ff
+output Glass 7946af7d875aa5ad
+new task Glass 22c8d13b4b51f50a
+date Glass 1da53428b07ac2d0
+window Glass, its bar folded fa7cbfc97aaff295

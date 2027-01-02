@@ -28,7 +28,7 @@ fn a_field_pick_is_the_primary_selection_and_a_middle_click_pastes_at_the_press(
     a.event(MAIN, Event::Pasted("1|1 2".into()), &mut ctx);
     let shift = Mods::SHIFT;
     press_key(&mut a, &ctx, keysym::HOME, shift);
-    let up = key_input(keysym::SHIFT_L, Mods::default(), None);
+    let up = KeyInput::for_tests(keysym::SHIFT_L, Mods::default());
     a.event(MAIN, Event::KeyUp(up), &mut ctx);
     let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
     assert_eq!(offered.as_deref(), Some("1|1 2"), "letting Shift go offers the pick");
@@ -284,7 +284,7 @@ fn a_side_list_never_fires_the_pages_access_keys() {
         assert_eq!(holders(&a), SIDE_LIST, "{page:?}");
         typed(&mut a, &mut ctx, letter);
         assert_eq!(holders(&a), SIDE_LIST, "{page:?}: {letter} stays on the list");
-        a.key(key_input(u32::from(b'd'), alt, Some("d")), &ctx.forms().controls());
+        a.key(KeyInput::for_tests(u32::from(b'd'), alt), &ctx.forms().controls());
         assert_eq!(holders(&a), PAGE, "{page:?}: Alt+D for Add takes it to the page");
     }
 }
@@ -492,7 +492,7 @@ fn an_access_key_after_a_page_list_click_gives_its_field_the_arrows() {
     press_page_row(&mut a, &mut ctx, Page::ScreenCapture);
     assert!(a.sheet.tabs.focused, "the click focuses the list");
     let alt = Mods::ALT;
-    a.key(key_input(u32::from(b'y'), alt, Some("y")), &ctx.forms().controls());
+    a.key(KeyInput::for_tests(u32::from(b'y'), alt), &ctx.forms().controls());
     assert_eq!(focused_id(&a), Some(capturepage::DELAY));
     assert_eq!(holders(&a), PAGE);
     plain_key(&mut a, &ctx, keysym::UP);
@@ -512,7 +512,7 @@ fn alt_a_applies_a_change_on_the_glass_appearance_page() {
     a.event(MAIN, Event::Resized, &mut ctx);
     let alt = |a: &mut SettingsApp, ch: &str| {
         let mods = Mods::ALT;
-        let k = key_input(u32::from(ch.as_bytes()[0]), mods, Some(ch));
+        let k = KeyInput::pressed(u32::from(ch.as_bytes()[0]), Some(ch), mods);
         a.key(k, &ctx.forms().controls());
     };
     alt(&mut a, "r");
