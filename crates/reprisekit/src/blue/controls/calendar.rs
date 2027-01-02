@@ -34,11 +34,10 @@ mod tests {
     fn every_variant_band_at_paint_scale_2_doubles_every_pixel() {
         for v in Variant::ALL {
             let draw = |s: i32| {
-                let mut theme = crate::interfaces::blue_theme(v);
-                theme.scale = s;
+                let theme = crate::interfaces::blue_theme(v);
                 let mut c = Canvas::new((34 * s) as u32, (22 * s) as u32);
                 let r = Rect::new(2, 2, 30, 18).scaled(s);
-                draw_calendar_band(&mut c, &theme.paint(), r, true);
+                draw_calendar_band(&mut c, &theme.scaled(s).paint(), r, true);
                 c
             };
             assert!(

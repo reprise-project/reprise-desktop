@@ -817,7 +817,8 @@ mod tests {
         for i in [crate::interface::Interface::Classic, crate::interface::Interface::Blue] {
             let theme = crate::interfaces::theme_for(i);
             for s in [1, 2] {
-                let p = Paint { s, ..theme.paint() };
+                let scaled = theme.scaled(s);
+                let p = scaled.paint();
                 for (name, hot, held) in
                     [("rest", false, false), ("hot", true, false), ("held", true, true)]
                 {
@@ -844,7 +845,8 @@ mod tests {
             let cm = theme.look.controls_at_100();
             let r = Rect::new(0, 0, 150, height(true, &cm));
             for s in [1, 2] {
-                let p = Paint { s, ..theme.paint() };
+                let scaled = theme.scaled(s);
+                let p = scaled.paint();
                 for (name, hot, held) in
                     [("rest", false, false), ("hot", true, false), ("held", true, true)]
                 {

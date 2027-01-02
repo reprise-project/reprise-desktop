@@ -149,14 +149,22 @@ mod tests {
 
     #[test]
     fn a_blue_group_box_at_scale_2_is_painted_for_scale_2() {
-        let mut theme = theme_for(Interface::Blue);
+        let theme = theme_for(Interface::Blue).scaled(2);
         let text = TextRenderer::load(&theme.fonts);
         let (g, label_r) = (Rect::new(2, 20, 150, 50), Rect::new(10, 15, 50, 13));
-        let mut canvas2 = Canvas::with_scale(160, 80, 2);
-        draw_group_box(&mut canvas2, &text, &theme.paint(), g, label_r, "", true, 11);
-        theme.scale = 2;
-        let mut paint2 = Canvas::new(320, 160);
         let p = theme.paint();
+        let mut canvas2 = Canvas::with_scale(160, 80, 2);
+        draw_group_box(
+            &mut canvas2,
+            &text,
+            &crate::look::Paint { s: 1, ..p },
+            g,
+            label_r,
+            "",
+            true,
+            11,
+        );
+        let mut paint2 = Canvas::new(320, 160);
         draw_group_box(&mut paint2, &text, &p, g.scaled(2), label_r.scaled(2), "", true, 22);
         assert!(canvas2.pixels == paint2.pixels, "both scale-2 paths agree");
         let (x0, y0) = (2 * g.x, 2 * g.y);

@@ -480,7 +480,7 @@ mod tests {
                 let unpicked = IconList { selected: None, ..l.clone() };
                 for (case, l) in [("", &l), (" keyed", &keyed), (" unpicked", &unpicked)] {
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                    draw(&mut c, &Paint { s, ..theme.paint() }, l, &lay, true, None);
+                    draw(&mut c, &theme.scaled(s).paint(), l, &lay, true, None);
                     got.push((format!("{look:?} {s}{case}"), crate::pins::fnv(&c)));
                 }
             }

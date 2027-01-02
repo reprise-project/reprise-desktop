@@ -333,17 +333,17 @@ mod tests {
 
     #[test]
     fn the_glass_flyout_at_scale_2_doubles_the_scale_1_flyout() {
-        let mut theme = theme_for(Interface::Glass);
+        let theme = theme_for(Interface::Glass);
         let l = FlyoutLayout::compute(&theme, 5);
         let l = FlyoutLayout { link: None, ..l };
         let one = draw_panel(&theme, &text(), &l, &[None, None, None, None, None], false, None);
-        theme.scale = 2;
+        let theme = theme.scaled(2);
         let two =
             draw_panel(&theme, &text(), &l.scaled(2), &[None, None, None, None, None], false, None);
-        assert!(
-            crate::look::styled::fixture::doubles_at_scale_1(&one, &two),
-            "the scale-2 frame and panel are the scale-1 pixels, each 2x2"
-        );
+        // A round corner is drawn anew at scale 2.
+        let (w, h) = (one.width as i32, one.height as i32);
+        let corner = |x: i32, y: i32| x.min(w - 1 - x) < 8 && y.min(h - 1 - y) < 8;
+        crate::look::styled::fixture::twice_over(&one, &two, corner).unwrap();
     }
 
     #[test]
