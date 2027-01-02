@@ -34,8 +34,11 @@ pub fn record(unit: String) {
 pub(crate) fn start_of(units: &[String], class: &str) -> Option<String> {
     let mut starts = lock(&STARTS);
     let start = starts.iter_mut().find(|s| units.contains(&s.unit))?;
-    let first = start.class.get_or_insert_with(|| class.to_string());
-    (first == class).then(|| start.unit.clone())
+    // The box that Proton shows with zenity before each game is named and leaves the class open.
+    if start.class.is_none() && class != "zenity" {
+        start.class = Some(class.to_string());
+    }
+    start.class.as_deref().is_none_or(|first| first == class).then(|| start.unit.clone())
 }
 
 impl State {
@@ -74,29 +77,42 @@ mod tests {
     #[test]
     fn a_start_names_the_windows_of_its_first_ones_class_while_that_has_no_entry() {
         let (mut h, _other) = Harness::new().screen_and_client();
-        h.state.app_index = ["racer", "synth", "cards", "office", "foot", "steam", "wine"]
-            .map(|id| AppEntry { shown: id != "wine", ..app(&format!("{id}.desktop"), id, "x") })
-            .into();
+        h.state.app_index = [
+            "racer", "synth", "cards", "office", "foot", "steam", "maze", "chess", "setup", "wine",
+        ]
+        .map(|id| AppEntry { shown: id != "wine", ..app(&format!("{id}.desktop"), id, "x") })
+        .into();
         // The class of each window of the start and the app id it goes by.
-        let rows: [(&str, &[(&str, &str)]); 7] = [
+        let rows: [(&str, &[(&str, &str)]); 10] = [
             ("racer", &[("Racer 0.8", "racer"), ("Racer 0.8", "racer"), ("Editor", "Editor")]),
             ("synth", &[("", "synth"), ("", "synth")]),
             ("cards", &[("Toplevel", "cards"), ("Cards", "Cards"), ("Toplevel", "cards")]),
             ("office", &[("", "office"), ("soffice", "soffice")]),
             ("foot", &[("foot", "foot"), ("XLogo", "XLogo")]),
-            ("steam", &[("steam", "steam"), ("steam_app_620", "steam_app_620")]),
+            (
+                "steam",
+                &[("zenity", "steam"), ("steam", "steam"), ("steam_app_620", "steam_app_620")],
+            ),
+            ("maze", &[("zenity", "maze"), ("steam_app_default", "maze"), ("zenity", "zenity")]),
+            ("chess", &[("zenity", "chess"), ("steam_app_default", "chess")]),
+            ("setup", &[("zenity", "setup")]),
             ("wine", &[("notepad.exe", "notepad.exe")]),
         ];
-        for (entry, windows) in rows {
+        for (entry, _) in rows {
             super::record(unit(entry));
-            for (i, (class, name)) in windows.iter().enumerate() {
+        }
+        // They all run at once, and each shows its next window once its last one is gone.
+        for i in 0..3 {
+            for (entry, windows) in rows {
+                let Some((class, name)) = windows.get(i) else {
+                    continue;
+                };
                 let mut c = h.connect_from(i32::MAX - 1200 - i as i32, &unit(entry));
                 let w = h.map_toplevel(&mut c, class, 300, 200);
                 let win = h.state.win(w.id).unwrap();
                 assert_eq!(win.entry_app(&h.state.app_index), *name, "{entry}, window {i}");
                 let listed = h.state.windows_by_app().into_iter().find(|l| l.id == w.id.raw());
                 assert_eq!(listed.unwrap().app_id, *class, "the portal's; {entry}, window {i}");
-                // The next one comes once it is gone.
                 c.destroy(w);
                 h.roundtrip(&mut c);
             }
