@@ -485,8 +485,11 @@ impl State {
         for (_, source) in std::mem::take(&mut self.ime.vk.sources) {
             keyboard.release_source(self, source);
         }
-        self.ime.vk.echoed.clear();
-        self.ime.vk.refused.clear();
+        let vk = &mut self.ime.vk;
+        let heard: Vec<u32> = vk.echoed.difference(&vk.refused).map(|(_, k)| k.raw()).collect();
+        vk.echoed.clear();
+        vk.refused.clear();
+        self.tell_client_keys(&heard, KeyState::Released);
         for (_, owned) in std::mem::take(&mut self.ime.vk.mods) {
             self.vk_release_mods(owned);
         }

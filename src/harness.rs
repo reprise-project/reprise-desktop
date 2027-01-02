@@ -855,6 +855,14 @@ impl Harness {
         m
     }
 
+    /// One that sends all its grab hears back through a virtual keyboard, as fcitx5 does.
+    pub fn answering_input_method(&mut self) -> TestClient {
+        let mut m = self.grabbing_input_method();
+        m.side.ims[0].echo = Some(m.virtual_keyboard());
+        self.roundtrip(&mut m);
+        m
+    }
+
     /// A client in a Flatpak sandbox.
     pub fn connect_sandboxed(&mut self) -> TestClient {
         self.connect_with(None, |d| d.sandbox.process = crate::sandbox::Process::Flatpak)

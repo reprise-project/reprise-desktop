@@ -639,26 +639,32 @@ mod tests {
     fn a_held_key_ends_at_the_border_and_the_modifiers_count_as_they_are_on_the_way_back() {
         use crate::harness::keys::{KEY_A, KEY_LEFTCTRL};
         // Ctrl goes down before the border and up behind it, or down behind it and stays.
-        for before in [true, false] {
+        for (before, ime) in [(true, false), (false, false), (true, true)] {
+            let case = format!("before: {before}, input method: {ime}");
             let mut h = Harness::new();
             h.output("TEST-1", 800, 600);
             let (mut c, _) = h.client("test.app", 300, 200);
+            let mut m = if ime { h.answering_input_method() } else { h.connect() };
             let (mut portal, capture, _peer) = neighbour(&mut h);
             if before {
                 h.key(KEY_LEFTCTRL, true);
+                h.roundtrip(&mut m);
             }
             cross(&mut h);
+            h.roundtrip(&mut m);
             h.roundtrip(&mut c);
             let ended = [(KEY_LEFTCTRL, true), (KEY_LEFTCTRL, false)];
             let heard = if before { &ended[..] } else { &[] };
-            assert_eq!(c.keys_heard(), heard, "before: {before}");
+            assert_eq!(c.keys_heard(), heard, "{case}");
             h.key(KEY_LEFTCTRL, !before);
+            h.roundtrip(&mut m);
             capture.release(0, 1, 100.0, 100.0);
             h.roundtrip(&mut portal.c);
             h.tap_key(KEY_A);
+            h.roundtrip(&mut m);
             h.roundtrip(&mut c);
             let mods = if before { 0 } else { 4 };
-            assert_eq!(c.presses_read().last(), Some(&(KEY_A, mods)), "before: {before}");
+            assert_eq!(c.presses_read().last(), Some(&(KEY_A, mods)), "{case}");
         }
     }
 
