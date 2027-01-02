@@ -1069,10 +1069,8 @@ impl State {
         crate::spawn::Launch {
             token: Some(self.new_activation_token()),
             by_key: self.key_input.last_key_input,
-            turns: self.turns.at_act(),
             output: self.input_output().map(|o| o.name()),
-            tells: None,
-            restored: None,
+            ..crate::spawn::Launch::bare(self.turns.at_act())
         }
     }
 
@@ -1331,7 +1329,7 @@ impl State {
         app: &AppId,
         dir: Option<&std::path::Path>,
     ) {
-        let launch = self.new_launch();
+        let launch = crate::spawn::Launch { entry: true, ..self.new_launch() };
         self.note_start(app, &launch);
         let argv: Vec<std::ffi::OsString> = argv.iter().map(|a| a.as_ref().to_owned()).collect();
         match self.bus_entry(app) {
@@ -1442,6 +1440,7 @@ impl State {
     ) {
         let launch = (self.asked_launch(lineage, session)).map(|mut launch| {
             launch.by_key |= start.by_key;
+            launch.entry = start.entry;
             launch
         });
         let app = start.app.as_deref().and_then(AppId::new);
@@ -3813,6 +3812,37 @@ pub(crate) mod tests {
         assert!(launch.is_some(), "stamped with the turn count of the ask");
         crate::mapfocus::give_back(launch.expect("the launch"), turns);
         assert!(first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn only_a_start_of_the_entry_itself_names_the_windows_in_its_scope() {
+        // Run alone: the user manager is the process's.
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        reprisexdg::runtime_dir().expect("a runtime folder").file("systemd/private", "");
+        let entry = crate::harness::app("notes.desktop", "Notes", "true");
+        if !reprisefs::scope::scopes(Some(&entry.id.app_id())) {
+            return crate::harness::skipped("polkit takes another session of this user");
+        }
+        const PID: i32 = i32::MAX - 1210;
+        let (mut h, _busy, _ex) = explorer_then_record(PID);
+        h.state.app_index = vec![entry.clone()];
+        type Act = fn(&mut Harness, &reprisefs::apps::AppEntry);
+        let rows: [(&str, Act, bool); 3] = [
+            ("from Start", |h, e| h.state.launch_entry(e), true),
+            ("a file opened in Explorer", explorer_opens, true),
+            ("typed in Run", |h, _| h.state.spawn_command_activated("true --new"), false),
+        ];
+        for (what, act, names) in rows {
+            crate::spawn::record_as(PID);
+            act(&mut h, &entry);
+            let turns = h.state.turns.count();
+            let launch = crate::mapfocus::take_recorded_launch(&[PID], None, None, turns);
+            let unit = launch.and_then(|l| l.scope).expect(what);
+            assert_eq!(reprisebus::peer::scope_app(&unit).as_deref(), Some("notes"), "{what}");
+            assert_eq!(crate::startname::start_of(&[unit], "x").is_some(), names, "{what}");
+        }
     }
 
     /// Explorer asks for a file to be opened with the desktop entry `app`; the process that starts

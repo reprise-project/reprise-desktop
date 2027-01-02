@@ -506,6 +506,8 @@ pub struct Window {
     /// Its task button's rank in the row at the last session's save, while a restore brought it
     /// back ([`crate::session::rerank`]); a drag of its button clears it.
     pub restored_rank: Option<usize>,
+    /// The entry that names it while its class has none ([`State::name_by_start`]).
+    pub started_as: Option<String>,
 }
 
 impl Window {
@@ -756,9 +758,19 @@ impl Window {
         }
     }
 
-    /// The app id its names, icon, entry and task button go by: a sandboxed program may state any,
-    /// so its own counts only for an entry its sandbox brought.
+    /// The app id its names, icon, entry and task button go by. Only for the eye: a permission
+    /// question goes by [`Window::stated_app`].
     pub fn entry_app(&self, index: &[reprisefs::apps::AppEntry]) -> String {
+        let app = self.stated_app(index);
+        match &self.started_as {
+            Some(entry) if reprisefs::apps::entry_named(index, &app).is_none() => entry.clone(),
+            _ => app,
+        }
+    }
+
+    /// Its app id. A sandboxed program may state any, so its own counts only for an entry its
+    /// sandbox brought.
+    pub fn stated_app(&self, index: &[reprisefs::apps::AppEntry]) -> String {
         use reprisefs::apps::{AppId, entry_for_app_id};
         let own = self.app_id();
         let Some(app) = &self.sandbox_app else {

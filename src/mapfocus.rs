@@ -329,7 +329,7 @@ pub struct Handover {
     pub client: usize,
     /// The app scope of the start through Wine that X11 process `client` runs in. Every X11
     /// process there counts as `client`: an installer starts the program it installed as another.
-    pub wine: Option<std::path::PathBuf>,
+    pub wine: Option<String>,
     pub heir: Option<crate::window::WindowId>,
     pub turns: u64,
     /// The user's input count then, where any input since ends it, a turn or not.

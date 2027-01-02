@@ -143,7 +143,7 @@ impl State {
         &self,
         heir: Option<WindowId>,
         client: usize,
-        wine: Option<std::path::PathBuf>,
+        wine: Option<String>,
     ) -> mapfocus::Handover {
         mapfocus::Handover {
             client,
@@ -245,12 +245,10 @@ impl State {
 
     /// The app scope of the start through Wine that X11 window `w`'s process runs in; None once
     /// the process ended.
-    fn wine_scope(&self, w: WindowId) -> Option<std::path::PathBuf> {
+    fn wine_scope(&self, w: WindowId) -> Option<String> {
         let pid = self.win(w)?.x11_live_pid()?;
-        let cgroup = self.xwayland.proc.join(format!("{pid}/cgroup"));
-        let scope = crate::startfail::scope_of(&reprisebus::procfile::text(cgroup).ok()?)?;
-        let app = reprisebus::peer::scope_app(scope.file_name()?.to_str()?)?;
-        reprisefs::wine::starts(&app).then_some(scope)
+        let unit = crate::sandbox::app_scope(pid, &self.xwayland.proc)?;
+        reprisefs::wine::starts(&reprisebus::peer::scope_app(&unit)?).then_some(unit)
     }
 
     /// Whether X11 window `w`'s program runs in Wine, wherever it was started.

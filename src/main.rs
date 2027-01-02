@@ -247,6 +247,7 @@ mod stall;
 mod standby;
 mod startfail;
 mod startmenu;
+mod startname;
 mod startpanelview;
 mod startread;
 mod state;

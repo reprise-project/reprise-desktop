@@ -1588,7 +1588,7 @@ fn run_within(cmds: &[Vec<String>], wait: std::time::Duration) {
 
 /// The user's act behind a start. `turns` is their turn count then (`activation::Turns`), which the
 /// program's first window keeps; `output` is the connector of the screen it was made on.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Launch {
     pub token: Option<String>,
     pub by_key: bool,
@@ -1599,12 +1599,14 @@ pub struct Launch {
     pub tells: Option<crate::startfail::Told>,
     /// Set when the session restore brings the program back.
     pub restored: Option<DesktopId>,
+    /// A person's start of the very entry that its scope is named after, not of a command.
+    pub entry: bool,
 }
 
 impl Launch {
     /// No token: the first window takes the keyboard only until the user turns.
     pub fn bare(turns: u64) -> Launch {
-        Launch { token: None, by_key: false, turns, output: None, tells: None, restored: None }
+        Launch { turns, ..Launch::default() }
     }
 
     /// For a start no user act made, whenever it runs.
@@ -2100,6 +2102,9 @@ fn started(
     let made = |pid: u32| {
         crate::startfail::watch(pid, launch, name);
         if let Some(l) = launch {
+            if let Some(unit) = scope.as_ref().filter(|_| l.entry) {
+                crate::startname::record(unit.clone());
+            }
             let (output, token) = (l.output.clone(), l.token.clone());
             crate::mapfocus::grant_on(pid as i32, l.turns, output, token, scope);
         }
