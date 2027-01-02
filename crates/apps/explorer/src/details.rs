@@ -203,7 +203,7 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use crate::place::Place;
-    use crate::tests::{folder_window, test_ctx, test_explorer, wake_until, window_at};
+    use crate::tests::{folder_window, glass, test_ctx, test_explorer, wake_until, window_at};
     use reprisebus::testsession::TestDir as _;
     use reprisefs::listing::Item;
     use reprisefs::places::DriveKind;
@@ -223,12 +223,6 @@ mod tests {
             kind: if is_dir { "File folder" } else { "Text Document" }.into(),
             ..Item::default()
         }
-    }
-
-    fn glass_ctx() -> repriseapp::Ctx {
-        let mut ctx = test_ctx();
-        ctx.theme = theme_for(Interface::Glass);
-        ctx
     }
 
     #[test]
@@ -391,7 +385,7 @@ mod tests {
 
     #[test]
     fn a_long_date_span_fits_the_glass_details_pane_beside_the_size() {
-        let mut ctx = glass_ctx();
+        let mut ctx = glass(false);
         ctx.size = (792, 573);
         let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
         // Two Wednesdays in September (UTC): the longest English weekday and month names.
@@ -410,7 +404,7 @@ mod tests {
 
     #[test]
     fn the_nav_pane_lists_favorites_computer_network_and_recycle_bin() {
-        let (mut ctx, mut ex) = window_at(glass_ctx(), Place::Computer);
+        let (mut ctx, mut ex) = window_at(glass(false), Place::Computer);
         ex.build_tree(&mut ctx);
         assert_eq!(ex.tree.style, Style::Nav);
         let roots: Vec<String> = ex.tree.roots.iter().map(|n| n.label.clone()).collect();
@@ -435,7 +429,7 @@ mod tests {
 
     #[test]
     fn the_current_place_is_selected_in_the_nav_pane() {
-        let (mut ctx, mut ex) = window_at(glass_ctx(), Place::Computer);
+        let (mut ctx, mut ex) = window_at(glass(false), Place::Computer);
         ex.build_tree(&mut ctx);
         for (place, path) in
             [(Place::Computer, vec![2]), (Place::RecycleBin, vec![4]), (Place::Desktop, vec![0, 0])]
@@ -449,7 +443,7 @@ mod tests {
 
     #[test]
     fn the_expanders_fade_out_once_the_view_takes_the_keyboard() {
-        let (mut ctx, mut ex) = window_at(glass_ctx(), Place::Computer);
+        let (mut ctx, mut ex) = window_at(glass(false), Place::Computer);
         ex.build_tree(&mut ctx);
         ex.focus = crate::Focus::Tree;
         assert_eq!(ex.nav_fade(), (false, true), "fading in");
@@ -463,7 +457,7 @@ mod tests {
     #[test]
     fn a_blink_leaves_the_expanders_fade_to_the_ticks() {
         use repriseapp::{Event, MAIN};
-        let (mut ctx, mut ex) = window_at(glass_ctx(), Place::Computer);
+        let (mut ctx, mut ex) = window_at(glass(false), Place::Computer);
         ex.build_tree(&mut ctx);
         ex.focus = crate::Focus::Tree;
         ex.event(MAIN, Event::Tick, &mut ctx);
@@ -479,7 +473,7 @@ mod tests {
 
     #[test]
     fn a_switch_away_from_glass_brings_the_folders_tree_back() {
-        let (mut ctx, mut ex) = window_at(glass_ctx(), Place::Computer);
+        let (mut ctx, mut ex) = window_at(glass(false), Place::Computer);
         ex.build_tree(&mut ctx);
         assert_eq!(ex.tree.style, Style::Nav);
         ctx.theme = theme_for(Interface::Blue);
@@ -511,7 +505,7 @@ mod tests {
     #[test]
     fn a_favorites_refill_keeps_the_nav_pane_on_the_rows_it_showed() {
         use reprisekit::controls::treeview;
-        let mut ctx = glass_ctx().with_size((792, 320));
+        let mut ctx = glass(false).with_size((792, 320));
         let (dir, _, mut ex) = on_i16(&mut ctx);
         let file = dir.path().join("bookmarks");
         reprisefs::pins::edit_at(&file, |b| b.pin(dir.path())).expect("pin");
@@ -536,7 +530,7 @@ mod tests {
 
     #[test]
     fn a_tree_menu_on_a_pinned_folder_keeps_to_its_node_over_its_favorites_row() {
-        let mut ctx = glass_ctx();
+        let mut ctx = glass(false);
         let (dir, i16, mut ex) = on_i16(&mut ctx);
         let file = dir.path().join("bookmarks");
         reprisefs::pins::edit_at(&file, |b| b.pin(&i16)).expect("pin");
@@ -574,7 +568,7 @@ mod tests {
 
     #[test]
     fn f5_reads_the_nav_panes_node_again() {
-        let mut ctx = glass_ctx();
+        let mut ctx = glass(false);
         let (_dir, i16, mut ex) = on_i16(&mut ctx);
         let made = Place::Folder(i16.join("made"));
         std::fs::create_dir(i16.join("made")).expect("a folder made outside");
@@ -585,7 +579,7 @@ mod tests {
 
     #[test]
     fn the_nav_pane_follows_into_a_folder_made_after_its_parent_was_read() {
-        let mut ctx = glass_ctx();
+        let mut ctx = glass(false);
         let (_dir, i16, mut ex) = on_i16(&mut ctx);
         let deep = i16.folder("deep/er");
         let there = Place::Folder(deep);
@@ -602,7 +596,7 @@ mod tests {
 
     #[test]
     fn a_hidden_folder_is_not_chased_and_a_refresh_there_leaves_its_parent_unread() {
-        let mut ctx = glass_ctx();
+        let mut ctx = glass(false);
         let (_dir, i16, mut ex) = on_i16(&mut ctx);
         std::fs::create_dir(i16.join(".cache")).expect("mkdir");
         std::fs::create_dir(i16.join("late")).expect("mkdir");
@@ -617,7 +611,7 @@ mod tests {
 
     #[test]
     fn opening_another_node_after_a_chase_keeps_the_tree_where_it_is() {
-        let mut ctx = glass_ctx();
+        let mut ctx = glass(false);
         let (_dir, i16, mut ex) = on_i16(&mut ctx);
         std::fs::create_dir_all(i16.join("other/sub")).expect("mkdir");
         std::fs::create_dir(i16.join("secret")).expect("mkdir");

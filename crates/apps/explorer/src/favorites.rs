@@ -539,8 +539,7 @@ mod tests {
 
     #[test]
     fn the_nav_pane_s_favorites_gain_and_lose_a_folder_pinned_and_unpinned_meanwhile() {
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+        let mut ctx = crate::tests::glass(false);
         let pinned = tempfile::tempdir().expect("a temp dir");
         let line = format!("{} Pinned\n", Target::Folder(pinned.path().into()).uri());
         let (_dir, file) = with_file("");

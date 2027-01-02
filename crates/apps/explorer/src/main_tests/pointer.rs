@@ -415,8 +415,7 @@ fn the_views_scrollbar_lights_under_the_pointer_and_a_leave_clears_it() {
     for i in 0..200 {
         std::fs::write(dir.path().join(format!("f{i:03}.txt")), "1").expect("write");
     }
-    let mut ctx = test_ctx();
-    ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
+    let mut ctx = plain(reprisekit::interface::Interface::Blue);
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let view = ex.layout(&ctx).view;
     let sl = ex.view_layout(view, &ctx);
@@ -505,8 +504,7 @@ fn the_task_panes_thumb_drags_until_the_release() {
 fn a_details_column_lights_under_the_pointer() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
-    let mut ctx = test_ctx();
-    ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
+    let mut ctx = plain(reprisekit::interface::Interface::Blue);
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.set_mode(shellview::Mode::Details);
     let view = ex.layout(&ctx).view;
@@ -551,8 +549,7 @@ fn a_column_title_sorts_on_the_click_not_the_press_in_every_look() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::theme_for(i);
+        let mut ctx = plain(i);
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.sv.set_mode(shellview::Mode::Details);
         let before = ex.sv.sort;

@@ -66,11 +66,11 @@ fn paste_cut(ex: &mut Explorer, paths: Vec<PathBuf>, read: u64, ctx: &mut repris
 /// The cut reads each put's end trims, in order, till every put ran.
 fn cut_clears(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) -> Vec<u64> {
     let mut cleared = Vec::new();
-    while ex.put.is_some() || !ex.put_queue.is_empty() {
-        std::thread::sleep(std::time::Duration::from_millis(2));
+    until("every put ran", || {
         let reply = ex.poll_put(ctx).unwrap_or_default();
         cleared.extend(reply.cut_moved.iter().map(|m| m.read.0));
-    }
+        ex.put.is_none() && ex.put_queue.is_empty()
+    });
     ex.finish_puts(ctx);
     cleared
 }
@@ -760,12 +760,10 @@ fn a_panicking_undo_history_edit_frees_the_window_and_the_edits_behind_it_run() 
     ex.record_undos(&ctx, move |undos| undos.push(Undoable::New(behind, None)));
     go.send(()).expect("the first edit waits");
 
-    let start = std::time::Instant::now();
-    while ex.busy() {
-        assert!(start.elapsed() < reprisebus::testbus::CEILING, "the window is left busy");
-        std::thread::sleep(std::time::Duration::from_millis(2));
+    until("the window is no longer busy", || {
         ex.poll_jobs(&mut ctx);
-    }
+        !ex.busy()
+    });
     assert_eq!((ex.undo_edits_pending, ex.jobs_pending), (0, 0));
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::New), "the edit behind the panic ran");
 }
@@ -837,10 +835,10 @@ fn undo_of_a_move_runs_on_a_job_after_the_handler_returns() {
     ex.run(Command::Undo, &mut ctx);
     assert!(dir.join("a.txt").is_file(), "the handler moves nothing back");
     assert!(ex.busy(), "the undo is work a close waits for");
-    while ex.removing.is_none() {
-        std::thread::sleep(std::time::Duration::from_millis(2));
+    until("the undo's job starts", || {
         ex.poll_jobs(&mut ctx);
-    }
+        ex.removing.is_some()
+    });
     assert_eq!(ex.undo, None);
     let progress = &ex.removing.as_ref().expect("the undo's job").progress;
     assert_eq!(

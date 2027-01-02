@@ -97,8 +97,7 @@ fn the_glass_layout_puts_back_forward_address_and_search_in_one_row() {
 #[test]
 fn blue_and_classic_keep_the_rebar_layout() {
     for i in [Interface::Classic, Interface::Blue] {
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::theme_for(i);
+        let mut ctx = plain(i);
         let (_dir, ex) = in_folder(&mut ctx);
         assert!(ex.shell_layout(&ctx).is_none(), "{i:?}");
         let cm = ctx.theme.controls();
@@ -204,9 +203,7 @@ fn press_at(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) {
 #[test]
 fn every_control_in_the_window_has_a_name() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::theme_for(i);
-        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        let mut ctx = plain(i);
         let (dir, ex) = in_folder(&mut ctx);
         dir.file("a.txt", "x");
         let mut tree = reprisekit::access::Tree::window("", ctx.size);
@@ -233,9 +230,7 @@ fn the_item_list_and_the_tool_bars_carry_names() {
         (Interface::Glass, ["Commands", "Address"]),
     ];
     for (i, bars) in looks {
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::theme_for(i);
-        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        let mut ctx = plain(i);
         let (dir, mut ex) = in_folder(&mut ctx);
         let folder = dir.path().file_name().unwrap().to_str().unwrap();
         let mut tree = reprisekit::access::Tree::window("", ctx.size);
@@ -1469,9 +1464,7 @@ fn a_scroll_asks_for_the_thumbnails_of_what_came_near() {
 #[test]
 fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
     for i in [Interface::Classic, Interface::Glass] {
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::theme_for(i);
-        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        let mut ctx = plain(i);
         let (_dir, mut ex) = in_folder(&mut ctx);
         let press = |ex: &mut Explorer, x, y, shift, ctx: &mut Ctx| {
             let mods = repriseapp::Mods { shift, ..Default::default() };

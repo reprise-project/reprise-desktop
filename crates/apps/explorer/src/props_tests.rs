@@ -803,8 +803,7 @@ fn change_opens_the_chooser_with_always_checked_and_greyed() {
 #[test]
 fn a_blue_attribute_box_picks_a_radio_by_its_label_16_px_in() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = crate::tests::test_ctx();
-    ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
+    let mut ctx = crate::tests::plain(reprisekit::interface::Interface::Blue);
     let mut ex =
         crate::tests::test_explorer(crate::Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let form = attr_form(&RO_TRUE, None, FOLDER);
@@ -830,8 +829,7 @@ fn the_attribute_box_is_left_unlit_after_press_release_and_leave() {
     use reprisekit::controls::form::Light;
     use reprisekit::pointer::Interaction;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = crate::tests::test_ctx();
-    ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
+    let mut ctx = crate::tests::plain(reprisekit::interface::Interface::Blue);
     let mut ex =
         crate::tests::test_explorer(crate::Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let form = attr_form(&RO_TRUE, None, FOLDER);
@@ -1520,15 +1518,11 @@ fn find_target_answering_late_selects_it_on_a_later_wake() {
 
     drop(closed);
     ex.held = None;
-    let end = std::time::Instant::now() + crate::LIST_WAIT;
-    let reply = loop {
-        assert!(std::time::Instant::now() < end, "the read landed");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        let reply = ex.wake(&mut ctx);
-        if !reply.spawn.is_empty() {
-            break reply;
-        }
-    };
+    let mut reply = repriseapp::Reply::none();
+    reprisebus::testbus::until("the read lands", || {
+        reply = ex.wake(&mut ctx);
+        !reply.spawn.is_empty()
+    });
     assert_eq!(
         reply.spawn,
         [vec![

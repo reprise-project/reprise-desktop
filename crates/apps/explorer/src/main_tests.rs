@@ -124,10 +124,13 @@ pub(crate) fn png(w: u32, h: u32) -> Vec<u8> {
     reprisekit::raster::to_png(&c)
 }
 
-/// Its icon theme is a name nothing carries, so every lookup answers `None`.
-pub(crate) fn test_ctx() -> Ctx {
+fn themed(theme: Theme) -> Ctx {
     test_env();
-    Ctx::for_tests(Theme::default()).with_size((792, 573))
+    Ctx::for_tests(theme).with_size((792, 573))
+}
+
+pub(crate) fn test_ctx() -> Ctx {
+    themed(Theme::default())
 }
 
 pub(crate) fn glass(dark: bool) -> Ctx {
@@ -135,25 +138,18 @@ pub(crate) fn glass(dark: bool) -> Ctx {
 }
 
 fn glass_in(style: reprisekit::glass::Style, dark: bool) -> Ctx {
-    let mut ctx = test_ctx();
-    let g = reprisekit::glass::Settings {
+    themed(reprisekit::interfaces::glass(&reprisekit::glass::Settings {
         mode: match dark {
             true => reprisekit::glass::Mode::Dark,
             false => reprisekit::glass::Mode::Light,
         },
         style,
         ..Default::default()
-    };
-    ctx.theme = reprisekit::interfaces::glass(&g);
-    ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-    ctx
+    }))
 }
 
-fn plain(look: reprisekit::interface::Interface) -> Ctx {
-    let mut ctx = test_ctx();
-    ctx.theme = reprisekit::interfaces::theme_for(look);
-    ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-    ctx
+pub(crate) fn plain(look: reprisekit::interface::Interface) -> Ctx {
+    themed(reprisekit::interfaces::theme_for(look))
 }
 
 pub(crate) fn space_drive(mount: &str, device: &str, removable: bool) -> reprisefs::places::Drive {

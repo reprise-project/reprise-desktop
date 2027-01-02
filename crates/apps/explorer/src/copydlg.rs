@@ -478,9 +478,7 @@ mod tests {
         assert!(ex.holds_a_job(), "the paste holds on the failure box");
         let p = &mut ex.put.as_mut().expect("the paste").progress;
         p.show_unwatched();
-        while !p.meter.parked() {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        reprisebus::testbus::until("the job is held", || p.meter.parked());
         (home, ctx, ex)
     }
 
