@@ -884,7 +884,10 @@ fn the_panes_are_pinned_in_every_interface_at_1_and_2() {
         let (mut ctx, mut t) = perf_mgr(themed_ctx(reprisekit::interfaces::theme_for(i)));
         for k in &keys {
             pick(&mut t, k);
-            got.extend(shots(&mut t, &mut ctx, MAIN, &format!("{i:?} {k:?}")));
+            for (size, wide) in [((1000, 680), " wide"), (pages::CLIENT, "")] {
+                ctx.size = size;
+                got.extend(shots(&mut t, &mut ctx, MAIN, &format!("{i:?} {k:?}{wide}")));
+            }
         }
         t.per_core = true;
         pick(&mut t, &Key::Cpu);
@@ -903,31 +906,6 @@ fn the_panes_are_pinned_in_every_interface_at_1_and_2() {
         }
     }
     reprisekit::check_pins!("perf", &got);
-}
-
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_panes() {
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let (mut ctx, mut t) = perf_mgr(themed_ctx(reprisekit::interfaces::theme_for(i)));
-        for k in t.perf.devices.iter().map(|d| d.key.clone()).collect::<Vec<_>>() {
-            pick(&mut t, &k);
-            for (size, wide) in [(pages::CLIENT, ""), ((1000, 680), "-wide")] {
-                ctx.size = size;
-                let (w, h) = size;
-                for d in [1, 2] {
-                    let mut c = Canvas::with_scale(w as u32, h as u32, d);
-                    ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-                    let name = format!("{k:?}").replace(['(', ')', '"'], "");
-                    reprisekit::raster::write_preview(
-                        &c,
-                        &format!("taskmgr-perf-{i:?}-{name}{wide}@{d}.png"),
-                    );
-                }
-            }
-            ctx.size = pages::CLIENT;
-        }
-    }
 }
 
 #[test]

@@ -478,27 +478,4 @@ mod tests {
         forget();
         assert!(DIALS.with_borrow(|k| k.entries.is_empty()));
     }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_glass_clock() {
-        let mut out = Canvas::new(3 * SIDE as u32 * 2, 2 * SIDE as u32);
-        for (i, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
-            let y = i as i32 * SIDE;
-            out.fill_rect(
-                crate::raster::Rect::new(0, y, out.width as i32, SIDE),
-                if mode == Mode::Light {
-                    Color::rgb(0xEF, 0xEE, 0xEF)
-                } else {
-                    Color::rgb(0x2B, 0x2B, 0x2B)
-                },
-            );
-            out.blit_over(0, y, &painter(mode)((10, 9, 30), true, SIDE, 1));
-            let two = painter(mode)((10, 9, 30), true, SIDE, 2);
-            let mut half = Canvas::new(two.width, SIDE as u32);
-            half.blit_over(0, 0, &two);
-            out.blit_over(SIDE + 10, y, &half);
-        }
-        crate::raster::write_preview(&out, "glass-clock-preview.png");
-    }
 }

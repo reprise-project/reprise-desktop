@@ -1303,37 +1303,6 @@ mod tests {
 
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_wallpaper() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        for state in ["loading", "shown", "cannot-show"] {
-            let mut f = wallpaper();
-            match state {
-                "shown" => show_preview(&mut f, Some(picture())),
-                "cannot-show" => show_preview(&mut f, None),
-                _ => {}
-            }
-            let (w, h) = client_size(&f);
-            let c = drawn(&f, (w, h), &text, &theme);
-            reprisekit::raster::write_preview(&c, &format!("permit-wallpaper-{state}.png"));
-        }
-    }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_remote_prompts() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&theme.fonts);
-        let app = deskflow_app();
-        let input = Input { app, offer_prompts: true, ..sharing(true).0 };
-        let f = build_form(Kind::RemoteControl(Devices::Both), &input, &text, &theme);
-        let (w, h) = client_size(&f);
-        let c = drawn(&f, (w, h), &text, &theme);
-        reprisekit::raster::write_preview(&c, "permit-remote-prompts.png");
-    }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_shortcuts() {
         let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());

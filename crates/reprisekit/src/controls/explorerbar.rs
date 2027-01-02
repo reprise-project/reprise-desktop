@@ -449,16 +449,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_explorerbar() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let eb = bar();
-        let lay = layout(&eb, Rect::new(0, 0, 210, 30), &CM);
-        let mut c = Canvas::new(210, 30).filled(theme.colors.window);
-        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &eb, &lay, theme.fonts.size_px);
-        crate::raster::write_preview(&c, "explorerbar-preview.png");
-    }
 }

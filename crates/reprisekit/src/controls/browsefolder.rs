@@ -1433,16 +1433,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_browsefolder() {
-        let theme = Theme::default();
-        let t = text();
-        let d = sample();
-        let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        d.draw(&mut c, &t, &classic_paint(&theme.colors, 1), &lay, 11);
-        crate::raster::write_preview(&c, "browsefolder-preview.png");
-    }
 }

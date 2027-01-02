@@ -302,26 +302,4 @@ mod tests {
         assert!(tree.find(Role::RadioButton, "Only 2").is_some());
         assert!(tree.find(Role::RadioButton, "Duplicate").is_some());
     }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_projector() {
-        let text = text();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for s in [1, 2] {
-                let p = Projector {
-                    hot: Some(1),
-                    enabled: [true, true, true, false],
-                    ..Projector::new(Projection::Only(0), 2)
-                };
-                let t = theme_for(i).scaled(s);
-                let l = ProjectorLayout::compute(TextUnits::ONE).scaled(s);
-                let c = draw_projector(&t, &l, &text, &p);
-                let mut bg = Canvas::new(c.width, c.height);
-                bg.fill_rect(bg.bounds(), Color::rgb(0x80, 0x80, 0x80));
-                bg.blit_over(0, 0, &c);
-                crate::raster::write_preview(&bg, &format!("projector-{i:?}-{s}.png"));
-            }
-        }
-    }
 }

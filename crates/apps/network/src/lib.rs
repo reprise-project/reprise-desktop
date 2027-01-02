@@ -3179,23 +3179,23 @@ mod tests {
     fn the_status_boxes_are_pinned_in_every_interface_at_1_and_2() {
         reprisekit::pins::fonts();
         let d = wired_on_dhcp();
+        let own_dns = |server: &str| nm::ProfileIp4 {
+            dns: vec![server.into()],
+            own_dns: true,
+            ..nm::ProfileIp4::default()
+        };
+        let manual = nm::ProfileIp4 {
+            manual: true,
+            addr: "192.168.1.50".into(),
+            prefix: 24,
+            gateway: "192.168.1.1".into(),
+            ..own_dns("192.168.1.1")
+        };
+        let ip4 = |ip4| StatusBox::Ip4(ipprops::IpProps::new("/dev/1", "uuid-1", ip4));
         let boxes = [
             ("details", StatusBox::Details(details::Details::new(&d))),
-            (
-                "tcp/ip",
-                StatusBox::Ip4(ipprops::IpProps::new(
-                    "/dev/1",
-                    "uuid-1",
-                    &nm::ProfileIp4 {
-                        manual: true,
-                        addr: "192.168.1.50".into(),
-                        prefix: 24,
-                        gateway: "192.168.1.1".into(),
-                        dns: vec!["192.168.1.1".into()],
-                        own_dns: true,
-                    },
-                )),
-            ),
+            ("tcp/ip", ip4(&manual)),
+            ("tcp/ip automatic", ip4(&own_dns("9.9.9.9"))),
         ];
         let mut got = Vec::new();
         for (name, b) in boxes {
@@ -3208,28 +3208,6 @@ mod tests {
             }
         }
         reprisekit::check_pins!("statusbox", &got);
-    }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_status_boxes() {
-        let d = wired_on_dhcp();
-        let ip4 = nm::ProfileIp4 {
-            dns: vec!["9.9.9.9".into()],
-            own_dns: true,
-            ..nm::ProfileIp4::default()
-        };
-        for (name, b) in [
-            ("status-details.png", StatusBox::Details(details::Details::new(&d))),
-            ("status-tcpip.png", StatusBox::Ip4(ipprops::IpProps::new("/dev/1", "uuid-1", &ip4))),
-        ] {
-            let size = b.client();
-            let mut app = NetApp { status_box: Some(b), ..NetApp::default() };
-            let ctx = test_ctx(size);
-            let mut c = Canvas::new(size.0 as u32, size.1 as u32);
-            app.draw(STATUS_BOX, &mut c, &ctx);
-            reprisekit::raster::write_preview(&c, name);
-        }
     }
 
     #[test]

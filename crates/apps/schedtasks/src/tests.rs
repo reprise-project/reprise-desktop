@@ -1069,15 +1069,6 @@ fn the_window_and_its_properties_sit_on_their_pixels_in_every_look() {
 }
 
 #[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_schedtasks_preview() {
-    for (name, c) in drawn() {
-        let name = name.to_lowercase().replace(' ', "-");
-        reprisekit::raster::write_preview(&c, &format!("schedtasks-{name}.png"));
-    }
-}
-
-#[test]
 fn the_buttons_wrap_inside_a_narrow_window() {
     for (pct, w) in [(100, 420), (200, 1000)] {
         let theme = reprisekit::theme::Theme::default().with_text_size(pct);
