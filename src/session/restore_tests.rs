@@ -1111,8 +1111,12 @@ fn restored_windows_lie_as_they_lay_in_whatever_order_they_come_back() {
         (ids, minimized, ["delta", "alpha", "bravo", "charlie"]),
         (noted, written, noted),
     ] {
-        for order in [[3, 2, 1, 0], [1, 3, 0, 2], [0, 1, 2, 3], [2, 0, 3, 1], [0, 2, 1, 3]] {
+        let orders = [[3, 2, 1, 0], [1, 3, 0, 2], [0, 1, 2, 3], [2, 0, 3, 1], [0, 2, 1, 3]];
+        for (order, locked) in orders.into_iter().flat_map(|o| [(o, false), (o, true)]) {
             let (mut h, _c) = restoring_arranged(&ids, arrange, |_| true, |_| false);
+            if locked {
+                crate::lockview::lock(&mut h.state);
+            }
             let program = |i: &&usize| want[**i] != NOTE_APP_ID;
             let mut back = Vec::new();
             for n in 0..order.len() {
@@ -1125,6 +1129,12 @@ fn restored_windows_lie_as_they_lay_in_whatever_order_they_come_back() {
             assert_eq!(shown, want, "back as {order:?}");
             assert_eq!(keyed, programs, "back as {order:?}");
             assert!(h.state.windows.iter().all(|x| x.attention.is_none()), "{order:?}");
+            if locked {
+                assert!(h.state.keyboard().current_focus().is_none(), "{order:?}");
+                crate::lockview::unlock(&mut h.state);
+                assert_eq!(holder(&h).as_deref(), programs.last().copied(), "{order:?}");
+            }
+            assert!(h.state.keyboard().current_focus().is_some(), "{order:?}, locked {locked}");
             h.state.destroy_window(h.state.focused.unwrap());
             let next = programs.iter().nth_back(1).copied();
             assert_eq!(holder(&h).as_deref(), next, "once that one closed, back as {order:?}");

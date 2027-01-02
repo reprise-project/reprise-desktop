@@ -132,6 +132,7 @@ impl State {
         let group = self.active_layout();
         if self.config.keyboard.layout_per_window
             && !self.ime.vk.foreign()
+            && !self.desktop_locked()
             && let Some(w) = self.focused.and_then(|w| self.win_mut(w))
         {
             w.layout = Some(group);
@@ -220,9 +221,12 @@ impl State {
     }
 
     /// Under `layout_per_window`; a window that never had one starts on its owner's, or on the
-    /// first.
+    /// first. A lock screen's password is typed in the layout in use: the unlock restores.
     pub fn restore_layout(&mut self, w: WindowId) {
-        if !self.config.keyboard.layout_per_window || !self.key_input.layouts.switchable() {
+        if !self.config.keyboard.layout_per_window
+            || !self.key_input.layouts.switchable()
+            || self.desktop_locked()
+        {
             return;
         }
         let kept = |w| self.win(w).and_then(|x| x.layout);
@@ -354,6 +358,26 @@ mod tests {
         assert_eq!(h.state.key_input.layouts.current, 1, "b kept hu");
         h.state.focus_window(a);
         assert_eq!(h.state.key_input.layouts.current, 0, "a kept us");
+    }
+
+    #[test]
+    fn a_password_keeps_the_layout_in_use_and_leaves_the_window_its_own() {
+        for under_lock in [false, true] {
+            let text = "[keyboard]\nlayout = \"us,hu\"\nlayout_per_window = true\n";
+            let mut h = crate::harness::Harness::with_toml(text);
+            h.state.apply_keyboard();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let before = (!under_lock).then(|| h.map_toplevel(&mut c, "test.a", 300, 200));
+            crate::lockview::lock(&mut h.state);
+            h.state.set_layout(1);
+            let w = before.unwrap_or_else(|| h.map_toplevel(&mut c, "test.a", 300, 200));
+            h.tap_key(KEY_A);
+            assert_eq!(h.state.active_layout(), 1, "opened under the lock: {under_lock}");
+            crate::lockview::unlock(&mut h.state);
+            assert_eq!(h.state.focused, Some(w.id));
+            assert_eq!(h.layout_heard(&mut c), (0, 0, 0), "opened under the lock: {under_lock}");
+        }
     }
 
     #[test]
