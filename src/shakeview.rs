@@ -17,6 +17,14 @@ pub struct Shaking {
     memo: Option<Memo<WindowId>>,
 }
 
+impl Shaking {
+    pub(crate) fn forget(&mut self, w: WindowId) {
+        if let Some(memo) = &mut self.memo {
+            memo.minimized.retain(|&m| m != w);
+        }
+    }
+}
+
 /// `caption`: a held button on the title bar began the move.
 pub fn begin(state: &mut State, w: WindowId, caption: bool) {
     state.wm.shake.drag = (caption && state.config.window_shake).then(|| (w, Detector::default()));
@@ -193,8 +201,11 @@ mod tests {
         h.state.focus_window(notepad);
         h.state.run_action(&Action::MinimizeOthers, 0);
         assert!(minimized(&h, explorer) && minimized(&h, terminal));
+        h.state.set_minimized(explorer, false);
+        h.state.set_minimized(explorer, true);
         shake_caption(&mut h, notepad);
-        assert!(!minimized(&h, explorer) && !minimized(&h, terminal));
+        assert!(minimized(&h, explorer), "picked and minimized by hand since");
+        assert!(!minimized(&h, terminal));
     }
 
     #[test]

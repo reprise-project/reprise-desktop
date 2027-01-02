@@ -10,7 +10,7 @@ use x11rb::errors::ConnectionError;
 
 use super::tell;
 use crate::compositor::State;
-use crate::window::WindowId;
+use crate::window::{Window, WindowId};
 
 impl State {
     /// Writes the state asked for before `apply` weighs it, so one refused is written back: Wine
@@ -71,14 +71,26 @@ impl State {
 
     /// A second start may bring a hidden window up only where its program hears that it is
     /// minimized. An entry in Wine that names no class may start any program there.
-    pub(crate) fn tell_minimized(&self, entry: &AppEntry) {
+    pub(crate) fn tell_started(&mut self, entry: &AppEntry) {
         let wine = entry.startup_wm_class.is_none()
             && exec_argv(&entry.exec_line).iter().any(|arg| is_loader(Path::new(arg)));
-        for win in self.windows.iter().filter(|w| w.minimized) {
-            let its = self.app_of(win.id).as_ref() == Some(&entry.id)
-                || wine && self.runs_in_wine(win.id);
-            if let Some(x) = win.x11().filter(|_| its) {
-                tell("hidden", x.set_hidden(true));
+        self.tell_minimized(|s, win| {
+            s.app_of(win.id).as_ref() == Some(&entry.id) || wine && s.runs_in_wine(win.id)
+        });
+    }
+
+    /// Until then they take themselves for shown. Those in Wine stay down at the next Show Desktop
+    /// or shake, as Wine would take one back behind another for the active window.
+    pub(crate) fn tell_minimized(&mut self, its: impl Fn(&State, &Window) -> bool) {
+        let told: Vec<_> = (self.windows.iter())
+            .filter(|w| w.minimized && its(self, w))
+            .filter_map(|w| Some((w.id, w.x11()?.clone())))
+            .collect();
+        for (w, x) in told {
+            tell("hidden", x.set_hidden(true));
+            if self.runs_in_wine(w) {
+                self.shown_desktops.forget(w);
+                self.wm.shake.forget(w);
             }
         }
     }
@@ -111,6 +123,7 @@ mod tests {
     use x11rb::wrapper::ConnectionExt as _;
 
     use super::*;
+    use crate::config::Action;
     use crate::harness::{
         Harness,
         x11::{X11Client, await_x, x_answer, x_atom, x_once, x_prop32},
@@ -264,7 +277,6 @@ mod tests {
 
     #[test]
     fn show_desktop_and_a_shake_leave_it_to_an_x11_program_to_be_minimized() {
-        use crate::config::Action;
         let (mut h, x, (_files, typing)) = typing_beside_x11();
         h.state.config.window_shake = true;
         let w = h.map_x11(&x, "test.player", 200, 150);
@@ -297,25 +309,37 @@ mod tests {
             ..entry
         };
         let pad = class("pad.exe", app("wine-Programs-Pad.desktop", "Pad", "wine pad.lnk"));
-        for (what, started, minimized) in [
-            ("its own entry", pad.clone(), true),
-            ("Wine's for a type of file", app("text.desktop", "Pad", "wine start %f"), true),
-            ("another program's in Wine", class("x.exe", app("x.desktop", "X", "wine x")), false),
-            ("one outside Wine", app("text.desktop", "Text", "text %f"), false),
+        let any = app("text.desktop", "Pad", "wine start %f");
+        let other = class("x.exe", app("x.desktop", "X", "wine x"));
+        let (wine, tool) = ("app-reprise-wine-1ax2.scope", "app-reprise-tool-1.scope");
+        for (what, started, runs_in, minimized) in [
+            ("its own entry", pad.clone(), wine, true),
+            ("its own entry outside Wine", pad.clone(), tool, true),
+            ("Wine's for a type of file", any, wine, true),
+            ("another program's in Wine", other, wine, false),
+            ("one outside Wine", app("text.desktop", "Text", "text %f"), wine, false),
         ] {
-            let (mut h, x, _files) = typing_beside_x11();
-            h.state.xwayland.proc = crate::sandbox::test_proc("app-reprise-wine-1ax2.scope", None);
-            h.state.app_index = vec![pad.clone(), started.clone()];
-            crate::spawn::record();
-            let w = h.map_x11(&x, "pad.exe", 200, 150);
-            h.state.run_action(&crate::config::Action::ShowDesktop, 0);
-            // The event of Show Desktop's own mark would send the next write along.
-            h.x11_handled(&x, w, "hidden");
-            h.state.launch_entry(&started);
-            let x11 = h.state.win(w).unwrap().x11().unwrap();
-            assert_eq!(x11.is_hidden(), minimized, "{what}");
-            let (xid, want) = (h.x11_id(w), if minimized { ICONIC } else { NORMAL });
-            assert_eq!(told(&mut h, &x, xid, want), Some(want), "{what}");
+            for way in [Action::ShowDesktop, Action::MinimizeOthers] {
+                let what = format!("{what}, {way:?}");
+                let (mut h, x, (_files, typing)) = typing_beside_x11();
+                h.state.config.window_shake = true;
+                h.state.xwayland.proc = crate::sandbox::test_proc(runs_in, None);
+                h.state.app_index = vec![pad.clone(), started.clone()];
+                crate::spawn::record();
+                let w = h.map_x11(&x, "pad.exe", 200, 150);
+                h.state.focus_window(typing);
+                h.state.run_action(&way, 0);
+                // The event of Show Desktop's own mark would send the next write along.
+                h.x11_handled(&x, w, "hidden");
+                h.state.launch_entry(&started);
+                let x11 = h.state.win(w).unwrap().x11().unwrap();
+                assert_eq!(x11.is_hidden(), minimized, "{what}");
+                let (xid, want) = (h.x11_id(w), if minimized { ICONIC } else { NORMAL });
+                assert_eq!(told(&mut h, &x, xid, want), Some(want), "{what}");
+                h.state.run_action(&way, 0);
+                let stays = minimized && runs_in == wine;
+                assert_eq!(h.state.win(w).unwrap().minimized, stays, "{what}, once more");
+            }
         }
     }
 
