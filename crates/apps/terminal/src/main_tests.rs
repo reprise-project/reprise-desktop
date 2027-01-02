@@ -1547,6 +1547,7 @@ fn a_held_selection_ends_with_its_tab() {
 
     let tab = key(0xff09, true, false);
     t.event(MAIN, tab.clone(), &mut ctx);
+    until("the first tab's text shows", || row_text(&t, 0) == "abc def");
     left(&mut t, &mut ctx, 1, true);
     left(&mut t, &mut ctx, 2, false);
     t.event(MAIN, tab.clone(), &mut ctx);
