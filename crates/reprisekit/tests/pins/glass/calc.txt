@@ -1,28 +1,28 @@
-Light CalcFace b92d1217efc512bf 3b39bd44f042c0cd
-Light CalcDisplay dfa99f6ac63e87f4 c988d9bef4f8f5d7
-Light CalcDigit Normal 6b2b2781e4a4750a 1b9985df77892447
-Light CalcDigit Hot 485d6854275f91ef 426faacebd417a53
-Light CalcDigit Pressed 6822d9d3fd26004c a03b8ac6b164001b
-Light CalcDigit Disabled a7ae5dd86fab320e b667f621339c7e33
-Light CalcOperator Normal f829d4fd00a9cbdc 37c786bf817ac227
-Light CalcOperator Hot 485d6854275f91ef 426faacebd417a53
-Light CalcOperator Pressed 6822d9d3fd26004c a03b8ac6b164001b
-Light CalcOperator Disabled a7ae5dd86fab320e b667f621339c7e33
-Light CalcMemory Normal f3a5804219fac6a3 68046f008a296f77
-Light CalcMemory Hot 485d6854275f91ef 426faacebd417a53
-Light CalcMemory Pressed 6822d9d3fd26004c a03b8ac6b164001b
-Light CalcMemory Disabled a7ae5dd86fab320e b667f621339c7e33
-Dark CalcFace 97f4dcd4b5d82996 0394c5bcee6bdb1d
-Dark CalcDisplay c83881e64081ebc1 85ff457a912900cf
-Dark CalcDigit Normal c5f31b10caa2a0b3 9802a3549481c3f7
-Dark CalcDigit Hot ff865473bf71724e 234b353f52816817
-Dark CalcDigit Pressed 56c7a1c6c15a954c 92c4d01ee8bbdb53
-Dark CalcDigit Disabled 56f1d44b99e89e56 44fde90ac49e9f2b
-Dark CalcOperator Normal 07db1990811581d9 a8f56a2cbe2a9657
-Dark CalcOperator Hot ff865473bf71724e 234b353f52816817
-Dark CalcOperator Pressed 56c7a1c6c15a954c 92c4d01ee8bbdb53
-Dark CalcOperator Disabled 56f1d44b99e89e56 44fde90ac49e9f2b
-Dark CalcMemory Normal 1aaa0d0251654777 604e138a97c9c717
-Dark CalcMemory Hot ff865473bf71724e 234b353f52816817
-Dark CalcMemory Pressed 56c7a1c6c15a954c 92c4d01ee8bbdb53
-Dark CalcMemory Disabled 56f1d44b99e89e56 44fde90ac49e9f2b
+Light CalcFace 802ac8fd1092f306 d4f876bd9f2d7b0c
+Light CalcDisplay a6367cdb17416e81 294adcc7db8f32b6
+Light CalcDigit Normal b32cba759e4e7ebb 0a49835be60c6e1e
+Light CalcDigit Hot 13958f106553d1fe 2852e66ac6d99932
+Light CalcDigit Pressed 5aaed6c803dae569 afc98ae70394d782
+Light CalcDigit Disabled 0482ecc16a2ec9af cf8f2775a6d30ab2
+Light CalcOperator Normal ddbd62a59c9fbae1 2783e9082816f37e
+Light CalcOperator Hot 13958f106553d1fe 2852e66ac6d99932
+Light CalcOperator Pressed 5aaed6c803dae569 afc98ae70394d782
+Light CalcOperator Disabled 0482ecc16a2ec9af cf8f2775a6d30ab2
+Light CalcMemory Normal fe0e9fe3f5384a12 4051e202c068d3ce
+Light CalcMemory Hot 13958f106553d1fe 2852e66ac6d99932
+Light CalcMemory Pressed 5aaed6c803dae569 afc98ae70394d782
+Light CalcMemory Disabled 0482ecc16a2ec9af cf8f2775a6d30ab2
+Dark CalcFace ff8a3b846f30a893 579b9dbd01a06cf4
+Dark CalcDisplay da9a991691e94810 707ed3a7910be0be
+Dark CalcDigit Normal 5ab0c4ed7614f47a 6abbb0013004f2de
+Dark CalcDigit Hot c4f3ff48b08141c7 4e6ceffec9213896
+Dark CalcDigit Pressed dd0ca365afc106e5 cc775d31e87bfd02
+Dark CalcDigit Disabled baa0a8dd1c39c797 bcfb55a60ccf2fca
+Dark CalcOperator Normal a40e1490324a90ac ecf38ae85fcd5906
+Dark CalcOperator Hot c4f3ff48b08141c7 4e6ceffec9213896
+Dark CalcOperator Pressed dd0ca365afc106e5 cc775d31e87bfd02
+Dark CalcOperator Disabled baa0a8dd1c39c797 bcfb55a60ccf2fca
+Dark CalcMemory Normal 7515bf8ddfcddfa2 5230b145ef3c169e
+Dark CalcMemory Hot c4f3ff48b08141c7 4e6ceffec9213896
+Dark CalcMemory Pressed dd0ca365afc106e5 cc775d31e87bfd02
+Dark CalcMemory Disabled baa0a8dd1c39c797 bcfb55a60ccf2fca

@@ -15,9 +15,7 @@ thread_local! {
 
 /// FNV-1a over `c`'s device px.
 pub fn hash(c: &crate::raster::Canvas) -> u64 {
-    c.pixels.iter().fold(0xcbf2_9ce4_8422_2325, |h, &px| {
-        px.to_le_bytes().iter().fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
-    })
+    kept(c, fnv_words(c.pixels.iter().copied()))
 }
 
 /// By surface, how and text: the count, and where the first was.
@@ -321,23 +319,22 @@ pub(crate) use skip;
 /// A pin's value: FNV-1a over scale, device size and every device px.
 pub fn fnv(c: &crate::raster::Canvas) -> u64 {
     let (w, h) = c.device_size();
-    fnv_words([c.scale() as u32, w, h].into_iter().chain(c.pixels.iter().copied()))
+    kept(c, fnv_words([c.scale() as u32, w, h].into_iter().chain(c.pixels.iter().copied())))
 }
 
-/// [`fnv`] of the device px under logical rect `r`, 0 for those outside `c`.
+/// [`fnv`] of the part of `c` under logical rect `r`, transparent outside `c`.
 pub fn fnv_in(c: &crate::raster::Canvas, r: crate::raster::Rect) -> u64 {
-    let s = c.scale();
-    let r = r.scaled(s);
-    let (dw, dh) = c.device_size();
-    let px = move |x: i32, y: i32| {
-        if (0..dw as i32).contains(&x) && (0..dh as i32).contains(&y) {
-            c.pixels[y as usize * dw as usize + x as usize]
-        } else {
-            0
-        }
-    };
-    let words = (r.y..r.bottom()).flat_map(move |y| (r.x..r.right()).map(move |x| px(x, y)));
-    fnv_words([s as u32, r.width as u32, r.height as u32].into_iter().chain(words))
+    fnv(&c.copy_rect(r))
+}
+
+/// `hash`, with its picture in the folder that REPRISE_PIN_PICTURES names.
+fn kept(c: &crate::raster::Canvas, hash: u64) -> u64 {
+    if let Some(dir) = std::env::var_os("REPRISE_PIN_PICTURES") {
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = crate::raster::to_png_with_alpha(c);
+        std::fs::write(Path::new(&dir).join(format!("{hash:016x}.png")), png).unwrap();
+    }
+    hash
 }
 
 fn fnv_words(words: impl Iterator<Item = u32>) -> u64 {
@@ -485,7 +482,8 @@ pub fn check_file(path: &Path, got: &[(String, u64)]) {
     }
     assert!(
         msg.is_empty(),
-        "{} differs:\n{msg}REPRISE_BLESS=1 under `scripts/pin-env` rewrites it",
+        "{} differs:\n{msg}REPRISE_BLESS=1 under `scripts/pin-env` rewrites it. To see a picture as \
+         /DIR/HASH.png, run this with REPRISE_PIN_PICTURES=/DIR, on the base for a pinned one",
         path.display()
     );
 }
