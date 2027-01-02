@@ -344,7 +344,7 @@ fn every_dialog_fits_its_text_and_its_window_under_every_interface() {
 }
 
 #[track_caller]
-fn check_rows(name: &str, states: &[&str], rows: &[[u64; 3]]) {
+fn pin_rows(name: &str, states: &[&str], rows: &[[u64; 3]]) {
     assert_eq!(states.len(), rows.len(), "{name}: one state per row");
     let got: Vec<_> = states
         .iter()

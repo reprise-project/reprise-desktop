@@ -236,7 +236,7 @@ fn the_screen_capture_page_pins_its_pixels_in_every_look() {
         [row_pins_at(f, row, 1), row_pins_at(f, row, 2)]
     };
     let rows: Vec<_> = [&default, &set, &failed, &checking].into_iter().flat_map(pins).collect();
-    check_rows(
+    pin_rows(
         "capture_rows",
         &[
             "defaults x1",

@@ -132,7 +132,7 @@ fn the_sound_theme_group_pins() {
     let mut none = sound(Area::MIN, &[]);
     show_sound_themes(&mut none, false);
     let missing = group(&none);
-    check_rows(
+    pin_rows(
         "sound_theme_group",
         &["picked", "none installed"],
         &[row_pins(&page, picked), row_pins(&none, missing)],
@@ -166,7 +166,7 @@ fn the_sound_header_is_the_note_and_its_button() {
     let page = |a: Area| sound(a, &sound_themes());
     let button = |a: Area| page(a).item(AUDIO_DEVICES).unwrap().rect;
     let header = |a: Area| Rect::new(X, 44, a.w, button(a).bottom() - 44);
-    check_rows(
+    pin_rows(
         "sound_header",
         &["smallest", "wide"],
         &[row_pins(&page(Area::MIN), header(Area::MIN)), row_pins(&page(wide), header(wide))],
@@ -219,7 +219,7 @@ fn the_program_switches_pin_their_pixels_in_every_look() {
     }
     notifypage::fill(&mut f, &programs, &s);
     let chat = row_pins(&f, row);
-    check_rows("notify_programs", &["nothing picked", "Chat picked"], &[none, chat]);
+    pin_rows("notify_programs", &["nothing picked", "Chat picked"], &[none, chat]);
 }
 
 #[test]
@@ -338,7 +338,7 @@ fn the_password_prompts_dialog_pins_its_pixels_in_every_look_at_both_scales() {
     d.event(form::Event::Changed(PROGRAMS));
     rows.extend(both(&d.form));
     assert_ne!(rows[0], rows[2], "the two lists draw apart");
-    check_rows(
+    pin_rows(
         "password_prompts_dialog",
         &["default x1", "default x2", "own list picked x1", "own list picked x2"],
         &rows,
@@ -1131,7 +1131,7 @@ fn the_variable_refresh_rate_row_pins_its_pixels_in_every_look_at_both_scales() 
     for (i, r) in x1.iter().enumerate() {
         assert!(!x1[..i].contains(r), "state {i} draws apart from the ones before");
     }
-    check_rows(
+    pin_rows(
         "variable_refresh_rate_row",
         &[
             "off x1",
@@ -1156,7 +1156,7 @@ fn the_remote_logins_group_pins_its_pixels_in_every_look() {
     c.remote.enabled = true;
     show_login(&mut f, &c, &[], Some(&prints()), Default::default());
     let on = row_pins(&f, row);
-    check_rows("remote_logins_group", &["off", "on"], &[off, on]);
+    pin_rows("remote_logins_group", &["off", "on"], &[off, on]);
 }
 
 #[test]
@@ -1176,7 +1176,7 @@ fn the_login_screen_group_pins_its_pixels_in_every_look() {
     let anna = AutoUser::new("anna".into(), "");
     show_login(&mut f, &c, &[anna], None, Default::default());
     let set = row_pins(&f, row);
-    check_rows("login_screen_group", &["defaults", "set"], &[unset, set]);
+    pin_rows("login_screen_group", &["defaults", "set"], &[unset, set]);
 }
 
 #[test]
@@ -1218,7 +1218,7 @@ fn the_remote_desktop_page_under_the_login_manager_pins_its_pixels_in_every_look
     let logins = crate::pages::Logins { enabled: true, port: 3389, running: true };
     crate::pages::show_logins(&mut page, Some(logins), Some("192.168.100.200"));
     let row = Rect::new(20, 44, 358, 441);
-    check_rows("remote_desktop_under_login_manager", &["page"], &[row_pins(&page, row)]);
+    pin_rows("remote_desktop_under_login_manager", &["page"], &[row_pins(&page, row)]);
 }
 
 fn manual_proxy() -> reprisefs::proxy::Proxy {
@@ -1270,7 +1270,7 @@ fn the_proxy_rows_pin_their_pixels_in_every_look() {
         },
     );
     let auto = row_pins(&page, rows);
-    check_rows("proxy_rows", &["manual", "automatic"], &[manual, auto]);
+    pin_rows("proxy_rows", &["manual", "automatic"], &[manual, auto]);
 }
 
 #[test]
@@ -1305,7 +1305,7 @@ fn the_airplane_mode_rows_pin_their_pixels_in_every_look() {
     let none = row_pins(&page, row);
     show_airplane(&mut page, Some(airplane::Mode::Killed), false);
     let killed = row_pins(&page, row);
-    check_rows("airplane_mode_rows", &["on", "no radio", "hardware kill"], &[on, none, killed]);
+    pin_rows("airplane_mode_rows", &["on", "no radio", "hardware kill"], &[on, none, killed]);
 }
 
 #[test]
@@ -1325,7 +1325,7 @@ fn the_region_pages_system_group_pins_its_pixels_in_every_look() {
         show_system(&mut f, &system, &locales, Some(&want), false);
         pins.push(row_pins(&f, group));
     }
-    check_rows("region_system_group", &["lit", "ask an administrator", "no localed"], &pins);
+    pin_rows("region_system_group", &["lit", "ask an administrator", "no localed"], &pins);
 }
 
 #[test]
@@ -1401,7 +1401,7 @@ fn the_session_exclude_terminal_apps_and_attention_flash_rows_pin_their_pixels()
     for (i, r) in x1.iter().enumerate() {
         assert!(!x1[..i].contains(r), "state {i} draws apart from the ones before");
     }
-    check_rows(
+    pin_rows(
         "config_only_rows",
         &[
             "session exclude x1",
@@ -1424,7 +1424,7 @@ fn the_session_exclude_terminal_apps_and_attention_flash_rows_pin_their_pixels()
 #[test]
 fn the_turn_off_group_pins_its_pixels_in_every_look() {
     let pins = [group_pins(&built(), Page::Advanced, "turnoff_group")];
-    check_rows("turnoff_group", &["default"], &pins);
+    pin_rows("turnoff_group", &["default"], &pins);
 }
 
 #[test]

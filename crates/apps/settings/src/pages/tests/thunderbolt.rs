@@ -131,7 +131,7 @@ fn the_thunderbolt_page_pins_its_pixels_in_every_look() {
     let listed = row_pins(&f, page);
     show_thunderbolt(&mut f, None, None, false);
     let none = row_pins(&f, page);
-    check_rows("thunderbolt_page", &["listed", "no bolt"], &[listed, none]);
+    pin_rows("thunderbolt_page", &["listed", "no bolt"], &[listed, none]);
 }
 
 #[test]

@@ -112,7 +112,7 @@ fn the_desktop_names_rows_pin_their_pixels_in_every_look() {
         f.set_enabled(id, false);
     }
     pins.push(row_pins(&f, row));
-    check_rows("desktop_names_rows", &["named", "empty", "greyed"], &pins);
+    pin_rows("desktop_names_rows", &["named", "empty", "greyed"], &pins);
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn the_wheel_on_desktop_row_pins_its_pixels_in_every_look() {
     let on = row_pins(&f, row);
     f.set_enabled("wheel_on_desktop", false);
     let greyed = row_pins(&f, row);
-    check_rows("wheel_on_desktop_row", &["off", "ticked", "greyed"], &[off, on, greyed]);
+    pin_rows("wheel_on_desktop_row", &["off", "ticked", "greyed"], &[off, on, greyed]);
 }
 
 #[test]
@@ -246,7 +246,7 @@ fn glass_small_icons_grey_the_height_box_at_the_small_bars_height() {
     let lit = sheet_row_pins(&s, p, row);
     tick(&mut s, &mut got, p, "taskbar_small_icons", true);
     assert_eq!(height(&s), (30, false), "the box shows the bar's height and greys");
-    check_rows("taskbar_height_box", &["own", "small icons"], &[lit, sheet_row_pins(&s, p, row)]);
+    pin_rows("taskbar_height_box", &["own", "small icons"], &[lit, sheet_row_pins(&s, p, row)]);
     for id in ["taskbar_height_label", "taskbar_height", "taskbar_height_units"] {
         assert!(!enabled_on(&s, p, id), "{id}");
     }
@@ -269,7 +269,7 @@ fn the_taskbar_height_line_pins_its_pixels_in_every_look() {
         let s = Settings { text_size, ..Settings::default() };
         sheet_row_pins(&with(&s), Page::Taskbar, row)
     });
-    check_rows("taskbar_height_line", &["100%", "150%"], &pins);
+    pin_rows("taskbar_height_line", &["100%", "150%"], &pins);
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn the_display_rows_pin_their_pixels_in_every_look() {
     let sheet = |all: bool| with(&Settings { taskbar_all_displays: all, ..Settings::default() });
     let all = sheet_row_pins(&sheet(true), Page::Taskbar, rows);
     let one = sheet_row_pins(&sheet(false), Page::Taskbar, rows);
-    check_rows("taskbar_display_rows", &["all", "one"], &[all, one]);
+    pin_rows("taskbar_display_rows", &["all", "one"], &[all, one]);
 }
 
 #[test]
@@ -295,7 +295,7 @@ fn the_hidden_frame_rate_row_pins_its_pixels_in_every_look() {
     let unlimited = row_pins(&f, row);
     spin_to(&mut f, "hidden_frame_rate", 30);
     let capped = row_pins(&f, row);
-    check_rows("hidden_frame_rate_row", &["0", "30"], &[unlimited, capped]);
+    pin_rows("hidden_frame_rate_row", &["0", "30"], &[unlimited, capped]);
 }
 
 #[test]
@@ -388,7 +388,7 @@ fn the_program_results_list_pins_its_pixels_in_every_look() {
         fill(&mut page, shown, Some(0));
         pins.push(row_pins(&page, list));
     }
-    check_rows(
+    pin_rows(
         "search_programs_list",
         &["ticked, unticked and held", "Loading...", "no program"],
         &pins,
@@ -432,7 +432,7 @@ fn the_window_rules_page_and_dialog_pin_their_pixels_in_every_look_at_both_scale
     for (i, r) in x1.iter().enumerate() {
         assert!(!x1[..i].contains(r), "state {i} draws apart from the ones before");
     }
-    check_rows(
+    pin_rows(
         "window_rules",
         &[
             "page empty x1",

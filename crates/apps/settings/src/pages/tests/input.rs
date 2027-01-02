@@ -9,7 +9,7 @@ fn the_shortcuts_group_pins_its_pixels_in_every_look() {
         Settings { key_shortcuts: false, high_contrast_shortcut: false, ..Settings::default() },
     ]
     .map(|s| group_pins(&with(&s), Page::TextKeys, "shortcuts_group"));
-    check_rows("shortcuts_group", &["on", "off"], &pins);
+    pin_rows("shortcuts_group", &["on", "off"], &pins);
 }
 
 #[test]
@@ -19,7 +19,7 @@ fn the_mouse_keys_group_pins_its_pixels_in_every_look() {
         Settings { mouse_keys: false, ..Settings::default() },
     ]
     .map(|s| group_pins(&with(&s), Page::PointerAlerts, "mouse_keys_group"));
-    check_rows("mouse_keys_group", &["on", "off"], &pins);
+    pin_rows("mouse_keys_group", &["on", "off"], &pins);
 }
 
 #[test]
@@ -363,7 +363,7 @@ fn the_touchpad_group_pins_its_pixels_in_every_look() {
         Settings { touchpad_enabled: false, ..Settings::default() },
     ]
     .map(|s| group_pins(&with(&s), Page::Touchpad, "touchpad_group"));
-    check_rows("touchpad_group", &["gestures on", "gestures off", "touchpad off"], &pins);
+    pin_rows("touchpad_group", &["gestures on", "gestures off", "touchpad off"], &pins);
 }
 
 #[test]
