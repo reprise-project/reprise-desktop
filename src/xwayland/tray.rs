@@ -80,7 +80,8 @@ pub struct Click {
 struct Docked {
     /// Without what its window shows.
     icon: Icon,
-    /// Its place in the tray's window.
+    /// Its window's parent, at `left` in the tray's: Mono moves its icon to 0,0 of the parent.
+    slot: u32,
     left: i16,
     size: (u16, u16),
     damage: u32,
@@ -151,11 +152,7 @@ impl<'a> Tray<'a> {
         conn.create_colormap(ColormapAlloc::NONE, colormap, root, visual)?;
         let side = *SIDES.end();
         let width = side * MAX_REGISTRATIONS as u16;
-        let aux = CreateWindowAux::new()
-            .border_pixel(0)
-            .colormap(colormap)
-            .override_redirect(1)
-            .event_mask(EventMask::SUBSTRUCTURE_NOTIFY);
+        let aux = CreateWindowAux::new().border_pixel(0).colormap(colormap).override_redirect(1);
         let kind = WindowClass::INPUT_OUTPUT;
         conn.create_window(32, window, root, 0, 0, width, side, 0, kind, visual, &aux)?;
         conn.configure_window(window, &under())?;
@@ -234,7 +231,9 @@ impl<'a> Tray<'a> {
                 }
             }
             Event::DestroyNotify(e) => self.gone(e.window)?,
-            Event::ReparentNotify(e) if e.parent != self.window => self.gone(e.window)?,
+            Event::ReparentNotify(e) if self.icons.iter().all(|i| i.slot != e.parent) => {
+                self.gone(e.window)?
+            }
             Event::PropertyNotify(e) => self.changed(e.window),
             Event::DamageNotify(e) => self.changed(e.drawable),
             Event::XinputRawButtonPress(_) => self.taken()?,
@@ -268,17 +267,25 @@ impl<'a> Tray<'a> {
         conn.change_window_attributes(window, &events)?;
         // A row, since X cuts what lies under another icon out of a picture.
         let free = |left: &i16| self.icons.iter().all(|i| i.left != *left);
-        let left = (0..).map(|n| n * *SIDES.end() as i16).find(free).unwrap_or(0);
+        let side = *SIDES.end();
+        let left = (0..).map(|n| n * side as i16).find(free).unwrap_or(0);
+        let slot = conn.generate_id().map_err(|_| ConnectionError::UnknownError)?;
+        let kind = WindowClass::COPY_FROM_PARENT;
+        let aux = CreateWindowAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY);
+        conn.create_window(0, slot, self.window, left, 0, side, side, 0, kind, 0, &aux)?;
+        conn.map_window(slot)?;
         // Refused for a window that went, or one with its parent's background.
-        if conn.reparent_window(window, self.window, left, 0)?.check().is_err() {
-            return Ok(());
+        if conn.reparent_window(window, slot, 0, 0)?.check().is_err() {
+            conn.destroy_window(slot)?;
+            return conn.flush();
         }
         conn.damage_create(damage, window, ReportLevel::NON_EMPTY)?;
-        let embedded = [CURRENT_TIME, XEMBED_EMBEDDED_NOTIFY, 0, self.window, 0];
+        let embedded = [CURRENT_TIME, XEMBED_EMBEDDED_NOTIFY, 0, slot, 0];
         let told = ClientMessageEvent::new(32, window, self.atoms._XEMBED, embedded);
         conn.send_event(false, window, EventMask::NO_EVENT, told)?;
         conn.map_window(self.window)?;
-        self.icons.push(Docked { icon, left, size: (0, 0), damage, read_at: None, spot: (0, 0) });
+        let (size, spot) = ((0, 0), (0, 0));
+        self.icons.push(Docked { icon, slot, left, size, damage, read_at: None, spot });
         self.read(self.icons.len() - 1)
     }
 
@@ -289,6 +296,7 @@ impl<'a> Tray<'a> {
         // Gone with a destroyed window, when this answers with an error that nobody waits for.
         let docked = self.icons.remove(i);
         self.conn.damage_destroy(docked.damage)?;
+        self.conn.destroy_window(docked.slot)?;
         let _ = self.back.send(Back::TrayIcon(Box::new(docked.icon)));
         self.conn.flush()
     }
@@ -554,6 +562,9 @@ pub(crate) mod tests {
             let drawn = item(&h.state, first).unwrap().icon.pixmaps.clone();
             let below = h.x11_id(below);
             x_once(&mut h, &x, |c| {
+                // As Mono does with its icon.
+                let corner = ConfigureWindowAux::new().x(0).y(0);
+                c.configure_window(second, &corner).unwrap().check().unwrap();
                 let events = EventMask::BUTTON_PRESS | EventMask::STRUCTURE_NOTIFY;
                 let events = ChangeWindowAttributesAux::new().event_mask(events);
                 for window in [below, first, second] {
