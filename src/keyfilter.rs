@@ -1692,10 +1692,7 @@ mod tests {
         for slow in [false, true] {
             let (mut h, mut c) = focused_with(|a| a.sticky_keys = true);
             h.state.config.keybinds = bound.clone();
-            let mut m = h.grabbing_input_method();
-            let vk = m.virtual_keyboard();
-            h.roundtrip(&mut m);
-            m.side.ims[0].echo = Some(vk);
+            let mut m = h.answering_input_method();
             for (what, taps, code, want) in [
                 ("latched", 1, EV_A, [Some(CTRL), Some(0)]),
                 ("locked", 2, EV_A, [Some(CTRL), Some(CTRL)]),
