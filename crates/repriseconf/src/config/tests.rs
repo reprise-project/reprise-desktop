@@ -96,30 +96,43 @@ fn every_line_of_the_example_is_a_default_and_every_switch_works() {
         let default = Config::parse(&head).unwrap();
         (head, default)
     });
+    // The two looks, then what each switch gives once it is turned.
+    let mut seen = looks.to_vec();
     for (key, value, line) in example_lines() {
         // Refused alone: the two go together.
         if matches!(key.as_str(), "night_light.latitude" | "night_light.longitude") {
             continue;
         }
-        let is_default = looks.iter().any(|(head, default)| {
+        let under = |head: &str, line: &str| {
             let text = match line.strip_prefix("[appearance]\n") {
-                _ if key == "appearance.interface" => line.clone(),
+                _ if key == "appearance.interface" => line.into(),
                 Some(rest) => format!("{head}{rest}"),
                 None => format!("{line}{head}"),
             };
-            Config::parse(&text).unwrap_or_else(|e| panic!("{line}{e}")) == *default
-        });
-        assert_eq!(is_default, !SAMPLES.contains(&key.as_str()), "{line}");
+            Config::parse(&text).unwrap_or_else(|e| panic!("{line}{e}"))
+        };
         let other = match value {
             "true" => "false",
             "false" => "true",
-            _ => continue,
+            _ => {
+                let is_default = looks.iter().any(|(head, c)| under(head, &line) == *c);
+                assert_eq!(is_default, !SAMPLES.contains(&key.as_str()), "{line}");
+                continue;
+            }
         };
+        // Where the looks differ, the example shows a switch as Glass has it, [fonts] as Classic.
+        let (head, default) = &looks[usize::from(!key.starts_with("fonts."))];
+        assert!(under(head, &line) == *default, "{line} is not the default");
         // Under Classic a switch that is on under Glass is off already: the line itself turns it.
         let turned = line.replacen(value, other, 1);
         let field = field_of(key.rsplit('.').next().unwrap());
         let changed = [changed(&turned), changed(&line)];
         assert!(changed.iter().any(|c| c.contains(field)), "{turned} changes {changed:?}");
+        let gives = under(head, &turned);
+        if let Some((same, _)) = seen.iter().find(|(_, c)| *c == gives) {
+            panic!("{turned} does the same as {same}");
+        }
+        seen.push((key, gives));
     }
 }
 
@@ -141,6 +154,7 @@ const KEYS: &[(&str, &str, &[&str])] = &[
     ("", "script_terminal = 'close'", &["'open'"]),
     ("", "script_open = 'terminal'", &["'stay'"]),
     ("", "desktop_widgets = ['meter']", &["['weather']"]),
+    ("", "system_icons = []", &["1"]),
     ("", "startmenu_places = ['run']", &["['games']"]),
     ("", "startmenu_power = 'lock'", &["'sleep'"]),
     ("", "startmenu_programs = 0", &["11", "-1"]),
@@ -537,32 +551,6 @@ fn desktops_take_their_names_and_fall_back_to_their_numbers() {
 }
 
 #[test]
-fn desktop_icons_defaults_on_and_is_configurable() {
-    assert!(Config::default().desktop_icons);
-    assert_eq!(Config::default().system_icons.len(), 4);
-    assert_eq!(
-        Config::parse("system_icons = [\"recycle-bin\"]\n").unwrap().system_icons,
-        ["recycle-bin"]
-    );
-    assert!(Config::parse("system_icons = []\n").unwrap().system_icons.is_empty());
-    assert!(!Config::parse("desktop_icons = false\n").unwrap().desktop_icons);
-}
-
-#[test]
-fn the_mouse_and_the_touchpad_keep_their_own_values() {
-    let c = Config::parse(
-        "[mouse]\nspeed = -0.5\nscroll_speed = 2.5\nnatural_scroll = true\n\
-         [touchpad]\nspeed = 1\nscroll_speed = 0.5\nleft_handed = true\n",
-    )
-    .unwrap();
-    let (mouse, pad) = (c.mouse, c.touchpad.pointer);
-    assert_eq!((mouse.speed, mouse.scroll_speed), (-0.5, 2.5));
-    assert_eq!((pad.speed, pad.scroll_speed), (1.0, 0.5));
-    assert!(mouse.natural_scroll && !mouse.left_handed);
-    assert!(!pad.natural_scroll && pad.left_handed);
-}
-
-#[test]
 fn a_home_path_is_absolute_or_under_home() {
     let home = Some(std::ffi::OsStr::new("/home/ann"));
     assert_eq!(home_path("~/Pictures/a.png", home), Ok(PathBuf::from("/home/ann/Pictures/a.png")));
@@ -570,15 +558,6 @@ fn a_home_path_is_absolute_or_under_home() {
     assert!(home_path("~/a.png", None).is_err());
     assert!(home_path("pics/a.png", home).is_err());
     assert!(home_path("~user/a.png", home).is_err());
-}
-
-#[test]
-fn window_snapping_is_on_by_default_and_refuses_an_unknown_key() {
-    let c = Config::parse("").unwrap();
-    assert!(c.window_snapping.enabled);
-    assert!(c.window_snapping.picker);
-    assert!(c.window_snapping.layouts.is_empty(), "built-in layouts");
-    assert!(Config::parse("[window_snapping]\nbogus = 1\n").is_err());
 }
 
 #[test]
@@ -872,20 +851,7 @@ fn reduce_motion_turns_every_motion_off_whatever_its_own_key_says() {
     assert!(!c.workspace_animation.enabled());
     assert_eq!(c.workspace_animation.ms, 0, "a lifted swipe lands at once");
     assert_eq!(c.effects.motion_ms(350), 0);
-}
-
-#[test]
-fn reduce_motion_is_off_by_default_and_leaves_the_motion_keys_alone() {
-    let text = "[appearance]\ninterface = \"glass\"\n[effects]\nmenu_animation = \"slide\"\n\
-                [workspaces]\nanimation = \"fade\"\n";
-    let c = Config::parse(text).unwrap();
-    assert!(!c.effects.reduce_motion);
-    assert!(c.effects.opens() && c.effects.taskbar_slide && c.effects.logon_animation);
-    assert_eq!(c.effects.menu_animation, MenuAnimation::Slide);
-    assert!(c.workspace_animation.enabled());
-    assert_eq!(c.effects.motion_ms(350), 350);
-    let off = Config::parse("[effects]\nreduce_motion = false\n").unwrap();
-    assert_eq!(off, Config::parse("").unwrap());
+    assert_eq!(Config::default().effects.motion_ms(350), 350);
 }
 
 #[test]
