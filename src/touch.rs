@@ -164,7 +164,6 @@ impl TouchGrab<State> for EachFinger {
         event: &DownEvent,
     ) {
         let to = (focus.as_ref()).and_then(|(f, _)| f.surface()?.client());
-        data.pressed_into(to.as_ref(), event.location);
         handle.down(data, focus.clone(), event);
         (data.last_press).heard(to.map(|c| c.id()), event.serial);
         let start = GrabStartData { focus, slot: event.slot, location: event.location };
@@ -231,7 +230,6 @@ impl TouchGrab<State> for FirstFinger {
         event: &DownEvent,
     ) {
         let to = (focus.as_ref()).and_then(|(f, _)| f.surface()?.client());
-        data.pressed_into(to.as_ref(), event.location);
         (data.last_press).heard(to.map(|c| c.id()), event.serial);
         handle.down(data, focus, event);
     }
@@ -410,6 +408,7 @@ impl State {
             return true;
         };
         crate::notifyview::blur(self);
+        self.note_menu_pick(w);
         if self.focuses_on_press(w) {
             self.focus_window(w);
         }
