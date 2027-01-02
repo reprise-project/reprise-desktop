@@ -125,15 +125,13 @@ impl SettingsApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
     use std::path::Path;
 
     const SHOWN: &str = "[Desktop Entry]\nType=Application\nName=N\nExec=";
 
     fn dir(tag: &str, files: &[(&str, String)]) -> PathBuf {
-        let d = std::env::temp_dir()
-            .join(format!("reprise-settings-links-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = scratch(tag);
         for (name, text) in files {
             std::fs::write(d.join(name), text).unwrap();
         }

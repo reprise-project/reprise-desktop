@@ -974,6 +974,7 @@ fn follow_target(form: &mut Form, s: &Settings, t: &Target) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
 
     fn plug(name: &str) -> Plug {
         crate::outputwrite::plug(&[], name)
@@ -1580,7 +1581,7 @@ mod tests {
 
     #[test]
     fn a_slideshow_starts_on_the_folder_picked_before_else_the_wallpapers() {
-        let dir = std::env::temp_dir().join(format!("reprise-slide-start-{}", std::process::id()));
+        let dir = scratch("slide-start");
         let (trips, walls) = (dir.join("Trips"), dir.join("Walls"));
         std::fs::create_dir_all(&trips).unwrap();
         std::fs::create_dir_all(&walls).unwrap();
@@ -1595,7 +1596,6 @@ mod tests {
         );
         assert_eq!(slideshow_start("", "reprise:flow/night"), None);
         assert_eq!(slideshow_start("", ""), None);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

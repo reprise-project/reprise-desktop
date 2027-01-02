@@ -11,7 +11,7 @@ fn the_window_resizes_and_its_size_is_kept() {
     assert_eq!(app.sheet.size, min);
     let (w, h) = winstate::DEFAULT;
     assert!(w * 10 >= min.0 * 13 && h * 10 >= min.1 * 12, "opens noticeably larger");
-    let state = tmp("resize-state").join("settings.toml");
+    let state = scratch("resize-state").join("settings.toml");
     app.state_path = Some(state.clone());
     let startup = Page::Startup.index();
     let add = |app: &SettingsApp| app.sheet.pages[startup].item(pages::ADD).unwrap().rect;
@@ -81,7 +81,7 @@ fn an_end_from_outside_keeps_the_size_and_page_like_a_close() {
     let ctx = test_ctx();
     let mut app = app("emergency");
     let min = app.min_size(MAIN, &ctx).unwrap();
-    let state = tmp("emergency-state").join("settings.toml");
+    let state = scratch("emergency-state").join("settings.toml");
     app.state_path = Some(state.clone());
     let mut ctx = test_ctx();
     ctx.size = (900, 700);
@@ -99,7 +99,7 @@ fn a_held_opening_size_is_not_kept() {
     let ctx = test_ctx();
     let mut app = app("held");
     let min = app.min_size(MAIN, &ctx).unwrap();
-    let state = tmp("held-state").join("settings.toml");
+    let state = scratch("held-state").join("settings.toml");
     app.state_path = Some(state.clone());
     winstate::put(&state, |e| e.window((900, 700), 100)).unwrap();
     let mut ctx = test_ctx();
@@ -187,7 +187,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
     let all = [Interface::Classic, Interface::Blue, Interface::Glass];
     assert_eq!(all.map(|i| client_at_200(i).1), [1000, 990, 974], "Classic, Blue, Glass");
     for i in all {
-        let dir = tmp(&format!("resize-200-{}", i.name()));
+        let dir = scratch(&format!("resize-200-{}", i.name()));
         let path = dir.join("config.toml");
         let config = format!("[appearance]\ninterface = \"{}\"\n", i.name());
         std::fs::write(&path, config).unwrap();
@@ -236,7 +236,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
 #[test]
 fn at_200_percent_a_short_window_keeps_three_file_type_rows() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let dir = tmp(&format!("types-200-{}", i.name()));
+        let dir = scratch(&format!("types-200-{}", i.name()));
         let path = dir.file("config.toml", format!("[appearance]\ninterface = \"{}\"\n", i.name()));
         let mut app = SettingsApp::open(path, "us".into());
         app.defaults = Some(defaultspage::tests::defaults());
@@ -283,7 +283,7 @@ fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
             maximized,
             Chrome::WINDOW,
         );
-        let dir = tmp(&format!("cut-short-200-{}-{sh}-{maximized}", i.name()));
+        let dir = scratch(&format!("cut-short-200-{}-{sh}-{maximized}", i.name()));
         let path = dir.join("config.toml");
         let config = format!("[appearance]\ninterface = \"{}\"\n", i.name());
         std::fs::write(&path, config).unwrap();
@@ -327,7 +327,7 @@ fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_
             false,
             Chrome::WINDOW,
         );
-        let dir = tmp(&format!("narrow-200-{}-{sw}", i.name()));
+        let dir = scratch(&format!("narrow-200-{}-{sw}", i.name()));
         let path = dir.file("config.toml", format!("[appearance]\ninterface = \"{}\"\n", i.name()));
         let mut app = SettingsApp::open(path, "us".into());
         let mut ctx = test_ctx();
@@ -454,7 +454,7 @@ fn the_page_scrollbar_over_the_side_list_scrolls_the_page() {
 #[test]
 fn the_quick_launch_rows_icons_load_at_the_text_size_and_again_when_it_changes() {
     let mut a = app("quick-icons");
-    let root = tmp("quick-icons-theme");
+    let root = scratch("quick-icons-theme");
     let apps = root.folder("hicolor/scalable/apps");
     root.file("hicolor/index.theme", "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n");
     apps.file("application-x-executable.svg", r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#);
@@ -484,7 +484,7 @@ fn the_quick_launch_rows_icons_load_at_the_text_size_and_again_when_it_changes()
 #[test]
 fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size_open_or_closed() {
     let mut a = app("click-test-icon");
-    let root = tmp("click-test-theme");
+    let root = scratch("click-test-theme");
     let places = root.folder("hicolor/scalable/places");
     root.file("hicolor/index.theme", "[Icon Theme]\nName=Hicolor\nDirectories=scalable/places\n\n[scalable/places]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n");
     let svg = |name: &str, fill: &str| {
@@ -550,7 +550,7 @@ fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size_open_or_closed() {
 #[test]
 fn the_start_menu_tree_permission_rows_and_chooser_rows_load_their_icons_at_the_text_size() {
     let mut a = app("tree-icons");
-    let root = tmp("tree-icons-theme");
+    let root = scratch("tree-icons-theme");
     let apps = root.folder("hicolor/scalable/apps");
     root.file("hicolor/index.theme", "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n");
     for name in ["application-x-executable", "folder"] {
@@ -604,7 +604,7 @@ fn the_start_menu_tree_permission_rows_and_chooser_rows_load_their_icons_at_the_
 #[test]
 fn the_page_left_open_is_kept_for_the_next_run() {
     let mut app = app("page-kept");
-    let state = tmp("page-kept-state").join("settings.toml");
+    let state = scratch("page-kept-state").join("settings.toml");
     app.state_path = Some(state.clone());
     let mut ctx = test_ctx();
     app.open_page(Page::TextKeys, None);
@@ -634,7 +634,7 @@ fn a_size_link_opens_the_page_it_names_on_the_size() {
 #[test]
 fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let dir = tmp(&format!("cut-short-smallest-{}", i.name()));
+        let dir = scratch(&format!("cut-short-smallest-{}", i.name()));
         let path = dir.join("config.toml");
         let config = format!("[appearance]\ninterface = \"{}\"\n", i.name());
         std::fs::write(&path, config).unwrap();
@@ -669,7 +669,7 @@ fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
 
 /// Shorter than the sheet, so every page leaves the page scrollbar room. Drawn on page `pg`.
 fn narrowest_at_200(name: &str, pg: Page) -> (SettingsApp, Ctx) {
-    let dir = tmp(name);
+    let dir = scratch(name);
     let path = dir.file("config.toml", "[appearance]\ninterface = \"blue\"\n");
     let mut app = SettingsApp::open(path, "us".into());
     let mut ctx = test_ctx();

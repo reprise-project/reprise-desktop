@@ -219,6 +219,7 @@ fn uninstall_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
 
     const REG: &str = r#"WINE REGISTRY Version 2
 ;; All keys relative to REGISTRY\\Machine
@@ -274,8 +275,7 @@ mod tests {
 
     #[test]
     fn a_program_in_two_places_of_the_registry_is_one_with_both() {
-        let prefix = std::env::temp_dir().join(format!("reprise-places-{}", std::process::id()));
-        std::fs::create_dir_all(&prefix).unwrap();
+        let prefix = scratch("places");
         let reg = |parent: &str| {
             format!(
                 "[{parent}\\\\CurrentVersion\\\\Uninstall\\\\Notes] 1\n\"DisplayName\"=\"Notes\"\n\"UninstallString\"=\"x\"\n"
@@ -285,7 +285,6 @@ mod tests {
         std::fs::write(prefix.join("system.reg"), system).unwrap();
         std::fs::write(prefix.join("user.reg"), reg("Software")).unwrap();
         let got = installed(&prefix);
-        std::fs::remove_dir_all(&prefix).unwrap();
         assert_eq!(got.len(), 1);
         assert_eq!(
             got[0].places,
@@ -299,8 +298,7 @@ mod tests {
 
     #[test]
     fn an_uninstall_ends_only_when_the_key_left_the_registry() {
-        let dir = std::env::temp_dir().join(format!("reprise-uninstaller-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("uninstaller");
         let wine = dir.join("wine");
         // Wine lists its programs on stderr, and reg answers on stdout with these codes. The key
         // `Later` goes while reg is asked the third time.
@@ -342,13 +340,12 @@ esac
         assert_eq!(run("Broken"), (Err(tr!("wine-no-answer")), 0));
         assert_eq!(there(None, b""), None, "killed");
         let ran = std::fs::read_to_string(dir.join("ran")).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(ran, "/p Gone tok\n/p Later tok\n/p Broken tok\n");
     }
 
     #[test]
     fn the_prefixes_are_those_the_entries_name_and_the_default_one() {
-        let home = std::env::temp_dir().join(format!("reprise-prefix-{}", std::process::id()));
+        let home = scratch("prefix");
         for prefix in [".wine", "games"] {
             std::fs::create_dir_all(home.join(prefix)).unwrap();
             std::fs::write(home.join(prefix).join("system.reg"), "").unwrap();
@@ -366,7 +363,6 @@ esac
             entry("relative"),
         ];
         let got = prefixes(shown.iter(), Some(&home));
-        std::fs::remove_dir_all(&home).unwrap();
         assert_eq!(got, [home.join(".wine"), games]);
     }
 }

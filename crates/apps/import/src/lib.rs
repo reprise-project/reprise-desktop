@@ -259,7 +259,7 @@ pub fn main(_args: Vec<OsString>) {
 mod tests {
     use super::*;
     use reprise_settings::import::{Setting, Write};
-    use reprisebus::testsession::TestDir as _;
+    use reprisebus::testsession::{TestDir as _, scratch};
     use reprisekit::controls::importsheet::Line;
 
     fn test_ctx(text_size: u32) -> Ctx {
@@ -274,13 +274,6 @@ mod tests {
         )
         .with_size((300, 300))
         .with_text_size(text_size)
-    }
-
-    fn scratch(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("reprise-import-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
     }
 
     fn line(what: &str, now: &str, new: &str) -> Line {
@@ -300,8 +293,7 @@ mod tests {
 
     #[test]
     fn import_writes_only_the_checked_rows_and_says_so() {
-        let config = scratch("checked").join("config.toml");
-        std::fs::write(&config, "# mine\nterminal = \"foot\"\n").unwrap();
+        let config = scratch("checked").file("config.toml", "# mine\nterminal = \"foot\"\n");
         let mut app = ImportApp::new(config.clone(), None, vec![plan()]);
         let ctx = test_ctx(100);
         let s = app.sheet(&ctx);

@@ -93,7 +93,7 @@ fn entry_name(root: &Path, id: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisebus::testsession::TestDir as _;
+    use reprisebus::testsession::{TestDir as _, scratch};
     use std::os::unix::fs::symlink;
 
     /// Above `pid_max`, so that none runs.
@@ -110,8 +110,7 @@ mod tests {
 
     #[test]
     fn the_first_line_names_who_asks() {
-        let root = &std::env::temp_dir().join(format!("reprise-polkit-who-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(root);
+        let root = &scratch("who");
         let entry = "[Desktop Entry]\nType=Application\nName=GParted\nExec=gparted\n";
         root.file("usr/share/applications/gparted.desktop", entry);
         let me = rustix::process::getuid().as_raw();
@@ -158,6 +157,5 @@ mod tests {
         process(root, ASKER, 0, OTHER, "usr/bin/pkexec", gparted);
         let launched = line(root, Some(ASKER), Some(OTHER), None);
         assert_eq!(launched, "Asked by: GParted", "a launcher's child that is pkexec itself");
-        let _ = std::fs::remove_dir_all(root);
     }
 }

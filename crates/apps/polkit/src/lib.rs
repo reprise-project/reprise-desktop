@@ -617,6 +617,7 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
 mod tests {
     use super::*;
     use repriseapp::{Extended, KeyInput, Mods};
+    use reprisebus::testsession::scratch;
     use reprisekit::controls::form;
     use reprisekit::textedit::keysym;
 
@@ -1147,9 +1148,7 @@ mod tests {
     #[test]
     fn a_remembered_shown_password_never_opens_a_plain_field() {
         // A state file can call "Password:" shown; PAM's hidden one forgets that, on disk too.
-        let dir = std::env::temp_dir().join(format!("reprise-polkit-shown-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("shown");
         let path = dir.join("polkit.toml");
         std::fs::write(&path, "[root]\ntext = \"Password:\"\necho = true\n").unwrap();
         let mut app = PolkitApp { first: FirstPrompts::load(path.clone()), ..PolkitApp::default() };
@@ -1169,7 +1168,6 @@ mod tests {
         assert_eq!(app.first.get("root"), Prompt::password());
         app.first.wait();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

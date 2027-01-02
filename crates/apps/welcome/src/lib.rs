@@ -1023,6 +1023,7 @@ pub fn main(args: Vec<OsString>) {
 mod tests {
     use super::*;
     use repriseapp::MAIN;
+    use reprisebus::testsession::{TestDir as _, scratch};
     use reprisekit::controls::form;
     use std::sync::mpsc::Receiver;
 
@@ -1038,13 +1039,6 @@ mod tests {
         )
         .with_size((300, 300))
         .with_text_size(text_size)
-    }
-
-    fn scratch(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("reprise-welcome-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
     }
 
     #[test]
@@ -1233,8 +1227,7 @@ mod tests {
 
     #[test]
     fn a_pick_lands_in_the_config_file_and_keeps_its_comments() {
-        let config = scratch("pick").join("config.toml");
-        std::fs::write(&config, "# mine\nterminal = \"foot\"\n").unwrap();
+        let config = scratch("pick").file("config.toml", "# mine\nterminal = \"foot\"\n");
         let mut app = WelcomeApp::new(config.clone(), home(), None);
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.interface = Interface::Glass;
@@ -1273,8 +1266,8 @@ mod tests {
     #[test]
     fn a_schedule_turning_dark_ticks_dark_and_darkens_the_sample() {
         // A schedule turns with no event Welcome hears: the next draw follows the session.
-        let config = scratch("schedule").join("config.toml");
-        std::fs::write(&config, "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n").unwrap();
+        let config = scratch("schedule")
+            .file("config.toml", "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n");
         repriseapp::set_session_dark(false);
         let mut app = WelcomeApp::new(config, home(), None);
         let ctx = test_ctx(100);
@@ -1429,8 +1422,8 @@ mod tests {
 
     #[test]
     fn a_config_read_past_the_wait_opens_on_the_defaults_and_takes_the_files_picks_once_it_lands() {
-        let config = scratch("late-config").join("config.toml");
-        std::fs::write(&config, "[appearance]\ninterface = \"glass\"\n").unwrap();
+        let config =
+            scratch("late-config").file("config.toml", "[appearance]\ninterface = \"glass\"\n");
         let (home, woke) = signalled();
         let go = reprisebus::testbus::held(&home);
         let mut app = WelcomeApp::new(config, home, None);
@@ -1593,8 +1586,8 @@ mod tests {
 
     #[test]
     fn a_schedule_turning_while_a_dark_pick_is_out_keeps_the_pick() {
-        let config = scratch("turn-under-pick").join("config.toml");
-        std::fs::write(&config, "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n").unwrap();
+        let config = scratch("turn-under-pick")
+            .file("config.toml", "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n");
         repriseapp::set_session_dark(false);
         let (home, woke) = signalled();
         let mut app = WelcomeApp::new(config, home, None);
@@ -1614,8 +1607,8 @@ mod tests {
 
     #[test]
     fn an_untick_after_a_schedule_turned_dark_drops_the_schedule() {
-        let config = scratch("untick-after-turn").join("config.toml");
-        std::fs::write(&config, "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n").unwrap();
+        let config = scratch("untick-after-turn")
+            .file("config.toml", "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n");
         repriseapp::set_session_dark(false);
         let mut app = WelcomeApp::new(config.clone(), home(), None);
         let ctx = test_ctx(100);

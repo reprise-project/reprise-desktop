@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::scratch;
 
 /// As snapd 2.78 answered them, the installed list cut to the two snaps the tests use.
 const INSTALLED: &str = include_str!("snaps.json");
@@ -223,7 +224,6 @@ fn a_change_that_stops_moving_is_given_up() {
 /// Starts change 118 for a POST once `answer` says so or is gone, and reports each request line
 /// whose reply reached the client.
 struct FakeSnapd {
-    dir: PathBuf,
     socket: PathBuf,
     served: std::sync::mpsc::Receiver<String>,
 }
@@ -231,10 +231,7 @@ struct FakeSnapd {
 impl FakeSnapd {
     fn start(name: &str, answer: std::sync::mpsc::Receiver<()>) -> Self {
         use std::io::{BufRead, BufReader};
-        let dir = std::env::temp_dir().join(format!("reprise-snapd-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let socket = dir.join("snapd.socket");
+        let socket = scratch(name).join("snapd.socket");
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         let (tx, served) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -268,13 +265,7 @@ impl FakeSnapd {
                 }
             }
         });
-        Self { dir, socket, served }
-    }
-}
-
-impl Drop for FakeSnapd {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
+        Self { socket, served }
     }
 }
 

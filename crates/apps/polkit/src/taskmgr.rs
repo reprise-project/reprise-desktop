@@ -250,6 +250,7 @@ pub(crate) fn longest_end_message() -> String {
 mod tests {
     use super::*;
     use reprise_taskmgr_helper::privs::MAX_TARGETS;
+    use reprisebus::testsession::scratch;
     use std::path::PathBuf;
 
     fn cmdline(args: &[&str]) -> Vec<u8> {
@@ -349,8 +350,7 @@ mod tests {
     /// A `/proc` holding the targets 812 and 813, the kernel thread 2, the thread 815 and a caller
     /// [`CALLER`] with `status` and `cmdline`.
     fn fixture(tag: &str, status: &str, cmdline: &[u8]) -> PathBuf {
-        let root =
-            std::env::temp_dir().join(format!("reprise-polkit-{tag}-{}", std::process::id()));
+        let root = scratch(tag);
         for (pid, stat, status) in [
             ("812", STAT, STATUS),
             ("813", STAT_813, STATUS_813),
@@ -375,7 +375,6 @@ mod tests {
             let status = format!("PPid:\t41\n{status}");
             let root = fixture("parent", &status, b"");
             assert_eq!(root_parent(&root, CALLER), parent, "{status}");
-            std::fs::remove_dir_all(root).unwrap();
         }
     }
 
@@ -394,7 +393,6 @@ mod tests {
             Some(Found::Refused("ssh-worker".into())),
             "a thread other than its process's first"
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -428,9 +426,7 @@ mod tests {
 
     fn end_box(tag: &str, status: &str, cmdline: &[u8], message: &str) -> String {
         let root = fixture(tag, status, cmdline);
-        let shown = end_message(&root, message, Some(CALLER));
-        std::fs::remove_dir_all(root).unwrap();
-        shown
+        end_message(&root, message, Some(CALLER))
     }
 
     const UNCHECKED_ONE: &str = "Reprise could not check which process this ends.";
@@ -535,7 +531,6 @@ mod tests {
             let shown = end_message(&root, "Generic.", caller);
             assert_eq!(shown, format!("Generic.\n{UNCHECKED}"), "{why}");
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -146,14 +146,13 @@ pub fn first_this_login(mark: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::{TestDir as _, scratch};
     use std::sync::mpsc::channel;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("reprise-restart-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn system(name: &str) -> PathBuf {
+        let dir = scratch(name);
         for sub in ["modules", "run", "bin"] {
-            std::fs::create_dir_all(dir.join(sub)).unwrap();
+            dir.folder(sub);
         }
         dir
     }
@@ -181,7 +180,7 @@ mod tests {
 
     #[test]
     fn a_restart_is_due_once_the_running_kernels_modules_are_gone() {
-        let dir = scratch("due");
+        let dir = system("due");
         let p = paths(&dir);
         assert_eq!(p.due(), None, "no kernel's modules at all");
         std::fs::create_dir(p.modules.join("6.17.1-1")).unwrap();
@@ -193,12 +192,11 @@ mod tests {
         std::fs::create_dir(p.modules.join("6.17.1-1")).unwrap();
         std::fs::write(&p.flag, "").unwrap();
         assert_eq!(p.due(), Some(Due::System), "the flag file");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_session_older_than_the_installed_reprise_is_due_a_log_off() {
-        let dir = scratch("older");
+        let dir = system("older");
         let p = paths(&dir);
         std::fs::create_dir(p.modules.join("6.17.1-1")).unwrap();
         assert_eq!(p.due(), None, "the session runs the installed version");
@@ -210,13 +208,12 @@ mod tests {
         assert_eq!(elsewhere.due(), None, "not a Reprise session");
         std::fs::remove_file(&p.installed).unwrap();
         assert_eq!(p.due(), None, "no reprise installed");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn the_watch_tells_of_a_kernel_update_a_flag_file_and_a_reprise_upgrade() {
         // A kernel update empties the running release's folder, removes it, then makes the new one.
-        let dir = scratch("watch");
+        let dir = system("watch");
         let p = paths(&dir);
         let old = p.modules.join("6.17.1-1");
         std::fs::create_dir_all(old.join("kernel")).unwrap();
@@ -241,15 +238,13 @@ mod tests {
         std::fs::write(&p.flag, "").unwrap();
         assert_eq!(next(), Ok(Some(Due::System)), "a package's flag");
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn the_balloon_is_due_once_a_login_session() {
-        let dir = scratch("mark");
+        let dir = system("mark");
         let mark = dir.join("run/reprise-restart-notice");
         assert!(first_this_login(&mark));
         assert!(!first_this_login(&mark), "Software Updates started again");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

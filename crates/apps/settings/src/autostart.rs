@@ -206,18 +206,7 @@ pub fn add(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisebus::testsession::TestDir as _;
-
-    fn tmp(tag: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!(
-            "reprise-settings-{tag}-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).expect("temp dir");
-        p
-    }
+    use reprisebus::testsession::{TestDir as _, scratch};
 
     fn put(dir: &Path, name: &str, text: &str) {
         std::fs::create_dir_all(dir).expect("mkdir");
@@ -230,7 +219,7 @@ mod tests {
 
     #[test]
     fn scan_merges_system_and_user_with_xdg_precedence() {
-        let root = tmp("scan");
+        let root = scratch("scan");
         let (etc, other, home) = (root.join("etc"), root.join("other"), root.join("home"));
         put(&etc.join("autostart"), "a.desktop", "[Desktop Entry]\nName=Alpha\nExec=/etc/a\n");
         put(&other.join("autostart"), "a.desktop", "[Desktop Entry]\nName=Alpha\nExec=/other/a\n");
@@ -255,7 +244,7 @@ mod tests {
 
     #[test]
     fn unchecking_a_system_entry_writes_a_marked_override() {
-        let root = tmp("shadow");
+        let root = scratch("shadow");
         let (etc, dir) = (vec![root.join("etc")], root.join("autostart"));
         let sys = "[Desktop Entry]\nName=Volume\nExec=reprise-sound --tray\n";
         put(&etc[0].join("autostart"), "reprise-sound.desktop", sys);
@@ -277,7 +266,7 @@ mod tests {
 
     #[test]
     fn a_user_file_standing_in_for_a_system_entry_reads_system_and_is_not_removed() {
-        let root = tmp("stand-in");
+        let root = scratch("stand-in");
         let (etc, home) = (vec![root.join("etc")], root.join("home"));
         let dir = user_dir(&home);
         let sys = |name: &str, exec: &str| format!("[Desktop Entry]\nName={name}\nExec={exec}\n");
@@ -311,7 +300,7 @@ mod tests {
 
     #[test]
     fn unchecking_a_user_entry_sets_hidden_in_place() {
-        let dir = tmp("hide").join("autostart");
+        let dir = scratch("hide").join("autostart");
         put(
             &dir,
             "mine.desktop",
@@ -337,7 +326,7 @@ mod tests {
 
     #[test]
     fn an_entry_of_another_desktop_is_checked_in_a_whole_copy_and_unchecking_deletes_it() {
-        let root = tmp("fenced");
+        let root = scratch("fenced");
         let (etc, home) = (vec![root.join("etc")], root.join("home"));
         let file = user_dir(&home).join("kwallet.desktop");
         let here = vec!["reprise".to_string()];
@@ -383,7 +372,7 @@ mod tests {
 
     #[test]
     fn an_override_whose_system_entry_went_is_turned_on_and_off_in_place() {
-        let dir = tmp("old-shadow").join("autostart");
+        let dir = scratch("old-shadow").join("autostart");
         let here = vec!["reprise".to_string()];
         let sys = "[Desktop Entry]\nName=KWallet\nExec=kwalletd6\nOnlyShowIn=KDE;\n";
         put(&dir, "kwallet.desktop", &autostart::override_text(&entry("kwallet", sys, false)));
@@ -399,7 +388,7 @@ mod tests {
 
     #[test]
     fn checking_a_marked_shadow_of_a_hidden_system_entry_keeps_it_running() {
-        let root = tmp("hidden-sys");
+        let root = scratch("hidden-sys");
         let (etc, home) = (vec![root.join("etc")], root.join("home"));
         let dir = user_dir(&home);
         let here = vec!["reprise".to_string()];
@@ -417,7 +406,7 @@ mod tests {
 
     #[test]
     fn checking_a_users_own_fenced_file_edits_it_in_place() {
-        let dir = tmp("own-fenced").join("autostart");
+        let dir = scratch("own-fenced").join("autostart");
         let here = vec!["reprise".to_string()];
         let text = "[Desktop Entry]\nName=Mine\nExec=mine\nComment=keep me\nOnlyShowIn=GNOME;\nX-GNOME-Autostart-Delay=5\n";
         put(&dir, "mine.desktop", text);
@@ -430,7 +419,7 @@ mod tests {
 
     #[test]
     fn an_entry_turned_off_in_gnome_reads_off_and_checking_it_sticks() {
-        let root = tmp("gnome-off");
+        let root = scratch("gnome-off");
         let (etc, home) = (vec![root.join("etc")], root.join("home"));
         let dir = user_dir(&home);
         let here = vec!["reprise".to_string()];
@@ -449,7 +438,7 @@ mod tests {
     #[test]
     fn add_refuses_a_name_with_a_line_break() {
         // A line break would write a second key into the launcher.
-        let root = tmp("add-newline");
+        let root = scratch("add-newline");
         let dir = root.join("autostart");
         let bin = root.file("my\napp", "#!/bin/sh\n");
         let err = add(&dir, &bin, None, &[]).unwrap_err();
@@ -462,7 +451,7 @@ mod tests {
     #[test]
     fn add_refuses_a_path_that_is_not_utf8() {
         use std::os::unix::ffi::OsStrExt;
-        let root = tmp("add-not-utf8");
+        let root = scratch("add-not-utf8");
         let dir = root.join("autostart");
         let odd = root.join(std::ffi::OsStr::from_bytes(b"bin\xff"));
         let bin = odd.file("app", "#!/bin/sh\n");
@@ -474,7 +463,7 @@ mod tests {
 
     #[test]
     fn existing_finds_a_user_file_that_lists_nothing_and_a_system_entry() {
-        let root = tmp("existing");
+        let root = scratch("existing");
         let (dir, etc) = (root.join("autostart"), root.join("etc"));
         put(&dir, "stub.desktop", "[Desktop Entry]\nHidden=true\n");
         put(&dir, "broken.desktop", "not a desktop entry");
@@ -488,7 +477,7 @@ mod tests {
 
     #[test]
     fn add_names_the_copy_after_the_id_it_is_given() {
-        let root = tmp("add-id");
+        let root = scratch("add-id");
         let dir = root.join("autostart");
         let src = root.file("foo.desktop", "[Desktop Entry]\nName=Foo\nExec=foo\n");
         let id = DesktopId::from_file_name("games-foo.desktop");
@@ -499,7 +488,7 @@ mod tests {
 
     #[test]
     fn add_refuses_an_id_a_system_entry_has() {
-        let root = tmp("add-system");
+        let root = scratch("add-system");
         let (dir, etc) = (root.join("autostart"), root.join("etc"));
         put(&etc.join("autostart"), "foo.desktop", "[Desktop Entry]\nExec=foo\n");
         let src = root.file("foo.desktop", "[Desktop Entry]\nName=Foo\nExec=foo\n");
@@ -510,7 +499,7 @@ mod tests {
 
     #[test]
     fn add_copies_a_desktop_file_and_wraps_an_executable() {
-        let root = tmp("add");
+        let root = scratch("add");
         let dir = root.join("autostart");
         let src = root.file("thing.desktop", "[Desktop Entry]\nName=Thing\nExec=thing %U\n");
         assert_eq!(add(&dir, &src, None, &[]).unwrap(), "thing");
@@ -535,7 +524,7 @@ mod tests {
 
     #[test]
     fn an_added_executable_parses_back_to_its_path() {
-        let root = tmp("add-quoted");
+        let root = scratch("add-quoted");
         let dir = root.join("autostart");
         for name in ["run me", "a$b`c\\d", "50% off", "start\u{a0}sync", "wide\u{3000}gap"] {
             let bin = root.join(name);
@@ -549,7 +538,7 @@ mod tests {
 
     #[test]
     fn remove_drops_a_user_file_and_refuses_a_system_one() {
-        let dir = tmp("remove").join("autostart");
+        let dir = scratch("remove").join("autostart");
         put(&dir, "mine.desktop", "[Desktop Entry]\nExec=mine\n");
         let user = entry("mine", "[Desktop Entry]\nExec=mine\n", true);
         remove(&dir, &user).expect("removed");
@@ -565,7 +554,7 @@ mod tests {
 
     #[test]
     fn the_reader_at_logon_is_reprises_own_file_hidden_and_shown_in_place() {
-        let root = tmp("reader");
+        let root = scratch("reader");
         let etc = vec![root.join("etc")];
         let dir = root.join("autostart");
         let here = vec!["reprise".to_string()];
@@ -599,7 +588,7 @@ mod tests {
 
     #[test]
     fn the_users_own_reader_entry_is_shown_again_rather_than_replaced() {
-        let root = tmp("reader-own");
+        let root = scratch("reader-own");
         let dir = root.join("autostart");
         let here = vec!["reprise".to_string()];
         let mine =

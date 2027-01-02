@@ -569,6 +569,7 @@ pub fn read() -> Listed {
 mod tests {
     use super::*;
     use crate::startcalls::tests::root;
+    use reprisebus::testsession::scratch;
 
     fn package(name: &str, wants: &[&str]) -> Package {
         Package {
@@ -748,7 +749,6 @@ mod tests {
             ],
         );
         let called = Called::read(&root);
-        std::fs::remove_dir_all(&root).unwrap();
         let files: [(&str, &[&str]); 10] = [
             ("bindfs", &["/usr/bin/bindfs"]),
             ("greetd-gtkgreet", &["/usr/bin/gtkgreet"]),
@@ -770,7 +770,6 @@ mod tests {
     fn a_program_in_start_that_sign_in_calls_is_offered_but_not_a_login_shell() {
         let root = root("browser", &[("etc/profile.d/browser.sh", "BROWSER=firefox\n")]);
         let called = Called::read(&root);
-        std::fs::remove_dir_all(&root).unwrap();
         let entry = "/usr/share/applications/editor.desktop";
         let files: [(&str, &[&str]); 3] = [
             ("firefox", &["/usr/bin/firefox", entry]),
@@ -857,7 +856,7 @@ mod tests {
             let text = "[Desktop Entry]\nType=Application\nName=Mine\nExec=x\n";
             apps::parse_desktop_any(text, &id.parse().unwrap()).unwrap()
         };
-        let packaged = std::env::temp_dir().join(format!("reprise-copied-{}", std::process::id()));
+        let packaged = scratch("copied");
         let folder = packaged.join("applications");
         std::fs::create_dir_all(&folder).unwrap();
         let folder = folder.canonicalize().unwrap();
@@ -866,7 +865,6 @@ mod tests {
         let in_start = InStart::new(&shown, vec![folder.clone()]);
         let of = |file: &str| in_start.of(&folder.join(file)).map(|a| a.name.as_str());
         let found = (of("editor.desktop"), of("other.desktop"));
-        std::fs::remove_dir_all(&packaged).unwrap();
         assert_eq!(found, (Some("Mine"), None));
     }
 

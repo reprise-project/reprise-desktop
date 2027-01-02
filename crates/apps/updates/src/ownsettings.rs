@@ -96,6 +96,7 @@ pub fn held(app: &str, installs: &[PathBuf]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
     use std::cell::RefCell;
 
     const APP: &str = "org.example.App";
@@ -107,9 +108,7 @@ mod tests {
 
     impl World {
         fn new(name: &str) -> World {
-            let root =
-                std::env::temp_dir().join(format!("reprise-own-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&root);
+            let root = scratch(name);
             let installs = ["system", "user"].map(|i| root.join(i)).to_vec();
             let w = World { root, installs };
             for app in [APP, "org.example.App.Tool"] {
@@ -131,12 +130,6 @@ mod tests {
         }
         fn settings(&self) -> Option<Settings> {
             Settings::of(APP, &self.home(), &self.installs)
-        }
-    }
-
-    impl Drop for World {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
         }
     }
 

@@ -418,7 +418,7 @@ fn a_config_reread_and_the_pointer_load_left_while_home_is_stuck_both_land() {
 #[test]
 fn forget_layouts_while_home_is_stuck_shows_them_gone_and_removes_them_once_it_answers() {
     let mut a = app("dead-home-forget");
-    a.display.layouts = tmp("dead-home-forget").join("displays.toml");
+    a.display.layouts = scratch("dead-home-forget").join("displays.toml");
     std::fs::write(&a.display.layouts, "[[layouts]]\n").expect("write");
     a.display.model.layouts_saved = true;
     let go = held(a.home());
@@ -460,8 +460,7 @@ fn themes_that_land_late_fill_the_lists_and_leave_the_focus_and_an_open_list() {
 
 #[test]
 fn a_start_on_a_home_that_does_not_answer_shows_the_defaults_until_config_and_themes_land() {
-    let path = tmp("dead-home-start").join("config.toml");
-    std::fs::write(&path, "[taskbar]\nauto_hide = true\n").expect("write");
+    let path = scratch("dead-home-start").file("config.toml", "[taskbar]\nauto_hide = true\n");
     let home = homeread::worker();
     let go = held(&home);
     let start = Instant::now();
@@ -481,7 +480,7 @@ fn a_start_on_a_home_that_does_not_answer_shows_the_defaults_until_config_and_th
 #[test]
 fn the_saved_layouts_read_at_an_output_change_while_home_is_stuck_land_on_a_wake() {
     let mut a = app("dead-home-layouts");
-    a.display.layouts = tmp("dead-home-layouts-file").join("displays.toml");
+    a.display.layouts = scratch("dead-home-layouts-file").join("displays.toml");
     std::fs::write(&a.display.layouts, "[[layouts]]\n").expect("write");
     let go = held(a.home());
     let start = Instant::now();
@@ -497,7 +496,7 @@ fn the_saved_layouts_read_at_an_output_change_while_home_is_stuck_land_on_a_wake
 #[test]
 fn a_layouts_read_that_lands_after_the_sheet_saved_them_leaves_them_saved() {
     let mut a = app("dead-home-layouts-mark");
-    a.display.layouts = tmp("dead-home-layouts-mark-file").join("displays.toml");
+    a.display.layouts = scratch("dead-home-layouts-mark-file").join("displays.toml");
     let go = held(a.home());
     a.reread_layouts();
     a.mark_layouts(true);
@@ -510,7 +509,7 @@ fn a_layouts_read_that_lands_after_the_sheet_saved_them_leaves_them_saved() {
 #[test]
 fn use_my_display_settings_waiting_on_a_layouts_read_the_sheet_made_stale_is_dropped() {
     let mut a = app("dead-home-login-due");
-    a.display.layouts = tmp("dead-home-login-due-file").join("displays.toml");
+    a.display.layouts = scratch("dead-home-login-due-file").join("displays.toml");
     let go = held(a.home());
     a.login_use_displays();
     assert_eq!(a.display.login_due, Some(0), "it waits for the layouts");
@@ -525,7 +524,7 @@ fn use_my_display_settings_waiting_on_a_layouts_read_the_sheet_made_stale_is_dro
 #[test]
 fn use_my_display_settings_outlasts_a_layouts_read_asked_before_it() {
     let mut a = app("dead-home-login-older");
-    a.display.layouts = tmp("dead-home-login-older-file").join("displays.toml");
+    a.display.layouts = scratch("dead-home-login-older-file").join("displays.toml");
     let go = held(a.home());
     a.mark_layouts(true);
     a.login_use_displays();
@@ -543,7 +542,7 @@ fn use_my_display_settings_outlasts_a_layouts_read_asked_before_it() {
 
 #[test]
 fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
-    let dir = tmp("dead-home-colours-state");
+    let dir = scratch("dead-home-colours-state");
     let state = dir.join("settings.toml");
     let mut kept = [Color::rgb(0x10, 0x20, 0x30); reprisekit::controls::colordlg::CUSTOM];
     kept[3] = Color::rgb(0x40, 0x50, 0x60);
@@ -574,7 +573,7 @@ fn lit(a: &SettingsApp, page: Page, id: &str) -> bool {
 #[test]
 fn the_proxy_rows_stay_greyed_until_the_proxy_file_lands() {
     let mut a = app("dead-home-proxy");
-    a.proxy.file = tmp("dead-home-proxy-file").join(reprisefs::proxy::FILE);
+    a.proxy.file = scratch("dead-home-proxy-file").join(reprisefs::proxy::FILE);
     std::fs::write(&a.proxy.file, "http_proxy=http://proxy.lan:3128\n").expect("write");
     let go = held(a.home());
     let start = Instant::now();
@@ -608,7 +607,7 @@ fn the_proxy_rows_stay_greyed_until_the_proxy_file_lands() {
 #[test]
 fn quick_launch_add_stays_greyed_until_the_folder_lands() {
     let mut a = app("dead-home-quick");
-    let dir = tmp("dead-home-quick-dir");
+    let dir = scratch("dead-home-quick-dir");
     dir.file(
         "notes.desktop",
         "[Desktop Entry]\nType=Application\nName=Notes\nExec=reprise-notes\n",
@@ -630,7 +629,7 @@ fn quick_launch_add_stays_greyed_until_the_folder_lands() {
 #[test]
 fn a_program_button_stays_greyed_until_its_entry_lands() {
     let mut a = app("dead-home-links");
-    let dir = tmp("dead-home-links-apps");
+    let dir = scratch("dead-home-links-apps");
     dir.file(
         "reprise-sound.desktop",
         "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n",
@@ -651,7 +650,7 @@ fn a_program_button_stays_greyed_until_its_entry_lands() {
 #[test]
 fn a_program_button_starts_the_entry_read_off_the_loop_and_nothing_before_it_lands() {
     let mut a = app("dead-home-open");
-    let dir = tmp("dead-home-open-apps");
+    let dir = scratch("dead-home-open-apps");
     let entry = dir.file(
         "reprise-sound.desktop",
         "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n",
@@ -680,7 +679,7 @@ fn a_programs_name_shows_once_its_entry_lands() {
         "org.example.Talk.desktop",
         "[Desktop Entry]\nType=Application\nName=Talk\nExec=talk\n",
     );
-    let dir = tmp("dead-home-names");
+    let dir = scratch("dead-home-names");
     dir.file(
         "config.toml",
         "[[global_shortcuts]]\napp = \"org.example.Talk\"\nid = \"talk\"\n\
@@ -707,7 +706,7 @@ fn a_programs_name_shows_once_its_entry_lands() {
 #[test]
 fn the_page_kept_at_a_focus_out_while_home_is_stuck_lands_once_it_answers() {
     let mut a = app("dead-home-page");
-    let state = tmp("dead-home-page-state").join("settings.toml");
+    let state = scratch("dead-home-page-state").join("settings.toml");
     a.state_path = Some(state.clone());
     let mut ctx = test_ctx();
     let go = held(a.home());
@@ -727,7 +726,7 @@ fn the_page_kept_at_a_focus_out_while_home_is_stuck_lands_once_it_answers() {
 #[test]
 fn a_close_waits_for_the_state_write_out_and_quits_once_it_lands() {
     let mut a = app("dead-home-close-state");
-    let state = tmp("dead-home-close-state-file").join("settings.toml");
+    let state = scratch("dead-home-close-state-file").join("settings.toml");
     a.state_path = Some(state.clone());
     let go = held(a.home());
     a.open_page(Page::Mouse, None);
@@ -743,7 +742,7 @@ fn a_close_waits_for_the_state_write_out_and_quits_once_it_lands() {
 #[test]
 fn a_close_held_for_a_state_write_quits_without_it_once_its_wait_passed() {
     let mut a = app("dead-home-close-state-late");
-    let state = tmp("dead-home-close-state-late-file").join("settings.toml");
+    let state = scratch("dead-home-close-state-late-file").join("settings.toml");
     a.state_path = Some(state.clone());
     let _held = held(a.home());
     a.open_page(Page::Mouse, None);
@@ -770,8 +769,7 @@ fn says_home_does_not_answer(a: &SettingsApp) -> bool {
 
 #[test]
 fn apply_past_its_wait_says_home_does_not_answer_and_a_later_apply_writes_once() {
-    let path = tmp("dead-home-apply-config").join("config.toml");
-    std::fs::write(&path, "").expect("write");
+    let path = scratch("dead-home-apply-config").file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     a.want.slow_keys = true;
     let go = busy_home(&mut a);
@@ -806,8 +804,7 @@ fn home_idle(a: &SettingsApp) -> bool {
 
 #[test]
 fn ok_while_home_is_stuck_keeps_the_sheet_open_and_the_given_up_writes_leave_the_newer_values() {
-    let path = tmp("dead-home-apply-stale").join("config.toml");
-    std::fs::write(&path, "").expect("write");
+    let path = scratch("dead-home-apply-stale").file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     a.want.slow_keys = true;
     let go = busy_home(&mut a);
@@ -844,7 +841,7 @@ fn held_edit(
 
 #[test]
 fn a_press_committed_before_its_bound_lands_every_part_and_holds_the_close_until_then() {
-    let dir = tmp("dead-home-commit");
+    let dir = scratch("dead-home-commit");
     let path = dir.file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     a.want.slow_keys = true;
@@ -873,8 +870,8 @@ fn a_press_committed_before_its_bound_lands_every_part_and_holds_the_close_until
 
 #[test]
 fn a_restore_landing_after_its_reread_was_dropped_shows_the_defaults() {
-    let path = tmp("dead-home-restore-late").join("config.toml");
-    std::fs::write(&path, "[accessibility]\nslow_keys = true\n").expect("write");
+    let path = scratch("dead-home-restore-late")
+        .file("config.toml", "[accessibility]\nslow_keys = true\n");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     assert!(a.want.slow_keys);
     let (go, edit) = held_edit(|_| Ok(String::new()));
@@ -894,7 +891,7 @@ fn a_restore_landing_after_its_reread_was_dropped_shows_the_defaults() {
 fn a_startup_change_alone_on_a_home_that_does_not_answer_says_so_and_writes_nothing_late() {
     use crate::applyjob::Autostart;
     use std::os::unix::fs::FileTypeExt;
-    let dir = tmp("dead-home-startup-only");
+    let dir = scratch("dead-home-startup-only");
     let entry = dir.join("app.desktop");
     fifo(&entry);
     let mut a = app("dead-home-startup-only-app");
@@ -926,8 +923,7 @@ fn a_startup_change_alone_on_a_home_that_does_not_answer_says_so_and_writes_noth
 
 #[test]
 fn an_import_made_while_an_apply_is_landing_reaches_the_sheet() {
-    let path = tmp("dead-home-import-late").join("config.toml");
-    std::fs::write(&path, "").expect("write");
+    let path = scratch("dead-home-import-late").file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     a.want.slow_keys = true;
     let (want, loaded) = (a.want.clone(), a.loaded.clone());
@@ -950,8 +946,7 @@ fn an_import_made_while_an_apply_is_landing_reaches_the_sheet() {
 
 #[test]
 fn a_close_past_its_wait_on_an_apply_still_landing_shows_the_sheet_and_a_second_close_quits() {
-    let path = tmp("dead-home-close-landing").join("config.toml");
-    std::fs::write(&path, "").expect("write");
+    let path = scratch("dead-home-close-landing").file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     a.want.slow_keys = true;
     let (want, loaded) = (a.want.clone(), a.loaded.clone());
@@ -1043,7 +1038,7 @@ fn a_reader_at_logon_write_failing_while_a_close_waits_shows_the_sheet_under_its
 #[test]
 fn a_picked_settings_file_that_does_not_answer_leaves_the_page_usable_until_it_lands() {
     let mut a = app("dead-share");
-    let files = tmp("dead-share-files");
+    let files = scratch("dead-share-files");
     let file = files.join("backup.toml");
     fifo(&file);
     let live = |a: &SettingsApp| {

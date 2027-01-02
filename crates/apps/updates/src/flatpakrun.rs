@@ -511,6 +511,7 @@ fn fetch_command(mut cmd: Command, started: &mut dyn FnMut(Pidfd)) -> Result<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
 
     /// Runs `script` where flatpak would run.
     fn talk(script: &str, source: Option<&str>) -> (Result<(), Stop>, Vec<(String, f64)>) {
@@ -710,26 +711,6 @@ mod tests {
         assert_eq!(asks.question(quoted), Ask::Other);
     }
 
-    struct Dir(PathBuf);
-
-    impl Dir {
-        fn new() -> Self {
-            use std::sync::atomic::{AtomicU32, Ordering};
-            static N: AtomicU32 = AtomicU32::new(0);
-            let n = N.fetch_add(1, Ordering::Relaxed);
-            let name = format!("reprise-flatpakrun-test-{}-{n}", std::process::id());
-            let dir = std::env::temp_dir().join(name);
-            std::fs::create_dir_all(&dir).unwrap();
-            Self(dir)
-        }
-    }
-
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
     const REF: &str = "[Flatpak Ref]\nName=org.example.App\nBranch=stable\nTitle=App\n\
         Url=https://apps.example.org/repo/\nGPGKey=a2V5a2V5a2V5\nSuggestRemoteName=flathub\n\
         RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo\n";
@@ -740,9 +721,9 @@ mod tests {
 
     #[test]
     fn flatpak_reads_only_the_checked_values_and_the_downloaded_source() {
-        let dir = Dir::new();
+        let dir = scratch("ref");
         let app = reprisefs::software::flatpak_ref(REF).unwrap();
-        let job = RefInstall::new(app, dir.0.as_path());
+        let job = RefInstall::new(app, &dir);
         let text = repo("https://dl.flathub.org/repo/");
         let ready = job
             .prepare(Installation::System, &[], |url| {
@@ -752,8 +733,8 @@ mod tests {
             .unwrap();
         assert_eq!(ready.source.as_deref(), Some("https://dl.flathub.org/repo/"));
         assert!(!ready.args.iter().any(|a| a == "-y"), "polkit may ask");
-        let written = std::fs::read_to_string(dir.0.as_path().join("install.flatpakref")).unwrap();
-        let saved = dir.0.as_path().join("flathub.flatpakrepo");
+        let written = std::fs::read_to_string(dir.join("install.flatpakref")).unwrap();
+        let saved = dir.join("flathub.flatpakrepo");
         assert!(written.contains(&format!("RuntimeRepo=file://{}\n", saved.display())));
         assert!(!written.contains("SuggestRemoteName"), "{written}");
         assert_eq!(std::fs::read_to_string(saved).unwrap(), text);
@@ -761,9 +742,9 @@ mod tests {
 
     #[test]
     fn a_runtime_from_a_host_the_sheet_has_not_named_is_told_first() {
-        let dir = Dir::new();
+        let dir = scratch("ref");
         let app = reprisefs::software::flatpak_ref(REF).unwrap();
-        let mut job = RefInstall::new(app, dir.0.as_path());
+        let mut job = RefInstall::new(app, &dir);
         let elsewhere = |_: &str| Ok(repo("https://flathub.example.net/repo/"));
         assert_eq!(
             job.prepare(Installation::System, &[], elsewhere),
@@ -780,11 +761,11 @@ mod tests {
 
     #[test]
     fn flathubs_key_comes_from_flathub_alone() {
-        let dir = Dir::new();
+        let dir = scratch("ref");
         let from = |address: &str, url: &str| {
             let text = REF.replace("https://dl.flathub.org/repo/flathub.flatpakrepo", address);
             let app = reprisefs::software::flatpak_ref(&text).unwrap();
-            let mut job = RefInstall::new(app, dir.0.as_path());
+            let mut job = RefInstall::new(app, &dir);
             job.tell(source_host(url).unwrap());
             job.prepare(Installation::System, &[], |_| Ok(repo(url)))
         };

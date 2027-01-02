@@ -64,11 +64,11 @@ fn change(path: &Path, f: impl FnOnce(&mut Table)) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
 
     #[test]
     fn answers_are_remembered_replaced_and_forgotten() {
-        let dir = std::env::temp_dir().join(format!("repriseconf-location-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("location");
         let p = dir.join("reprise").join("location.toml");
         assert!(load_from(&p).is_empty(), "no file remembers nothing");
         remember_in(&p, "org.gnome.Maps", true).unwrap();
@@ -89,7 +89,6 @@ mod tests {
         remember_in(&p, "org.example.Weather", true).unwrap();
         assert_eq!(load_from(&p).len(), 1);
         let copy = std::fs::read(p.with_extension("toml.bad")).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(copy, damaged);
     }
 

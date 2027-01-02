@@ -3,7 +3,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use reprisebus::login;
-use reprisebus::testsession::TestDir as _;
+use reprisebus::testsession::{TestDir as _, scratch};
 use reprisekit::controls::form::{self, Control, Form};
 use reprisekit::controls::remotepassword::{self, Action};
 use repriselogin::account::{
@@ -17,13 +17,6 @@ use crate::AccountsApp;
 use crate::props::{TAB_GENERAL, TAB_PASSWORD};
 use crate::rdpassword::{self, CONFIRM, LOGIN, NEW};
 use crate::users::tests::user;
-
-fn tmp(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("reprise-accounts-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
-}
 
 /// Reads one request per connection and answers each with the next of `replies`.
 fn account_daemon(dir: &Path, replies: Vec<AccountReply>) -> (PathBuf, Receiver<AccountRequest>) {
@@ -126,7 +119,7 @@ fn answering(has: bool, access: RemoteAccess) -> AccountReply {
 
 #[test]
 fn create_sends_the_login_and_remote_passwords_and_shows_done() {
-    let dir = tmp("rd-create");
+    let dir = scratch("rd-create");
     let (socket, seen) = account_daemon(&dir, vec![status_is(false), AccountReply::Done]);
     let mut a = app_with(running(socket), true);
     assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
@@ -154,7 +147,7 @@ fn create_sends_the_login_and_remote_passwords_and_shows_done() {
 
 #[test]
 fn a_wrong_login_password_is_said_in_the_dialog() {
-    let dir = tmp("rd-wrong");
+    let dir = scratch("rd-wrong");
     let (socket, seen) = account_daemon(
         &dir,
         vec![status_is(true), AccountReply::Refused { reason: AccountRefusal::WrongPassword }],
@@ -178,7 +171,7 @@ fn a_wrong_login_password_is_said_in_the_dialog() {
 
 #[test]
 fn a_change_that_failed_reads_the_password_again() {
-    let dir = tmp("rd-failed");
+    let dir = scratch("rd-failed");
     let replies = vec![
         status_is(false),
         AccountReply::Refused { reason: AccountRefusal::Failed },
@@ -200,7 +193,7 @@ fn a_change_that_failed_reads_the_password_again() {
 
 #[test]
 fn a_stopped_login_manager_is_not_asked_and_says_it_is_not_running() {
-    let dir = tmp("rd-stopped");
+    let dir = scratch("rd-stopped");
     let (socket, seen) = account_daemon(&dir, vec![AccountReply::Done]);
     let a = app_with(Sources { manager: || login::Manager::Stopped, ..running(socket) }, true);
     assert!(seen.try_recv().is_err());
@@ -211,7 +204,7 @@ fn a_stopped_login_manager_is_not_asked_and_says_it_is_not_running() {
 
 #[test]
 fn without_the_login_manager_the_password_page_has_no_section() {
-    let dir = tmp("rd-missing");
+    let dir = scratch("rd-missing");
     let a = app_with(
         Sources { manager: || login::Manager::Missing, ..running(dir.join("none.sock")) },
         true,
@@ -223,7 +216,7 @@ fn without_the_login_manager_the_password_page_has_no_section() {
 
 #[test]
 fn a_password_set_under_a_lower_minimum_warns_and_offers_change() {
-    let dir = tmp("rd-too-short");
+    let dir = scratch("rd-too-short");
     let short = AccountReply::Status {
         remote_password: RemotePassword::TooShort,
         access: RemoteAccess::Allowed,
@@ -237,7 +230,7 @@ fn a_password_set_under_a_lower_minimum_warns_and_offers_change() {
 
 #[test]
 fn another_accounts_page_says_only_that_each_user_sets_their_own() {
-    let dir = tmp("rd-another");
+    let dir = scratch("rd-another");
     let (socket, _seen) = account_daemon(&dir, vec![status_is(true)]);
     let a = app_with(running(socket), false);
     let note = page(&a).control(remotepassword::NOTE).cloned();
@@ -249,7 +242,7 @@ fn another_accounts_page_says_only_that_each_user_sets_their_own() {
 
 #[test]
 fn a_silent_login_manager_is_asked_again_while_the_sheet_is_open() {
-    let dir = tmp("rd-silent");
+    let dir = scratch("rd-silent");
     let mut a = app_with(running(dir.join("none.sock")), true);
     assert!(!lit(&a, remotepassword::CREATE));
     assert!(a.remote.reading.is_some());
@@ -264,7 +257,7 @@ fn a_silent_login_manager_is_asked_again_while_the_sheet_is_open() {
 
 #[test]
 fn a_failed_status_says_the_login_manager_is_not_answering_and_asks_again() {
-    let dir = tmp("rd-status-failed");
+    let dir = scratch("rd-status-failed");
     let failed = AccountReply::Refused { reason: AccountRefusal::Failed };
     let (socket, seen) = account_daemon(&dir, vec![failed, status_is(false)]);
     let mut a = app_with(running(socket), true);
@@ -280,7 +273,7 @@ fn a_failed_status_says_the_login_manager_is_not_answering_and_asks_again() {
 
 #[test]
 fn a_silent_login_manager_is_not_asked_again_for_another_accounts_page() {
-    let dir = tmp("rd-silent-another");
+    let dir = scratch("rd-silent-another");
     let a = app_with(running(dir.join("none.sock")), false);
     assert!(a.remote.found.is_some());
     assert!(a.remote.reading.is_none());
@@ -289,13 +282,13 @@ fn a_silent_login_manager_is_not_asked_again_for_another_accounts_page() {
 #[test]
 fn outside_the_group_change_greys_and_remove_stays_lit() {
     let config =
-        tmp("rd-outside-config").file("login.toml", "[remote_desktop]\ngroup = \"staff\"\n");
+        scratch("rd-outside-config").file("login.toml", "[remote_desktop]\ngroup = \"staff\"\n");
     for (group, config, says) in [
         ("staff", config, "aren't in the staff group"),
         (REMOTE_GROUP, "/nonexistent/login.toml".into(), "\"Can log on to this computer from"),
     ] {
         let outside = RemoteAccess::NotInGroup { group: group.into() };
-        let dir = tmp(&format!("rd-outside-{group}"));
+        let dir = scratch(&format!("rd-outside-{group}"));
         let (socket, _seen) = account_daemon(&dir, vec![answering(true, outside)]);
         let a = app_with(Sources { config, ..running(socket) }, true);
         assert!(!lit(&a, remotepassword::CHANGE));
@@ -308,7 +301,7 @@ fn outside_the_group_change_greys_and_remove_stays_lit() {
 
 #[test]
 fn roots_own_page_greys_create_and_says_root_never_logs_on_remotely() {
-    let dir = tmp("rd-root");
+    let dir = scratch("rd-root");
     let (socket, _seen) = account_daemon(&dir, vec![answering(false, RemoteAccess::Root)]);
     let a = app_with(running(socket), true);
     assert!(!lit(&a, remotepassword::CREATE));
@@ -318,7 +311,7 @@ fn roots_own_page_greys_create_and_says_root_never_logs_on_remotely() {
 
 #[test]
 fn the_actions_grey_while_a_request_is_out_and_its_done_still_shows() {
-    let dir = tmp("rd-late-done");
+    let dir = scratch("rd-late-done");
     let (socket, seen) = account_daemon(&dir, vec![status_is(false), AccountReply::Done]);
     let mut a = app_with(running(socket), true);
     assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
@@ -335,7 +328,7 @@ fn the_actions_grey_while_a_request_is_out_and_its_done_still_shows() {
 
 #[test]
 fn a_late_done_leaves_a_dialog_that_never_sent_it_open() {
-    let dir = tmp("rd-late-close");
+    let dir = scratch("rd-late-close");
     let (socket, seen) = account_daemon(&dir, vec![status_is(false), AccountReply::Done]);
     let mut a = app_with(running(socket), true);
     assert_eq!(seen.recv_timeout(reprisebus::testbus::CEILING), Ok(AccountRequest::Status));
@@ -354,7 +347,7 @@ fn a_late_done_leaves_a_dialog_that_never_sent_it_open() {
 
 #[test]
 fn a_late_refusal_is_not_said_in_a_dialog_that_never_sent_it() {
-    let dir = tmp("rd-late-refusal");
+    let dir = scratch("rd-late-refusal");
     let (socket, seen) = account_daemon(
         &dir,
         vec![status_is(true), AccountReply::Refused { reason: AccountRefusal::WrongPassword }],
@@ -376,7 +369,7 @@ fn a_late_refusal_is_not_said_in_a_dialog_that_never_sent_it() {
 
 #[test]
 fn a_done_outdates_a_read_under_way() {
-    let dir = tmp("rd-outdated");
+    let dir = scratch("rd-outdated");
     let (socket, _seen) = account_daemon(&dir, vec![status_is(false), AccountReply::Done]);
     let mut a = app_with(running(socket), true);
     press(&mut a, remotepassword::CREATE);
@@ -392,7 +385,7 @@ fn a_done_outdates_a_read_under_way() {
 
 #[test]
 fn typing_on_the_page_survives_the_section_changing() {
-    let dir = tmp("rd-typed");
+    let dir = scratch("rd-typed");
     let (socket, _seen) = account_daemon(&dir, vec![status_is(false), AccountReply::Done]);
     let mut a = app_with(running(socket), true);
     let p = a.props.as_mut().unwrap();
@@ -412,7 +405,7 @@ fn page_text<'a>(a: &'a AccountsApp, id: &str) -> &'a str {
 
 /// `config` is what `login.toml` holds.
 fn log_on(manager: fn() -> login::Manager, has_group: fn() -> bool, config: &str) -> LogOn {
-    let dir = tmp("rd-log-on");
+    let dir = scratch("rd-log-on");
     let path = dir.join("login.toml");
     std::fs::write(&path, config).expect("write");
     let src = Sources { manager, has_group, config: path, ..running(dir.join("none.sock")) };
@@ -437,7 +430,7 @@ fn generals_check_box_lights_once_the_login_manager_was_found() {
     let managers: [(fn() -> login::Manager, bool); 2] =
         [(|| login::Manager::Stopped, true), (|| login::Manager::Missing, false)];
     for (manager, lit) in managers {
-        let dir = tmp("rd-general");
+        let dir = scratch("rd-general");
         let src = Sources { manager, ..running(dir.join("none.sock")) };
         let a = app_with(src, false);
         let p = a.props.as_ref().expect("the sheet");

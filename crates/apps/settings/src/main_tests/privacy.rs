@@ -163,7 +163,7 @@ fn cells(app: &SettingsApp) -> Vec<Vec<String>> {
 
 #[test]
 fn the_permission_list_is_read_off_the_loop_once_the_privacy_page_shows() {
-    let dir = tmp("location-lazy");
+    let dir = scratch("location-lazy");
     let file = dir.file("location.toml", "[apps]\n\"org.example.NoSuchMaps\" = true\n");
     let mut app = SettingsApp::open(dir.join("config.toml"), "us".into());
     app.location_file = file;
@@ -189,7 +189,7 @@ fn the_permission_list_is_read_off_the_loop_once_the_privacy_page_shows() {
 
 #[test]
 fn forget_drops_a_location_answer_from_the_file() {
-    let dir = tmp("location");
+    let dir = scratch("location");
     let file = dir.file(
         "location.toml",
         "[apps]\n\"org.example.NoSuchMaps\" = true\n\"org.example.NoSuchWeather\" = false\n",
@@ -225,7 +225,7 @@ fn forget_drops_a_location_answer_from_the_file() {
 #[test]
 fn f5_and_a_change_in_the_store_read_the_list_again_and_keep_the_picked_row() {
     let (mut app, mut ctx) = (app("reread-permissions"), test_ctx());
-    app.location_file = tmp("reread-permissions-location").join("location.toml");
+    app.location_file = scratch("reread-permissions-location").join("location.toml");
     let remember = |app: &SettingsApp, name: &str| {
         repriseconf::location::remember_in(&app.location_file, name, true).unwrap();
     };
@@ -417,7 +417,7 @@ fn recent_items_that_could_not_be_cleared_are_told_with_the_reason() {
 fn forget_saved_layouts_drops_the_file_and_greys_the_button() {
     let mut app = app("forget-layouts");
     let mut ctx = test_ctx();
-    app.display.layouts = tmp("forget-layouts").join("displays.toml");
+    app.display.layouts = scratch("forget-layouts").join("displays.toml");
     std::fs::write(&app.display.layouts, "outputs_seen = \"0\"\n").unwrap();
     app.event(MAIN, Event::Heads(vec![displaypage::test_head("DP-1")]), &mut ctx);
     let forget = |app: &SettingsApp| {
@@ -431,7 +431,7 @@ fn forget_saved_layouts_drops_the_file_and_greys_the_button() {
 
 #[test]
 fn the_clipboard_access_list_reads_the_installed_apps_and_ticks_into_trusted_apps() {
-    let dir = tmp("clip-access");
+    let dir = scratch("clip-access");
     let install = dir.join("flatpak");
     let active = install.folder("app/org.example.Pass/current/active");
     active.file(

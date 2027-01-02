@@ -756,6 +756,7 @@ pub fn start(waker: repriseapp::Waker) -> Option<Receiver<Msg>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
 
     #[test]
     fn identities_become_user_names() {
@@ -852,7 +853,7 @@ mod tests {
     #[test]
     fn a_box_is_for_the_flatpak_whose_call_a_root_service_checks() {
         let me = std::process::id();
-        let proc = std::env::temp_dir().join(format!("reprise-polkit-flatpak-{me}"));
+        let proc = scratch("flatpak");
         let slice = "0::/user.slice/user-1000.slice/user@1000.service/app.slice";
         let scope = format!("{slice}/app-flatpak-org.example.App-42.scope\n");
         let (service, pkcheck) = (900, 901);
@@ -877,7 +878,6 @@ mod tests {
             let app = flatpak_app(&proc, caller, Some(me));
             assert_eq!(app.as_deref(), known.then_some("org.example.App"), "{what}");
         }
-        std::fs::remove_dir_all(proc).unwrap();
     }
 
     #[test]

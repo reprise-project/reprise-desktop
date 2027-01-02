@@ -502,7 +502,7 @@ fn an_access_key_after_a_page_list_click_gives_its_field_the_arrows() {
 
 #[test]
 fn alt_a_applies_a_change_on_the_glass_appearance_page() {
-    let dir = tmp("alt-a-glass");
+    let dir = scratch("alt-a-glass");
     let path = dir.join("config.toml");
     std::fs::write(&path, "[appearance]\ninterface = \"glass\"\n").unwrap();
     let mut a = SettingsApp::open(path.clone(), "us".into());

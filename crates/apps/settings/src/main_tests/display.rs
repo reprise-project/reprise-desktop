@@ -73,7 +73,7 @@ fn an_error_stays_over_the_window_it_was_raised_over() {
 #[test]
 fn rereading_the_display_files_takes_their_layouts_and_profiles() {
     let mut app = app("display-reread");
-    app.display.layouts = tmp("display-reread-state").join("displays.toml");
+    app.display.layouts = scratch("display-reread-state").join("displays.toml");
     assert!(!app.display.model.layouts_saved);
     let config = "[[outputs]]\nname = \"DP-1\"\nicc_profile = \"/p/a.icc\"\n";
     std::fs::write(&app.path, config).unwrap();

@@ -3,6 +3,7 @@ use crate::pages::system::{NOTIFICATION_SOUND, SOUND_THEME_NOTE};
 use crate::permissions::{Kind, PermissionAnswer};
 use repriseaudio::sounds::Event;
 use reprisebus::airplane;
+use reprisebus::testsession::scratch;
 
 #[test]
 fn a_sound_page_without_a_sound_theme_says_none_is_installed() {
@@ -62,17 +63,13 @@ fn a_sound_page_without_a_sound_theme_says_none_is_installed() {
 
 /// `service-login` and `dialog-warning` light Log on, Error box and Warning box.
 fn two_sound_theme(tag: &str) -> repriseaudio::sounds::EventSounds {
-    let root = std::env::temp_dir()
-        .join(format!("reprise-settings-event-sounds-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = scratch(tag);
     for f in ["deep/stereo/service-login.oga", "deep/stereo/dialog-warning.oga"] {
         let path = root.join(f);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "").unwrap();
     }
-    let have = repriseaudio::sounds::event_sounds(std::slice::from_ref(&root), "deep");
-    std::fs::remove_dir_all(&root).unwrap();
-    have
+    repriseaudio::sounds::event_sounds(std::slice::from_ref(&root), "deep")
 }
 
 fn event_rows(page: &form::Form) -> (Vec<String>, Vec<bool>) {
@@ -228,15 +225,13 @@ fn the_program_switches_pin_their_pixels_in_every_look() {
 #[test]
 fn the_bell_and_the_sound_theme_write_their_keys() {
     // Notifications play from the theme too, so it stays lit with the bell off.
-    let root = std::env::temp_dir().join(format!("reprise-settings-sounds-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = scratch("sounds");
     for f in ["ocean/index.theme", "deep/stereo/bell.oga"] {
         let path = root.join(f);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "").unwrap();
     }
     let themes = repriseaudio::sounds::themes(std::slice::from_ref(&root));
-    std::fs::remove_dir_all(&root).unwrap();
     assert_eq!(themes, ["deep", "ocean"]);
 
     let want = Settings { sound_theme: "gone".into(), ..Settings::default() };

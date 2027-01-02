@@ -184,13 +184,12 @@ mod tests {
     use serde::Deserialize;
 
     use super::*;
+    use reprisebus::testsession::scratch;
 
     #[test]
     fn clear_recent_drops_the_places_alone_even_when_the_list_stays_and_makes_no_file() {
-        let dir = std::env::temp_dir().join(format!("repriseconf-clear-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("clear");
         let file = dir.join("reprise").join("docview.toml");
-        std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("list.xbel.bad"), "/a.txt").unwrap();
         clear_recent_at(&dir.join("list.xbel"), &file).unwrap();
         assert!(!file.exists() && !dir.join("list.xbel.bad").exists());
@@ -205,7 +204,6 @@ mod tests {
         let left = std::fs::read_dir(dir.join("reprise")).unwrap().flatten();
         let left: Vec<_> = left.map(|e| e.file_name()).collect();
         assert!(!left.iter().any(|n| n.to_string_lossy().contains("bad")), "{left:?}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -217,8 +215,7 @@ mod tests {
 
     #[test]
     fn state_round_trips_and_a_missing_or_broken_file_reads_as_the_default() {
-        let dir = std::env::temp_dir().join(format!("repriseconf-state-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("state");
         let path = dir.join("reprise").join("kept.toml");
         assert_eq!(load::<Kept>(&path).unwrap(), Kept::default(), "no file yet");
         let kept = Kept { on: true, n: 3 };
@@ -228,14 +225,12 @@ mod tests {
             std::fs::write(&path, bad).unwrap();
             assert_eq!(load::<Kept>(&path).unwrap(), Kept::default(), "a bad file is ignored");
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_file_that_was_not_read_keeps_what_it_holds_beside_a_later_change() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("repriseconf-unread-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("unread");
         let path = dir.join("kept.toml");
         save(&path, &Kept { on: false, n: 3 });
         let mode = |mode| {
@@ -249,7 +244,6 @@ mod tests {
         mode(0o600);
         assert!(save_changes(&path, &base, &now));
         assert_eq!(load::<Kept>(&path).unwrap(), Kept { on: true, n: 3 });
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -262,8 +256,7 @@ mod tests {
 
     #[test]
     fn two_writers_keep_each_others_changed_keys() {
-        let dir = std::env::temp_dir().join(format!("repriseconf-shared-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("shared");
         let path = dir.join("shared.toml");
         let base = Shared {
             mode: "tiles".into(),
@@ -296,6 +289,5 @@ mod tests {
         save_changes(&path, &base, &a);
         assert_eq!(load::<Shared>(&path).unwrap(), a, "a file with a wrong type is replaced");
         assert_eq!(kept("shared.toml.bad-2"), wrong);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

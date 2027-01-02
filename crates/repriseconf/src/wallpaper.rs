@@ -180,12 +180,11 @@ pub fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
 
     #[test]
     fn the_background_points_the_config_at_the_picture_and_ends_a_slideshow() {
-        let dir =
-            std::env::temp_dir().join(format!("repriseconf-wallpaper-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("wallpaper");
         let config = dir.join("config.toml");
         let before = "[wallpaper]\nslideshow = \"/home/u/Pictures\"\nposition = \"center\"\n";
         std::fs::write(&config, before).unwrap();
@@ -201,13 +200,11 @@ mod tests {
         assert!(text.contains("image = \"/home/u/Pictures/cat.png\""), "{text}");
         assert!(!text.contains("slideshow"), "{text}");
         assert!(text.contains("position = \"center\""), "{text}");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn a_centered_background_keeps_its_own_size_and_the_next_one_does_too() {
-        let dir = std::env::temp_dir().join(format!("repriseconf-centered-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("centered");
         let config = dir.join("config.toml");
         assert!(fills(&config), "no config yet");
         std::fs::write(&config, "[wallpaper]\nposition = \"fit\"\n").unwrap();
@@ -221,15 +218,13 @@ mod tests {
         center_background(&config, picture, &on, &seen, &gate).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         let fills = fills(&config);
-        std::fs::remove_dir_all(&dir).ok();
         assert!(text.contains("image = \"/home/u/Pictures/small.png\""), "{text}");
         assert!(text.contains("position = \"center\"") && !fills, "{text}");
     }
 
     #[test]
     fn an_action_given_up_before_the_write_leaves_the_config_alone() {
-        let dir = std::env::temp_dir().join(format!("repriseconf-given-up-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("given-up");
         let config = dir.join("config.toml");
         std::fs::write(&config, "[wallpaper]\nimage = \"/old.png\"\n").unwrap();
         let gate = Gate::default();
@@ -237,7 +232,6 @@ mod tests {
         let picture = Path::new("/home/u/Pictures/cat.png");
         set_background(&config, picture, &Screens::Desktop, &Seen::default(), &gate).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
-        std::fs::remove_dir_all(&dir).ok();
         assert_eq!(text, "[wallpaper]\nimage = \"/old.png\"\n");
     }
 

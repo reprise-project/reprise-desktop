@@ -620,6 +620,7 @@ fn pacman_ended(code: Option<i32>, stderr: &str) -> Result<(), Failure> {
 mod tests {
     use super::*;
     use crate::guard::Desc;
+    use reprisebus::testsession::scratch;
 
     #[test]
     fn a_double_click_on_each_pacman_name_starts_the_installer() {
@@ -675,13 +676,6 @@ mod tests {
         assert_eq!(k("/d/backup.tar.zst"), None);
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("reprise-pkgfile-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
     #[test]
     fn the_private_copy_keeps_what_the_file_held_when_it_opened() {
         use std::os::unix::fs::PermissionsExt;
@@ -713,8 +707,6 @@ mod tests {
         let refused = private_copy(&fifo, fresh_dir(&to).unwrap()).unwrap_err();
         assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0);
-        let _ = std::fs::remove_dir_all(&from);
-        let _ = std::fs::remove_dir_all(&to);
     }
 
     fn followed(out: &[u8]) -> Vec<(f64, Option<String>)> {

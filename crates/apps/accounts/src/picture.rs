@@ -126,6 +126,7 @@ pub fn file_of(u: &User) -> Option<Canvas> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
 
     #[test]
     fn an_account_without_a_picture_shows_its_blue_stock_picture_in_blue_only() {
@@ -161,8 +162,7 @@ mod tests {
     fn root_knows_a_saved_stock_picture_by_its_bytes() {
         use repriselogin::stock::{self, Own};
         assert_eq!(stock::COUNT, userpic::ALL.len());
-        let dir = std::env::temp_dir().join(format!("reprise-stock-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("stock-test");
         let mut files = Vec::new();
         for (i, p) in userpic::ALL.into_iter().enumerate() {
             let c = draw(&Source::Stock(p), userpic::SAVED_PX);
@@ -178,7 +178,6 @@ mod tests {
         assert_eq!(stock::own(&dir, "photo"), Own::Other);
         assert_eq!(stock::own(&dir, "nobody"), Own::None);
         assert_eq!(stock::own(&dir, "../u0"), Own::None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

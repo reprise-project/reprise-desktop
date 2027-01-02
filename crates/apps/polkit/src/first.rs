@@ -81,17 +81,10 @@ impl FirstPrompts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
 
     fn code() -> Prompt {
         Prompt { text: "Verification code:".into(), echo: false }
-    }
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join(format!("reprise-polkit-first-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
     }
 
     #[test]
@@ -110,7 +103,6 @@ mod tests {
         unread.wait();
         let again = FirstPrompts::load(path);
         assert_eq!((again.get("alice"), again.get("bob")), (code(), code()));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -128,7 +120,6 @@ mod tests {
         assert_eq!(again.get("alice"), code());
         assert_eq!(again.get("bob"), shown);
         assert_eq!(again.get("carol"), Prompt::password());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -142,7 +133,6 @@ mod tests {
         first.wait();
         assert_eq!(FirstPrompts::load(path.clone()).get("alice"), Prompt::password());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -161,6 +151,5 @@ mod tests {
         assert_eq!(first.get("alice"), Prompt::password());
         first.learn("alice", &code());
         assert_eq!(first.get("alice"), code(), "kept for the agent's lifetime");
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

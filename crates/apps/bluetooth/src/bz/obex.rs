@@ -730,6 +730,7 @@ fn into_downloads(from: PathBuf, offered: &str, sender: Option<String>) -> Optio
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use reprisebus::testsession::scratch;
     use std::sync::mpsc;
 
     pub(crate) use reprisebus::testbus::{Bus, bus};
@@ -1443,9 +1444,7 @@ pub(super) mod tests {
 
     #[test]
     fn an_obexd_of_its_own_takes_pushed_files_alone_and_the_one_of_the_bus_never_starts() {
-        let dir = std::env::temp_dir().join(format!("reprise-bt-own-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("own");
         let (stock, program, starts) = (dir.join("stock"), dir.join("obexd"), dir.join("starts"));
         let pid = dir.join("pid");
         let exec = format!("/bin/sh -c 'touch {}'", stock.display());

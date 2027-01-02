@@ -1,7 +1,7 @@
 use super::*;
 use loginhost::Withdraw;
 use repriseapp::heads::Head;
-use reprisebus::testsession::TestDir as _;
+use reprisebus::testsession::{TestDir as _, scratch};
 use reprisekit::controls::{form, pagelist, propsheet};
 use repriselogin::Interface;
 use repriselogin::machine::{
@@ -14,14 +14,6 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, Output};
 use std::time::Duration;
 use tests::answered;
-
-fn tmp(tag: &str) -> PathBuf {
-    let p =
-        std::env::temp_dir().join(format!("reprise-settings-login-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&p);
-    std::fs::create_dir_all(&p).expect("temp dir");
-    p
-}
 
 /// Its machine settings, fingerprint and enabled units come from `dir`.
 fn app(dir: &Path) -> SettingsApp {
@@ -113,7 +105,7 @@ fn helper_refuses(_: &[u8], _: &Withdraw) -> io::Result<Output> {
 
 #[test]
 fn the_login_manager_page_reads_the_machine_settings() {
-    let dir = tmp("read");
+    let dir = scratch("read");
     dir.file(
         "login.toml",
         "[login]\ninterface = \"blue\"\nshow_users = false\nautologin_user = \"anna\"\n\n\
@@ -141,7 +133,7 @@ fn the_login_manager_page_reads_the_machine_settings() {
 
 #[test]
 fn a_page_read_again_and_again_waits_while_nothing_of_the_window_shows() {
-    let mut a = app(&tmp("hidden"));
+    let mut a = app(&scratch("hidden"));
     let mut ctx = tests::test_ctx();
     open_login(&mut a);
     for hidden in [true, false] {
@@ -157,7 +149,7 @@ fn apply_on_the_login_page_carries_the_shield_only_for_a_standard_account() {
         let apply = a.sheet.pages[p.index()].item(propsheet::APPLY);
         apply.expect("Apply").shield
     };
-    let dir = tmp("shield");
+    let dir = scratch("shield");
     dir.file("login.toml", "[login]\nshow_users = true\n");
     let mut a = app(&dir);
     assert!(!shielded(&a, Page::LoginManager), "no shield until asked");
@@ -175,7 +167,7 @@ fn apply_on_the_login_page_carries_the_shield_only_for_a_standard_account() {
 #[test]
 fn show_users_shows_its_saved_value_in_every_login_interface() {
     for saved in [true, false] {
-        let dir = tmp(&format!("classic-users-{saved}"));
+        let dir = scratch(&format!("classic-users-{saved}"));
         let toml = format!("[login]\ninterface = \"classic\"\nshow_users = {saved}\n");
         dir.file("login.toml", toml);
         let mut a = app(&dir);
@@ -201,7 +193,7 @@ fn the_color_scheme_combo_lists_the_login_interfaces_schemes() {
         "High Contrast Black",
         "High Contrast White",
     ];
-    let dir = tmp("schemes");
+    let dir = scratch("schemes");
     let mut a = app(&dir);
     open_login(&mut a);
     assert_eq!(combo_rows(login(&a), "login_scheme"), high_contrast);
@@ -220,7 +212,7 @@ fn the_color_scheme_combo_lists_the_login_interfaces_schemes() {
 
 #[test]
 fn moving_off_a_kept_color_scheme_keeps_rows_and_picks_in_step() {
-    let dir = tmp("scheme-moved");
+    let dir = scratch("scheme-moved");
     dir.file("login.toml", "[login]\ninterface = \"glass\"\ncolor_scheme = \"Brick\"\n");
     let mut a = saving_app_in(&dir, helper_saves);
     assert_eq!(combo_rows(login(&a), "login_scheme").last().map(String::as_str), Some("Brick"));
@@ -241,7 +233,7 @@ fn moving_off_a_kept_color_scheme_keeps_rows_and_picks_in_step() {
 
 #[test]
 fn a_color_scheme_the_new_interface_lacks_goes_back_to_default() {
-    let dir = tmp("scheme-switch");
+    let dir = scratch("scheme-switch");
     let mut a = app(&dir);
     open_login(&mut a);
     pick(&mut a, "login_interface", 0);
@@ -273,7 +265,7 @@ fn every_offered_color_scheme_passes_the_login_daemons_check() {
 
 #[test]
 fn automatic_logon_offers_the_accounts_the_login_screen_lists() {
-    let dir = tmp("users");
+    let dir = scratch("users");
     let mut a = app(&dir);
     a.login_source = repriselogin::users::sample;
     open_login(&mut a);
@@ -282,7 +274,7 @@ fn automatic_logon_offers_the_accounts_the_login_screen_lists() {
 
 #[test]
 fn automatic_logon_offers_full_names_and_saves_the_user_name() {
-    let dir = tmp("full-names");
+    let dir = scratch("full-names");
     dir.file("login.toml", "[login]\nautologin_user = \"gone\"\n");
     let mut a = app(&dir);
     a.login_source = || {
@@ -314,7 +306,7 @@ fn automatic_logon_offers_full_names_and_saves_the_user_name() {
 
 #[test]
 fn a_long_or_odd_full_name_leaves_the_user_name_whole_in_automatic_logon() {
-    let mut a = app(&tmp("odd-names"));
+    let mut a = app(&scratch("odd-names"));
     a.login_source = || {
         let mut source = repriselogin::users::sample();
         for e in &mut source.entries {
@@ -343,7 +335,7 @@ fn a_front_file_without_a_thumbprint_line_shows_an_empty_one() {
 
 #[test]
 fn without_the_file_the_page_shows_the_defaults_and_no_fingerprint() {
-    let dir = tmp("defaults");
+    let dir = scratch("defaults");
     let mut a = app(&dir);
     open_login(&mut a);
     let page = login(&a);
@@ -400,7 +392,7 @@ fn the_print_block_draws_greyed_while_remote_logins_are_off() {
 
 #[test]
 fn apply_sends_the_edited_machine_settings_to_the_helper() {
-    let dir = tmp("apply");
+    let dir = scratch("apply");
     let mut a = app(&dir);
     a.login_run = helper_saves;
     open_login(&mut a);
@@ -458,7 +450,7 @@ fn sent_interfaces() -> Vec<Option<Interface>> {
 }
 
 fn saving_app(tag: &str, run: loginhost::Run) -> SettingsApp {
-    saving_app_in(&tmp(tag), run)
+    saving_app_in(&scratch(tag), run)
 }
 
 fn saving_app_in(dir: &Path, run: loginhost::Run) -> SettingsApp {
@@ -582,7 +574,7 @@ fn cancel_or_a_close_during_a_save_closes_when_it_ends_saved_or_not() {
 
 #[test]
 fn the_open_page_reads_the_fingerprint_again_as_the_front_starts_and_stops() {
-    let dir = tmp("fingerprint-poll");
+    let dir = scratch("fingerprint-poll");
     let mut a = app(&dir);
     open_login(&mut a);
     assert_eq!(pages::print_text(login(&a), "login_fingerprint"), "Not running");
@@ -598,7 +590,7 @@ fn the_open_page_reads_the_fingerprint_again_as_the_front_starts_and_stops() {
 
 #[test]
 fn a_save_shows_the_fingerprint_the_front_wrote_since() {
-    let dir = tmp("fingerprint-after");
+    let dir = scratch("fingerprint-after");
     let mut a = app(&dir);
     a.login_run = helper_saves;
     open_login(&mut a);
@@ -611,7 +603,7 @@ fn a_save_shows_the_fingerprint_the_front_wrote_since() {
 
 #[test]
 fn a_close_after_a_save_remembers_the_window() {
-    let dir = tmp("close-geometry");
+    let dir = scratch("close-geometry");
     let mut a = app(&dir);
     a.login_run = helper_saves;
     open_login(&mut a);
@@ -628,7 +620,7 @@ fn a_close_after_a_save_remembers_the_window() {
 
 #[test]
 fn a_refused_helper_shows_its_reasons() {
-    let dir = tmp("refused");
+    let dir = scratch("refused");
     let mut a = app(&dir);
     a.login_run = helper_refuses;
     open_login(&mut a);
@@ -741,7 +733,7 @@ fn an_unreadable_or_invalid_file_is_never_saved_over() {
         ("a-directory", None),
     ];
     for (tag, text) in files {
-        let dir = tmp(&format!("unreadable-{tag}"));
+        let dir = scratch(&format!("unreadable-{tag}"));
         let path = dir.join("login.toml");
         match text {
             Some(t) => std::fs::write(&path, t).unwrap(),
@@ -807,7 +799,7 @@ fn an_unreadable_or_invalid_file_is_never_saved_over() {
 
 #[test]
 fn the_error_at_open_has_the_stop_icon_when_a_wake_is_the_first_event() {
-    let dir = tmp("open-icon");
+    let dir = scratch("open-icon");
     dir.file("login.toml", "[login\n");
     let mut ctx = crate::tests::test_ctx();
     let stop = reprisekit::art::standin::draw(repriseapp::ERROR_ICON, 32, 1);
@@ -824,7 +816,7 @@ const CHANGED: &str = "Your changes were not saved: the login manager's settings
 
 #[test]
 fn a_file_changed_since_the_page_opened_is_not_overwritten() {
-    let dir = tmp("changed-since");
+    let dir = scratch("changed-since");
     let path = dir.file("login.toml", "[login]\ninterface = \"blue\"\n");
     let mut a = app(&dir);
     a.login_run = helper_saves;
@@ -851,7 +843,7 @@ fn a_file_changed_since_the_page_opened_is_not_overwritten() {
 
 #[test]
 fn picking_the_hand_edited_end_after_row_back_restores_its_minutes() {
-    let dir = tmp("end-after-back");
+    let dir = scratch("end-after-back");
     dir.file("login.toml", "[remote_desktop]\nenabled = true\nend_disconnected_after = 90\n");
     let mut a = app(&dir);
     open_login(&mut a);
@@ -864,7 +856,7 @@ fn picking_the_hand_edited_end_after_row_back_restores_its_minutes() {
 
 #[test]
 fn the_login_manager_row_shows_only_where_reprise_login_is_installed() {
-    let dir = tmp("absent");
+    let dir = scratch("absent");
     let mut a = app(&dir);
     let shown = |a: &mut SettingsApp| {
         let list = a.sheet.list_mut().unwrap();
@@ -905,7 +897,7 @@ fn remote(a: &SettingsApp) -> &form::Form {
 
 #[test]
 fn under_reprise_login_the_allow_box_is_a_note() {
-    let dir = tmp("managed");
+    let dir = scratch("managed");
     let mut a = app(&dir);
     remote_read(&mut a, managed());
     let page = remote(&a);
@@ -931,7 +923,7 @@ fn under_reprise_login_the_allow_box_is_a_note() {
 
 #[test]
 fn under_reprise_login_the_switch_asked_for_opens_on_the_login_manager_page() {
-    let dir = tmp("managed-switch");
+    let dir = scratch("managed-switch");
     let mut a = app(&dir);
     let open = |a: &SettingsApp| {
         let form = &a.sheet.pages[a.sheet.tabs.open];
@@ -969,7 +961,7 @@ fn a_managed_page_says_whether_remote_logins_are_on() {
 
 #[test]
 fn the_per_user_port_is_hidden_under_reprise_login() {
-    let dir = tmp("managed-port");
+    let dir = scratch("managed-port");
     let mut a = app(&dir);
     remote_read(&mut a, remotehost::Remote { enabled: true, ..remotehost::Remote::default() });
     assert_eq!(remote(&a).enabled("port"), Some(true));
@@ -982,7 +974,7 @@ fn the_per_user_port_is_hidden_under_reprise_login() {
 
 #[test]
 fn second_client_radio_writes_the_key() {
-    let dir = tmp("second-client");
+    let dir = scratch("second-client");
     let mut a = app(&dir);
     let page = remote(&a);
     assert_eq!(page.checked("second_client_join"), Some(true), "join unless set");
@@ -1005,7 +997,7 @@ fn second_client_radio_writes_the_key() {
 fn a_save_names_the_file_it_read_so_a_newer_one_is_not_replaced() {
     let text = "[login]\ninterface = \"blue\"\n";
     for file in [Some(text), None] {
-        let dir = tmp(&format!("tag-{}", file.is_some()));
+        let dir = scratch(&format!("tag-{}", file.is_some()));
         if let Some(t) = file {
             dir.file("login.toml", t);
         }
@@ -1023,7 +1015,7 @@ fn a_save_names_the_file_it_read_so_a_newer_one_is_not_replaced() {
 
 #[test]
 fn a_file_changed_while_the_prompt_was_up_is_shown_and_not_overwritten() {
-    let dir = tmp("changed-during");
+    let dir = scratch("changed-during");
     let path = dir.file("login.toml", "[remote_desktop]\nenabled = true\n");
     let mut a = saving_app_in(&dir, helper_finds_it_changed);
     let turned_off = "[remote_desktop]\nenabled = false\n";
@@ -1039,7 +1031,7 @@ fn a_file_changed_while_the_prompt_was_up_is_shown_and_not_overwritten() {
 
 #[test]
 fn a_withdrawn_save_stops_its_helper_at_once() {
-    let dir = tmp("withdraw");
+    let dir = scratch("withdraw");
     let (helper, ran) = (dir.join("helper"), dir.join("ran"));
     std::fs::write(&helper, format!("touch {}\nexec sleep 60\n", ran.display())).unwrap();
     let withdraw = Withdraw::default();
@@ -1058,7 +1050,7 @@ fn a_withdrawn_save_stops_its_helper_at_once() {
 
 #[test]
 fn a_save_withdrawn_before_pkexec_starts_never_starts_it() {
-    let dir = tmp("withdraw-early");
+    let dir = scratch("withdraw-early");
     let (helper, ran) = (dir.join("helper"), dir.join("ran"));
     std::fs::write(&helper, format!("touch {}\nexec sleep 30\n", ran.display())).unwrap();
     let withdraw = Withdraw::default();
@@ -1105,7 +1097,7 @@ fn with_screens_in(dir: &Path, config: &str) -> SettingsApp {
 const EDP_PRIMARY: &str = "[[outputs]]\nname = \"eDP-1\"\nprimary = true\n";
 
 fn with_screens(tag: &str) -> SettingsApp {
-    with_screens_in(&tmp(tag), EDP_PRIMARY)
+    with_screens_in(&scratch(tag), EDP_PRIMARY)
 }
 
 fn sent_primary(i: usize) -> Vec<String> {
@@ -1161,7 +1153,7 @@ fn use_my_display_settings_sends_each_screen_as_it_runs() {
 
 #[test]
 fn reset_sends_no_screens_so_each_runs_its_preferred_mode() {
-    let dir = tmp("reset-displays");
+    let dir = scratch("reset-displays");
     dir.file("login.toml", "[[outputs]]\nname = \"DP-1\"\nscale = 2\n");
     let mut a = saving_app_in(&dir, helper_saves);
     assert_eq!(login(&a).label("login_screens"), Some("Screens: 1, from your display settings"));
@@ -1201,7 +1193,7 @@ fn the_background_offers_the_default_and_each_built_in() {
         Some(Background::Builtin("reprise:tarn/dusk".into()))
     );
 
-    let dir = tmp("background-default");
+    let dir = scratch("background-default");
     dir.file("login.toml", "[login]\nbackground = \"reprise:tarn/dusk\"\n");
     let mut a = saving_app_in(&dir, helper_saves);
     assert_eq!(combo_text(login(&a), "login_background"), "Tarn (dusk)");
@@ -1213,7 +1205,7 @@ fn the_background_offers_the_default_and_each_built_in() {
 
 #[test]
 fn a_browsed_picture_goes_with_the_next_save_and_then_shows_as_picture() {
-    let dir = tmp("background-picture");
+    let dir = scratch("background-picture");
     let photo = dir.file("sunset.png", png());
     let mut a = saving_app_in(&dir, helper_saves);
     a.login_picture(photo.clone());
@@ -1236,7 +1228,7 @@ fn a_browsed_picture_goes_with_the_next_save_and_then_shows_as_picture() {
 
 #[test]
 fn picking_another_background_drops_the_browsed_picture() {
-    let dir = tmp("background-drop");
+    let dir = scratch("background-drop");
     let photo = dir.file("sunset.png", png());
     let mut a = saving_app_in(&dir, helper_saves);
     a.login_picture(photo);
@@ -1248,7 +1240,7 @@ fn picking_another_background_drops_the_browsed_picture() {
 
 #[test]
 fn a_picture_past_the_helpers_limit_is_refused_when_browsed() {
-    let dir = tmp("background-huge");
+    let dir = scratch("background-huge");
     let photo = dir.join("huge.png");
     let f = std::fs::File::create(&photo).unwrap();
     f.set_len(repriselogin::machine::MAX_PICTURE as u64 + 1).unwrap();
@@ -1285,7 +1277,7 @@ fn a_picture_the_helper_would_refuse_is_named_before_the_password() {
         ("cut.png", whole[..whole.len() - 20].to_vec(), "the picture is damaged or cut short"),
         ("wide.png", wide.into_inner(), "the picture is wider or taller than 16384 pixels"),
     ] {
-        let dir = tmp(&format!("background-refused-{name}"));
+        let dir = scratch(&format!("background-refused-{name}"));
         let photo = dir.join(name);
         std::fs::write(&photo, &bytes).unwrap();
         let mut a = saving_app_in(&dir, helper_saves);
@@ -1308,7 +1300,7 @@ fn a_picture_the_helper_would_refuse_is_named_before_the_password() {
 #[test]
 fn use_my_display_settings_marks_the_primary_the_session_runs() {
     use repriseconf::displays::{Layout, Layouts, MonitorLayout, outputs_fingerprint};
-    let dir = tmp("primary-saved-layout");
+    let dir = scratch("primary-saved-layout");
     let config = EDP_PRIMARY;
     let (parsed, _) = repriseconf::config::Config::parse_lenient(config).unwrap();
     let outputs = parsed.outputs;
@@ -1334,7 +1326,7 @@ fn use_my_display_settings_marks_the_primary_the_session_runs() {
     a.wake();
     assert_eq!(sent_primary(0), ["DP-1"], "the saved layout's over config.toml's");
 
-    let mut a = with_screens_in(&tmp("primary-none"), "");
+    let mut a = with_screens_in(&scratch("primary-none"), "");
     press(&mut a, "login_use_displays");
     a.sheet_event(propsheet::Event::Apply);
     a.wake();
@@ -1343,7 +1335,7 @@ fn use_my_display_settings_marks_the_primary_the_session_runs() {
 
 #[test]
 fn a_picture_browsed_while_a_save_waits_goes_with_the_next_apply() {
-    let dir = tmp("browse-during-save");
+    let dir = scratch("browse-during-save");
     dir.file("login.toml", format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n"));
     let photo = dir.file("lake.png", png());
     let mut a = saving_app_in(&dir, helper_saves);
@@ -1359,7 +1351,7 @@ fn a_picture_browsed_while_a_save_waits_goes_with_the_next_apply() {
 
 #[test]
 fn a_file_that_is_no_picture_is_refused_when_browsed_whatever_its_name() {
-    let dir = tmp("background-gif");
+    let dir = scratch("background-gif");
     let photo = dir.file("cat.png", b"GIF89a\x04\x00\x03\x00");
     let mut a = saving_app_in(&dir, helper_saves);
     a.login_picture(photo);
@@ -1372,7 +1364,7 @@ fn a_file_that_is_no_picture_is_refused_when_browsed_whatever_its_name() {
 
 #[test]
 fn settings_the_helper_would_refuse_are_never_sent() {
-    let dir = tmp("refused-before-pkexec");
+    let dir = scratch("refused-before-pkexec");
     let mut a = with_screens_in(&dir, "");
     let mut heads = a.display.model.connected().to_vec();
     heads[0].name = "DP 1; reboot".into();
@@ -1388,7 +1380,7 @@ fn settings_the_helper_would_refuse_are_never_sent() {
 
 #[test]
 fn the_saved_picture_stays_offered_after_another_background_is_picked() {
-    let dir = tmp("background-saved-row");
+    let dir = scratch("background-saved-row");
     dir.file("login.toml", format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n"));
     let mut a = saving_app_in(&dir, helper_saves);
     pick(&mut a, "login_background", 0);
@@ -1402,7 +1394,7 @@ fn the_saved_picture_stays_offered_after_another_background_is_picked() {
 
 #[test]
 fn the_animate_box_reads_and_saves_the_login_screens_animation() {
-    let dir = tmp("animation");
+    let dir = scratch("animation");
     dir.file("login.toml", "[login]\nanimation = false\n");
     let mut a = app(&dir);
     a.login_run = helper_saves;
@@ -1427,7 +1419,7 @@ fn display_manager(dir: &Path, target: &str) {
 
 #[test]
 fn the_display_manager_is_read_off_the_alias_link() {
-    let dir = tmp("alias-link");
+    let dir = scratch("alias-link");
     let units = dir.join("units");
     assert_eq!(loginhost::other_manager(&units), None, "no units folder");
     display_manager(&dir, "/usr/lib/systemd/system/sddm.service");
@@ -1451,7 +1443,7 @@ fn another_display_manager_is_named_over_the_page_whose_controls_stay_live() {
     let sddm = "These settings need Reprise's login screen. In use: Simple Desktop Display \
                 Manager. See Help and Support.";
     for (unit, note) in [("sddm", vec![sddm]), ("reprise-login", vec![])] {
-        let dir = tmp(&format!("manager-{unit}"));
+        let dir = scratch(&format!("manager-{unit}"));
         let file = dir.join(format!("{unit}.service"));
         // Of SDDM 0.21.
         let text = "[Unit]\nDescription=Simple Desktop Display Manager\nAfter=dbus.socket\n";
@@ -1466,7 +1458,7 @@ fn another_display_manager_is_named_over_the_page_whose_controls_stay_live() {
 
 #[test]
 fn remote_logins_read_as_unknown_from_machine_settings_that_are_not_toml() {
-    let config = tmp("remote-in").join("login.toml");
+    let config = scratch("remote-in").join("login.toml");
     let enabled = || loginhost::remote_in(&config).map(|r| r.enabled);
     assert_eq!(enabled(), Some(false), "no file is the defaults");
     std::fs::write(&config, "[remote_desktop]\nenabled = true\n").unwrap();

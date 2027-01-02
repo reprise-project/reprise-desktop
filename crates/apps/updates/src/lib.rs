@@ -627,6 +627,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 mod tests {
     use super::*;
     use model::{Group, Kind, Origin};
+    use reprisebus::testsession::scratch;
     use reprisekit::controls::form::Event::Pressed;
     use reprisekit::trayart;
     use reprisetray::Seen;
@@ -789,7 +790,7 @@ mod tests {
     fn an_install_that_failed_in_part_says_so_and_then_shows_the_restart_it_owes() {
         let failed = || Phase::Failed("Some updates could not be installed. No network.".into());
         for watched in [false, true] {
-            let (mut app, dir) = restart_app("partly", true);
+            let mut app = restart_app(true);
             app.worker_msg(found(Ok(vec![update("a")])));
             app.install();
             if watched {
@@ -812,7 +813,6 @@ mod tests {
                 false => Phase::Installed(Restart::System),
             };
             assert_eq!(app.phase, then);
-            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 
@@ -856,19 +856,14 @@ mod tests {
         assert_eq!(app.updates.len(), 1);
     }
 
-    fn restart_app(name: &str, notice_on: bool) -> (UpdatesApp, PathBuf) {
-        let dir =
-            std::env::temp_dir().join(format!("reprise-updates-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let app =
-            UpdatesApp { notice_on, mark: dir.join("restart-notice"), ..UpdatesApp::new(true) };
-        (app, dir)
+    fn restart_app(notice_on: bool) -> UpdatesApp {
+        let mark = scratch("restart").join("restart-notice");
+        UpdatesApp { notice_on, mark, ..UpdatesApp::new(true) }
     }
 
     #[test]
     fn a_restart_the_system_needs_holds_through_checks_until_it_goes() {
-        let (mut app, dir) = restart_app("due", true);
+        let mut app = restart_app(true);
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::System)));
         assert_eq!(app.phase, Phase::RestartDue(restart::Due::System));
         assert!(app.mark.exists(), "the balloon went up");
@@ -892,12 +887,11 @@ mod tests {
         assert_eq!(app.phase, Phase::RestartDue(restart::Due::Reprise));
         app.worker_msg(worker::Msg::RestartDue(None));
         assert_eq!(app.phase, Phase::Ready);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn an_install_that_brings_along_more_stops_and_checks_each_as_a_row() {
-        let (mut app, dir) = restart_app("needs", true);
+        let mut app = restart_app(true);
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
         let system = model::Install::System;
         let telegram = Update {
@@ -986,13 +980,12 @@ mod tests {
         app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(Vec::new()))]));
         assert!(!matches!(app.phase, Phase::Needs(..)));
         assert!(app.brought.is_empty());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn wide_access_an_update_asks_for_shows_on_its_line_before_a_second_install() {
         use access::Access::{Files, Windows};
-        let (mut app, dir) = restart_app("access", true);
+        let mut app = restart_app(true);
         let system = model::Install::System;
         let row = |name: &str| Update {
             id: format!("app/org.example.{name}/x86_64/stable"),
@@ -1039,12 +1032,11 @@ mod tests {
             assert_eq!(left(&app, access), []);
         }
         assert_eq!(left(&app, Windows), [op(Windows)]);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn an_app_that_goes_for_another_one_says_so_and_waits_for_a_second_install() {
-        let (mut app, dir) = restart_app("replaced", true);
+        let mut app = restart_app(true);
         let system = model::Install::System;
         let old = Update {
             id: "app/org.example.Old/x86_64/stable".into(),
@@ -1087,7 +1079,6 @@ mod tests {
         let (picked, allowed) = app.picked();
         assert_eq!(picked, [old]);
         assert_eq!(model::unpicked(&ops, &picked, &allowed), Some(Vec::new()));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn window_env() -> (reprisekit::text::TextRenderer, reprisekit::theme::Theme) {
@@ -1147,7 +1138,7 @@ mod tests {
 
     #[test]
     fn a_restart_due_during_an_install_becomes_the_installs_restart() {
-        let (mut app, dir) = restart_app("install", true);
+        let mut app = restart_app(true);
         app.worker_msg(found(Ok(vec![update("linux")])));
         app.install();
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::System)));
@@ -1156,12 +1147,11 @@ mod tests {
         app.worker_msg(installed(Restart::None));
         assert_eq!(app.phase, Phase::Installed(Restart::System));
         assert!(app.mark.exists(), "the install's balloon said it");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn the_restart_notice_switched_off_shows_nothing() {
-        let (mut app, dir) = restart_app("off", false);
+        let mut app = restart_app(false);
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::System)));
         assert_eq!(app.phase, Phase::Unchecked);
         app.worker_msg(installed(Restart::None));
@@ -1170,7 +1160,6 @@ mod tests {
         app.notice_on = true;
         app.settle_restart();
         assert_eq!(app.phase, Phase::Installed(Restart::System));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     static RESTARTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
