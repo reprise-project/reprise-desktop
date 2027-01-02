@@ -348,7 +348,7 @@ impl State {
     }
 
     /// Minimizes the shown task windows that can be. With none, restores those that this desktop's
-    /// last press took down and gives the keyboard back; without a record, every minimized one.
+    /// last press took down and gives the keyboard back.
     pub fn toggle_show_desktop(&mut self) {
         self.after_peek(Self::toggle_desktop_shown);
     }
@@ -365,7 +365,7 @@ impl State {
     pub fn restore_minimized(&mut self) {
         self.after_peek(|s| {
             crate::peek::leave(s);
-            s.restore_desktop(false);
+            s.restore_desktop();
         });
     }
 
@@ -376,21 +376,17 @@ impl State {
             self.show_desktop_now();
             return;
         }
-        self.restore_desktop(true);
+        self.restore_desktop();
     }
 
-    /// Those of this desktop's record, where they stood, with the keyboard; with no record, every
-    /// minimized one when `all`, else none.
-    fn restore_desktop(&mut self, all: bool) {
-        let minimized: Vec<WindowId> = (self.task_windows().into_iter())
-            .filter(|&w| self.win(w).is_some_and(|x| x.minimized))
-            .collect();
-        let shown = self.shown_desktops.take(self.desktops.current);
-        let restore: Vec<WindowId> = match &shown {
-            Some(s) => (minimized.into_iter()).filter(|w| s.minimized.contains(w)).collect(),
-            None if all => minimized,
-            None => Vec::new(),
+    /// Those of this desktop's record, where they stood, with the keyboard.
+    fn restore_desktop(&mut self) {
+        let Some(shown) = self.shown_desktops.take(self.desktops.current) else {
+            return;
         };
+        let restore: Vec<WindowId> = (self.task_windows().into_iter())
+            .filter(|&w| self.win(w).is_some_and(|x| x.minimized) && shown.minimized.contains(&w))
+            .collect();
         if restore.is_empty() {
             return;
         }
@@ -408,8 +404,7 @@ impl State {
         });
         self.showing_desktop = false;
         let here = self.pointer_output();
-        let focus = shown.and_then(|s| s.focus);
-        let next = (focus.filter(|&w| self.shown_here(w)))
+        let next = (shown.focus.filter(|&w| self.shown_here(w)))
             .or_else(|| self.next_in_line(|w| self.window_output(w) == here.as_ref()));
         match next.filter(|&w| !crate::sessionend::left_to_user(self, w)) {
             Some(w) => self.focus_window(w),
