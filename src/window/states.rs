@@ -547,14 +547,15 @@ impl State {
         }
         let keyed = self.keyed_window();
         // Wine takes a window that X calls minimized for the active one once it is back, also
-        // behind another: Show Desktop hides it without a word, as another desktop does.
-        let untold = on && self.showing_desktop;
+        // behind another: what Show Desktop hides hears only that nobody sees it.
+        let unseen = on && self.showing_desktop;
         let Some(win) = self.win_mut(w) else {
             return;
         };
         win.enter(Change::Minimize(on));
-        if let Some(x) = win.x11().filter(|_| !untold) {
-            crate::xwayland::tell("hidden", x.set_hidden(on));
+        if let Some(x) = win.x11() {
+            let told = if unseen { x.set_unseen() } else { x.set_hidden(on) };
+            crate::xwayland::tell("hidden", told);
         }
         let (tree, mapped) = (win.tree, win.mapped);
         if !on {

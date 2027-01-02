@@ -94,7 +94,7 @@ impl State {
         let written = x
             .set_maximized(win.maximized)
             .and_then(|()| x.set_fullscreen(win.fullscreen))
-            .and_then(|()| x.set_hidden(win.hidden() && x.is_hidden()))
+            .and_then(|()| if win.hidden() { Ok(()) } else { x.set_hidden(false) })
             .and_then(|()| x.set_above(win.on_top));
         tell("state", written);
         self.write_x11_desktop(w);
@@ -119,9 +119,12 @@ mod tests {
 
     const STATE: &str = "_NET_WM_STATE";
     const ABOVE: &str = "_NET_WM_STATE_ABOVE";
+    const HIDDEN: &str = "_NET_WM_STATE_HIDDEN";
     const MODAL: &str = "_NET_WM_STATE_MODAL";
     const STICKY: &str = "_NET_WM_STATE_STICKY";
     const SKIP_TASKBAR: &str = "_NET_WM_STATE_SKIP_TASKBAR";
+    const NORMAL: u32 = 1;
+    const ICONIC: u32 = 3;
 
     type Has = fn(&State, WindowId) -> bool;
 
@@ -136,6 +139,10 @@ mod tests {
     /// Waits for `want`; what X says in the end.
     fn read(h: &mut Harness, x: &X11Client, xid: u32, state: &str, want: bool) -> bool {
         x_answer(h, x, &want, |c| x_prop32(c, xid, STATE).contains(&x_atom(c, state)))
+    }
+
+    fn told(h: &mut Harness, x: &X11Client, xid: u32, want: u32) -> Option<u32> {
+        x_answer(h, x, &Some(want), |c| x_prop32(c, xid, "WM_STATE").first().copied())
     }
 
     /// `x` asks for `state` on or off on mapped `w`, and Reprise has heard it.
@@ -258,32 +265,26 @@ mod tests {
     #[test]
     fn show_desktop_and_a_shake_leave_it_to_an_x11_program_to_be_minimized() {
         use crate::config::Action;
-        const NORMAL: u32 = 1;
-        const ICONIC: u32 = 3;
         let (mut h, x, (_files, typing)) = typing_beside_x11();
         h.state.config.window_shake = true;
         let w = h.map_x11(&x, "test.player", 200, 150);
         let xid = h.x11_id(w);
-        let told = |h: &mut Harness, want| {
-            let first = |c: &_| {
-                let atom = x_atom(c, "WM_STATE");
-                let got = c.get_property(false, xid, atom, atom, 0, 1).expect("get_property");
-                got.reply().expect("WM_STATE").value32().and_then(|mut v| v.next())
-            };
-            x_answer(h, &x, &Some(want), first)
-        };
-        for way in [Action::ShowDesktop, Action::MinimizeOthers] {
+        for (way, itself) in [(Action::ShowDesktop, false), (Action::MinimizeOthers, true)] {
             h.state.focus_window(typing);
             h.state.run_action(&way, 0);
             assert!(h.state.win(w).unwrap().minimized, "{way:?}");
             ask(&mut h, &x, w, ABOVE, true);
             assert!(read(&mut h, &x, xid, ABOVE, true), "{way:?}");
+            assert!(read(&mut h, &x, xid, HIDDEN, true), "{way:?}");
             assert_eq!(x.first_value(xid, "WM_STATE"), Some(NORMAL), "{way:?}");
-            x.ask(xid, "WM_CHANGE_STATE", [ICONIC, 0, 0, 0, 0]);
-            assert_eq!(told(&mut h, ICONIC), Some(ICONIC), "{way:?}, its program minimizes it");
+            if itself {
+                x.ask(xid, "WM_CHANGE_STATE", [ICONIC, 0, 0, 0, 0]);
+                assert_eq!(told(&mut h, &x, xid, ICONIC), Some(ICONIC), "{way:?}, by itself");
+            }
             h.state.run_action(&way, 0);
             assert!(!h.state.win(w).unwrap().minimized, "{way:?}");
-            assert_eq!(told(&mut h, NORMAL), Some(NORMAL), "{way:?}, back");
+            assert_eq!(told(&mut h, &x, xid, NORMAL), Some(NORMAL), "{way:?}, back");
+            assert!(!read(&mut h, &x, xid, HIDDEN, false), "{way:?}, back");
             ask(&mut h, &x, w, ABOVE, false);
         }
     }
@@ -296,7 +297,7 @@ mod tests {
             ..entry
         };
         let pad = class("pad.exe", app("wine-Programs-Pad.desktop", "Pad", "wine pad.lnk"));
-        for (what, started, told) in [
+        for (what, started, minimized) in [
             ("its own entry", pad.clone(), true),
             ("Wine's for a type of file", app("text.desktop", "Pad", "wine start %f"), true),
             ("another program's in Wine", class("x.exe", app("x.desktop", "X", "wine x")), false),
@@ -308,9 +309,13 @@ mod tests {
             crate::spawn::record();
             let w = h.map_x11(&x, "pad.exe", 200, 150);
             h.state.run_action(&crate::config::Action::ShowDesktop, 0);
+            // The event of Show Desktop's own mark would send the next write along.
+            h.x11_handled(&x, w, "hidden");
             h.state.launch_entry(&started);
             let x11 = h.state.win(w).unwrap().x11().unwrap();
-            assert_eq!(x11.is_hidden(), told, "{what}");
+            assert_eq!(x11.is_hidden(), minimized, "{what}");
+            let (xid, want) = (h.x11_id(w), if minimized { ICONIC } else { NORMAL });
+            assert_eq!(told(&mut h, &x, xid, want), Some(want), "{what}");
         }
     }
 
