@@ -24,12 +24,12 @@ fn a_warm_paints_the_orb_glow_drawn_at_scale_1_for_scale_2() {
     let s = Arc::new(crate::glass::build(&d).with_rescale(move |_| crate::glass::build(&d)));
     let mut st = state_with_tasks(&[]);
     st.start_hot = true;
-    draw_glass(&s, 40, &st);
+    draw_glass(&s, &st);
     let mut logo = Canvas::new(48, 48);
     logo.fill_rect(Rect::new(8, 8, 32, 32), Color::rgb(0xFF, 0x80, 0));
     for icon in [None, Some(Arc::new(logo))] {
         st.start_icon = icon.clone();
-        draw_glass(&s, 40, &st);
+        draw_glass(&s, &st);
         let warm = (s.warm(2, icon.clone())).expect("the scale 1 glow is unpainted at scale 2");
         std::thread::spawn(move || warm.paint()).join().unwrap();
         let two = s.at_scale(2);
@@ -65,10 +65,7 @@ fn the_orb_glows_above_a_40_px_bar_only_while_hot_or_held() {
 /// row.
 fn orb_on_bar(s: &Style, layout: &TaskbarLayout, st: &TaskbarState, sc: i32) -> (Canvas, i32) {
     let theme = theme_for(Interface::Glass).scaled(sc);
-    let text = TextRenderer::load(&theme.fonts);
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut bar = Canvas::new(layout.width as u32, layout.height as u32);
-    draw_taskbar(&mut bar, s, &theme, &text, &start, layout, st);
+    let bar = drawn(&theme, s, layout, st);
     let r = layout.start_orb(st.start_pressed).unwrap();
     let mut orb = Canvas::new(r.width as u32, r.height as u32);
     draw_start_above(&mut orb, s, layout, st, sc);

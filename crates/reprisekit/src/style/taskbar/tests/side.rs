@@ -43,8 +43,6 @@ fn side_bar_with(
         Bands::default(),
     );
     l.lay_tasks(&theme.metrics, &shape, stacks, TaskRow::Shared);
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
     let mut st = state_with_tasks(&vec![title; stacks.len()]);
     st.start_icon = Some(clear_start_logo());
     let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), shape.task_icon);
@@ -53,9 +51,7 @@ fn side_bar_with(
     }
     st.pager = vec![crate::taskbar::PagerButton::default(); pager];
     tweak(&mut st);
-    let mut c = Canvas::new(l.width as u32, l.height as u32);
-    draw_taskbar(&mut c, s, theme, &text, &start, &l, &st);
-    (c, l)
+    (drawn(theme, s, &l, &st), l)
 }
 
 #[test]
@@ -85,14 +81,7 @@ fn a_glass_column_draws_its_buttons_icon_only_below_70_px() {
     let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
     let mut l = TaskbarLayout::compute(&glass.metrics, &s.taskbar, 800, true, counts, 60);
     l.lay_tasks(&glass.metrics, &s.taskbar, &[1, 1], crate::taskbar::TaskRow::Icons);
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let draw = |title: &str| {
-        let mut c = Canvas::new(800, l.height as u32);
-        let st = state_with_tasks(&[title, title]);
-        draw_taskbar(&mut c, s, &glass, &text, &start, &l, &st);
-        c
-    };
+    let draw = |title: &str| drawn(&glass, s, &l, &state_with_tasks(&[title, title]));
     assert_eq!(
         same_columns(&draw(title), &draw(""), 0..800),
         Ok(()),
@@ -113,8 +102,6 @@ fn an_unlocked_side_bar_marks_each_grip_with_a_line_across_the_column() {
             Interface::Glass => vec![row(0), row(1)],
             _ => vec![row(GRIP_ROW)],
         };
-        let text = TextRenderer::load(&FontConfig::default());
-        let start = TextRenderer::load(&s.start_text.font());
         for edge in [Edge::Left, Edge::Right] {
             let span =
                 BarSpan { edge, length: 600, thickness: s.taskbar.side_default(&theme.metrics) };
@@ -128,8 +115,7 @@ fn an_unlocked_side_bar_marks_each_grip_with_a_line_across_the_column() {
                 ClockText::default(),
                 Bands::default(),
             );
-            let mut c = Canvas::new(l.width as u32, l.height as u32);
-            draw_taskbar(&mut c, s, &theme, &text, &start, &l, &state_with_tasks(&[""]));
+            let c = drawn(&theme, s, &l, &state_with_tasks(&[""]));
             for g in &l.grips {
                 assert!(g.width > g.height, "{interface:?} {edge:?}: the grip lies across");
                 for (k, &ink) in (0..).zip(&inks) {

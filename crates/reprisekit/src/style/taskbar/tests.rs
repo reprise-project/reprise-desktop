@@ -8,7 +8,7 @@ use crate::interfaces::theme_for;
 use crate::raster::Rect;
 use crate::style::{Part, PartImage};
 use crate::taskbar::{Edge, TaskEntry, TaskbarCounts};
-use crate::theme::{Color, FontConfig};
+use crate::theme::Color;
 
 mod bar;
 mod buttons;
@@ -35,49 +35,20 @@ fn state_with_tasks(titles: &[&str]) -> TaskbarState {
     }
 }
 
-fn glass_bar(clock: &str, start_icon: Option<Canvas>) -> (Canvas, TaskbarLayout) {
-    let theme = theme_for(Interface::Glass);
-    glass_bar_in(theme.look.style().unwrap(), 40, clock, start_icon)
-}
-
-fn glass_bar_in(
-    s: &Style,
-    height: i32,
-    clock: &str,
-    start_icon: Option<Canvas>,
-) -> (Canvas, TaskbarLayout) {
-    let mut st = state_with_tasks(&["One", "Two", "Three"]);
-    st.tasks[1].active = true;
-    st.task_hot = Some(2);
-    st.clock = clock.to_string();
-    st.start_icon = start_icon.map(Into::into);
-    draw_glass(s, height, &st)
-}
-
-fn draw_glass(s: &Style, height: i32, st: &TaskbarState) -> (Canvas, TaskbarLayout) {
-    let theme = theme_for(Interface::Glass);
-    let metrics = crate::theme::Metrics { taskbar_height: height, ..theme.metrics.clone() };
-    let layout = TaskbarLayout::compute(
-        &metrics,
-        &s.taskbar,
-        1920,
-        true,
-        TaskbarCounts {
-            quick: 0,
-            pager: 0,
-            tasks: st.tasks.len(),
-            tray: 0,
-            chevron: false,
-            show_desktop: false,
-            ..TaskbarCounts::default()
-        },
-        60,
-    );
-    let text = TextRenderer::load(&FontConfig::default());
+/// The whole bar. `theme` is at the scale of `l`.
+fn drawn(theme: &Theme, s: &Style, l: &TaskbarLayout, st: &TaskbarState) -> Canvas {
+    let text = TextRenderer::load(&theme.fonts);
     let start = TextRenderer::load(&s.start_text.font());
-    let mut c = Canvas::new(1920, height as u32);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, st);
-    (c, layout)
+    let mut c = Canvas::new(l.width as u32, l.height as u32);
+    draw_taskbar(&mut c, s, theme, &text, &start, l, st);
+    c
+}
+
+fn draw_glass(s: &Style, st: &TaskbarState) -> (Canvas, TaskbarLayout) {
+    let theme = theme_for(Interface::Glass);
+    let counts = TaskbarCounts { tasks: st.tasks.len(), ..TaskbarCounts::default() };
+    let l = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, 60);
+    (drawn(&theme, s, &l, st), l)
 }
 
 fn solid_icon(c: crate::theme::Color, px: i32) -> Canvas {
@@ -139,54 +110,6 @@ fn over_veil_at(s: &Style, l: &TaskbarLayout, sc: i32) -> Canvas {
     c
 }
 
-fn pager_bar(
-    theme: &Theme,
-    mark: crate::taskbar::PagerMark,
-    hot: Option<usize>,
-) -> (Canvas, Vec<Rect>, Canvas) {
-    pager_bar_asking(theme, mark, hot, &[])
-}
-
-/// The second cell is current; the cells in `asks` want attention.
-fn pager_bar_asking(
-    theme: &Theme,
-    mark: crate::taskbar::PagerMark,
-    hot: Option<usize>,
-    asks: &[usize],
-) -> (Canvas, Vec<Rect>, Canvas) {
-    pager_bar_with(theme, mark, asks, |st| st.pager_hot = hot)
-}
-
-fn pager_bar_with(
-    theme: &Theme,
-    mark: crate::taskbar::PagerMark,
-    asks: &[usize],
-    set: impl FnOnce(&mut TaskbarState),
-) -> (Canvas, Vec<Rect>, Canvas) {
-    let s = theme.look.style().unwrap();
-    let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
-    let mut layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 60);
-    layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
-    let text = TextRenderer::load(&theme.fonts);
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut st = state_with_tasks(&[]);
-    st.pager = (0..4)
-        .map(|i| crate::taskbar::PagerButton {
-            current: i == 1,
-            attention: asks.contains(&i),
-            occupied: false,
-        })
-        .collect();
-    st.pager_mark = mark;
-    set(&mut st);
-    let h = layout.height;
-    let mut c = Canvas::new(800, h as u32);
-    draw_taskbar(&mut c, s, theme, &text, &start, &layout, &st);
-    let mut bar = Canvas::new(800, h as u32);
-    s.draw(&mut bar, Rect::new(0, 0, 800, h), Part::Taskbar, State::Normal, 1);
-    (c, layout.pager.clone(), bar)
-}
-
 #[derive(Clone, Copy, Debug)]
 enum Hover {
     None,
@@ -210,17 +133,13 @@ fn a_lit_attention_button_takes_its_attention_frame_and_a_dark_half_its_rest() {
     for interface in [Interface::Blue, Interface::Glass] {
         let theme = theme_for(interface);
         let s = theme.look.style().unwrap();
-        let text = TextRenderer::load(&FontConfig::default());
-        let start = TextRenderer::load(&s.start_text.font());
         let draw = |attention, active| {
             let mut st = state_with_tasks(&["One", "Two"]);
             st.tasks[0].attention = attention;
             st.tasks[0].active = active;
             let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
             let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1280, true, counts, 60);
-            let mut c = Canvas::new(1280, theme.metrics.taskbar_height as u32);
-            draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-            c.pixels
+            drawn(&theme, s, &layout, &st).pixels
         };
         let rest = draw(Attention::None, false);
         let lit = draw(Attention::FlashOn, false);

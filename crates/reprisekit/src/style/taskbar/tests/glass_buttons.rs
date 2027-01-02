@@ -9,18 +9,11 @@ fn a_window_without_an_icon_shows_a_light_glyph_on_the_dark_glass_bar() {
     let s = theme.look.style().unwrap();
     let counts = TaskbarCounts { tasks: 1, ..TaskbarCounts::default() };
     let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40);
-    let h = layout.height as u32;
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let draw = |st: &TaskbarState| {
-        let mut c = Canvas::new(800, h);
-        draw_taskbar(&mut c, s, &theme, &text, &start, &layout, st);
-        c
-    };
     let bare = state_with_tasks(&["One"]);
     let mut given = state_with_tasks(&["One"]);
     given.tasks[0].icon = Some(icon::chrome_fallback(&theme, s.taskbar.task_icon).into());
-    assert!(draw(&bare).pixels == draw(&given).pixels);
+    let draw = |st| drawn(&theme, s, &layout, st).pixels;
+    assert!(draw(&bare) == draw(&given));
 }
 
 fn glass_row(
@@ -63,8 +56,6 @@ fn glass_row_faded(
     let mut layout = TaskbarLayout::compute(&base.metrics, &s.taskbar, 1920, true, counts, 60);
     layout.lay_tasks(&base.metrics, &s.taskbar, stacks, crate::taskbar::TaskRow::Icons);
     let layout = layout.scaled(scale);
-    let text = TextRenderer::load(&theme.fonts);
-    let start = TextRenderer::load(&s.start_text.font());
     let mut st = state_with_tasks(&["", "", ""]);
     let px = (s.taskbar.task_icon * scale) as u32;
     let mut white = Canvas::new(px, px);
@@ -78,9 +69,7 @@ fn glass_row_faded(
     st.task_pressed = held;
     st.task_hot_x = x;
     st.task_spot_fade = fade;
-    let mut c = Canvas::new(layout.width as u32, layout.height as u32);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-    (c, layout)
+    (drawn(&theme, s, &layout, &st), layout)
 }
 
 fn glass_unlit_spot() -> Style {
@@ -168,17 +157,13 @@ fn labelled_row(
     let mut layout = TaskbarLayout::compute(&base.metrics, &s.taskbar, 1920, true, counts, 60);
     layout.lay_tasks(&base.metrics, &s.taskbar, stacks, crate::taskbar::TaskRow::AtLeast(62));
     let mut layout = layout.scaled(scale);
-    let text = TextRenderer::load(&theme.fonts);
-    let start = TextRenderer::load(&s.start_text.font());
     let mut st = state_with_tasks(&vec![""; stacks.len()]);
     let px = 16 * scale as u32;
     for t in st.tasks.iter_mut() {
         t.icon = Some(Canvas::new(px, px).into());
     }
     edit(&mut st, &mut layout);
-    let mut c = Canvas::new(layout.width as u32, layout.height as u32);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-    (c, layout)
+    (drawn(&theme, s, &layout, &st), layout)
 }
 
 #[test]
@@ -438,10 +423,7 @@ fn a_narrow_labelled_glass_button_keeps_its_icon_inside_it() {
         for t in &mut st.tasks {
             t.icon = Some(magenta.clone().into());
         }
-        let text = TextRenderer::load(&FontConfig::default());
-        let start = TextRenderer::load(&s.start_text.font());
-        let mut c = Canvas::new(1920, h as u32);
-        draw_taskbar(&mut c, &s, &theme, &text, &start, &layout, &st);
+        let c = drawn(&theme, &s, &layout, &st);
         let inked = |r: &Rect| pixels(&c, *r).iter().filter(|&&p| p == ink).count();
         let inked: Vec<usize> = layout.tasks.iter().map(inked).collect();
         assert_eq!(inked, whole, "{h} px bar: whole icons, each inside its button");
@@ -481,10 +463,10 @@ fn a_hot_glass_button_glows_in_its_icons_colour() {
         st.task_hot_x = Some(100);
         let (a, l) = {
             st.task_hot = Some(0);
-            draw_glass(s, 40, &st)
+            draw_glass(s, &st)
         };
         st.task_hot = Some(1);
-        let (b, _) = draw_glass(s, 40, &st);
+        let (b, _) = draw_glass(s, &st);
         let at = |c: &Canvas, r: Rect| over_grey(c.get(r.x + 100, r.y + 34));
         (at(&a, l.tasks[0]), at(&b, l.tasks[1]))
     };
@@ -782,8 +764,6 @@ fn a_hovered_quick_launch_button_shows_a_highlight_ring_in_each_scheme() {
                     TaskbarLayout::compute(&base.metrics, &s.taskbar, 1920, true, counts, 60)
                         .scaled(d);
                 let theme = base.scaled(d);
-                let text = TextRenderer::load(&theme.fonts);
-                let start = TextRenderer::load(&s.start_text.font());
                 let px = theme.icon_size() as u32;
                 let mut white = Canvas::new(px, px);
                 white.fill_rect(white.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
@@ -791,9 +771,7 @@ fn a_hovered_quick_launch_button_shows_a_highlight_ring_in_each_scheme() {
                     let mut st = state_with_tasks(&[]);
                     st.quick_icons = vec![Some(white.clone().into()); 2];
                     st.quick_hot = hot;
-                    let mut c = Canvas::new(layout.width as u32, layout.height as u32);
-                    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-                    c
+                    drawn(&theme, s, &layout, &st)
                 };
                 let r = layout.quick[0];
                 let n = newly_inked(&draw(Some(0)), &draw(None), r, ink);
