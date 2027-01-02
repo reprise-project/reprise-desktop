@@ -32,7 +32,6 @@ fn draw_arrow(canvas: &mut Canvas, x: i32, y: i32, s: i32, color: crate::theme::
 }
 
 /// An arrow is `greyed` once the menu can scroll no further that way.
-#[allow(clippy::too_many_arguments)]
 fn draw_scroll_arrows(
     canvas: &mut Canvas,
     (ox, oy): (i32, i32),
@@ -147,7 +146,6 @@ pub(super) fn centred(r: &Rect, h: i32, s: i32) -> i32 {
     r.y + (r.height / s - h) / 2 * s
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn draw_menu(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -161,7 +159,6 @@ pub fn draw_menu(
     draw_menu_at(canvas, (0, 0), theme, text, layout, items, hovered, banner, underline);
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn draw_menu_at(
     canvas: &mut Canvas,
     at: (i32, i32),
@@ -399,7 +396,6 @@ pub fn draw_menu_at(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_label(
     canvas: &mut Canvas,
     text: &TextRenderer,
@@ -426,7 +422,6 @@ fn draw_label(
 }
 
 /// `gap` past the end of the drawn label `shown`, cut by [`cut_detail`]; nothing without room.
-#[allow(clippy::too_many_arguments)]
 fn draw_detail(
     canvas: &mut Canvas,
     text: &TextRenderer,
@@ -457,7 +452,6 @@ pub(super) fn cut_detail<'t>(
     text.ellipsize_keeping(detail, detail.len(), room, false, size)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_gutter_menu(
     canvas: &mut Canvas,
     (ox, oy): (i32, i32),
@@ -637,7 +631,6 @@ fn draw_gutter_menu(
 
 /// Turns row `row`'s label in a menu [`draw_menu`] drew into a rename box that starts where the
 /// label does, so the text stays put. `caret` is the blink's shown half.
-#[allow(clippy::too_many_arguments)]
 pub fn draw_row_rename(
     canvas: &mut Canvas,
     theme: &Theme,

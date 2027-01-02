@@ -26,7 +26,6 @@ pub(super) fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
 /// focus enters it. The list's bounds are the cells' area, so a focused entry scrolled out lies
 /// outside them, where a reader can ask to scroll it in ([`reveal`]). Returns the node with the
 /// focus: the rename field, else the focused entry, else the list.
-#[allow(clippy::too_many_arguments)]
 pub fn access(
     sv: &ShellView,
     lay: &Layout,

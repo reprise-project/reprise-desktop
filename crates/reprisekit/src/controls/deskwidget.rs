@@ -266,7 +266,6 @@ pub fn draw(theme: &Theme, text: &TextRenderer, content: &Content) -> Canvas {
 }
 
 /// `r` is in device px. Under glass the text is run over a clear canvas.
-#[expect(clippy::too_many_arguments)]
 fn put_text(
     c: &mut Canvas,
     text: &TextRenderer,

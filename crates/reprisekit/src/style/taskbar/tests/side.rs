@@ -12,7 +12,6 @@ fn side_bar_titled(
     side_bar_with(theme, s, edge, t, 0, stacks, title, |st| st.task_hot = hot)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn side_bar_with(
     theme: &Theme,
     s: &Style,

@@ -186,7 +186,6 @@ pub fn nav_hit(sf: &SearchField, field: Rect, u: TextUnits, x: i32, y: i32) -> O
     Some(if clear { Hit::Clear } else { Hit::Field })
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_nav(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -249,7 +248,6 @@ pub fn draw_nav(
     }
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,

@@ -430,7 +430,6 @@ pub fn onyx_previews(theme: &Theme, glass: &glass::Settings) -> bool {
 }
 
 /// `text` is Classic's renderer for `theme.fonts`; Glass sets the titles in its caption face.
-#[allow(clippy::too_many_arguments)]
 pub fn draw_task_preview(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -465,7 +464,6 @@ pub fn draw_task_preview_frame(
 }
 
 /// [`draw_task_preview`] without the frame, onto a clear canvas or over a frame drawn apart.
-#[allow(clippy::too_many_arguments)]
 pub fn draw_task_preview_cells(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -601,7 +599,6 @@ pub fn overview_dim(theme: &Theme, glass: &glass::Settings) -> [f32; 4] {
 
 /// Draws `row` (device px) onto a clear `canvas` over its area, each cell with its
 /// [`overview::draw_map`] of `screen`; `focus`, the desktop the keys are on, wears a ring.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_overview_desktops(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -753,7 +750,6 @@ pub fn start_panel_text() -> TextRenderer {
 }
 
 /// Onto a clear `canvas`, reusing the frame `back` kept from an earlier draw.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_start_panel(
     back: &mut glass::startpanel::Backing,
     canvas: &mut Canvas,

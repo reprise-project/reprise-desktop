@@ -229,7 +229,6 @@ fn draw_frame(canvas: &mut Canvas, style: &Style, shape: Shape, panel: Rect, pan
 }
 
 /// Onto a clear `canvas`, reusing `back` when it was drawn for this size and style.
-#[allow(clippy::too_many_arguments)]
 pub fn draw(
     back: &mut Backing,
     canvas: &mut Canvas,
@@ -619,7 +618,6 @@ impl Draw<'_> {
         search::glyph(self.canvas, self.arrows, at, part, self.s * self.k);
     }
 
-    #[expect(clippy::too_many_arguments)]
     fn line(
         &mut self,
         face: &TextRenderer,
@@ -633,7 +631,6 @@ impl Draw<'_> {
         search::line(self.canvas, face, x, y, clip, line, color, size)
     }
 
-    #[expect(clippy::too_many_arguments)]
     fn bold_line(
         &mut self,
         face: &TextRenderer,

@@ -63,7 +63,6 @@ pub fn draw_heading(
 
 /// `group` is a group box's rect: `label` moves from `lr` to its left edge, and a rule runs to its
 /// right edge.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_section(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -127,7 +126,6 @@ pub fn pane_label_ink(inks: &PageInks) -> Color {
 }
 
 /// From the left of `r`, underlined one row under the baseline when `hot`.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_link(
     c: &mut Canvas,
     text: &TextRenderer,

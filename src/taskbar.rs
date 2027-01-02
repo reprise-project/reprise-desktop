@@ -357,7 +357,6 @@ pub fn merge_row(
 /// `layout`'s task row; `layout` was computed in `m` and `shape`. A slot `active` picks that would
 /// wait behind the » cell swaps places with the last button shown ([`Shown`]). Returns the slots as
 /// shown, and the mapping back to their stored order.
-#[allow(clippy::too_many_arguments)]
 pub fn lay_slots(
     layout: &mut TaskbarLayout,
     m: &reprisekit::theme::Metrics,

@@ -326,7 +326,6 @@ fn corner_reach(
     None
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn target_at(
     work: Rect,
     zones: &[Rect],
@@ -352,7 +351,6 @@ pub fn target_at(
 
 /// None until `armed`: a window grabbed inside an edge band would drop back where it was `grabbed`.
 /// A `free` one, whose title bar may start there, also arms on the top edge's outer row.
-#[allow(clippy::too_many_arguments)]
 pub fn armed_target(
     (armed, free): (&mut bool, bool),
     grabbed: Option<Target>,

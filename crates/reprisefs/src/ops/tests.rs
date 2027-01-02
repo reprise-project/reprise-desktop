@@ -21,7 +21,6 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// [`super::put_in_until`] over what is gone for good once replaced.
-#[allow(clippy::too_many_arguments)]
 fn put_in_until(
     src: &Path,
     display_name: &str,

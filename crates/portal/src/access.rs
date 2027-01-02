@@ -48,7 +48,6 @@ pub struct Access {
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Access")]
 impl Access {
-    #[allow(clippy::too_many_arguments)]
     async fn access_dialog(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,

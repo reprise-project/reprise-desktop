@@ -10,7 +10,6 @@ use crate::text::{Align, TextRenderer};
 
 const GROWN: i32 = 2;
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_tab(
     st: &Style,
     c: &mut Canvas,

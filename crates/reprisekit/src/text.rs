@@ -1525,7 +1525,6 @@ impl TextRenderer {
 
     /// Draws `g`'s subpixel plane when it has one and every pixel it can reach is opaque; returns
     /// whether it drew.
-    #[expect(clippy::too_many_arguments)]
     fn draw_lcd(
         &self,
         canvas: &mut Canvas,
@@ -2301,7 +2300,6 @@ impl TextRenderer {
 
     /// A left-aligned first glyph that inks left of its pen starts that much right
     /// ([`TextRenderer::hook_room`]).
-    #[expect(clippy::too_many_arguments)]
     pub fn draw(
         &self,
         canvas: &mut Canvas,
@@ -2315,7 +2313,6 @@ impl TextRenderer {
         self.draw_clipped(canvas, rect, rect, text, bold, color, align, size_px);
     }
 
-    #[expect(clippy::too_many_arguments)]
     pub fn draw_clipped(
         &self,
         canvas: &mut Canvas,
@@ -2340,7 +2337,6 @@ impl TextRenderer {
 
     /// The ink is cut at `clip` above and below instead of at `rect`, so a glyph taller than its
     /// row keeps it.
-    #[expect(clippy::too_many_arguments)]
     pub fn draw_tall(
         &self,
         canvas: &mut Canvas,
@@ -2375,7 +2371,6 @@ impl TextRenderer {
     /// Draws `label` with its access key underlined (`&File` underlines F), `s` px thick and `s` px
     /// under the baseline, or below a descender's ink that reaches there. Nothing is drawn outside
     /// `r`.
-    #[expect(clippy::too_many_arguments)]
     pub fn draw_marked(
         &self,
         c: &mut Canvas,
@@ -2392,7 +2387,6 @@ impl TextRenderer {
 
     /// The text's ink is cut at `clip` above and below ([`TextRenderer::draw_tall`]); the underline
     /// stays inside `r`.
-    #[expect(clippy::too_many_arguments)]
     pub fn draw_marked_tall(
         &self,
         c: &mut Canvas,
@@ -2443,7 +2437,6 @@ impl TextRenderer {
     }
 
     /// How far [`TextRenderer::draw_run`] moves `p` to keep it in `line`.
-    #[expect(clippy::too_many_arguments)]
     fn nudge(
         &self,
         p: Piece,
@@ -2627,7 +2620,6 @@ impl TextRenderer {
 
     /// Bytes `sel` in `lit`, the others in `ink`; each glyph is drawn once, so ink over a neighbour
     /// keeps its colour.
-    #[expect(clippy::too_many_arguments)]
     pub fn draw_selected(
         &self,
         canvas: &mut Canvas,
@@ -2652,7 +2644,6 @@ impl TextRenderer {
     /// At canvas scale `s` glyphs rasterize at `s * size_px` and each word keeps the logical width
     /// carets are measured against ([`TextRenderer::pens`]). A glyph whose ink fits `clip` at scale
     /// 1 but would leave it at `s` moves back inside.
-    #[expect(clippy::too_many_arguments)]
     pub fn draw_run(
         &self,
         canvas: &mut Canvas,
@@ -2670,7 +2661,6 @@ impl TextRenderer {
     /// Glyphs stay inside `line`, the rect the text was laid in, and ink outside it is noted for
     /// [`crate::pins::clipped_ink`]. Draws that share `line` place every glyph alike whatever their
     /// clips. Returns whether it left a colour glyph out.
-    #[expect(clippy::too_many_arguments)]
     fn draw_line(
         &self,
         canvas: &mut Canvas,
@@ -2688,7 +2678,6 @@ impl TextRenderer {
     }
 
     /// Only the glyphs of `text` starting at bytes `part`, each where the whole line places it.
-    #[expect(clippy::too_many_arguments)]
     pub(crate) fn draw_part(
         &self,
         canvas: &mut Canvas,

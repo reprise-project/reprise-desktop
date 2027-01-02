@@ -225,7 +225,6 @@ pub(crate) fn keeps_orb_bloom(
     (style.start_bloom.as_ref()).is_some_and(|b| b.keeps(key, s, state, strength))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_bloom(
     canvas: &mut Canvas,
     style: &Style,

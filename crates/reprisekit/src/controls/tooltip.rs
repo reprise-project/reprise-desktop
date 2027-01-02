@@ -523,7 +523,6 @@ fn title_end(look: Option<&BalloonLook>, close: Rect, theme: &Theme) -> i32 {
 /// label. With `reply` the first row holds the reply field and send button instead, and the balloon
 /// keeps the rows' height, so expanding the reply leaves the size alone. A `wide` notice (with a
 /// picture or an inline reply) takes the most width, so the picture and the field keep their room.
-#[expect(clippy::too_many_arguments)]
 pub fn notify_layout(
     theme: &Theme,
     text: &TextRenderer,
@@ -826,7 +825,6 @@ pub fn parts_hit(p: &NotifyParts, x: i32, y: i32) -> NotifyHit {
 /// `pushed` is held down and `hot` under the pointer. A button laid out for an icon shows its
 /// `actions` icon (device px). The grey hint shows while text and preedit are both empty, and send
 /// greys with nothing to send.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_notify_balloon(
     theme: &Theme,
     text: &TextRenderer,
@@ -1090,7 +1088,6 @@ fn sentences(texts: &[&str]) -> String {
 
 /// `p` is at scale 1. A live alert, announced when it is added under a new `key` or renamed.
 /// Returns the reply field while it has the keyboard, else the alert.
-#[allow(clippy::too_many_arguments)]
 pub fn access_parts(
     key: impl std::hash::Hash,
     p: &NotifyParts,

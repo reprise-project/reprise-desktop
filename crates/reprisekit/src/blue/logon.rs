@@ -561,7 +561,6 @@ pub fn draw_shown(
 }
 
 /// [`draw_shown`] with the wordmark in `title`, an unscaled renderer.
-#[expect(clippy::too_many_arguments)]
 fn draw_titled(
     c: &mut Canvas,
     m: &Logon,
@@ -849,7 +848,6 @@ fn draw_tile(c: &mut Canvas, m: &Logon, sc: &Scheme, i: usize, r: Rect, k: Lines
 }
 
 /// On the typed screen the prompt or "Password:" labels the field.
-#[expect(clippy::too_many_arguments)]
 fn draw_password_row(
     c: &mut Canvas,
     m: &Logon,

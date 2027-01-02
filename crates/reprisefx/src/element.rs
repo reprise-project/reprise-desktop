@@ -99,7 +99,6 @@ impl GlassFx {
 impl StreakRow {
     /// Blend the streaks of `shown`, output pixels, over `parts` of `dst`, inside corners of
     /// `radii`; `turn` turns `dst` from the output's orientation.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_over(
         &self,
         frame: &mut GlesFrame<'_, '_>,

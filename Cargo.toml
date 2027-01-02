@@ -141,6 +141,7 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 new_without_default = "allow"
+too_many_arguments = "allow"
 undocumented_unsafe_blocks = "warn"
 
 [package]

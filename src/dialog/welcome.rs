@@ -451,7 +451,6 @@ pub(super) struct IconButton {
 }
 
 /// `r` is scaled.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_icon_button(
     c: &mut Canvas,
     theme: &Theme,

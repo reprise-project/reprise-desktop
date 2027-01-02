@@ -23,7 +23,6 @@ use crate::{
 
 /// `wanted`, or the free cell nearest it when an icon, a widget (`blocked`) or an earlier answer
 /// (`landed`) has it. None on a full desktop. `cells` runs parallel to `entries`.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn landing_cell(
     grid: desktop::Cell,
     area: Rect,

@@ -415,7 +415,6 @@ pub fn picture_rect(picture: &Canvas, r: Rect) -> Rect {
 }
 
 /// On the ground the caller filled `r` with; a [`Body::Note`] is centred.
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     p: &Paint,

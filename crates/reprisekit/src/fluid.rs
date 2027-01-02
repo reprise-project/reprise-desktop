@@ -309,7 +309,6 @@ impl Hands {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn splat(
         &mut self,
         s: Option<Source>,

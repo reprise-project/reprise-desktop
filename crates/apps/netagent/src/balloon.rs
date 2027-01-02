@@ -257,7 +257,6 @@ mod tests {
 
     #[zbus::interface(name = "org.freedesktop.Notifications")]
     impl Server {
-        #[allow(clippy::too_many_arguments)]
         fn notify(
             &self,
             _app: String,

@@ -383,7 +383,6 @@ fn glass_ground(ink: Color) -> Color {
     if ink.luminance() > 0.5 { Color::rgb(0, 0, 0) } else { Color::rgb(255, 255, 255) }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn draw_field(
     c: &mut Canvas,
     text: &TextRenderer,

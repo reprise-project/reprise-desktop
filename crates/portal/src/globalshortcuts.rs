@@ -432,7 +432,6 @@ impl GlobalShortcuts {
     /// and later binds answer Cancelled without asking. Once allowed, a bind asks only about ids
     /// the app has not bound before (`granted`). A prompt closed without an answer asks again next
     /// time. A first bind that adds no shortcut answers OK with none and asks nothing.
-    #[allow(clippy::too_many_arguments)]
     async fn bind_shortcuts(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,

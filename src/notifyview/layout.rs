@@ -75,7 +75,6 @@ impl Drawn {
 }
 
 /// `when` is the sheet's app line time.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn lay_out(
     theme: &Theme,
     text: &TextRenderer,
@@ -156,7 +155,6 @@ pub(super) fn droplet_ends(
 
 /// `item` laid out `t` (0..1) of the way open. A Droplet sheet also returns the collapsed and
 /// expanded layouts it opens between.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn lay_out_open(
     theme: &Theme,
     text: &TextRenderer,

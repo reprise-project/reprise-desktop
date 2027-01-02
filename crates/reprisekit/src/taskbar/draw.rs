@@ -80,7 +80,6 @@ pub fn draw_more(canvas: &mut Canvas, r: Rect, ink: Color, s: i32) {
 
 /// Time over date, or time, weekday and date, each on its baseline from the top of the
 /// [`ClockLines`] box centred in `clock`.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_clock_lines(
     canvas: &mut Canvas,
     text: &TextRenderer,

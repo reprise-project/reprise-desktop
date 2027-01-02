@@ -238,7 +238,6 @@ impl FileChooser {
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.FileChooser")]
 impl FileChooser {
-    #[allow(clippy::too_many_arguments)]
     async fn open_file(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
@@ -255,7 +254,6 @@ impl FileChooser {
         self.run(server, &handle, &asker, input, asked_folders(&options), app_id).await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn save_file(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
@@ -273,7 +271,6 @@ impl FileChooser {
         self.run(server, &handle, &asker, input, asked_folders(&options), app_id).await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn save_files(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,

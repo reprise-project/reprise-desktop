@@ -118,7 +118,6 @@ pub(super) struct Layers {
 impl SheetOpening {
     /// Builds what a frame needs under the rim `lit` (the pointer on the sheet) unless it is
     /// built already; true when it painted.
-    #[expect(clippy::too_many_arguments)]
     pub fn warm(
         &mut self,
         glass: &mut SheetGlass,
@@ -157,7 +156,6 @@ impl SheetOpening {
 
     /// What [`SheetOpening::warm`] would paint, as a job for [`build_warm`] elsewhere; `None`
     /// when it is painted already or out as a job.
-    #[expect(clippy::too_many_arguments)]
     pub fn warm_job(
         &mut self,
         glass: &SheetGlass,
@@ -221,7 +219,6 @@ impl SheetOpening {
 
     /// The sheet `t` (0..1) of the way from `collapsed` to `expanded` on `glass`: either end as
     /// drawn at rest, and between them the blend of [`blend_opening`] with the app line on top.
-    #[expect(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         glass: &mut SheetGlass,

@@ -276,7 +276,6 @@ pub enum Shown {
 }
 
 /// `icons` is parallel to the rows, at [`icon_px`]'s size.
-#[allow(clippy::too_many_arguments)]
 pub fn draw<T>(
     c: &mut Canvas,
     text: &TextRenderer,

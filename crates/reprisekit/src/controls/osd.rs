@@ -130,7 +130,6 @@ fn panel_with(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canva
 }
 
 /// `glass` writes in [`panel::ink`] and always adds the percentage.
-#[expect(clippy::too_many_arguments)]
 fn body(
     c: &mut Canvas,
     p: &Paint,
@@ -302,7 +301,6 @@ pub fn draw_lines(theme: &Theme, text: &TextRenderer, lines: &Lines) -> Canvas {
     })
 }
 
-#[expect(clippy::too_many_arguments)]
 fn put(
     c: &mut Canvas,
     text: &TextRenderer,

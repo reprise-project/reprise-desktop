@@ -731,7 +731,6 @@ impl<'a> Served<'a> {
         Ok(served)
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn serve(
         prefix: &str,
         server: &'a zbus::ObjectServer,
@@ -1131,7 +1130,6 @@ impl ScreenCast {
         Ok((RESPONSE_OK, Results::new()))
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn start(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
@@ -1330,7 +1328,6 @@ impl Screens for LiveScreens {
 /// picker comes up ([`picker_parent`]). `going_on` holds the shares allowed without Remember that a
 /// program may go on with; None lets it go on with none and allows none. A remembered target asks
 /// where the person's Stop left the app's permission of `kind` asking ([`stops`]).
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn pick_and_cast(
     sessions: &Sessions,
     request: &Served<'_>,
@@ -1851,7 +1848,6 @@ async fn picker_parent(
 
 /// Pick what to capture ([`choose_from`]) from `listed`; the share dialog is modal on `parent`
 /// and offers Remember as `offer` says. Blocking; runs off the bus thread.
-#[allow(clippy::too_many_arguments)]
 fn choose(
     screens: &dyn Screens,
     types: u32,

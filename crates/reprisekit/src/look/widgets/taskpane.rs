@@ -29,7 +29,6 @@ pub fn draw_back(c: &mut Canvas, p: &Paint, r: Rect) {
 
 /// `r` is the title band. The title ends before the arrow, wherever `title_r` does. Classic's band
 /// and chevron look the same whatever the pointer does.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_header(
     c: &mut Canvas,
     text: &TextRenderer,

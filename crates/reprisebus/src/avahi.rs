@@ -676,7 +676,6 @@ mod tests {
 
     #[zbus::interface(name = "org.freedesktop.Avahi.Server")]
     impl FakeAvahi {
-        #[allow(clippy::too_many_arguments)]
         fn service_browser_new(
             &self,
             _iface: i32,
@@ -713,7 +712,6 @@ mod tests {
             path
         }
 
-        #[allow(clippy::too_many_arguments)]
         async fn resolve_service(
             &self,
             iface: i32,

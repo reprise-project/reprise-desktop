@@ -376,7 +376,6 @@ const FAVORITES_ICON: &str = "user-bookmarks";
 /// `favorites` (none of them opens; one among `specials` wears [`special_read`]'s icon), then a
 /// closed root per place of `groups`. The heading stands for no place: a click on it picks it
 /// and goes nowhere.
-#[allow(clippy::too_many_arguments)]
 pub fn build_nav(
     tree: &mut TreeView,
     places: &mut Places,

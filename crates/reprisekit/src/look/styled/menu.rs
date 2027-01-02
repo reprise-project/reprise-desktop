@@ -19,7 +19,6 @@ pub fn draw_frame(st: &Style, m: &MenuLook, c: &mut Canvas, r: Rect, face: Color
     }
 }
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_check(
     st: &Style,
     m: &MenuLook,

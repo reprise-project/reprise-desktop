@@ -720,7 +720,6 @@ struct Live {
 }
 
 impl Live {
-    #[allow(clippy::too_many_arguments)]
     fn new(
         frames: UnboundedReceiver<Frame>,
         told: Told,

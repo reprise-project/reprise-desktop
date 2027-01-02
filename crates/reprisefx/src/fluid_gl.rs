@@ -185,7 +185,6 @@ pub(crate) enum Blend {
 
 /// Draws `rect` of `to` through `prog`, reading `from` as `tex` on unit 0 and `extra` on units
 /// 1, 2, ...
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw(
     gl: &ffi::Gles2,
     fbo: u32,

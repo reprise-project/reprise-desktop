@@ -5,7 +5,6 @@ use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 use crate::text::{Align, TextRenderer};
 
-#[expect(clippy::too_many_arguments)]
 pub fn draw_header(
     st: &Style,
     c: &mut Canvas,

@@ -87,7 +87,6 @@ fn pill_state(hit: NotifyHit, pushed: Option<NotifyHit>, hot: Option<NotifyHit>)
     }
 }
 
-#[expect(clippy::too_many_arguments)]
 pub(super) fn draw_parts(
     c: &mut Canvas,
     theme: &Theme,
@@ -221,7 +220,6 @@ fn pill_row(
     row
 }
 
-#[expect(clippy::too_many_arguments)]
 fn draw_pill(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -260,7 +258,6 @@ fn draw_close(
 
 /// `parts`, drawn unlit by [`draw_parts`] on clear, as the pointer lights them: each pill whose
 /// state differs is drawn again on its cleared rect, and the close button goes on top.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn relight(
     parts: &mut Canvas,
     text: &TextRenderer,

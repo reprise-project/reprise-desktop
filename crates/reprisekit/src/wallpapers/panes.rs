@@ -272,7 +272,6 @@ impl Scene {
         (k, extra)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn glass(&self, i: usize, o: V3, d: V3, t: f32, ax: usize, depth: u32, pc: &mut Path) -> C {
         let s = &self.slabs[i];
         pc.mark(0x100 + i as u32 * 8 + ax as u32);
@@ -321,7 +320,6 @@ impl Scene {
     /// Light carried back along a ray inside slab `i` from local point `q` in direction `r`. `ior`
     /// applies in full only inside the eased edges and blends to the mean on the flat faces, so
     /// colours split on the bevels. `bevel` is set once the path meets one.
-    #[allow(clippy::too_many_arguments)]
     fn inside(
         &self,
         i: usize,

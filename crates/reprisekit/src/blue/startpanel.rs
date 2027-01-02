@@ -259,7 +259,6 @@ pub fn draw(
 }
 
 /// The access-key underline under char `key` of `shown`, set at pen `x` on baseline `base`.
-#[expect(clippy::too_many_arguments)]
 fn key_mark(
     canvas: &mut Canvas,
     text: &TextRenderer,

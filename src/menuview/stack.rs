@@ -205,7 +205,6 @@ impl State {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn push_menu(
         &mut self,
         depth: usize,

@@ -504,7 +504,6 @@ pub fn time_edit(id: &'static str, x: i32, y: i32, w: i32) -> Item {
 
 /// Returns the value, left label, trackbar and right label. `x` is [`GX`] in a group, [`X`] on the
 /// page. Without a name, the caller puts the trackbar right after the caption that names it.
-#[allow(clippy::too_many_arguments)]
 fn ends_track(
     a: Area,
     ids: [&'static str; 4],

@@ -94,7 +94,6 @@ impl Layout {
 
 /// `underline` is whether access keys show. A `banded` bar sits in a rebar band that paints the
 /// strip behind it.
-#[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -149,7 +148,6 @@ pub fn draw(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_framed(
     c: &mut Canvas,
     text: &TextRenderer,

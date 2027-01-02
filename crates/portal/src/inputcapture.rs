@@ -193,7 +193,6 @@ impl InputCapture {
         CAP_KEYBOARD | CAP_POINTER
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn create_session(
         &self,
         handle: ObjectPath<'_>,
@@ -281,7 +280,6 @@ impl InputCapture {
         Ok((RESPONSE_OK, r))
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn set_pointer_barriers(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,

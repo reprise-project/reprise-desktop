@@ -534,7 +534,6 @@ pub fn draw_ground(c: &mut Canvas, p: &Paint, r: Rect, selected: bool, greyed: b
 
 /// Two lines move down by half of any height the row has past [`TILE_H`]; three (a `detail`) are
 /// centred down it. The icon draws at its own size and the text starts past it.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_tile(
     c: &mut Canvas,
     text: &TextRenderer,

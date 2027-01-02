@@ -154,7 +154,6 @@ pub(super) fn hit(a: &Agenda, lay: &Layout, x: i32, y: i32) -> Option<usize> {
 }
 
 /// `hot` lights as a hovered list item; `bold` is the heading's.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn draw(
     c: &mut Canvas,
     text: &TextRenderer,

@@ -142,7 +142,6 @@ impl RemoteDesktop {
         Ok((RESPONSE_OK, HashMap::new()))
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn start(
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
@@ -919,7 +918,6 @@ mod tests {
 
     #[zbus::interface(name = "org.freedesktop.Notifications")]
     impl FakeNotifications {
-        #[allow(clippy::too_many_arguments)]
         fn notify(
             &self,
             app_name: String,

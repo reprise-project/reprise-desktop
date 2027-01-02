@@ -412,7 +412,6 @@ pub(super) fn state_of<P: PartialEq>(live: bool, lit: Lit<P>, part: P, focused: 
 
 /// Everything but Cancel. `c` is device px at scale 1 for `lay` at `s`, `text` the host's renderer
 /// for `s`, `px` its device size.
-#[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,

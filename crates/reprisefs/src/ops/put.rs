@@ -2451,7 +2451,6 @@ pub fn put_in(
 /// ([`replace_into`]). `replace` is what the prompt saw at that name ([`Seen`]): anything else
 /// there by now is not replaced, nor is a file by a folder of the same name or the reverse; the put
 /// is numbered past it. What it goes over is gone for good.
-#[allow(clippy::too_many_arguments)]
 pub fn put_in_with(
     src: &Path,
     display_name: &str,
@@ -2581,7 +2580,6 @@ impl From<io::Error> for Unlanded {
 /// program's launcher tagged with `tell` ([`crate::apps::with_tell`]). `with` is where the target
 /// of link `src` landed, from `dir`, when it went along ([`links::Turn::target`]). A file `replace`
 /// goes over goes to `bins`, but for those it calls gone for good ([`Replacing::gone`]).
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn put_in_until(
     src: &Path,
     display_name: &str,
@@ -2617,7 +2615,6 @@ pub(crate) fn put_in_until(
 }
 
 /// [`put_in_until`], noting in `did` what it went over.
-#[allow(clippy::too_many_arguments)]
 fn put_over(
     src: &Path,
     display_name: &str,

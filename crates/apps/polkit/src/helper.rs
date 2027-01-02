@@ -509,7 +509,6 @@ fn pam_file(dirs: &[&Path], name: &str) -> Option<String> {
 
 /// [`authenticate`] with the socket, the session user, the finger check and the failures given, so
 /// a test can stand in for each.
-#[allow(clippy::too_many_arguments)]
 fn authenticate_at(
     socket: PathBuf,
     session_user: fn() -> Option<String>,
@@ -553,7 +552,6 @@ fn authenticate_at(
 
 /// `early` reaches the helper before the password, for the fingerprint reader, once `listen_rx`
 /// hears that the box has the keyboard. Else no password leaves no attempt behind.
-#[allow(clippy::too_many_arguments)]
 fn run(
     socket: &Path,
     early: bool,

@@ -117,7 +117,6 @@ pub(super) const CAPABILITIES: [&str; 8] = [
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Notifications {
-    #[expect(clippy::too_many_arguments)]
     async fn notify(
         &self,
         app_name: String,

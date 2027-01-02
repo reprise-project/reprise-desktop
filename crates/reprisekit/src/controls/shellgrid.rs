@@ -232,7 +232,6 @@ pub(crate) fn faded<'a>(e: &Entry, icon: Option<&'a Canvas>) -> Option<Cow<'a, C
 }
 
 /// `cell` and `label` are in device px on the canvas; `label` is `None` while renaming.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_tile(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -291,7 +290,6 @@ pub(crate) fn draw_tile(
 }
 
 /// `img` is the thumbnail, or the item's icon; `label` is `None` while renaming.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_thumb(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -352,7 +350,6 @@ pub(crate) fn draw_thumb(
 
 /// A group heading under a look with its own ([`PaneLook`]), in the already-scaled `r`; `title_box`
 /// is a top offset and a height. The icon modes and Details groups share it.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_heading(
     c: &mut Canvas,
     text: &TextRenderer,

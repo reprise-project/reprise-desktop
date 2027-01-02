@@ -92,7 +92,6 @@ pub fn sheet_hit(lay: &SheetLayout, x: i32, y: i32) -> Option<NotifyHit> {
 }
 
 /// [`access_parts`] for `lay` laid out at scale 1, its canvas at `at` in the access root.
-#[expect(clippy::too_many_arguments)]
 pub fn access_sheet(
     key: impl std::hash::Hash,
     lay: &SheetLayout,

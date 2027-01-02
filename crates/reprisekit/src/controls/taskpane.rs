@@ -211,7 +211,6 @@ pub fn layout(tp: &TaskPane, text: &TextRenderer, px: u32, r: Rect, cm: &Control
     lay
 }
 
-#[allow(clippy::too_many_arguments)]
 fn lay_in(
     tp: &TaskPane,
     text: &TextRenderer,

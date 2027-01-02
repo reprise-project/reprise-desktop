@@ -248,7 +248,6 @@ pub fn ringed(
 }
 
 /// [`ringed`] handing each device px to `put(x, y, px)` row by row, without the columns `skip(y)`.
-#[allow(clippy::too_many_arguments)]
 pub fn ringed_each(
     w: i32,
     h: i32,

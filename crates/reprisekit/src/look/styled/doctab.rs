@@ -16,7 +16,6 @@ const WASH_RADIUS: f64 = 2.0;
 
 /// `r` and `page` are device px; an open tab's frame runs down to `page`'s bottom, to meet what
 /// lies under the strip. Returns the rect its label is centred in.
-#[expect(clippy::too_many_arguments)]
 pub fn draw_tab_frame(
     st: &Style,
     part: Part,

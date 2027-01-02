@@ -51,7 +51,6 @@ pub(crate) fn draw_rename(
 
 /// The rename box of entry `i` in Thumbnails and Tiles, wrapping in the label's `room`
 /// ([`wrapped_box`]). `label`, `cell` and the `view` are in `c`'s device px.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_wrapped_rename(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -77,7 +76,6 @@ pub(crate) fn draw_wrapped_rename(
 /// `iconview`'s rename box at scale `s` on a canvas at scale `dev`, first line on `label`'s:
 /// centred under a thumbnail and wrapping as its label does, left-aligned in a tile and ending
 /// where the tile's `room` does.
-#[allow(clippy::too_many_arguments)]
 fn wrapped_box(
     mode: Mode,
     label: Rect,

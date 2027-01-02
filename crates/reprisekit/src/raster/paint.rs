@@ -46,7 +46,6 @@ impl Canvas {
     /// Draws `from` of the scale-1 atlas `src` into `to` as a nine-grid with border `m`
     /// ([`nine_source`](super::nine_source)), only where the clip shows it; `border_only` skips the
     /// centre.
-    #[allow(clippy::too_many_arguments)]
     pub fn blit_nine(
         &mut self,
         src: &Canvas,

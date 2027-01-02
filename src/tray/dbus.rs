@@ -469,7 +469,6 @@ impl Shell {
 
     /// As Reprise starts its own ([`State::start_asked`]), answered once it started. Only the
     /// installed [`STARTS_FOR_CALLERS`] may ask.
-    #[allow(clippy::too_many_arguments)]
     async fn launch(
         &self,
         #[zbus(connection)] conn: &Connection,

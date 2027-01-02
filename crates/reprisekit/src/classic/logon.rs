@@ -369,7 +369,6 @@ pub fn draw(
 }
 
 /// No backdrop `over_picture`; `o` is the output.
-#[expect(clippy::too_many_arguments)]
 fn draw_chrome(
     c: &mut Canvas,
     ch: &Chrome,

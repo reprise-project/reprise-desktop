@@ -8,7 +8,6 @@ use reprisekit::pointer::Interaction;
 
 /// `layout` is in logical px; `icon` is the dialog's 32 px (times scale) icon unless `d.art` takes
 /// its place, `caption_icon` the same at the theme's icon size for a styled caption.
-#[allow(clippy::too_many_arguments)]
 pub fn draw_at(
     theme: &Theme,
     text: &TextRenderer,
@@ -100,7 +99,6 @@ pub fn draw_at(
 }
 
 /// What the frame holds but a panel's own buttons: the form or the tray's page, and the icon.
-#[allow(clippy::too_many_arguments)]
 fn draw_body(
     c: &mut Canvas,
     p: &Paint,

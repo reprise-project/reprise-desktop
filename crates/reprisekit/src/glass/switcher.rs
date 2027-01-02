@@ -224,7 +224,6 @@ pub(super) fn title_ink(style: &Style) -> Color {
 
 /// `title` centred on `band` with its baseline at `baseline`, over the caption's glow, which is
 /// clipped to `glass`.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn draw_title(
     canvas: &mut Canvas,
     style: &Style,
