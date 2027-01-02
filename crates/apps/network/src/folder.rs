@@ -1,7 +1,7 @@
 //! The Network Connections folder: a task pane beside a Details list, or under Glass the shell
 //! layout ([`shell`]).
 
-use repriseapp::ctxmenu::{Popup, Step};
+use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, PointerInput};
 use reprisekit::access::{ROOT, Tree};
@@ -195,136 +195,144 @@ fn vpn_status(v: &nm::Vpn) -> String {
     }
 }
 
-/// A disabled device offers Enable and greys the rest.
-pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<Outcome>>) {
+/// What a row can do, in the order of its menu. A verb that is false greys.
+fn verbs(row: &Row, s: &nm::Snapshot) -> Vec<(Outcome, bool)> {
     match row {
         Row::Device(path) => {
             let Some(d) = s.devices.iter().find(|d| &d.path == path) else {
-                return (Vec::new(), Vec::new());
+                return Vec::new();
             };
-            let live = d.managed;
-            let (verb, power): (_, fn(String) -> Outcome) = match live {
-                true => (tr!("folder-disable"), Outcome::Disable),
-                false => (tr!("folder-enable"), Outcome::Enable),
-            };
-            let mut items = vec![
-                item(&verb, true),
-                item(&tr!("folder-status"), live),
-                item(&tr!("folder-repair"), live),
-                MenuItem::Separator,
-                item(&tr!("folder-rename"), d.renamable().is_some()),
-                item(&tr!("folder-properties"), live),
-            ];
-            let mut actions = vec![
-                Some(power(path.clone())),
-                live.then(|| Outcome::OpenStatus(path.clone())),
-                live.then(|| Outcome::Repair(path.clone())),
-                None,
-                d.renamable().map(|_| Outcome::Rename(path.clone())),
-                live.then(|| Outcome::DeviceProperties(path.clone())),
+            let (live, p) = (d.managed, || path.clone());
+            let mut v = vec![
+                (if live { Outcome::Disable(p()) } else { Outcome::Enable(p()) }, true),
+                (Outcome::OpenStatus(p()), live),
+                (Outcome::Repair(p()), live),
+                (Outcome::Rename(p()), d.renamable().is_some()),
+                (Outcome::DeviceProperties(p()), live),
             ];
             if d.kind == nm::Kind::Wifi {
-                items.push(MenuItem::Separator);
-                items.push(item(&tr!("folder-view-wireless"), live));
-                actions.push(None);
-                actions.push(live.then(|| Outcome::ViewWireless(path.clone())));
-                if d.hotspot.is_some() {
-                    items.push(item(&tr!("folder-stop-hotspot"), true));
-                    actions.push(Some(Outcome::StopHotspot(path.clone())));
-                } else {
-                    items.push(item(&tr!("folder-create-hotspot"), live));
-                    actions.push(live.then(|| Outcome::CreateHotspot(path.clone())));
-                }
+                v.extend([(Outcome::ViewWireless(p()), live), hotspot(d)]);
             }
-            (items, actions)
+            v
         }
         Row::Vpn(conn) => {
-            let vpn = s.vpns.iter().find(|v| &v.conn_path == conn);
-            let (label, out) = if vpn.is_some_and(nm::Vpn::live) {
-                (tr!("folder-disconnect"), Outcome::VpnDown(conn.clone()))
-            } else {
-                (tr!("folder-connect"), Outcome::VpnUp(conn.clone()))
+            let Some(vpn) = s.vpns.iter().find(|v| &v.conn_path == conn) else {
+                return Vec::new();
             };
-            let (mut items, mut actions) = (vec![item(&label, true)], vec![Some(out)]);
-            if vpn.is_some_and(nm::Vpn::ip6_off) {
-                items.push(item(&tr!("folder-keep-ip6"), true));
-                actions.push(Some(Outcome::KeepIp6(conn.clone())));
+            let c = || conn.clone();
+            let mut v =
+                vec![(if vpn.live() { Outcome::VpnDown(c()) } else { Outcome::VpnUp(c()) }, true)];
+            if vpn.ip6_off() {
+                v.push((Outcome::KeepIp6(c()), true));
             }
-            items.extend([
-                MenuItem::Separator,
-                item(&tr!("folder-delete"), true),
-                item(&tr!("folder-properties"), true),
-            ]);
-            actions.extend([
-                None,
-                Some(Outcome::VpnDelete(conn.clone())),
-                Some(Outcome::VpnProperties(conn.clone())),
-            ]);
-            (items, actions)
+            v.extend([(Outcome::VpnDelete(c()), true), (Outcome::VpnProperties(c()), true)]);
+            v
         }
     }
 }
 
-fn item(label: &str, enabled: bool) -> MenuItem {
-    MenuItem::item(label).enabled(enabled)
+fn hotspot(d: &nm::Device) -> (Outcome, bool) {
+    match d.hotspot {
+        Some(_) => (Outcome::StopHotspot(d.path.clone()), true),
+        None => (Outcome::CreateHotspot(d.path.clone()), d.managed),
+    }
 }
 
-/// The folder's own tasks, then the selected row's. One without an outcome greys.
-fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> {
-    let on = |live: bool, o: Outcome| live.then_some(o);
+/// What the folder itself can do. The hotspot is the selected radio's, else the one that runs.
+fn own_verbs(row: Option<&Row>, s: &nm::Snapshot) -> [(Outcome, bool); 4] {
     let selected = |d: &&nm::Device| {
         d.kind == nm::Kind::Wifi && matches!(row, Some(Row::Device(path)) if *path == d.path)
     };
     let radio = (s.devices.iter().find(selected))
         .or_else(|| s.devices.iter().find(|d| d.hotspot.is_some()))
         .or_else(|| crate::tray::wifi_device(s));
-    let mut t = vec![
-        (tr!("folder-task-wireguard"), on(s.nm_running, Outcome::NewWireGuard)),
-        (tr!("folder-task-import"), on(s.nm_running, Outcome::Import)),
-        match radio {
-            Some(d) if d.hotspot.is_some() => {
-                (tr!("folder-task-stop-hotspot"), Some(Outcome::StopHotspot(d.path.clone())))
-            }
-            _ => (
-                tr!("folder-task-hotspot"),
-                radio.filter(|d| d.managed).map(|d| Outcome::CreateHotspot(d.path.clone())),
-            ),
-        },
-        (tr!("folder-task-keys"), Some(Outcome::SavedKeys)),
-    ];
-    match row {
-        Some(Row::Device(path)) => {
-            let Some(d) = s.devices.iter().find(|d| &d.path == path) else {
-                return t;
-            };
-            let (live, p) = (d.managed, || path.clone());
-            t.push(match live {
-                true => (tr!("folder-task-disable"), Some(Outcome::Disable(p()))),
-                false => (tr!("folder-task-enable"), Some(Outcome::Enable(p()))),
-            });
-            t.push((tr!("folder-task-repair"), on(live, Outcome::Repair(p()))));
-            if d.kind == nm::Kind::Wifi {
-                t.push((tr!("folder-task-wireless"), on(live, Outcome::ViewWireless(p()))));
-            }
-            t.push((tr!("folder-task-rename"), d.renamable().map(|_| Outcome::Rename(p()))));
-            t.push((tr!("folder-task-status"), on(live, Outcome::OpenStatus(p()))));
-            t.push((tr!("folder-task-properties"), on(live, Outcome::DeviceProperties(p()))));
+    [
+        (Outcome::NewWireGuard, s.nm_running),
+        (Outcome::Import, s.nm_running),
+        radio.map_or((Outcome::CreateHotspot(String::new()), false), hotspot),
+        (Outcome::SavedKeys, true),
+    ]
+}
+
+/// The first verb of `row` that `is` takes; `None` also while it greys.
+fn offered(row: Option<&Row>, s: &nm::Snapshot, is: fn(&Outcome) -> bool) -> Option<Outcome> {
+    verbs(row?, s).into_iter().find(|(o, _)| is(o)).and_then(|(o, on)| on.then_some(o))
+}
+
+fn delete(row: Option<&Row>, s: &nm::Snapshot) -> Option<Outcome> {
+    offered(row, s, |o| matches!(o, Outcome::VpnDelete(_)))
+}
+
+fn properties(row: Option<&Row>, s: &nm::Snapshot) -> Option<Outcome> {
+    let is = |o: &Outcome| matches!(o, Outcome::DeviceProperties(_) | Outcome::VpnProperties(_));
+    offered(row, s, is)
+}
+
+fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<Outcome>>) {
+    let mut rows = Vec::new();
+    for (verb, on) in verbs(row, s) {
+        let label = match &verb {
+            Outcome::Disable(_) => tr!("folder-disable"),
+            Outcome::Enable(_) => tr!("folder-enable"),
+            Outcome::OpenStatus(_) => tr!("folder-status"),
+            Outcome::Repair(_) => tr!("folder-repair"),
+            Outcome::Rename(_) => tr!("folder-rename"),
+            Outcome::DeviceProperties(_) | Outcome::VpnProperties(_) => tr!("folder-properties"),
+            Outcome::ViewWireless(_) => tr!("folder-view-wireless"),
+            Outcome::StopHotspot(_) => tr!("folder-stop-hotspot"),
+            Outcome::CreateHotspot(_) => tr!("folder-create-hotspot"),
+            Outcome::VpnDown(_) => tr!("folder-disconnect"),
+            Outcome::VpnUp(_) => tr!("folder-connect"),
+            Outcome::KeepIp6(_) => tr!("folder-keep-ip6"),
+            Outcome::VpnDelete(_) => tr!("folder-delete"),
+            _ => continue,
+        };
+        if matches!(verb, Outcome::Rename(_) | Outcome::ViewWireless(_) | Outcome::VpnDelete(_)) {
+            rows.push((MenuItem::Separator, None));
         }
-        Some(Row::Vpn(conn)) => {
-            let vpn = s.vpns.iter().find(|v| &v.conn_path == conn);
-            t.push(match vpn.is_some_and(nm::Vpn::live) {
-                true => (tr!("folder-task-disconnect"), Some(Outcome::VpnDown(conn.clone()))),
-                false => (tr!("folder-task-connect"), Some(Outcome::VpnUp(conn.clone()))),
-            });
-            if vpn.is_some_and(nm::Vpn::ip6_off) {
-                t.push((tr!("folder-task-keep-ip6"), Some(Outcome::KeepIp6(conn.clone()))));
-            }
-            t.push((tr!("folder-task-delete"), Some(Outcome::VpnDelete(conn.clone()))));
-            t.push((tr!("folder-task-properties"), Some(Outcome::VpnProperties(conn.clone()))));
-        }
-        None => {}
+        rows.push((item(&label, on), on.then_some(verb)));
     }
-    t
+    rows.into_iter().unzip()
+}
+
+/// The folder's own tasks, then the selected row's. One without an outcome greys.
+fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> {
+    let mut of_row = row.map_or_else(Vec::new, |r| verbs(r, s));
+    of_row.sort_by_key(|(verb, _)| match verb {
+        Outcome::Repair(_) => 1,
+        Outcome::ViewWireless(_) => 2,
+        Outcome::Rename(_) => 3,
+        Outcome::OpenStatus(_) => 4,
+        Outcome::DeviceProperties(_) => 5,
+        _ => 0,
+    });
+    of_row.retain(|(o, _)| !matches!(o, Outcome::CreateHotspot(_) | Outcome::StopHotspot(_)));
+    let label = |verb: &Outcome| {
+        Some(match verb {
+            Outcome::NewWireGuard => tr!("folder-task-wireguard"),
+            Outcome::Import => tr!("folder-task-import"),
+            Outcome::StopHotspot(_) => tr!("folder-task-stop-hotspot"),
+            Outcome::CreateHotspot(_) => tr!("folder-task-hotspot"),
+            Outcome::SavedKeys => tr!("folder-task-keys"),
+            Outcome::Disable(_) => tr!("folder-task-disable"),
+            Outcome::Enable(_) => tr!("folder-task-enable"),
+            Outcome::Repair(_) => tr!("folder-task-repair"),
+            Outcome::ViewWireless(_) => tr!("folder-task-wireless"),
+            Outcome::Rename(_) => tr!("folder-task-rename"),
+            Outcome::OpenStatus(_) => tr!("folder-task-status"),
+            Outcome::DeviceProperties(_) | Outcome::VpnProperties(_) => {
+                tr!("folder-task-properties")
+            }
+            Outcome::VpnDown(_) => tr!("folder-task-disconnect"),
+            Outcome::VpnUp(_) => tr!("folder-task-connect"),
+            Outcome::KeepIp6(_) => tr!("folder-task-keep-ip6"),
+            Outcome::VpnDelete(_) => tr!("folder-task-delete"),
+            _ => return None,
+        })
+    };
+    (own_verbs(row, s).into_iter().chain(of_row))
+        .filter_map(|(verb, on)| Some((label(&verb)?, on.then_some(verb))))
+        .collect()
 }
 
 fn task_links(row: Option<&Row>, s: &nm::Snapshot) -> Vec<taskpane::Row> {
@@ -500,7 +508,7 @@ impl Folder {
     }
 
     fn set_details(&mut self, s: &nm::Snapshot) {
-        let row = self.list.selected().and_then(|i| self.rows.get(i));
+        let row = self.selected_row();
         let (links, lines) = (task_links(row, s), details_lines(row, s));
         if let Some(t) = self.pane.sections.get_mut(TASKS) {
             t.body = Body::Links(links);
@@ -523,6 +531,10 @@ impl Folder {
             Rect::new(0, 0, pane_w, h),
             Rect::new(list_x, LIST_Y, (w - list_x).max(1), (h - LIST_Y).max(1)),
         )
+    }
+
+    fn selected_row(&self) -> Option<&Row> {
+        self.list.selected().and_then(|i| self.rows.get(i))
     }
 
     #[cfg(test)]
@@ -571,7 +583,7 @@ impl Folder {
                     self.open_popup(i, x, y, s, ctx, false);
                     Outcome::Redraw
                 }
-                Press::Activate(i) => self.activate(i, s),
+                Press::Activate(_) => self.activate(s),
                 Press::Row(_) | Press::Background | Press::Column(_) | Press::Redraw => {
                     Outcome::Redraw
                 }
@@ -594,7 +606,7 @@ impl Folder {
             }
             taskpane::Event::None => Outcome::None,
             taskpane::Event::Row(TASKS, i) => {
-                let row = self.list.selected().and_then(|i| self.rows.get(i));
+                let row = self.selected_row();
                 match tasks(row, s).into_iter().nth(i).and_then(|(_, o)| o) {
                     Some(Outcome::Rename(_)) => self.begin_rename(s),
                     out => out.unwrap_or(Outcome::None),
@@ -705,21 +717,14 @@ impl Folder {
             return redraw(moved);
         }
         match k.sym {
-            keysym::RETURN | keysym::KP_ENTER if k.mods.alt => match self.list.selected() {
-                Some(i) => self.properties(i, s),
-                None => Outcome::None,
-            },
-            keysym::RETURN | keysym::KP_ENTER => match self.list.selected() {
-                Some(i) => self.activate(i, s),
-                None => Outcome::None,
-            },
+            keysym::RETURN | keysym::KP_ENTER if k.mods.alt => {
+                properties(self.selected_row(), s).unwrap_or(Outcome::None)
+            }
+            keysym::RETURN | keysym::KP_ENTER => self.activate(s),
             keysym::MENU => self.keyboard_menu(list_r, s, ctx),
             keysym::F10 if k.mods.shift => self.keyboard_menu(list_r, s, ctx),
             keysym::F2 => self.begin_rename(s),
-            _ if k.is_delete() => match self.list.selected().and_then(|i| self.rows.get(i)) {
-                Some(Row::Vpn(conn)) => Outcome::VpnDelete(conn.clone()),
-                _ => Outcome::None,
-            },
+            _ if k.is_delete() => delete(self.selected_row(), s).unwrap_or(Outcome::None),
             _ => Outcome::None,
         }
     }
@@ -874,31 +879,12 @@ impl Folder {
         }
     }
 
-    fn activate(&self, i: usize, s: &nm::Snapshot) -> Outcome {
-        match self.rows.get(i) {
-            Some(Row::Device(path)) if s.devices.iter().any(|d| &d.path == path && !d.managed) => {
-                Outcome::Enable(path.clone())
-            }
-            Some(Row::Device(path)) => Outcome::OpenStatus(path.clone()),
-            Some(Row::Vpn(conn)) => {
-                let active =
-                    s.vpns.iter().find(|v| &v.conn_path == conn).is_some_and(nm::Vpn::live);
-                if active { Outcome::VpnDown(conn.clone()) } else { Outcome::VpnUp(conn.clone()) }
-            }
-            None => Outcome::None,
-        }
-    }
-
-    fn properties(&self, i: usize, s: &nm::Snapshot) -> Outcome {
-        match self.rows.get(i) {
-            Some(Row::Device(path)) => match s.devices.iter().any(|d| &d.path == path && d.managed)
-            {
-                true => Outcome::DeviceProperties(path.clone()),
-                false => Outcome::None,
-            },
-            Some(Row::Vpn(conn)) => Outcome::VpnProperties(conn.clone()),
-            None => Outcome::None,
-        }
+    /// A row without a Status to open does the first verb of its menu.
+    fn activate(&self, s: &nm::Snapshot) -> Outcome {
+        let row = self.selected_row();
+        offered(row, s, |o| matches!(o, Outcome::OpenStatus(_)))
+            .or_else(|| offered(row, s, |_| true))
+            .unwrap_or(Outcome::None)
     }
 }
 
@@ -1110,34 +1096,18 @@ mod tests {
     }
 
     #[test]
-    fn context_menu_for_wired_wifi_vpn() {
+    fn a_rows_menu_groups_its_verbs() {
         let s = snapshot();
-        let labels = |items: &[MenuItem]| -> Vec<String> {
-            items
-                .iter()
+        let labels = |row: &Row| -> Vec<String> {
+            (context_menu(row, &s).0.into_iter())
                 .map(|i| match i {
-                    MenuItem::Entry { label, .. } => label.clone(),
+                    MenuItem::Entry { label, .. } => label,
                     MenuItem::Separator | MenuItem::Heading(_) => "-".into(),
                 })
                 .collect()
         };
-        let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &s);
-        assert_eq!(labels(&items), ["Disable", "Status", "Repair", "-", "Rename", "Properties"]);
         assert_eq!(
-            actions,
-            vec![
-                Some(Outcome::Disable("/dev/1".into())),
-                Some(Outcome::OpenStatus("/dev/1".into())),
-                Some(Outcome::Repair("/dev/1".into())),
-                None,
-                None,
-                Some(Outcome::DeviceProperties("/dev/1".into())),
-            ],
-            "Rename is grey without a profile"
-        );
-        let (items, actions) = context_menu(&Row::Device("/dev/2".into()), &s);
-        assert_eq!(
-            labels(&items),
+            labels(&Row::Device("/dev/2".into())),
             [
                 "Disable",
                 "Status",
@@ -1150,40 +1120,11 @@ mod tests {
                 "Create Hotspot..."
             ]
         );
-        assert_eq!(actions[6], None);
-        assert_eq!(actions[7], Some(Outcome::ViewWireless("/dev/2".into())));
-        assert_eq!(actions[8], Some(Outcome::CreateHotspot("/dev/2".into())));
-        let mut on = s.clone();
-        on.devices[1].hotspot = Some("Desk".into());
-        let (items, actions) = context_menu(&Row::Device("/dev/2".into()), &on);
-        assert_eq!(labels(&items)[8], "Stop Hotspot");
-        assert_eq!(actions[8], Some(Outcome::StopHotspot("/dev/2".into())));
-        let mut off = s.clone();
-        off.devices[0].managed = false;
-        let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &off);
-        assert_eq!(labels(&items), ["Enable", "Status", "Repair", "-", "Rename", "Properties"]);
-        assert!(matches!(items[1], MenuItem::Entry { enabled: false, .. }));
-        assert!(matches!(items[2], MenuItem::Entry { enabled: false, .. }));
-        assert!(matches!(items[5], MenuItem::Entry { enabled: false, .. }));
-        assert_eq!(actions[1..], [None, None, None, None, None]);
-        let (items, actions) = context_menu(&Row::Vpn("/settings/7".into()), &s);
-        assert_eq!(labels(&items), ["Connect", "-", "Delete", "Properties"]);
         assert_eq!(
-            actions,
-            vec![
-                Some(Outcome::VpnUp("/settings/7".into())),
-                None,
-                Some(Outcome::VpnDelete("/settings/7".into())),
-                Some(Outcome::VpnProperties("/settings/7".into())),
-            ]
+            labels(&Row::Vpn("/settings/7".into())),
+            ["Connect", "-", "Delete", "Properties"]
         );
-        let mut up = s.clone();
-        up.vpns[0].state = nm::VpnState::Up;
-        let (items, actions) = context_menu(&Row::Vpn("/settings/7".into()), &up);
-        assert_eq!(labels(&items)[0], "Disconnect");
-        assert_eq!(actions[0], Some(Outcome::VpnDown("/settings/7".into())));
-        let (items, _) = context_menu(&Row::Device("/dev/gone".into()), &s);
-        assert!(items.is_empty());
+        assert!(labels(&Row::Device("/dev/gone".into())).is_empty());
     }
 
     #[test]
@@ -1528,36 +1469,26 @@ mod tests {
     }
 
     #[test]
-    fn a_vpn_coming_up_reads_connecting_and_offers_disconnect() {
+    fn a_vpn_coming_up_reads_connecting() {
         let mut s = snapshot();
         s.vpns[0].state = nm::VpnState::Connecting;
         let row = Row::Vpn("/settings/7".into());
         assert_eq!(details_lines(Some(&row), &s)[2].0, "Connecting");
-        assert_eq!(
-            tasks(Some(&row), &s)[OWN],
-            ("Disconnect this VPN".to_string(), Some(Outcome::VpnDown("/settings/7".into())))
-        );
-        let (_, actions) = context_menu(&row, &s);
-        assert_eq!(actions[0], Some(Outcome::VpnDown("/settings/7".into())));
     }
 
     #[test]
-    fn a_tunnel_with_ipv6_outside_says_so_and_each_menu_offers_to_keep_it_in() {
+    fn a_tunnel_with_ipv6_outside_says_so_and_offers_to_keep_it_in() {
         let mut s = snapshot();
         s.vpns[0].ip6_outside = Some(crate::wg::Ip6Outside::Off);
         let (rows, cells) = rows_for(&s);
         assert_eq!(cells[2].cells[2], "Disconnected, IPv6 not in the tunnel");
-        let keep = Some(Outcome::KeepIp6("/settings/7".into()));
-        assert_eq!(context_menu(&rows[2], &s).1[1], keep);
-        assert_eq!(tasks(Some(&rows[2]), &s)[OWN + 1].1, keep);
-        assert_eq!(shell::commands(Some(&rows[2]), &s)[1].2, keep);
+        let keep = (Outcome::KeepIp6("/settings/7".into()), true);
+        assert!(verbs(&rows[2], &s).contains(&keep));
 
         s.vpns[0].ip6_outside = Some(crate::wg::Ip6Outside::NotRouted);
         let (rows, cells) = rows_for(&s);
         assert_eq!(cells[2].cells[2], "Disconnected, IPv6 not in the tunnel");
-        assert!(!context_menu(&rows[2], &s).1.contains(&keep), "it would change nothing");
-        assert!(!tasks(Some(&rows[2]), &s).iter().any(|(_, out)| *out == keep));
-        assert!(!shell::commands(Some(&rows[2]), &s).iter().any(|c| c.2 == keep));
+        assert!(!verbs(&rows[2], &s).contains(&keep), "it would change nothing");
     }
 
     #[test]

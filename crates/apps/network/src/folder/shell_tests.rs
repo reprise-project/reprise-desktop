@@ -161,6 +161,10 @@ fn the_commands_follow_the_selection() {
     assert_eq!(labels(&f), ["Organize", "Connect this VPN"]);
     assert_eq!(f.shell.details.facts.title, "Work VPN");
     assert_eq!(f.shell.details.facts.subtitle, "Virtual Private Network");
+    let mut on = snapshot();
+    on.devices[1].hotspot = Some("Desk".into());
+    let stop = ("Stop the &hotspot".to_string(), Some(Outcome::StopHotspot("/dev/2".into())));
+    assert_eq!(commands(None, &on).pop(), Some(stop), "one that runs, with no row selected");
 }
 
 #[test]
@@ -187,20 +191,100 @@ fn a_command_runs_its_row_and_organize_lists_delete_and_properties() {
 }
 
 #[test]
-fn organize_properties_on_a_managed_device_opens_its_status() {
-    let mut s = snapshot();
-    let outs = |row: &Row, s: &nm::Snapshot| -> Vec<Option<Outcome>> {
-        organize(Some(row), s).into_iter().take(3).map(|(_, o)| o).collect()
+fn each_place_that_shows_a_verb_gives_the_same_outcome() {
+    use super::Outcome::{
+        CreateHotspot, DeviceProperties, Disable, Enable, KeepIp6, OpenStatus, Rename, Repair,
+        StopHotspot, ViewWireless, VpnDelete, VpnDown, VpnProperties, VpnUp,
     };
-    let lan = Row::Device("/dev/1".into());
-    assert_eq!(
-        organize(Some(&lan), &s).pop().map(|(_, o)| o),
-        Some(Some(Outcome::SavedKeys)),
-        "Saved Network Keys is the last row"
-    );
-    assert_eq!(outs(&lan, &s), [None, None, Some(Outcome::DeviceProperties("/dev/1".into()))]);
-    s.devices[0].managed = false;
-    assert_eq!(outs(&lan, &s), [None, None, None], "an unmanaged device greys it");
+    type Verb = fn(String) -> Outcome;
+    // Its label in the menu and Organize, in the pane and the bar, and whether the bar has it.
+    let words: [(Verb, &str, &str, bool); 14] = [
+        (Disable, "Disable", "Disable this network device", true),
+        (Enable, "Enable", "Enable this network device", true),
+        (OpenStatus, "Status", "View status of this connection", true),
+        (Repair, "Repair", "Repair this connection", true),
+        (Rename, "Rename", "Rename this connection", false),
+        (DeviceProperties, "Properties", "Change settings of this connection", false),
+        (
+            ViewWireless,
+            "View Available Wireless Networks",
+            "View available wireless networks",
+            true,
+        ),
+        (CreateHotspot, "Create Hotspot...", "Create a hotspot", true),
+        (StopHotspot, "Stop Hotspot", "Stop the hotspot", true),
+        (VpnUp, "Connect", "Connect this VPN", true),
+        (VpnDown, "Disconnect", "Disconnect this VPN", true),
+        (KeepIp6, "Keep IPv6 in the Tunnel...", "Keep IPv6 in the tunnel", true),
+        (VpnDelete, "Delete", "Delete this connection", false),
+        (VpnProperties, "Properties", "Change settings of this connection", false),
+    ];
+    let mut s = snapshot();
+    let profile = Some(nm::Profile::default());
+    s.devices.extend([
+        nm::Device { path: "/dev/3".into(), managed: false, profile, ..wired() },
+        nm::Device { path: "/dev/4".into(), hotspot: Some("Desk".into()), ..wireless() },
+        nm::Device { path: "/dev/5".into(), managed: false, ..wireless() },
+    ]);
+    s.vpns.push(nm::Vpn {
+        conn_path: "/settings/8".into(),
+        state: nm::VpnState::Connecting,
+        ip6_outside: Some(crate::wg::Ip6Outside::Off),
+        ..vpn("Home")
+    });
+    let (dev, vpn) = (|p: &str| Row::Device(p.into()), |p: &str| Row::Vpn(p.into()));
+    let rows: [(Row, &[Verb], &[Verb]); 7] = [
+        (dev("/dev/1"), &[Disable, OpenStatus, Repair, DeviceProperties], &[Rename]),
+        (
+            dev("/dev/2"),
+            &[Disable, OpenStatus, Repair, DeviceProperties, ViewWireless, CreateHotspot],
+            &[Rename],
+        ),
+        (dev("/dev/3"), &[Enable, Rename], &[OpenStatus, Repair, DeviceProperties]),
+        (
+            dev("/dev/4"),
+            &[Disable, OpenStatus, Repair, DeviceProperties, ViewWireless, StopHotspot],
+            &[Rename],
+        ),
+        (
+            dev("/dev/5"),
+            &[Enable],
+            &[OpenStatus, Repair, Rename, DeviceProperties, ViewWireless, CreateHotspot],
+        ),
+        (vpn("/settings/7"), &[VpnUp, VpnDelete, VpnProperties], &[]),
+        (vpn("/settings/8"), &[VpnDown, KeepIp6, VpnDelete, VpnProperties], &[]),
+    ];
+    let entry = |(item, out): (MenuItem, Option<Outcome>)| match item {
+        MenuItem::Entry { label, enabled, .. } => {
+            assert_eq!(enabled, out.is_some(), "{label}");
+            Some((label, out))
+        }
+        _ => None,
+    };
+    for (row, live, greyed) in rows {
+        let (items, outs) = context_menu(&row, &s);
+        let menu: Vec<_> = items.into_iter().zip(outs).filter_map(entry).collect();
+        let organized: Vec<_> = organize(Some(&row), &s).into_iter().filter_map(entry).collect();
+        let pane = tasks(Some(&row), &s);
+        let bar: Vec<_> = (commands(Some(&row), &s).into_iter())
+            .map(|(label, out)| (label.replace('&', ""), out))
+            .collect();
+        assert_eq!(menu.len(), live.len() + greyed.len(), "{row:?}");
+        for (verb, in_menu, in_pane, in_bar) in words {
+            let verb = verb(row.key().into());
+            let is = |v: &Verb| v(row.key().into()) == verb;
+            let on = live.iter().any(is);
+            if !on && !greyed.iter().any(is) {
+                continue;
+            }
+            let short = (in_menu.to_string(), on.then(|| verb.clone()));
+            let long = (in_pane.to_string(), short.1.clone());
+            assert!(menu.contains(&short), "{verb:?} in {menu:?}");
+            assert!(pane.contains(&long), "{verb:?} in {pane:?}");
+            assert_eq!(bar.contains(&long), in_bar, "{verb:?} in {bar:?}");
+            assert_eq!(organized.contains(&short), !in_bar, "{verb:?} in {organized:?}");
+        }
+    }
 }
 
 #[test]
@@ -679,15 +763,11 @@ fn a_typed_address_that_names_nothing_asks_for_the_cannot_find_box() {
 }
 
 #[test]
-fn a_vpn_coming_up_reads_connecting_and_its_command_disconnects() {
+fn a_vpn_coming_up_reads_connecting() {
     let mut v = vpn("Work");
     v.state = nm::VpnState::Connecting;
     let s = nm::Snapshot { vpns: vec![v], nm_running: true, ..Default::default() };
     let row = Row::Vpn("/settings/7".into());
-    assert_eq!(
-        commands(Some(&row), &s)[0],
-        ("Dis&connect this VPN".to_string(), true, Some(Outcome::VpnDown("/settings/7".into())))
-    );
     let status = facts(Some(&row), &s, 1, None).rows[0].1.clone();
     assert_eq!(status, "Connecting");
 }
