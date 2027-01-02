@@ -365,7 +365,7 @@ impl State {
         let show = win.mapped && !win.minimized && here;
         let tree = win.tree;
         if let Some(x) = win.x11() {
-            crate::xwayland::tell("hidden", x.set_hidden(!show));
+            crate::xwayland::tell("hidden", x.set_hidden(win.minimized));
         }
         self.scene.set_enabled(tree, show);
         self.show_children(m, show);
@@ -1434,6 +1434,15 @@ mod tests {
         h.state.select_tab(a);
         assert!(!suspended(&h, a));
         assert!(suspended(&h, b));
+        let x = h.connect_x11();
+        let [a, b] = ["a", "b"].map(|class| h.map_x11(&x, class, 300, 200));
+        let hidden =
+            |h: &crate::harness::Harness| h.state.win(a).unwrap().x11().unwrap().is_hidden();
+        h.state.join_tabs(b, a, 1, true);
+        h.state.move_to_desktop(&[a], 1);
+        assert!(hidden(&h));
+        h.hide_x11(&x, b);
+        assert!(!hidden(&h), "on a desktop that is not shown");
     }
 
     #[test]
