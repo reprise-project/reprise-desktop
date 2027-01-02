@@ -1614,7 +1614,7 @@ mod tests {
     }
 
     #[test]
-    fn the_check_box_and_clear_all_focus_boxes_pin_in_every_look_at_scale_1_and_2() {
+    fn the_list_its_focus_boxes_and_an_empty_history_pin_in_every_look_at_scale_1_and_2() {
         use crate::interface::Interface;
         crate::pins::fonts();
         let mut got = Vec::new();
@@ -1624,6 +1624,9 @@ mod tests {
                 let text = TextRenderer::load(&theme.fonts);
                 let mut h = sample();
                 let list = crate::pins::fnv(&draw(&theme, &text, &h));
+                let empty = crate::pins::fnv(&draw(&theme, &text, &History::new()));
+                got.push((format!("{look:?}@{scale} list"), list));
+                got.push((format!("{look:?}@{scale} empty"), empty));
                 for (name, back) in [("dnd", true), ("clear", true)] {
                     h.key(Key::Tab { back });
                     let c = draw(&theme, &text, &h);
@@ -2039,18 +2042,6 @@ mod tests {
         assert!(!inked(r2.x, r2.right() - REPLIED_TIME_W));
         assert_eq!(h.list.trail[2], REPLIED_TIME_W, "the message stays clear of the label");
         assert_eq!(h.list.trail[1], TIME_W);
-    }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_notify_history() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        crate::raster::write_preview(&draw(&theme, &text, &sample()), "notifyhistory-preview.png");
-        crate::raster::write_preview(
-            &draw(&theme, &text, &History::new()),
-            "notifyhistory-empty-preview.png",
-        );
     }
 
     #[test]

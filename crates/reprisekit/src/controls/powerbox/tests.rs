@@ -189,33 +189,3 @@ fn the_boxes_pin_in_each_scheme_family_at_scale_1_and_2() {
     }
     crate::pins::check("powerbox", &got);
 }
-
-#[test]
-#[ignore = "preview for scripts/pixels-unchanged.sh"]
-fn render_powerbox() {
-    let (text, px) = rend();
-    let theme = Theme { access_keys: true, ..Theme::default() };
-    let mut updates = turn_off();
-    updates.restart_into = true;
-    updates.updates = Some(UpdatesBox { checked: false, touched: false });
-    let boxes: Vec<Fields> = [updates, log_off(), login()].iter().map(Fields::of).collect();
-    let sizes: Vec<(i32, i32)> =
-        (boxes.iter()).map(|f| client(f, &text, px, TextUnits::ONE, 1)).collect();
-    let w = sizes.iter().map(|s| s.0 + 10).sum::<i32>() + 10;
-    let h = sizes.iter().map(|s| s.1).max().unwrap_or(0) + 20;
-    let mut c = Canvas::new(w as u32, h as u32);
-    let mut x = 10;
-    for (f, (bw, bh)) in boxes.iter().zip(&sizes) {
-        let mut b = Canvas::new(*bw as u32, *bh as u32);
-        form::draw_on_face(
-            &mut b,
-            &text,
-            &theme.paint(),
-            &form(f, &text, px, TextUnits::ONE, 1),
-            px,
-        );
-        c.blit_canvas(x, 10, &b);
-        x += bw + 10;
-    }
-    crate::raster::write_preview(&c, "powerbox-preview.png");
-}

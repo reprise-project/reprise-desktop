@@ -934,7 +934,7 @@ mod tests {
     use crate::blue;
     use crate::interface::Interface;
     use crate::interfaces::{blue_theme, theme_for};
-    use crate::theme::{FontConfig, Theme};
+    use crate::theme::Theme;
 
     const SKY: Color = Color::rgb(0x2E, 0x8C, 0xFF);
 
@@ -1460,31 +1460,5 @@ mod tests {
             }
         }
         crate::pins::check("controls/copy_progress", &got);
-    }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_copyprogress() {
-        // Writes target/copyprogress-*.png.
-        let text = TextRenderer::load(&FontConfig::default());
-        for (name, theme) in [
-            ("classic", Theme { access_keys: true, ..Theme::default() }),
-            ("blue", Theme { access_keys: true, ..theme_for(Interface::Blue) }),
-            ("glass", Theme { access_keys: true, ..theme_for(Interface::Glass) }),
-        ] {
-            for s in [1, 2] {
-                let p = theme.paint();
-                let mut cp = CopyProgress::new(Kind::Move, "Downloads", "KINGSTON", SKY);
-                cp.follow(&p);
-                for k in 0..40u64 {
-                    let b = k * 9_000_000 + (k % 7) * 2_000_000;
-                    cp.update(copying(b, 900_000_000), k * 300);
-                }
-                let (w, h) = cp.client();
-                let mut c = Canvas::with_scale(w as u32, h as u32, s);
-                cp.draw(&mut c, &text, &p, theme.fonts.size_px);
-                crate::raster::write_preview(&c, &format!("copyprogress-{name}@{s}.png"));
-            }
-        }
     }
 }

@@ -724,15 +724,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_panel() {
-        for (name, c) in in_each_look("", 100, night(true, true)) {
-            let file = format!("displaypanel-{}.png", name.replace(' ', "-"));
-            crate::raster::write_preview(&c, &file);
-        }
-    }
-
-    #[test]
     fn the_panel_reads_as_a_slider_per_display_then_the_check_box() {
         let text = text();
         let p = DisplayPanel::new(

@@ -670,17 +670,6 @@ mod tests {
 
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_glass_dark_places_preview() {
-        let tiles = tiles_in(&glass_theme(crate::glass::Mode::Dark), 2);
-        let mut out = Canvas::new(5 * 180, 130);
-        for (i, t) in tiles.iter().enumerate() {
-            out.blit_over(i as i32 * 180, 0, t);
-        }
-        crate::raster::write_preview(&out, "glass-dark-places-preview.png");
-    }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_glass_items_preview() {
         let theme = theme_for(Interface::Glass);
         let mut out = Canvas::new(600, 340).filled(Color::rgb(0xEF, 0xEE, 0xEF));

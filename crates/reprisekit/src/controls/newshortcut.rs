@@ -490,19 +490,4 @@ mod tests {
         }
         crate::pins::check("newshortcut", &got);
     }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_new_shortcut_pages() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&theme.fonts);
-        let mut w = NewShortcut::new(programs(), &theme);
-        pick(&mut w, 1, &theme);
-        for page in ["target", "name"] {
-            let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-            wizard::draw(&mut c, &text, &theme.paint(), &w.wizard, theme.fonts.size_px);
-            crate::raster::write_preview(&c, &format!("newshortcut-{page}.png"));
-            w.named("Notepad", &theme);
-        }
-    }
 }
