@@ -329,7 +329,8 @@ mod tests {
             let theme = crate::interfaces::theme_for(look).with_text_size(150);
             let button = theme.text.rect(Rect::new(0, 0, 75, 21));
             for s in [1, 2] {
-                let p = Paint { s, ..theme.paint() };
+                let scaled = theme.scaled(s);
+                let p = scaled.paint();
                 let mut c = Canvas::new((button.width * s) as u32, (button.height * s) as u32);
                 draw(&mut c, &p, button, &b);
                 let h = button.height * s;
@@ -365,7 +366,8 @@ mod tests {
         for look in [Classic, Blue, Glass] {
             for (size, s) in [(100, 1), (150, 1), (200, 1), (200, 2)] {
                 let theme = crate::interfaces::theme_for(look).with_text_size(size);
-                let p = Paint { s, ..theme.paint() };
+                let scaled = theme.scaled(s);
+                let p = scaled.paint();
                 let popup = popup_rect(Rect::new(0, 0, 75, 0), &b, p.text).scaled(s);
                 let mut c = Canvas::new(popup.width as u32, popup.height as u32);
                 let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);

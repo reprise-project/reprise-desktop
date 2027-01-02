@@ -129,8 +129,7 @@ mod tests {
     }
 
     fn page(v: Tone, w: i32, h: i32, s: i32) -> Canvas {
-        let mut theme = crate::interfaces::blue_theme_in(v.variant, v.dark);
-        theme.scale = s;
+        let theme = crate::interfaces::blue_theme_in(v.variant, v.dark).scaled(s);
         let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
         draw_page(&mut c, &theme.paint(), Rect::new(0, 0, w, h).scaled(s));
         c

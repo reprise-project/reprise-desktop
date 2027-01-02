@@ -450,7 +450,8 @@ mod tests {
             let h = height(&theme.controls());
             for s in [1, 2] {
                 let mut c = Canvas::new(600 * s as u32, 2 * h as u32 * s as u32);
-                let p = Paint { s, ..theme.paint() };
+                let scaled = theme.scaled(s);
+                let p = scaled.paint();
                 for (i, grip) in [true, false].into_iter().enumerate() {
                     let r = Rect::new(0, i as i32 * h, 600, h);
                     let px = theme.fonts.size_px * s as u32;

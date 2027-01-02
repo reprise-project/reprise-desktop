@@ -170,7 +170,8 @@ mod tests {
             ("Glass", theme_for(Interface::Glass), 22),
         ] {
             for s in [1, 2] {
-                let p = Paint { s, ..theme.paint() };
+                let scaled = theme.scaled(s);
+                let p = scaled.paint();
                 let mut c = Canvas::new((21 * s) as u32, ((h + 8) * s) as u32);
                 let r = Rect::new(3, 4, 15, h).scaled(s);
                 look_draw_combo_drop(&mut c, &p, r, true, Interaction::Idle, true);

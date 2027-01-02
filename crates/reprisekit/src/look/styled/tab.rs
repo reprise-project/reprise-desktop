@@ -113,9 +113,8 @@ mod tests {
         let theme = theme_for(Interface::Blue);
         let text = TextRenderer::load(&theme.fonts);
         let draw = |s: i32| {
-            let mut t = theme.clone();
-            t.scale = s;
-            let p = t.paint();
+            let scaled = theme.scaled(s);
+            let p = scaled.paint();
             let mut c = Canvas::new((62 * s) as u32, (63 * s) as u32);
             c.fill_rect(Rect::new(0, 0, 62 * s, 63 * s), FACE);
             let page = Rect::new(1, 22, 60, 40).scaled(s);

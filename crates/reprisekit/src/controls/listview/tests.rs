@@ -1110,7 +1110,7 @@ fn a_look_with_pane_faces_heads_a_group_as_the_grid_does() {
             for s in [1, 2] {
                 let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
                 let px = theme.fonts.size_px * s as u32;
-                draw(&mut c, &text, &Paint { s, ..p }, &lv, &lay, None, px);
+                draw(&mut c, &text, &theme.scaled(s).paint(), &lv, &lay, None, px);
                 got.push((format!("{style:?} {mode:?} @{s}"), crate::pins::fnv(&c)));
             }
         }
@@ -1507,7 +1507,7 @@ fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
         for s in [1, 2] {
             let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
             let px = theme.fonts.size_px * s as u32;
-            draw(&mut c, &text, &Paint { s, ..p }, &lv, &lay, None, px);
+            draw(&mut c, &text, &theme.scaled(s).paint(), &lv, &lay, None, px);
             got.push((format!("{mode:?} @{s}"), crate::pins::fnv(&c)));
         }
     }
@@ -2128,7 +2128,8 @@ fn dark_glass_lightens_a_greyed_row_on_its_selection_box() {
         lv.select(Some(0), &lay);
         for (active, s) in [true, false].into_iter().flat_map(|a| [(a, 1), (a, 2)]) {
             lv.inactive = !active;
-            let p = Paint { s, active, ..theme.paint() };
+            let scaled = theme.scaled(s);
+            let p = Paint { active, ..scaled.paint() };
             let px = theme.fonts.size_px * s as u32;
             let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
             draw(&mut c, &text, &p, &lv, &lay, None, px);

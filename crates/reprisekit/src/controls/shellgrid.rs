@@ -703,13 +703,12 @@ mod tests {
             let r = Rect::new(0, 0, 520, 200);
             let lay = layout(&sv, r, &theme.controls());
             for s in [1, 2] {
-                theme.scale = s;
                 let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
                 let px = px * s as u32;
                 crate::controls::shellview::draw(
                     &mut c,
                     &text,
-                    &theme.paint(),
+                    &theme.scaled(s).paint(),
                     &sv,
                     &lay,
                     None,

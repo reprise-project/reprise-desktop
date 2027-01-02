@@ -368,7 +368,8 @@ fn closed_combos_are_pinned_in_each_look_at_scale_1_and_2() {
         let text = TextRenderer::load(&theme.fonts);
         let lay = layout(&live, Rect::new(3, 3, 120, COMBO_H), &theme.controls());
         for s in [1, 2] {
-            let p = Paint { s, ..theme.paint() };
+            let scaled = theme.scaled(s);
+            let p = scaled.paint();
             let px = theme.fonts.size_px * s as u32;
             for (state, combo, cue, on_page) in [
                 ("focused, cue", &live, true, false),
@@ -742,7 +743,8 @@ fn a_grown_open_lists_text_starts_under_the_fields() {
         let field = Rect::new(0, 0, 160, theme.text.len(COMBO_H));
         let lay = layout(&combo, field, &cm);
         for s in [1, 2] {
-            let p = Paint { s, ..theme.paint() };
+            let scaled = theme.scaled(s);
+            let p = scaled.paint();
             let px = theme.fonts.size_px * s as u32;
             let h = lay.list.bottom() + 2;
             let mut c = Canvas::new((field.width * s) as u32, (h * s) as u32);
@@ -825,7 +827,8 @@ fn swatch_rows_box_their_colours_and_the_field_shows_the_picked_one() {
         let icon = lay.icon.expect("the picked row's swatch takes the icon's place");
         assert!(lay.text.x > icon.right(), "{look:?}: the text after the swatch");
         for s in [1, 2] {
-            let p = Paint { s, ..theme.paint() };
+            let scaled = theme.scaled(s);
+            let p = scaled.paint();
             let px = theme.fonts.size_px * s as u32;
             let h = lay.list.bottom() + 2;
             let mut c = Canvas::new((field.width * s) as u32, (h * s) as u32);

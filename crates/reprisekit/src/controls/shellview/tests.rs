@@ -618,7 +618,7 @@ fn list_and_details_icons_at_text_100_and_200_draw_their_pixels() {
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Glass] {
         for pct in [100, 200] {
-            let mut theme = crate::interfaces::theme_for(look).with_text_size(pct);
+            let theme = crate::interfaces::theme_for(look).with_text_size(pct);
             let text = TextRenderer::load(&theme.fonts);
             let px = theme.fonts.size_px;
             let cm = theme.controls();
@@ -629,8 +629,7 @@ fn list_and_details_icons_at_text_100_and_200_draw_their_pixels() {
                     let mut sv = sv0.clone();
                     listing_icons(&mut sv, cm.text, s);
                     let lay = layout(&sv, r, &cm);
-                    theme.scale = s;
-                    let c = shot(&sv, &lay, &theme.paint(), &text, px);
+                    let c = shot(&sv, &lay, &theme.scaled(s).paint(), &text, px);
                     got.push((format!("{look:?} {pct}% {mode:?} x{s}"), fnv(&c)));
                 }
             }
@@ -2130,7 +2129,7 @@ fn computer_drive_views_pin_in_each_interface() {
     use crate::interface::Interface;
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut theme = crate::interfaces::theme_for(look);
+        let theme = crate::interfaces::theme_for(look);
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let cm = theme.controls();
@@ -2139,8 +2138,7 @@ fn computer_drive_views_pin_in_each_interface() {
             let r = Rect::new(0, 0, 520, 200);
             let lay = layout(&sv, r, &cm);
             for s in [1, 2] {
-                theme.scale = s;
-                let c = shot(&sv, &lay, &theme.paint(), &text, px);
+                let c = shot(&sv, &lay, &theme.scaled(s).paint(), &text, px);
                 got.push((format!("{look:?} {mode:?} {s}"), fnv(&c)));
             }
         }
@@ -2153,7 +2151,7 @@ fn a_details_header_draws_a_held_title_in_each_interface() {
     use crate::interface::Interface;
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut theme = crate::interfaces::theme_for(look);
+        let theme = crate::interfaces::theme_for(look);
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let mut sv = drives_sample(Mode::Details);
@@ -2161,8 +2159,7 @@ fn a_details_header_draws_a_held_title_in_each_interface() {
         let r = Rect::new(0, 0, 520, 200);
         let lay = layout(&sv, r, &theme.controls());
         for s in [1, 2] {
-            theme.scale = s;
-            let draw_at = |sv: &ShellView| shot(sv, &lay, &theme.paint(), &text, px);
+            let draw_at = |sv: &ShellView| shot(sv, &lay, &theme.scaled(s).paint(), &text, px);
             sv.header.clear();
             let rest = draw_at(&sv);
             sv.header.press(Some(1), false);
@@ -2374,7 +2371,7 @@ fn a_note_draws_its_pixels() {
     crate::pins::fonts();
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut theme = crate::interfaces::theme_for(look);
+        let theme = crate::interfaces::theme_for(look);
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let cm = theme.controls();
@@ -2388,12 +2385,10 @@ fn a_note_draws_its_pixels() {
                 let lay = layout(&sv, r, &cm);
                 let mut shots = Vec::new();
                 for s in [1, 2] {
-                    theme.scale = s;
-                    let c = shot(&sv, &lay, &theme.paint(), &text, px);
+                    let c = shot(&sv, &lay, &theme.scaled(s).paint(), &text, px);
                     got.push((format!("{look:?} {mode:?} pressed {pressed} x{s}"), fnv(&c)));
                     shots.push(c);
                 }
-                theme.scale = 1;
                 let plain = ShellView { note: None, ..sv.clone() };
                 let bare = shot(&plain, &lay, &theme.paint(), &text, px);
                 assert_ne!(fnv(&shots[0]), fnv(&bare), "{look:?} {mode:?}: the note draws");
@@ -2403,7 +2398,7 @@ fn a_note_draws_its_pixels() {
     let differ = |a: usize, b: usize| got[a].1 != got[b].1;
     assert!(differ(0, 2), "a pressed button draws otherwise");
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut theme = crate::interfaces::theme_for(look);
+        let theme = crate::interfaces::theme_for(look);
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let mut sv = two_buttons(Mode::Details);
@@ -2412,8 +2407,7 @@ fn a_note_draws_its_pixels() {
         for (r, how) in rows.map(|(w, how)| (Rect::new(0, 0, w, 120), how)) {
             let lay = layout(&sv, r, &theme.controls());
             for s in [1, 2] {
-                theme.scale = s;
-                let c = shot(&sv, &lay, &theme.paint(), &text, px);
+                let c = shot(&sv, &lay, &theme.scaled(s).paint(), &text, px);
                 let name = format!("{look:?} two buttons {how}, the second pressed x{s}");
                 got.push((name, fnv(&c)));
             }
@@ -2539,7 +2533,7 @@ fn a_focused_view_with_nothing_picked_rings_its_first_entry() {
     crate::pins::fonts();
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut theme = crate::interfaces::theme_for(look);
+        let theme = crate::interfaces::theme_for(look);
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let cm = theme.controls();
@@ -2550,10 +2544,9 @@ fn a_focused_view_with_nothing_picked_rings_its_first_entry() {
             let r = Rect::new(0, 0, 520, 260);
             let lay = layout(&sv, r, &cm);
             for s in [1, 2] {
-                theme.scale = s;
                 let drawn = |ring: bool| {
                     let sv = ShellView { focus_ring: ring, ..sv.clone() };
-                    shot(&sv, &lay, &theme.paint(), &text, px)
+                    shot(&sv, &lay, &theme.scaled(s).paint(), &text, px)
                 };
                 let (on, off) = (drawn(true), drawn(false));
                 let at = format!("{look:?} {mode:?} x{s}");
@@ -2606,7 +2599,7 @@ fn a_marquee_draws_over_the_entries_and_not_the_details_header() {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let views = looks.map(|l| [(l, Mode::Details, ""), (l, Mode::Icons, " icons")]);
     for (look, mode, of) in views.into_iter().flatten() {
-        let mut theme = crate::interfaces::theme_for(look);
+        let theme = crate::interfaces::theme_for(look);
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let cm = theme.controls();
@@ -2617,8 +2610,7 @@ fn a_marquee_draws_over_the_entries_and_not_the_details_header() {
         let header = Rect::new(lay.body.x, lay.body.y, lay.body.width, rows.y - lay.body.y);
         let band = Rect::new(rows.x + 20, header.y + 2, 120, rows.height - 4);
         for s in [1, 2] {
-            theme.scale = s;
-            let draw_at = |sv: &ShellView| shot(sv, &lay, &theme.paint(), &text, px);
+            let draw_at = |sv: &ShellView| shot(sv, &lay, &theme.scaled(s).paint(), &text, px);
             sv.marquee = None;
             let bare = draw_at(&sv);
             sv.marquee = Some(band);
@@ -2884,7 +2876,7 @@ fn grouped_views_pin_in_each_interface() {
     crate::pins::fonts();
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut theme = crate::interfaces::theme_for(look);
+        let theme = crate::interfaces::theme_for(look);
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let cm = theme.controls();
@@ -2895,8 +2887,7 @@ fn grouped_views_pin_in_each_interface() {
         for (name, sv, r) in views.into_iter().chain([scrolled]) {
             let lay = layout(&sv, r, &cm);
             for s in [1, 2] {
-                theme.scale = s;
-                let c = shot(&sv, &lay, &theme.paint(), &text, px);
+                let c = shot(&sv, &lay, &theme.scaled(s).paint(), &text, px);
                 got.push((format!("{look:?} {name} {s}"), fnv(&c)));
             }
         }
