@@ -1226,12 +1226,8 @@ mod tests {
             let y = frame.y + frame.height / 2;
             let row = &c.pixels[(y * 280 + frame.x + 2) as usize..][..188];
             let shades = 1 + row.windows(2).filter(|p| p[0] != p[1]).count();
-            let hash = (frame.y..frame.bottom())
-                .flat_map(|y| (frame.x..frame.right()).map(move |x| (x, y)))
-                .fold(0xcbf2_9ce4_8422_2325u64, |h, (x, y)| {
-                    (h ^ u64::from(c.pixels[(y * 280 + x) as usize])).wrapping_mul(0x0100_0000_01b3)
-                });
-            (shades, hash)
+            let logical = reprisekit::raster::Rect::new(frame.x / 2, frame.y / 2, 96, 96);
+            (shades, reprisekit::pins::fnv_in(&c, logical))
         };
         let (large, hash) = shades(edge_for(2 * shellview::THUMB_INNER));
         assert_eq!(large, 188, "one shade per device column");

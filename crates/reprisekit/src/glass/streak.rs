@@ -206,10 +206,8 @@ mod tests {
     fn a_1920x1080_screen_keeps_its_streaks() {
         let pinned = |style: Style, pin: &str| {
             let p = row(style, (960, 540), 0.5).pixels;
-            let hash =
-                p.iter().flat_map(|v| v.to_le_bytes()).fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-                    (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
-                });
+            let row = crate::raster::Canvas::from_pixels(p.len() as u32, 1, p);
+            let hash = crate::pins::hash(&row);
             crate::pins::check(pin, &[("1920x1080".into(), hash)]);
         };
         pinned(Style::Onyx, "glass/onyx_streaks_1080p");
