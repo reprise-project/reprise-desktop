@@ -211,8 +211,7 @@ fn boxes_and_the_sheet_grow_with_the_text_size() {
 #[test]
 fn under_glass_the_closing_rows_run_under_the_nav_row_and_the_header_under_the_commands() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+    let mut ctx = glass(false);
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.mode = shellview::Mode::Details;
     let lay = ex.layout(&ctx);
@@ -229,9 +228,7 @@ fn under_glass_the_closing_rows_run_under_the_nav_row_and_the_header_under_the_c
 #[test]
 fn under_glass_the_nav_row_is_clear_over_the_frames_glass() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    ctx.size = (792, 573);
-    ctx.theme = reprisekit::interfaces::theme_for(Interface::Glass);
+    let mut ctx = glass(false);
     let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let lay = ex.layout(&ctx);
     let sl = ex.shell_layout(&ctx).expect("the shell layout");

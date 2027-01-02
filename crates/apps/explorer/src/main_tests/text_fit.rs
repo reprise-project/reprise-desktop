@@ -24,9 +24,7 @@ fn the_window_without_tahoma_fits_the_text_it_fits_with_tahoma() {
     let dir = sample.path().to_path_buf();
     let found = reprisekit::pins::unfit_without_tahoma(|| {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let mut ctx = test_ctx();
-            ctx.theme = reprisekit::interfaces::theme_for(i);
-            ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+            let mut ctx = plain(i);
             let mut ex = test_explorer(Place::Folder(dir.clone()), &mut ctx);
             for mode in [shellview::Mode::Details, shellview::Mode::Icons] {
                 ex.sv.mode = mode;

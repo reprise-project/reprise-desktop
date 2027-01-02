@@ -988,7 +988,7 @@ fn read_title(path: &Path) -> std::io::Result<Option<String>> {
 pub(crate) mod tests {
     use super::*;
     use crate::dialogs::Dialog;
-    use crate::tests::{folder_window, test_ctx};
+    use crate::tests::{folder_window, glass, test_ctx};
     use repriseapp::thumbs::Done;
     use reprisebus::testbus::until;
     use reprisebus::testsession::TestDir as _;
@@ -1252,11 +1252,9 @@ pub(crate) mod tests {
 
     #[test]
     fn the_shell_layout_s_picture_buttons_show_their_tips() {
-        use reprisekit::interface::Interface;
         let dir = tempfile::tempdir().expect("a temp dir");
         let sub = dir.folder("Reports");
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::theme_for(Interface::Glass);
+        let mut ctx = crate::tests::glass(false);
         let here = Place::Folder(dir.path().to_path_buf());
         let mut ex = crate::tests::test_explorer(here.clone(), &mut ctx);
         ex.keyboard = true;
@@ -1673,16 +1671,10 @@ pub(crate) mod tests {
         }
     }
 
-    fn glass_ctx() -> Ctx {
-        let mut ctx = test_ctx();
-        ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
-        ctx
-    }
-
     #[test]
     fn the_details_pane_draws_the_selection_at_48_px_in_details_view() {
         let root = tempfile::tempdir().expect("a temp dir");
-        let mut ctx = glass_ctx();
+        let mut ctx = glass(false);
         ctx.icons = chrome_theme(root.path());
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
@@ -1697,7 +1689,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_details_pane_draws_a_picked_pictures_thumbnail() {
-        let (mut ctx, _dir, mut ex) = explorer(glass_ctx());
+        let (mut ctx, _dir, mut ex) = explorer(glass(false));
         ex.follow_scale(1, &mut ctx);
         ex.run(crate::commands::Command::Mode(Mode::Details), &mut ctx);
         let i = index_of(&ex, "a.png");
@@ -1717,7 +1709,7 @@ pub(crate) mod tests {
 
     #[test]
     fn moving_the_selection_drops_the_last_ones_thumbnail_and_request() {
-        let (mut ctx, dir, mut ex) = explorer(glass_ctx());
+        let (mut ctx, dir, mut ex) = explorer(glass(false));
         for name in ["b.png", "c.png"] {
             std::fs::write(dir.path().join(name), "not really a png").expect("write");
         }
@@ -1743,7 +1735,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_thumbnail_answering_after_the_selection_left_its_picture_is_dropped() {
-        let (mut ctx, _dir, mut ex) = explorer(glass_ctx());
+        let (mut ctx, _dir, mut ex) = explorer(glass(false));
         ex.run(crate::commands::Command::Mode(Mode::Details), &mut ctx);
         let a = index_of(&ex, "a.png");
         ex.sv.selection.set = [a].into();
@@ -2485,7 +2477,7 @@ pub(crate) mod tests {
 
     #[test]
     fn tiles_keep_the_thumbnail_of_the_picture_picked_in_thumbnails() {
-        let (mut ctx, dir, mut ex) = explorer(glass_ctx());
+        let (mut ctx, dir, mut ex) = explorer(glass(false));
         ex.refresh_chrome(&mut ctx);
         let path = dir.path().join("a.png");
         ex.thumbs.deliver(picture_done(&ex, &path));
