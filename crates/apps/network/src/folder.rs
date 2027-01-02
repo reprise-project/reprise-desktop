@@ -1,36 +1,30 @@
 //! The Network Connections folder: a task pane beside a Details list, or under Glass the shell
 //! layout ([`shell`]).
 
-use repriseapp::ctxmenu::{Popup, Step, item};
-use repriseapp::detailslist::{List, Press};
-use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, PointerInput};
-use reprisekit::access::{ROOT, Tree};
-use reprisekit::controls::listview::{self, Column, IconRows};
+use repriseapp::ctxmenu::item;
+use repriseapp::folderwin::{self, FolderWin, LIST_X, Parts};
+use repriseapp::{Ctx, KeyInput};
+use reprisekit::controls::listview::{self, Column};
 use reprisekit::controls::menu::MenuItem;
-use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
+use reprisekit::controls::shellview;
+use reprisekit::controls::taskpane::{self, Body, Section};
 use reprisekit::interface::Interface;
-use reprisekit::pointer::Click;
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::names::holds;
+use reprisekit::raster::Canvas;
 use reprisekit::textedit::keysym;
 use reprisekit::tr;
 use reprisekit::trayart::NetIcon;
 use std::ffi::OsString;
-use std::time::Instant;
+use std::ops::{Deref, DerefMut};
 
 use crate::nm;
 use crate::status;
 
 mod shell;
-pub use shell::{ME, Part};
 
 pub const CLIENT: (i32, i32) = (840, 470);
 
 pub const PLACE_ICON: &str = "preferences-system-network";
-
-const PANE_W: i32 = 200;
-/// The list is borderless.
-const LIST_X: i32 = 210;
-const LIST_Y: i32 = 1;
 
 /// Before [`Folder::fit_columns`].
 const NAME_W: i32 = 240;
@@ -133,7 +127,6 @@ pub enum Outcome {
     StopHotspot(String),
     SavedKeys,
     Spawn(Vec<OsString>),
-    /// Text typed into the address that names nothing.
     NotFound(String),
     Refresh,
     /// The folder opens the name's edit itself and never hands this to the host.
@@ -144,6 +137,14 @@ pub enum Outcome {
         uuid: String,
         name: String,
     },
+}
+
+impl folderwin::Outcome for Outcome {
+    const NONE: Outcome = Outcome::None;
+    const REDRAW: Outcome = Outcome::Redraw;
+    const REFRESH: Outcome = Outcome::Refresh;
+    const SPAWN: fn(Vec<OsString>) -> Outcome = Outcome::Spawn;
+    const NOT_FOUND: fn(String) -> Outcome = Outcome::NotFound;
 }
 
 /// The 16 px art grows to 32 once the row has room for it.
@@ -268,7 +269,7 @@ fn properties(row: Option<&Row>, s: &nm::Snapshot) -> Option<Outcome> {
     offered(row, s, is)
 }
 
-fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<Outcome>>) {
+fn context_menu(row: &Row, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
     let mut rows = Vec::new();
     for (verb, on) in verbs(row, s) {
         let label = match &verb {
@@ -292,7 +293,7 @@ fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<Outco
         }
         rows.push((item(&label, on), on.then_some(verb)));
     }
-    rows.into_iter().unzip()
+    rows
 }
 
 /// The folder's own tasks, then the selected row's. One without an outcome greys.
@@ -387,8 +388,7 @@ fn folder_lines() -> Vec<(String, bool)> {
 
 /// Nothing here reads the bus: the host owns the snapshot and acts on the [`Outcome`]s.
 pub struct Folder {
-    pub pane: TaskPane,
-    pub list: List<IconRows>,
+    win: Parts<Outcome>,
     /// [`listview::icon_px`] at the text size, which picks the rows' art.
     pub icon_px: i32,
     pub icon_scale: i32,
@@ -397,10 +397,6 @@ pub struct Folder {
     rows: Vec<Row>,
     all_rows: Vec<Row>,
     all_cells: Vec<listview::Row>,
-    pub popup: Option<Popup<Outcome>>,
-    /// The row an open menu acts on, by key: a refresh that drops the row closes the menu.
-    popup_for: Option<String>,
-    pub shell: shell::Shell,
     folder_icon: Option<Canvas>,
     /// [`shell::BIG_ICONS`] at 48 px.
     big_icons: [Option<Canvas>; 3],
@@ -414,27 +410,35 @@ impl Default for Folder {
     }
 }
 
+impl Deref for Folder {
+    type Target = Parts<Outcome>;
+    fn deref(&self) -> &Parts<Outcome> {
+        &self.win
+    }
+}
+
+impl DerefMut for Folder {
+    fn deref_mut(&mut self) -> &mut Parts<Outcome> {
+        &mut self.win
+    }
+}
+
 impl Folder {
     pub fn new() -> Folder {
-        let mut shell = shell::Shell::default();
-        repriseapp::navrow::panel::set_place(&mut shell.nav, ME);
+        let columns = vec![
+            Column::new(&tr!("folder-column-name"), NAME_W),
+            Column::new(&tr!("folder-column-type"), TYPE_W),
+            Column::new(&tr!("folder-column-status"), STATUS_W),
+            Column::new(&tr!("folder-column-device"), DEVICE_W),
+        ];
         Folder {
-            pane: TaskPane { sections: pane_sections(), ..Default::default() },
-            list: List::new(vec![
-                Column::new(&tr!("folder-column-name"), NAME_W),
-                Column::new(&tr!("folder-column-type"), TYPE_W),
-                Column::new(&tr!("folder-column-status"), STATUS_W),
-                Column::new(&tr!("folder-column-device"), DEVICE_W),
-            ]),
+            win: Parts::new(Folder::ME, pane_sections(), columns),
             icon_px: listview::ICON_PX,
             icon_scale: 1,
             interface: Interface::Classic,
             rows: Vec::new(),
             all_rows: Vec::new(),
             all_cells: Vec::new(),
-            popup: None,
-            popup_for: None,
-            shell,
             folder_icon: None,
             big_icons: Default::default(),
             renaming: None,
@@ -473,12 +477,7 @@ impl Folder {
                 Row::Vpn(_) => vpn_icon.clone().unwrap_or_else(|| art(NetIcon::Wired, true)),
             }));
         }
-        if let Some(key) = &self.popup_for
-            && !rows.iter().any(|r| r.key() == key)
-        {
-            self.popup = None;
-            self.menus_closed();
-        }
+        self.close_stale_menu(|key| rows.iter().any(|r| r.key() == key));
         self.all_rows = rows;
         self.all_cells = cells;
         self.filter(s);
@@ -507,6 +506,81 @@ impl Folder {
         }
     }
 
+    fn selected_row(&self) -> Option<&Row> {
+        self.list.selected().and_then(|i| self.rows.get(i))
+    }
+
+    #[cfg(test)]
+    pub fn row(&self, i: usize) -> Option<&Row> {
+        self.rows.get(i)
+    }
+
+    /// A row with no profile has nothing to rename.
+    fn begin_rename(&mut self, s: &nm::Snapshot) -> Outcome {
+        let Some(i) = self.list.selected() else {
+            return Outcome::None;
+        };
+        let Some((d, profile)) = self.device_at(i, s).and_then(|d| Some((d, d.renamable()?)))
+        else {
+            return Outcome::None;
+        };
+        self.focus_list();
+        self.pane.focus = None;
+        let shown = d.name().to_string();
+        self.list.begin_rename(i, &shown);
+        self.renaming = Some((d.path.clone(), profile.clone(), shown));
+        Outcome::Redraw
+    }
+
+    fn device_at<'a>(&self, i: usize, s: &'a nm::Snapshot) -> Option<&'a nm::Device> {
+        match self.rows.get(i)? {
+            Row::Device(path) => s.devices.iter().find(|d| &d.path == path),
+            Row::Vpn(_) => None,
+        }
+    }
+}
+
+impl FolderWin for Folder {
+    type Outcome = Outcome;
+    type Snapshot = nm::Snapshot;
+    const ME: &'static str = "reprise-network.desktop";
+    const LIST: &'static str = "connections";
+
+    fn list_name() -> String {
+        tr!("folder-list")
+    }
+
+    fn filter(&mut self, s: &nm::Snapshot) {
+        let keep = self.list.selected().and_then(|i| self.key_at(i));
+        let edit = (self.list.view.edit.as_ref()).and_then(|(i, _)| self.key_at(*i));
+        let want = self.win.shell.nav.row.search.text().trim();
+        let shown: Vec<usize> = (0..self.all_rows.len())
+            .filter(|&i| holds(self.all_cells[i].cells.first().map_or("", String::as_str), want))
+            .collect();
+        self.rows = shown.iter().map(|&i| self.all_rows[i].clone()).collect();
+        let view = &mut self.win.list.view;
+        view.rows = shown.iter().map(|&i| self.all_cells[i].clone()).collect();
+        let missed = s.nm_running && !want.is_empty() && shown.is_empty();
+        view.note = missed.then(shellview::no_match);
+        let devices = (self.rows.iter()).filter(|r| matches!(r, Row::Device(_))).count();
+        view.groups = Vec::new();
+        if devices > 0 {
+            view.groups.push(listview::Group { title: type_lan(), first: 0 });
+        }
+        if self.rows.len() > devices {
+            view.groups.push(listview::Group { title: type_vpn(), first: devices });
+        }
+        let at =
+            |key: Option<String>| key.and_then(|k| self.rows.iter().position(|r| r.key() == k));
+        view.top = view.top.min(view.rows.len().saturating_sub(1));
+        match (at(edit), view.edit.as_mut()) {
+            (Some(j), Some((i, _))) => *i = j,
+            _ => view.edit = None,
+        }
+        self.win.list.reselect(at(keep));
+        self.set_details(s);
+    }
+
     fn set_details(&mut self, s: &nm::Snapshot) {
         let row = self.selected_row();
         let (links, lines) = (task_links(row, s), details_lines(row, s));
@@ -520,341 +594,42 @@ impl Folder {
         self.sync_shell(s);
     }
 
-    /// The pane widens with the text.
-    pub fn layout(&self, ctx: &Ctx) -> (Rect, Rect) {
-        if let Some(sl) = self.shell_layout(ctx) {
-            return (Rect::new(0, 0, 0, 0), sl.list);
-        }
-        let (w, h) = ctx.size;
-        let (pane_w, list_x) = (ctx.theme.text.len(PANE_W), ctx.theme.text.len(LIST_X));
-        (
-            Rect::new(0, 0, pane_w, h),
-            Rect::new(list_x, LIST_Y, (w - list_x).max(1), (h - LIST_Y).max(1)),
-        )
+    fn key_at(&self, row: usize) -> Option<String> {
+        self.rows.get(row).map(|r| r.key().to_string())
     }
 
-    fn selected_row(&self) -> Option<&Row> {
-        self.list.selected().and_then(|i| self.rows.get(i))
+    fn menu(&self, row: Option<usize>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
+        row.and_then(|i| self.rows.get(i)).map_or_else(Vec::new, |r| context_menu(r, s))
     }
 
-    #[cfg(test)]
-    pub fn row(&self, i: usize) -> Option<&Row> {
-        self.rows.get(i)
+    fn organize(&self, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
+        shell::organize(self.selected_row(), s)
     }
 
-    pub fn tick(&mut self, ctx: &Ctx) -> Outcome {
-        let (_, list_r) = self.layout(ctx);
-        let lay = self.pane_layout(ctx);
-        redraw(self.list.tick(list_r, ctx) | self.pane.tick(Instant::now(), &lay))
-    }
-
-    pub fn wheel(&mut self, rows: i32, ctx: &Ctx) -> Outcome {
-        let (_, list_r) = self.layout(ctx);
-        redraw(self.list.wheel(rows, list_r, ctx).draws())
-    }
-
-    pub fn wheel_across(&mut self, cols: i32, ctx: &Ctx) -> Outcome {
-        let (_, list_r) = self.layout(ctx);
-        redraw(self.list.wheel_across(cols, list_r, ctx))
-    }
-
-    /// An open menu takes every press; one outside closes it and is eaten.
-    pub fn press(&mut self, at: Click, button: u32, s: &nm::Snapshot, ctx: &Ctx) -> Outcome {
-        let (x, y) = (at.x, at.y);
-        if let Some(p) = self.popup.as_mut() {
-            let step = p.press(x, y, ctx);
-            return self.popup_step(step, s);
-        }
-        let (pane_r, list_r) = self.layout(ctx);
-        if self.editing() {
-            let out = self.commit_rename();
-            if out != Outcome::Redraw {
-                return out;
-            }
-        }
-        if list_r.contains(x, y) {
-            self.pane.focus = None;
-            let press = self.list.press(at, button, list_r, ctx);
-            if matches!(press, Press::Row(_) | Press::Activate(_) | Press::Background) {
-                self.set_details(s);
-            }
-            return match press {
-                Press::Row(i) if button == BTN_RIGHT => {
-                    self.open_popup(i, x, y, s, ctx, false);
-                    Outcome::Redraw
-                }
-                Press::Activate(_) => self.activate(s),
-                Press::Row(_) | Press::Background | Press::Column(_) | Press::Redraw => {
-                    Outcome::Redraw
-                }
-                Press::None => Outcome::None,
-            };
-        }
-        if pane_r.contains(x, y) && button == BTN_LEFT {
-            let lay = self.pane_layout(ctx);
-            let hit = taskpane::hit(&lay, x, y);
-            let ev = self.pane.click(hit, &lay);
-            return self.pane_event(ev, s);
-        }
-        Outcome::None
-    }
-
-    fn pane_event(&mut self, ev: taskpane::Event, s: &nm::Snapshot) -> Outcome {
-        match ev {
-            taskpane::Event::Row(OTHER, i) => {
-                OTHER_PLACES.get(i).map_or(Outcome::None, |(_, o)| Outcome::Spawn(o.argv()))
-            }
-            taskpane::Event::None => Outcome::None,
-            taskpane::Event::Row(TASKS, i) => {
-                let row = self.selected_row();
-                match tasks(row, s).into_iter().nth(i).and_then(|(_, o)| o) {
-                    Some(Outcome::Rename(_)) => self.begin_rename(s),
-                    out => out.unwrap_or(Outcome::None),
-                }
-            }
-            _ => Outcome::Redraw,
+    fn task(&self, section: usize, i: usize, s: &nm::Snapshot) -> Option<Outcome> {
+        match section {
+            OTHER => OTHER_PLACES.get(i).map(|(_, o)| Outcome::Spawn(o.argv())),
+            _ => tasks(self.selected_row(), s).into_iter().nth(i)?.1,
         }
     }
 
-    fn pane_layout(&self, ctx: &Ctx) -> taskpane::Layout {
-        let (r, _) = self.layout(ctx);
-        let px = ctx.theme.fonts.size_px;
-        taskpane::layout(&self.pane, &ctx.text, px, r, &ctx.theme.controls())
+    /// A row without a Status to open does the first verb of its menu.
+    fn activate(&mut self, _: usize, s: &nm::Snapshot) -> Outcome {
+        let row = self.selected_row();
+        offered(row, s, |o| matches!(o, Outcome::OpenStatus(_)))
+            .or_else(|| offered(row, s, |_| true))
+            .unwrap_or(Outcome::None)
     }
 
-    /// A reader asked to see `node` in the task pane; true when the pane moved.
-    pub fn reveal_task(&mut self, node: Rect, ctx: &Ctx) -> bool {
-        let lay = self.pane_layout(ctx);
-        self.pane.show(node, &lay)
-    }
-
-    /// `None` for the list's keys.
-    fn pane_key(&mut self, k: &KeyInput, s: &nm::Snapshot, ctx: &Ctx) -> Option<Outcome> {
-        if k.mods.ctrl || k.mods.alt || self.shell_layout(ctx).is_some() {
-            return None;
+    fn act(&mut self, picked: Option<Outcome>, s: &nm::Snapshot) -> Outcome {
+        match picked {
+            Some(Outcome::Rename(_)) => self.begin_rename(s),
+            picked => picked.unwrap_or(Outcome::Redraw),
         }
-        let ev = match self.pane.tab_key(k.sym, k.mods.shift) {
-            true => taskpane::Event::Redraw,
-            false if self.pane.focus.is_some() => self.pane.key(k.sym)?,
-            false => return None,
-        };
-        if ev == taskpane::Event::Redraw {
-            let lay = self.pane_layout(ctx);
-            self.pane.reveal(&lay);
-        }
-        Some(self.pane_event(ev, s))
-    }
-
-    /// Device Name keeps filling the body as a divider moves.
-    pub fn motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Outcome {
-        if let Some(p) = self.popup.as_mut() {
-            return redraw(p.motion(x, y, ctx));
-        }
-        let (pane_r, list_r) = self.layout(ctx);
-        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-        let lit = self.pane.motion(pane_r, (x, y), &ctx.text, px, &cm);
-        if self.pane.bar.holding() {
-            return redraw(lit);
-        }
-        let moved = self.list.motion(x, y, list_r, ctx);
-        if moved {
-            self.fit_columns(ctx);
-        }
-        redraw(moved || lit)
-    }
-
-    /// Ahead of the window's other parts: what the open name box takes.
-    pub fn rename_pointer(&mut self, p: &PointerInput, ctx: &Ctx) -> Option<Outcome> {
-        let (_, list_r) = self.layout(ctx);
-        self.list.rename_pointer(p, list_r, ctx).map(redraw)
-    }
-
-    pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
-        redraw(self.list.leave(ctx) | self.pane.leave())
-    }
-
-    pub fn release(&mut self, ctx: &Ctx) -> Outcome {
-        redraw(self.list.release(ctx).redraw | self.pane.release())
-    }
-
-    pub fn key(&mut self, k: &KeyInput, s: &nm::Snapshot, ctx: &Ctx) -> Outcome {
-        if let Some(p) = self.popup.as_mut() {
-            let step = p.key(k, ctx);
-            return self.popup_step(step, s);
-        }
-        if self.list.view.edit.is_some() {
-            match k.sym {
-                keysym::RETURN | keysym::KP_ENTER | keysym::TAB => return self.commit_rename(),
-                keysym::ESCAPE => {
-                    self.list.view.edit = None;
-                    return Outcome::Redraw;
-                }
-                _ => {}
-            }
-            if let (Some(key), Some((_, ed))) = (k.edit.clone(), self.list.view.edit.as_mut()) {
-                ed.key(key);
-            }
-            return Outcome::Redraw;
-        }
-        if let Some(out) = self.shell_key(k, s, ctx) {
-            return out;
-        }
-        if self.part() != Part::List {
-            return Outcome::None;
-        }
-        if k.sym == keysym::F5 {
-            return Outcome::Refresh;
-        }
-        if let Some(out) = self.pane_key(k, s, ctx) {
-            return out;
-        }
-        if self.pane.focus.is_some() {
-            return Outcome::None;
-        }
-        let (_, list_r) = self.layout(ctx);
-        if let Some(moved) = self.list.key(k, list_r, ctx) {
-            self.set_details(s);
-            return redraw(moved);
-        }
-        match k.sym {
-            keysym::RETURN | keysym::KP_ENTER if k.mods.alt => {
-                properties(self.selected_row(), s).unwrap_or(Outcome::None)
-            }
-            keysym::RETURN | keysym::KP_ENTER => self.activate(s),
-            keysym::MENU => self.keyboard_menu(list_r, s, ctx),
-            keysym::F10 if k.mods.shift => self.keyboard_menu(list_r, s, ctx),
-            keysym::F2 => self.begin_rename(s),
-            _ if k.is_delete() => delete(self.selected_row(), s).unwrap_or(Outcome::None),
-            _ => Outcome::None,
-        }
-    }
-
-    fn keyboard_menu(&mut self, list_r: Rect, s: &nm::Snapshot, ctx: &Ctx) -> Outcome {
-        let Some(i) = self.list.selected() else {
-            return Outcome::None;
-        };
-        let lay = self.list.layout(list_r, ctx);
-        let r = self.list.view.name_rect(&lay, i, &ctx.text, ctx.theme.fonts.size_px);
-        self.open_popup(i, r.x, self.list.menu_anchor(&lay).1, s, ctx, true);
-        redraw(self.popup.is_some())
-    }
-
-    pub fn draw(&mut self, c: &mut Canvas, ctx: &Ctx) {
-        let (pane_r, list_r) = self.layout(ctx);
-        self.list.settle(list_r, ctx);
-        let sl = self.shell_layout(ctx);
-        // The selection greys while the keyboard is off the list or a command's menu is open.
-        self.list.view.inactive = match sl {
-            Some(_) => self.part() != shell::Part::List || self.shell.cmdbar.menu_open(),
-            None => self.pane.focus.is_some(),
-        };
-        if let Some(sl) = sl {
-            self.draw_shell(c, &sl, ctx);
-            if let Some(p) = &self.popup {
-                p.draw(c, ctx);
-            }
-            return;
-        }
-        let cs = &ctx.theme.colors;
-        let px = ctx.theme.fonts.size_px;
-        // The band behind both is `window`: white either side of the
-        // pane's sections and up to the list's first column.
-        c.fill_rect(c.bounds(), cs.window);
-        let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
-        let paint = ctx.theme.paint();
-        taskpane::draw(c, &ctx.text, &paint, &self.pane, &pl, px);
-        taskpane::draw_gap(
-            c,
-            &paint,
-            &pl,
-            Rect::new(pane_r.right(), pane_r.y, list_r.x - pane_r.right(), pane_r.height),
-        );
-        self.list.draw(c, list_r, ctx);
-        if let Some(p) = &self.popup {
-            p.draw(c, ctx);
-        }
-    }
-
-    pub fn access(&self, tree: &mut Tree, ctx: &Ctx) {
-        if let Some(sl) = self.shell_layout(ctx) {
-            return self.access_shell(tree, &sl, ctx);
-        }
-        let (pane_r, list_r) = self.layout(ctx);
-        let px = ctx.theme.fonts.size_px;
-        let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
-        let pane = taskpane::access(&self.pane, &pl, tree, ROOT);
-        let ll = self.list.layout(list_r, ctx);
-        let row = self.list.view.access_editing(
-            &ll,
-            &ctx.text,
-            px,
-            tree,
-            ROOT,
-            "connections",
-            &tr!("folder-list"),
-        );
-        let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
-        tree.set_focus(popup.or(pane).unwrap_or(row));
-    }
-
-    fn open_popup(
-        &mut self,
-        i: usize,
-        x: i32,
-        y: i32,
-        s: &nm::Snapshot,
-        ctx: &Ctx,
-        by_keyboard: bool,
-    ) {
-        let Some(row) = self.rows.get(i) else {
-            return;
-        };
-        let (items, actions) = context_menu(row, s);
-        let rows = items.into_iter().zip(actions).collect();
-        self.popup_for = Some(row.key().to_string());
-        self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
-    }
-
-    fn popup_step(&mut self, step: Step<Outcome>, s: &nm::Snapshot) -> Outcome {
-        match step {
-            Step::Chosen(out) => {
-                self.popup = None;
-                self.menus_closed();
-                match out {
-                    Some(Outcome::Rename(_)) => self.begin_rename(s),
-                    out => out.unwrap_or(Outcome::Redraw),
-                }
-            }
-            Step::Closed => {
-                self.popup = None;
-                self.menus_closed();
-                Outcome::Redraw
-            }
-            Step::Redraw => Outcome::Redraw,
-            Step::None => Outcome::None,
-        }
-    }
-
-    /// A row with no profile has nothing to rename.
-    fn begin_rename(&mut self, s: &nm::Snapshot) -> Outcome {
-        let Some(i) = self.list.selected() else {
-            return Outcome::None;
-        };
-        let Some((d, profile)) = self.device_at(i, s).and_then(|d| Some((d, d.renamable()?)))
-        else {
-            return Outcome::None;
-        };
-        self.shell.focus = Part::List;
-        self.shell.cmdbar.blur();
-        self.pane.focus = None;
-        let shown = d.name().to_string();
-        self.list.begin_rename(i, &shown);
-        self.renaming = Some((d.path.clone(), profile.clone(), shown));
-        Outcome::Redraw
     }
 
     /// A changed, non-blank name goes to the host for the profile the edit opened on.
-    pub(super) fn commit_rename(&mut self) -> Outcome {
+    fn commit_rename(&mut self, _: &nm::Snapshot) -> Outcome {
         let Some((_, ed)) = self.list.view.edit.take() else {
             return Outcome::None;
         };
@@ -868,37 +643,38 @@ impl Folder {
         Outcome::RenameProfile { device, uuid: profile.uuid, name: name.to_string() }
     }
 
-    pub fn editing(&self) -> bool {
-        self.list.view.edit.is_some()
-    }
-
-    fn device_at<'a>(&self, i: usize, s: &'a nm::Snapshot) -> Option<&'a nm::Device> {
-        match self.rows.get(i)? {
-            Row::Device(path) => s.devices.iter().find(|d| &d.path == path),
-            Row::Vpn(_) => None,
+    fn row_key(&mut self, k: &KeyInput, s: &nm::Snapshot) -> Outcome {
+        if k.sym == keysym::F2 {
+            return self.begin_rename(s);
         }
-    }
-
-    /// A row without a Status to open does the first verb of its menu.
-    fn activate(&self, s: &nm::Snapshot) -> Outcome {
         let row = self.selected_row();
-        offered(row, s, |o| matches!(o, Outcome::OpenStatus(_)))
-            .or_else(|| offered(row, s, |_| true))
-            .unwrap_or(Outcome::None)
+        let out = match k.is_enter() {
+            true => properties(row, s),
+            false if k.is_delete() => delete(row, s),
+            false => None,
+        };
+        out.unwrap_or(Outcome::None)
     }
-}
 
-fn redraw(changed: bool) -> Outcome {
-    if changed { Outcome::Redraw } else { Outcome::None }
+    /// Device Name keeps filling the body as a divider moves, and after Esc gave up its drag.
+    fn motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Outcome {
+        let out = self.win.motion(x, y, ctx);
+        if out == Outcome::Redraw {
+            self.fit_columns(ctx);
+        }
+        out
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use repriseapp::BTN_MIDDLE;
-    use repriseapp::Mods;
+    use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Mods, PointerInput};
+    use reprisekit::access::Tree;
     use reprisekit::classic::widgets::scrollbar_parts;
     use reprisekit::controls::hosted::Chain;
+    use reprisekit::pointer::Click;
+    use reprisekit::raster::Rect;
     use reprisekit::textedit::{EditKey, TextEdit};
 
     const TASK_WIREGUARD: usize = 0;
@@ -1099,8 +875,8 @@ mod tests {
     fn a_rows_menu_groups_its_verbs() {
         let s = snapshot();
         let labels = |row: &Row| -> Vec<String> {
-            (context_menu(row, &s).0.into_iter())
-                .map(|i| match i {
+            (context_menu(row, &s).into_iter())
+                .map(|(i, _)| match i {
                     MenuItem::Entry { label, .. } => label,
                     MenuItem::Separator | MenuItem::Heading(_) => "-".into(),
                 })
@@ -1638,7 +1414,8 @@ mod tests {
 
     #[test]
     fn dragging_the_name_divider_widens_name_and_device_name_takes_the_rest() {
-        let ctx = ctx();
+        let mut ctx = ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(Interface::Blue);
         let s = snapshot();
         let mut f = folder();
         f.fit_columns(&ctx);
@@ -1649,11 +1426,17 @@ mod tests {
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         assert_eq!(f.motion(x + 30, y, &ctx), Outcome::Redraw);
         f.release(&ctx);
-        let widths: Vec<i32> = f.list.view.columns.iter().map(|c| c.width).collect();
+        let widths = |f: &Folder| Vec::from_iter(f.list.view.columns.iter().map(|c| c.width));
         let moved = [before[NAME] + 30, before[TYPE], before[STATUS], before[DEVICE] - 30];
-        assert_eq!(widths, moved);
+        assert_eq!(widths(&f), moved);
         let ll = listview::layout(&f.list.view, list_r, &ctx.theme.controls());
         assert_eq!(ll.total_w, ll.body.width);
+
+        f.press(one(x + 30, y), BTN_LEFT, &s, &ctx);
+        f.motion(x, y, &ctx);
+        f.key(&KeyInput::for_tests(keysym::ESCAPE, Mods::default()), &s, &ctx);
+        f.motion(x - 20, y, &ctx);
+        assert_eq!(widths(&f), moved, "Esc puts Name back, and Device Name follows");
     }
 
     #[test]
@@ -1713,9 +1496,9 @@ mod tests {
     fn a_wired_row_takes_its_profile_s_name_and_renames_it_from_the_row_menu() {
         let (mut f, s, ctx) = renaming();
         assert_eq!(f.list.view.rows[0].cells[0], "Wired connection 1");
-        let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &s);
-        assert!(matches!(&items[4], MenuItem::Entry { enabled: true, .. }));
-        assert_eq!(actions[4], Some(Outcome::Rename("/dev/1".into())));
+        let menu = context_menu(&Row::Device("/dev/1".into()), &s);
+        assert!(matches!(&menu[4].0, MenuItem::Entry { enabled: true, .. }));
+        assert_eq!(menu[4].1, Some(Outcome::Rename("/dev/1".into())));
         let (x, y) = row_point(&f, &ctx, 0);
         f.press(one(x, y), BTN_RIGHT, &s, &ctx);
         let mut out = Outcome::None;
@@ -1799,7 +1582,7 @@ mod tests {
         assert_eq!(edit(&mut f).text(), "Big Office connection 1");
 
         f.rename_pointer(&middle, &ctx);
-        f.commit_rename();
+        f.commit_rename(&s);
         assert_eq!(f.paste("late", &s), Outcome::None, "the box closed");
     }
 
@@ -1860,9 +1643,9 @@ mod tests {
         let (mut f, mut s, ctx) = renaming();
         s.devices[0].profile.as_mut().unwrap().transient = true;
         f.refresh(&s, None);
-        let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &s);
-        assert!(matches!(&items[4], MenuItem::Entry { enabled: false, .. }));
-        assert_eq!(actions[4], None);
+        let menu = context_menu(&Row::Device("/dev/1".into()), &s);
+        assert!(matches!(&menu[4].0, MenuItem::Entry { enabled: false, .. }));
+        assert_eq!(menu[4].1, None);
         assert_eq!(key_in(&mut f, &s, &ctx, keysym::F2), Outcome::None);
         assert!(!f.editing());
         assert_eq!(f.list.view.rows[0].cells[0], "Wired connection 1");
