@@ -956,7 +956,7 @@ mod tests {
 
     #[test]
     fn the_tests_scan_reads_and_keeps_nothing_of_the_users_own() {
-        let session = crate::testsession::dir();
+        let session = reprisexdg::testsession::dir();
         assert!(cache_path().is_some_and(|p| p.starts_with(&session)));
         assert!(
             reprisexdg::config_home().is_some_and(|p| p.starts_with(&session)),

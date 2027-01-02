@@ -8,6 +8,7 @@ publish.workspace = true
 description = "The XDG base directories and key files, read the same way by every crate, and a worker for file jobs under them"
 
 [dependencies]
+libc.workspace = true
 log.workspace = true
 serde.workspace = true
 

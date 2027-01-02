@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn a_shape_lists_the_theme_s_files_under_any_name_before_the_inherited_ones() {
-        let tmp = crate::testsession::dir().join("cursor-theme");
+        let tmp = reprisexdg::testsession::dir().join("cursor-theme");
         let (home, system) = (tmp.join("home"), tmp.join("system"));
         let put = |root: &Path, theme: &str, cursor: &str| {
             let dir = root.join(theme).join("cursors");

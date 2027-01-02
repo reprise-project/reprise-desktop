@@ -4,6 +4,7 @@
 pub mod keyfile;
 pub mod mutex;
 pub mod program;
+pub mod testsession;
 pub mod worker;
 
 use std::ffi::OsString;

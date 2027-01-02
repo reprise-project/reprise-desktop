@@ -68,6 +68,8 @@ pub mod units;
 pub mod view;
 pub mod wifi;
 
+pub use reprisexdg::test_session;
+
 use crate::mutex::lock;
 use futures_util::stream::{BoxStream, SelectAll, Stream, StreamExt};
 pub use reprisexdg::mutex;
