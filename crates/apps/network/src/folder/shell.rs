@@ -53,86 +53,37 @@ pub struct Shell {
     on: bool,
 }
 
-fn cmd(label: String, out: Option<Outcome>) -> (String, bool, Option<Outcome>) {
-    (label, out.is_some(), out)
-}
-
-pub(super) fn commands(
-    row: Option<&Row>,
-    s: &nm::Snapshot,
-) -> Vec<(String, bool, Option<Outcome>)> {
-    let on = |live: bool, o: Outcome| live.then_some(o);
-    match row {
-        None => vec![
-            cmd(tr!("folder-cmd-wireguard"), on(s.nm_running, Outcome::NewWireGuard)),
-            cmd(tr!("folder-cmd-import"), on(s.nm_running, Outcome::Import)),
-            cmd(
-                tr!("folder-cmd-create-hotspot"),
-                crate::tray::wifi_device(s)
-                    .filter(|d| d.managed && d.hotspot.is_none())
-                    .map(|d| Outcome::CreateHotspot(d.path.clone())),
-            ),
-        ],
-        Some(Row::Device(path)) => {
-            let Some(d) = s.devices.iter().find(|d| &d.path == path) else {
-                return Vec::new();
-            };
-            let (live, p) = (d.managed, || path.clone());
-            let mut c = vec![
-                match live {
-                    true => cmd(tr!("folder-cmd-disable"), Some(Outcome::Disable(p()))),
-                    false => cmd(tr!("folder-cmd-enable"), Some(Outcome::Enable(p()))),
-                },
-                cmd(tr!("folder-cmd-status"), on(live, Outcome::OpenStatus(p()))),
-                cmd(tr!("folder-cmd-repair"), on(live, Outcome::Repair(p()))),
-            ];
-            if d.kind == nm::Kind::Wifi {
-                c.push(cmd(tr!("folder-cmd-wireless"), on(live, Outcome::ViewWireless(p()))));
-                c.push(match d.hotspot.is_some() {
-                    true => cmd(tr!("folder-cmd-stop-hotspot"), Some(Outcome::StopHotspot(p()))),
-                    false => {
-                        cmd(tr!("folder-cmd-create-hotspot"), on(live, Outcome::CreateHotspot(p())))
-                    }
-                });
-            }
-            c
-        }
-        Some(Row::Vpn(conn)) => {
-            let vpn = s.vpns.iter().find(|v| &v.conn_path == conn);
-            let mut c = vec![match vpn.is_some_and(nm::Vpn::live) {
-                true => cmd(tr!("folder-cmd-disconnect"), Some(Outcome::VpnDown(conn.clone()))),
-                false => cmd(tr!("folder-cmd-connect"), Some(Outcome::VpnUp(conn.clone()))),
-            }];
-            if vpn.is_some_and(nm::Vpn::ip6_off) {
-                c.push(cmd(tr!("folder-cmd-keep-ip6"), Some(Outcome::KeepIp6(conn.clone()))));
-            }
-            c
-        }
-    }
-}
-
-fn organize(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
-    let (rename, delete, properties) = match row {
-        Some(Row::Vpn(c)) => {
-            (None, Some(Outcome::VpnDelete(c.clone())), Some(Outcome::VpnProperties(c.clone())))
-        }
-        Some(Row::Device(p)) => {
-            let d = s.devices.iter().find(|d| &d.path == p);
-            let live = d.is_some_and(|d| d.managed);
-            let named = d.is_some_and(|d| d.renamable().is_some());
-            (
-                named.then(|| Outcome::Rename(p.clone())),
-                None,
-                live.then(|| Outcome::DeviceProperties(p.clone())),
-            )
-        }
-        None => (None, None, None),
+/// The selected row's, or the folder's own while none is. One without an outcome greys.
+fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> {
+    let label = |verb: &Outcome| {
+        Some(match verb {
+            Outcome::NewWireGuard => tr!("folder-cmd-wireguard"),
+            Outcome::Import => tr!("folder-cmd-import"),
+            Outcome::StopHotspot(_) => tr!("folder-cmd-stop-hotspot"),
+            Outcome::CreateHotspot(_) => tr!("folder-cmd-create-hotspot"),
+            Outcome::Disable(_) => tr!("folder-cmd-disable"),
+            Outcome::Enable(_) => tr!("folder-cmd-enable"),
+            Outcome::OpenStatus(_) => tr!("folder-cmd-status"),
+            Outcome::Repair(_) => tr!("folder-cmd-repair"),
+            Outcome::ViewWireless(_) => tr!("folder-cmd-wireless"),
+            Outcome::VpnDown(_) => tr!("folder-cmd-disconnect"),
+            Outcome::VpnUp(_) => tr!("folder-cmd-connect"),
+            Outcome::KeepIp6(_) => tr!("folder-cmd-keep-ip6"),
+            _ => return None,
+        })
     };
+    (row.map_or_else(|| own_verbs(None, s).into(), |r| verbs(r, s)).into_iter())
+        .filter_map(|(verb, on)| Some((label(&verb)?, on.then_some(verb))))
+        .collect()
+}
+
+fn organize(of: Option<&Row>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
+    let rename = offered(of, s, |o| matches!(o, Outcome::Rename(_)));
     let row = |label: String, out: Option<Outcome>| (item(&label, out.is_some()), out);
     vec![
         row(tr!("folder-rename"), rename),
-        row(tr!("folder-delete"), delete),
-        row(tr!("folder-properties"), properties),
+        row(tr!("folder-delete"), delete(of, s)),
+        row(tr!("folder-properties"), properties(of, s)),
         (MenuItem::Separator, None),
         row(tr!("folder-saved-keys"), Some(Outcome::SavedKeys)),
     ]
@@ -235,7 +186,7 @@ impl Folder {
     }
 
     pub(super) fn sync_shell(&mut self, s: &nm::Snapshot) {
-        let row = self.list.selected().and_then(|i| self.rows.get(i)).cloned();
+        let row = self.selected_row().cloned();
         let big = match &row {
             Some(Row::Device(path)) => match s.devices.iter().find(|d| &d.path == path) {
                 Some(d) if d.kind == nm::Kind::Wifi => Some(1),
@@ -257,8 +208,8 @@ impl Folder {
         let mut acts = vec![None];
         let mut items =
             vec![(tr!("folder-cmd-organize"), Item::new("", ORGANIZE).drop(Drop::Menu))];
-        for (label, on, out) in commands(row.as_ref(), s) {
-            items.push((label, Item::new("", acts.len() as u32).enabled(on)));
+        for (label, out) in commands(row.as_ref(), s) {
+            items.push((label, Item::new("", acts.len() as u32).enabled(out.is_some())));
             acts.push(out);
         }
         if self.shell.acts != acts {
@@ -276,7 +227,7 @@ impl Folder {
                 (self.shell.acts.get(id as usize).cloned().flatten()).unwrap_or(Outcome::Redraw)
             }
             cmdbar::Out::Menu(ORGANIZE, under) => {
-                let row = self.list.selected().and_then(|i| self.rows.get(i)).cloned();
+                let row = self.selected_row().cloned();
                 self.popup_for = row.as_ref().map(|r| r.key().to_string());
                 self.open_rows(organize(row.as_ref(), s), under, ctx)
             }
@@ -292,7 +243,7 @@ impl Folder {
                         (m, out.flatten())
                     })
                     .collect();
-                let row = self.list.selected().and_then(|i| self.rows.get(i));
+                let row = self.selected_row();
                 self.popup_for = row.map(|r| r.key().to_string());
                 self.open_rows(rows, under, ctx)
             }
