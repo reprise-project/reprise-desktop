@@ -1,10 +1,14 @@
 use super::*;
-use repriseapp::Mods;
+use repriseapp::ctxmenu::Step;
+use repriseapp::folderwin::Part;
+use repriseapp::{BTN_LEFT, Mods, PointerInput, navrow as nav};
+use reprisekit::access::Tree;
 use reprisekit::access::accesskit::Role;
 use reprisekit::controls::commandbar::Hit as BarHit;
 use reprisekit::controls::navrow::Focus;
 use reprisekit::glass::Mode;
 use reprisekit::pins::fnv;
+use reprisekit::raster::Rect;
 
 fn theme(mode: Mode) -> reprisekit::theme::Theme {
     let g = reprisekit::glass::in_mode(mode);
@@ -262,8 +266,7 @@ fn each_place_that_shows_a_verb_gives_the_same_outcome() {
         _ => None,
     };
     for (row, live, greyed) in rows {
-        let (items, outs) = context_menu(&row, &s);
-        let menu: Vec<_> = items.into_iter().zip(outs).filter_map(entry).collect();
+        let menu: Vec<_> = context_menu(&row, &s).into_iter().filter_map(entry).collect();
         let organized: Vec<_> = organize(Some(&row), &s).into_iter().filter_map(entry).collect();
         let pane = tasks(Some(&row), &s);
         let bar: Vec<_> = (commands(Some(&row), &s).into_iter())

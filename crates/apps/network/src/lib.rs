@@ -37,6 +37,7 @@ use std::sync::mpsc::Receiver;
 
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host, path_text};
+use repriseapp::folderwin::FolderWin as _;
 use repriseapp::formscroll;
 use repriseapp::keys::{
     dialog_input, has_password_field, password_typed, sheet_dialog_input, show_caps_note,
