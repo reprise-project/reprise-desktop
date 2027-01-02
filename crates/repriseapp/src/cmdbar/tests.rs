@@ -34,11 +34,11 @@ fn release(x: i32, y: i32) -> PointerInput {
 }
 
 fn key(sym: u32) -> KeyInput {
-    KeyInput { sym, utf8: None, mods: Mods::default(), edit: None }
+    KeyInput::for_tests(sym, Mods::default())
 }
 
 fn alt(ch: char) -> KeyInput {
-    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::ALT)
+    KeyInput::for_tests(ch as u32, Mods::ALT)
 }
 
 #[test]

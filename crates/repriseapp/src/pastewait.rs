@@ -136,17 +136,11 @@ mod tests {
     const BOX: WinId = WinId::named("box");
 
     fn key(ch: char, ctrl: bool) -> KeyInput {
-        let edit = (ctrl && ch == 'v').then_some(EditKey::Paste);
-        KeyInput {
-            sym: ch as u32,
-            utf8: (!ctrl).then(|| ch.to_string()),
-            mods: Mods { ctrl, ..Mods::default() },
-            edit,
-        }
+        KeyInput::for_tests(ch as u32, Mods { ctrl, ..Mods::default() })
     }
 
     fn escape() -> KeyInput {
-        KeyInput { sym: keysym::ESCAPE, utf8: None, mods: Mods::default(), edit: None }
+        KeyInput::for_tests(keysym::ESCAPE, Mods::default())
     }
 
     fn name(k: &KeyInput) -> String {
@@ -402,7 +396,7 @@ mod tests {
     }
 
     fn enter() -> KeyInput {
-        KeyInput { sym: keysym::RETURN, utf8: None, mods: Mods::default(), edit: None }
+        KeyInput::for_tests(keysym::RETURN, Mods::default())
     }
 
     #[test]

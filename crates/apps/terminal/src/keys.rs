@@ -224,7 +224,7 @@ mod tests {
     use repriseapp::Mods;
 
     fn key(sym: u32, utf8: Option<&str>, ctrl: bool, shift: bool, alt: bool) -> KeyInput {
-        KeyInput { sym, utf8: utf8.map(str::to_owned), mods: Mods { ctrl, shift, alt }, edit: None }
+        KeyInput::pressed(sym, utf8, Mods { ctrl, shift, alt })
     }
 
     fn plain(sym: u32, utf8: Option<&str>) -> KeyInput {

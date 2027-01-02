@@ -2,23 +2,11 @@ use super::*;
 use repriseapp::Mods;
 
 fn test_ctx() -> Ctx {
-    Ctx::new(
-        reprisekit::theme::Theme::default(),
-        reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size((400, 300))
+    Ctx::for_tests(reprisekit::theme::Theme::default()).with_size((400, 300))
 }
 
-fn key(sym: u32, ch: Option<char>, ctrl: bool) -> Event {
-    let utf8 = ch.map(String::from);
-    Event::Key(KeyInput {
-        sym,
-        edit: reprisekit::textedit::key_for(sym, ctrl, false, utf8.as_deref()),
-        utf8,
-        mods: Mods { ctrl, ..Default::default() },
-    })
+fn key(sym: u32, ctrl: bool) -> Event {
+    Event::Key(KeyInput::for_tests(sym, Mods { ctrl, ..Default::default() }))
 }
 
 fn typed(app: &mut Calculator, ctx: &mut Ctx, keys: &str) {
@@ -27,7 +15,7 @@ fn typed(app: &mut Calculator, ctx: &mut Ctx, keys: &str) {
             '\n' => keysym::RETURN,
             c => c as u32,
         };
-        app.event(MAIN, key(sym, Some(ch).filter(|c| *c != '\n'), false), ctx);
+        app.event(MAIN, key(sym, false), ctx);
     }
 }
 
@@ -36,9 +24,9 @@ fn typed_keys_work_the_sum_and_ctrl_c_copies_it() {
     let (mut app, mut ctx) = (Calculator::new(), test_ctx());
     typed(&mut app, &mut ctx, "12*3\n");
     assert_eq!(app.calc.display(), "36");
-    let reply = app.event(MAIN, key(0x63, Some('c'), true), &mut ctx);
+    let reply = app.event(MAIN, key(0x63, true), &mut ctx);
     assert_eq!(reply.copy.as_deref(), Some("36"));
-    let reply = app.event(MAIN, key(0x76, Some('v'), true), &mut ctx);
+    let reply = app.event(MAIN, key(0x76, true), &mut ctx);
     assert!(reply.paste);
     app.event(MAIN, Event::Pasted("2.5".into()), &mut ctx);
     assert_eq!(app.calc.display(), "2.5");
@@ -87,7 +75,7 @@ fn the_view_menu_switches_mode_and_history_and_resizes() {
     assert!(app.form.item("sin").is_some());
     typed(&mut app, &mut ctx, "2+3*4\n");
     assert_eq!(app.calc.display(), "14");
-    app.event(MAIN, key(0x68, Some('h'), true), &mut ctx);
+    app.event(MAIN, key(0x68, true), &mut ctx);
     assert!(app.history && app.form.item(calculator::HISTORY_LIST).is_some());
     let MenuItem::Entry { checked, .. } = &app.bar.menus[title::VIEW][row::SCIENTIFIC] else {
         unreachable!()
@@ -152,15 +140,14 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     assert!(
         matches!(row, MenuItem::Entry { label, enabled: true, .. } if label == "About Calculator")
     );
-    let alt_h =
-        Event::Key(KeyInput { sym: 0x68, edit: None, utf8: Some("h".into()), mods: Mods::ALT });
+    let alt_h = Event::Key(KeyInput::for_tests(0x68, Mods::ALT));
     app.event(MAIN, alt_h, &mut ctx);
-    app.event(MAIN, key(0x61, Some('a'), false), &mut ctx);
+    app.event(MAIN, key(0x61, false), &mut ctx);
     let kids = app.children(&ctx);
     assert_eq!(kids.len(), 1);
     assert_eq!(kids[0].id, repriseapp::about::ABOUT);
     assert_eq!(kids[0].title, "About Calculator");
-    let reply = app.event(kids[0].id, key(keysym::ESCAPE, None, false), &mut ctx);
+    let reply = app.event(kids[0].id, key(keysym::ESCAPE, false), &mut ctx);
     assert!(reply.redraw_all);
     assert!(app.children(&ctx).is_empty());
 }
@@ -173,7 +160,7 @@ fn the_view_and_the_history_pane_come_back_at_the_next_start() {
     app.restore(path.clone());
     assert_eq!((app.calc.mode, app.history), (Mode::Standard, false), "no file yet");
     app.command(title::VIEW, row::SCIENTIFIC);
-    app.event(MAIN, key(0x68, Some('h'), true), &mut ctx);
+    app.event(MAIN, key(0x68, true), &mut ctx);
     let mut next = Calculator::new();
     next.restore(path.clone());
     assert_eq!((next.calc.mode, next.history), (Mode::Scientific, true));

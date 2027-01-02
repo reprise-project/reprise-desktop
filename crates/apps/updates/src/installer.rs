@@ -2334,17 +2334,9 @@ mod tests {
     use reprisekit::controls::form::CONSENT_ARM;
 
     fn test_ctx(text_size: u32) -> Ctx {
-        Ctx::new(
-            reprisekit::theme::Theme::default(),
-            reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
-        .with_size((300, 300))
-        .with_text_size(text_size)
+        Ctx::for_tests(reprisekit::theme::Theme::default())
+            .with_size((300, 300))
+            .with_text_size(text_size)
     }
 
     #[test]

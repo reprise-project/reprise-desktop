@@ -12,7 +12,6 @@ use reprisekit::icontheme::IconCache;
 use reprisekit::interface::Interface;
 use reprisekit::pointer::Interaction;
 use reprisekit::raster::Target;
-use reprisekit::theme::FontConfig;
 use reprisekit::theme::Theme;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
@@ -74,13 +73,8 @@ fn the_bar_reads_the_caret_as_line_and_column() {
     assert_eq!(np.bar_text(), "Ln 2, Col 4");
 }
 
-fn key_with(sym: u32, ctrl: bool, alt: bool, utf8: Option<&str>) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: utf8.map(Into::into),
-        mods: repriseapp::Mods { ctrl, alt, ..Default::default() },
-        edit: None,
-    })
+fn key_with(sym: u32, ctrl: bool, alt: bool) -> Event {
+    Event::Key(KeyInput::for_tests(sym, repriseapp::Mods { ctrl, alt, ..Default::default() }))
 }
 
 fn caret_row_shown(np: &Notepad, ctx: &Ctx) -> bool {
@@ -98,7 +92,7 @@ fn resized(np: &mut Notepad, ctx: &mut Ctx) {
 fn at_the_end(ctx: &mut Ctx) -> Notepad {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new(&"line\n".repeat(200));
-    np.event(MAIN, key_with(keysym::END, true, false, None), ctx);
+    np.event(MAIN, key_with(keysym::END, true, false), ctx);
     assert_eq!(np.edit.caret().line, 200);
     assert!(caret_row_shown(&np, ctx), "Ctrl+End shows the caret's row");
     np
@@ -108,8 +102,8 @@ fn at_the_end(ctx: &mut Ctx) -> Notepad {
 fn a_shorter_text_area_keeps_the_caret_row_in_view() {
     let mut ctx = test_ctx();
     let mut np = at_the_end(&mut ctx);
-    np.event(MAIN, key_with(0x76, false, true, Some("v")), &mut ctx);
-    np.event(MAIN, key_with(0x73, false, false, Some("s")), &mut ctx);
+    np.event(MAIN, key_with(0x76, false, true), &mut ctx);
+    np.event(MAIN, key_with(0x73, false, false), &mut ctx);
     assert!(np.settings.status_bar);
     assert!(caret_row_shown(&np, &ctx), "after the status bar shows");
 
@@ -186,12 +180,11 @@ fn typing_and_selecting_draw_the_lines_they_change() {
         other => panic!("{other:?}: only some lines changed"),
     };
     let key = |sym: u32, ctrl: bool, shift: bool, utf8: Option<&str>| {
-        Event::Key(KeyInput {
+        Event::Key(KeyInput::pressed(
             sym,
-            utf8: utf8.map(str::to_string),
-            mods: repriseapp::Mods { ctrl, shift, ..Default::default() },
-            edit: reprisekit::textedit::key_for(sym, ctrl, shift, utf8),
-        })
+            utf8,
+            repriseapp::Mods { ctrl, shift, ..Default::default() },
+        ))
     };
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for scale in [1, 2] {
@@ -294,12 +287,8 @@ fn typing_on_the_last_row_in_view_draws_it_alone() {
 #[test]
 fn typing_in_find_draws_its_field() {
     // Every frame here equals the window drawn whole (`repriseapp::FrameCheck`).
-    let letter = |s: &str| KeyInput {
-        sym: s.chars().next().unwrap() as u32,
-        utf8: Some(s.into()),
-        mods: Default::default(),
-        edit: Some(EditKey::Insert(s.into())),
-    };
+    let letter =
+        |s: &str| KeyInput::pressed(s.chars().next().unwrap() as u32, Some(s), Default::default());
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for scale in [1, 2] {
             let mut ctx = test_ctx();
@@ -354,7 +343,7 @@ fn a_larger_text_area_fills_with_the_text_that_was_scrolled_out() {
         np.edit = MultiEdit::new(&["a line of some length"; 40].join("\n"));
         resized(&mut np, &mut ctx);
         if caret_at_the_end {
-            np.event(MAIN, key_with(keysym::END, true, false, None), &mut ctx);
+            np.event(MAIN, key_with(keysym::END, true, false), &mut ctx);
         } else {
             let wheel = PointerInput::Scroll { x: 100, y: 100, rows: 100 };
             np.event(MAIN, Event::Pointer(wheel), &mut ctx);
@@ -382,7 +371,7 @@ fn a_wider_text_area_shows_the_start_of_lines_that_now_fit() {
     np.metrics.wrap = false;
     np.edit = MultiEdit::new(&"word ".repeat(20));
     resized(&mut np, &mut ctx);
-    np.event(MAIN, key_with(keysym::END, true, false, None), &mut ctx);
+    np.event(MAIN, key_with(keysym::END, true, false), &mut ctx);
     let left = np.view.left;
     assert!(left > 0);
     let told = |np: &mut Notepad, ctx: &Ctx| {
@@ -609,10 +598,6 @@ fn go_to_past_the_last_line_says_it_is_out_of_range() {
     );
 }
 
-fn tr() -> TextRenderer {
-    TextRenderer::load(&FontConfig::default())
-}
-
 #[test]
 fn find_next_selects_a_match_and_reports_a_miss() {
     let mut np = Notepad::new(None);
@@ -663,14 +648,6 @@ fn edit_rows_grey_until_there_is_a_selection_or_an_edit_to_undo() {
         MenuItem::Entry { enabled, .. } => *enabled,
         MenuItem::Separator | MenuItem::Heading(_) => panic!("that row is a separator"),
     };
-    let key = |edit| {
-        Event::Key(KeyInput {
-            sym: 0,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: Some(edit),
-        })
-    };
     np.event(MAIN, Event::Focus(true), &mut ctx);
     for r in [row::UNDO, row::REDO, row::CUT, row::COPY, row::DELETE] {
         assert!(!on(&np, r), "row {r} is greyed with no selection and no edit");
@@ -684,18 +661,18 @@ fn edit_rows_grey_until_there_is_a_selection_or_an_edit_to_undo() {
     repriseapp::fake_clipboard(|c| c.text = false);
     assert_eq!(np.command(title::EDIT, row::COPY, &ctx).copy, None);
 
-    np.event(MAIN, key(EditKey::SelectAll), &mut ctx);
+    np.event(MAIN, key_with('a' as u32, true, false), &mut ctx);
     for r in [row::CUT, row::COPY, row::DELETE] {
         assert!(on(&np, r), "row {r} is live over a selection");
     }
     assert!(!on(&np, row::UNDO), "selecting is not an edit");
 
-    np.event(MAIN, key(EditKey::Insert("x".into())), &mut ctx);
+    np.event(MAIN, insert('x'), &mut ctx);
     assert!(on(&np, row::UNDO));
     assert!(!on(&np, row::CUT), "the typed text replaced the selection");
     assert!(!on(&np, row::REDO), "nothing undone yet");
 
-    np.event(MAIN, key(EditKey::Undo), &mut ctx);
+    np.event(MAIN, key_with('z' as u32, true, false), &mut ctx);
     assert_eq!(np.edit.text(), "text");
     assert!(on(&np, row::REDO));
     np.command(title::EDIT, row::REDO, &ctx);
@@ -708,13 +685,8 @@ fn right_press(x: i32, y: i32) -> PointerInput {
     PointerInput::Press { x, y, button: BTN_RIGHT, time: 0, mods: repriseapp::Mods::default() }
 }
 
-fn typed(sym: u32, utf8: Option<&str>, shift: bool) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: utf8.map(str::to_string),
-        mods: repriseapp::Mods { shift, ..Default::default() },
-        edit: None,
-    })
+fn typed(sym: u32, shift: bool) -> Event {
+    Event::Key(KeyInput::for_tests(sym, repriseapp::Mods { shift, ..Default::default() }))
 }
 
 /// The gap before `col` on the first line.
@@ -776,7 +748,7 @@ fn a_right_click_keeps_the_selection_under_it_and_moves_the_caret_outside_it() {
         [false, false, true, true, false, true, true],
         "Undo, Redo and Paste greyed, Cut, Copy, Delete and Select All live"
     );
-    np.event(MAIN, typed(keysym::ESCAPE, None, false), &mut ctx);
+    np.event(MAIN, typed(keysym::ESCAPE, false), &mut ctx);
     assert!(np.context.is_none());
 
     let (x, y) = at_col(&np, &ctx, 2);
@@ -823,7 +795,7 @@ fn a_right_click_during_a_text_drag_ends_the_drag() {
         }),
         &mut ctx,
     );
-    np.event(MAIN, typed(keysym::ESCAPE, None, false), &mut ctx);
+    np.event(MAIN, typed(keysym::ESCAPE, false), &mut ctx);
     np.event(MAIN, Event::Pointer(PointerInput::Motion { x: x8, y }), &mut ctx);
     assert_eq!(
         np.edit.selected_text(),
@@ -845,25 +817,25 @@ fn the_context_menu_runs_the_edit_commands() {
 
     open(&mut np, &mut ctx);
     assert!(context_rows(&np)[4], "text on the clipboard makes Paste live");
-    np.event(MAIN, typed(0x61, Some("a"), false), &mut ctx);
+    np.event(MAIN, typed(0x61, false), &mut ctx);
     assert!(np.context.is_none());
     assert_eq!(np.edit.selected_text(), "alpha", "Select All");
 
     open(&mut np, &mut ctx);
-    let copy = np.event(MAIN, typed(0x63, Some("c"), false), &mut ctx);
+    let copy = np.event(MAIN, typed(0x63, false), &mut ctx);
     assert_eq!(copy.copy.as_deref(), Some("alpha"));
 
     open(&mut np, &mut ctx);
-    let paste = np.event(MAIN, typed(0x70, Some("p"), false), &mut ctx);
+    let paste = np.event(MAIN, typed(0x70, false), &mut ctx);
     assert!(paste.paste);
 
     open(&mut np, &mut ctx);
-    np.event(MAIN, typed(0x64, Some("d"), false), &mut ctx);
+    np.event(MAIN, typed(0x64, false), &mut ctx);
     assert_eq!(np.edit.text(), "", "Delete");
     assert!(np.dirty());
 
     open(&mut np, &mut ctx);
-    np.event(MAIN, typed(0x75, Some("u"), false), &mut ctx);
+    np.event(MAIN, typed(0x75, false), &mut ctx);
     assert_eq!(np.edit.text(), "alpha", "Undo");
     repriseapp::fake_clipboard(|c| c.text = false);
 }
@@ -878,7 +850,7 @@ fn the_open_menu_goes_to_the_host_and_the_window_draws_without_it() {
     np.draw_main(&mut before, &ctx);
     assert!(np.popup(MAIN, &ctx).unwrap().spots().is_empty());
 
-    np.event(MAIN, typed(keysym::F10, None, true), &mut ctx);
+    np.event(MAIN, typed(keysym::F10, true), &mut ctx);
     let caret = np.context.as_ref().unwrap().rect();
     let spots = np.popup(MAIN, &ctx).unwrap().spots();
     assert_eq!(spots.len(), 1);
@@ -887,10 +859,10 @@ fn the_open_menu_goes_to_the_host_and_the_window_draws_without_it() {
     let mut after = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     np.draw_main(&mut after, &ctx);
     assert!(before.pixels == after.pixels, "the context menu is left out");
-    np.event(MAIN, typed(keysym::ESCAPE, None, false), &mut ctx);
+    np.event(MAIN, typed(keysym::ESCAPE, false), &mut ctx);
 
-    np.event(MAIN, typed(keysym::F10, None, false), &mut ctx);
-    np.event(MAIN, typed(keysym::DOWN, None, false), &mut ctx);
+    np.event(MAIN, typed(keysym::F10, false), &mut ctx);
+    np.event(MAIN, typed(keysym::DOWN, false), &mut ctx);
     let lay = np.bar_layout(&ctx);
     let spots = np.popup(MAIN, &ctx).unwrap().spots();
     assert_eq!(spots[0].anchor, Anchor::Below(lay.frames[0]), "File's menu");
@@ -911,8 +883,8 @@ fn the_open_menu_goes_to_the_host_and_the_window_draws_without_it() {
 fn a_motion_within_a_row_of_the_open_menu_draws_nothing() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
-    np.event(MAIN, typed(keysym::F10, None, false), &mut ctx);
-    np.event(MAIN, typed(keysym::DOWN, None, false), &mut ctx);
+    np.event(MAIN, typed(keysym::F10, false), &mut ctx);
+    np.event(MAIN, typed(keysym::DOWN, false), &mut ctx);
     let r = np.popup(MAIN, &ctx).unwrap().spots()[0].rect;
     let y = r.bottom() - 10;
     assert!(np.pointer(PointerInput::Motion { x: r.x + 10, y }, &ctx).redraw, "onto Exit");
@@ -927,12 +899,12 @@ fn a_narrow_window_s_menus_keep_their_rows_whole() {
         ctx.size = size;
         ctx.output_size = Some((1920, 1080));
         let mut np = Notepad::new(None);
-        np.event(MAIN, typed(keysym::F10, None, false), &mut ctx);
-        np.event(MAIN, typed(keysym::DOWN, None, false), &mut ctx);
+        np.event(MAIN, typed(keysym::F10, false), &mut ctx);
+        np.event(MAIN, typed(keysym::DOWN, false), &mut ctx);
         let file = np.popup(MAIN, &ctx).unwrap().spots()[0].rect.width;
-        np.event(MAIN, typed(keysym::ESCAPE, None, false), &mut ctx);
-        np.event(MAIN, typed(keysym::ESCAPE, None, false), &mut ctx);
-        np.event(MAIN, typed(keysym::F10, None, true), &mut ctx);
+        np.event(MAIN, typed(keysym::ESCAPE, false), &mut ctx);
+        np.event(MAIN, typed(keysym::ESCAPE, false), &mut ctx);
+        np.event(MAIN, typed(keysym::F10, true), &mut ctx);
         let context = np.popup(MAIN, &ctx).unwrap().spots()[0].rect.width;
         (file, context)
     };
@@ -950,7 +922,7 @@ fn shift_f10_opens_the_context_menu_under_the_caret_and_it_draws_over_the_text()
     let mut before = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     np.draw_main(&mut before, &ctx);
 
-    np.event(MAIN, typed(keysym::F10, None, true), &mut ctx);
+    np.event(MAIN, typed(keysym::F10, true), &mut ctx);
     assert!(np.bar.open.is_none());
     let chain = np.context.as_ref().expect("Shift+F10 opens the menu");
     let el = np.edit_layout(&ctx);
@@ -975,7 +947,7 @@ fn shift_f10_opens_the_context_menu_under_the_caret_and_it_draws_over_the_text()
 
     np.event(MAIN, Event::Focus(false), &mut ctx);
     assert!(np.context.is_none());
-    np.event(MAIN, typed(keysym::MENU, None, false), &mut ctx);
+    np.event(MAIN, typed(keysym::MENU, false), &mut ctx);
     assert!(np.context.is_some());
 }
 
@@ -1201,7 +1173,7 @@ fn f3_finds_the_next_match_and_shift_f3_the_one_before_also_from_find() {
         let mut at = vec![np.edit.selection().0.col];
         for shift in [false, true, true, true] {
             let mods = repriseapp::Mods { shift, ..Default::default() };
-            let f3 = Event::Key(KeyInput::pressed(keysym::F3, None, mods));
+            let f3 = Event::Key(KeyInput::for_tests(keysym::F3, mods));
             let reply = np.event(win, f3, &mut ctx);
             assert!(reply.redraw_all || win == MAIN && reply.draws(), "{win:?}: the text's window");
             at.push(np.edit.selection().0.col);
@@ -1334,22 +1306,15 @@ fn moving_the_caret_or_selection_leaves_a_saved_document_clean() {
     np.rescue_dir = Some(dir.clone());
     np.edit = MultiEdit::new("alpha beta\ngamma");
     np.event(MAIN, Event::Focus(true), &mut ctx);
-    let key = |sym, ctrl, shift, edit| {
-        Event::Key(KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl, shift, ..Default::default() },
-            edit,
-        })
+    let key = |sym, ctrl, shift| {
+        Event::Key(KeyInput::for_tests(sym, repriseapp::Mods { ctrl, shift, ..Default::default() }))
     };
-    let right = EditKey::Right { select: false, word: false };
-    np.event(MAIN, key(keysym::RIGHT, false, false, Some(right)), &mut ctx);
-    np.event(MAIN, key(keysym::DOWN, false, false, None), &mut ctx);
-    np.event(MAIN, key(keysym::HOME, true, false, None), &mut ctx);
-    let shift_end = EditKey::End { select: true };
-    np.event(MAIN, key(keysym::END, false, true, Some(shift_end)), &mut ctx);
+    np.event(MAIN, key(keysym::RIGHT, false, false), &mut ctx);
+    np.event(MAIN, key(keysym::DOWN, false, false), &mut ctx);
+    np.event(MAIN, key(keysym::HOME, true, false), &mut ctx);
+    np.event(MAIN, key(keysym::END, false, true), &mut ctx);
     assert_eq!(np.edit.selected_text(), "alpha beta");
-    np.event(MAIN, key(0, false, false, Some(EditKey::Undo)), &mut ctx);
+    np.event(MAIN, key('z' as u32, true, false), &mut ctx);
     let (x, y) = at_col(&np, &ctx, 2);
     let (to, _) = at_col(&np, &ctx, 6);
     let mods = repriseapp::Mods::default();
@@ -1367,8 +1332,7 @@ fn moving_the_caret_or_selection_leaves_a_saved_document_clean() {
     np.rescue();
     assert!(recovered_in(&dir).is_empty());
 
-    let ch = key(0x78, false, false, Some(EditKey::Insert("x".into())));
-    np.event(MAIN, ch, &mut ctx);
+    np.event(MAIN, insert('x'), &mut ctx);
     assert!(np.dirty());
     np.rescue();
     assert_eq!(recovered_in(&dir).len(), 1);
@@ -1385,12 +1349,7 @@ fn undoing_back_to_the_saved_text_leaves_the_document_clean() {
     np.event(MAIN, Event::Focus(true), &mut ctx);
     np.event(MAIN, Event::Pasted("\u{1f600}".into()), &mut ctx);
     assert!(np.dirty());
-    let undo = Event::Key(KeyInput {
-        sym: 0x7a,
-        utf8: None,
-        mods: repriseapp::Mods::CTRL,
-        edit: Some(EditKey::Undo),
-    });
+    let undo = Event::Key(KeyInput::for_tests(0x7a, repriseapp::Mods::CTRL));
     np.event(MAIN, undo, &mut ctx);
     assert_eq!(np.edit.text(), "note 1\n");
     assert!(!np.dirty());
@@ -1405,28 +1364,20 @@ fn arrows_move_the_save_prompt_s_focus_and_enter_presses_it() {
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::Quit);
     let win = box_win(&np);
-    let key = |sym, edit| KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit };
-    let right = || Some(EditKey::Right { select: false, word: false });
     let mut ctx = test_ctx();
-    np.event(win, Event::Key(key(keysym::RIGHT, right())), &mut ctx);
+    np.event(win, key(keysym::RIGHT), &mut ctx);
     assert_eq!(focus(&np), 1, "Right moves from Yes to No");
-    np.event(win, Event::Key(key(keysym::RIGHT, right())), &mut ctx);
-    np.event(win, Event::Key(key(keysym::RIGHT, right())), &mut ctx);
+    np.event(win, key(keysym::RIGHT), &mut ctx);
+    np.event(win, key(keysym::RIGHT), &mut ctx);
     assert_eq!(focus(&np), 2, "Right stops at Cancel");
-    np.event(win, Event::Key(key(keysym::RETURN, None)), &mut ctx);
+    np.event(win, key(keysym::RETURN), &mut ctx);
     assert!(np.asks.is_empty(), "Enter on Cancel closed the prompt");
     assert!(np.dirty(), "Cancel kept the changes");
     assert!(!np.pending.is_waiting(), "Cancel abandoned the quit");
 }
 
 pub(crate) fn test_ctx() -> Ctx {
-    Ctx::new(
-        Theme::default(),
-        tr().into(),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size((568, 328))
+    Ctx::for_tests(Theme::default()).with_size((568, 328))
 }
 
 pub(crate) fn test_icons() -> IconCache {
@@ -1767,8 +1718,7 @@ fn a_file_that_does_not_decode_opens_as_an_untitled_copy() {
     assert_eq!(np.edit.text(), "");
     let win = ready_box(&mut np);
     assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
-    let enter =
-        KeyInput { sym: keysym::RETURN, utf8: None, mods: repriseapp::Mods::default(), edit: None };
+    let enter = KeyInput::for_tests(keysym::RETURN, repriseapp::Mods::default());
     let mut ctx = test_ctx();
     np.event(win, Event::Key(enter), &mut ctx);
     assert!(np.asks.is_empty());
@@ -2107,8 +2057,7 @@ fn a_paste_landing_under_the_untitled_copy_question_asks_to_save_before_yes_repl
     let mut ctx = test_ctx();
     np.event(MAIN, Event::Pasted("pasted".into()), &mut ctx);
 
-    let enter =
-        KeyInput { sym: keysym::RETURN, utf8: None, mods: repriseapp::Mods::default(), edit: None };
+    let enter = KeyInput::for_tests(keysym::RETURN, repriseapp::Mods::default());
     np.event(win, Event::Key(enter), &mut ctx);
     assert_eq!(np.edit.text(), "pasted");
     assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
@@ -2142,13 +2091,7 @@ fn a_draw_failure_raises_the_box_with_the_systems_error() {
 
 fn accept_typed(np: &mut Notepad, win: WinId, name: &str, ctx: &mut Ctx) {
     for ch in name.chars() {
-        let utf8 = ch.to_string();
-        let k = KeyInput {
-            sym: ch as u32,
-            utf8: Some(utf8.clone()),
-            mods: repriseapp::Mods::default(),
-            edit: reprisekit::textedit::key_for(ch as u32, false, false, Some(&utf8)),
-        };
+        let k = KeyInput::for_tests(ch as u32, repriseapp::Mods::default());
         np.event(win, Event::Key(k), ctx);
     }
     np.event(win, key(keysym::RETURN), ctx);
@@ -2212,12 +2155,7 @@ fn ctrl_shift_s_opens_save_as_and_ctrl_s_saves_over_the_file() {
     np.event(MAIN, Event::Focus(true), &mut ctx);
     np.event(MAIN, Event::Pasted("two ".into()), &mut ctx);
     let ctrl = |sym, shift| {
-        Event::Key(KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl: true, shift, alt: false },
-            edit: None,
-        })
+        Event::Key(KeyInput::for_tests(sym, repriseapp::Mods { ctrl: true, shift, alt: false }))
     };
     np.event(MAIN, ctrl(0x53, true), &mut ctx);
     assert!(np.saveas.is_some());
@@ -2386,8 +2324,7 @@ fn entering_a_listed_subfolder_lists_it() {
     let sub_id = np.host.folders.id(&sub);
     assert_ne!(sub_id, parent_id);
 
-    let enter =
-        KeyInput { sym: keysym::RETURN, utf8: None, mods: repriseapp::Mods::default(), edit: None };
+    let enter = KeyInput::for_tests(keysym::RETURN, repriseapp::Mods::default());
     np.open_event(Event::Key(enter.clone()), &mut ctx);
     assert_eq!(np.open.as_ref().expect("still open").folder(), Some(sub_id));
 
@@ -2397,15 +2334,14 @@ fn entering_a_listed_subfolder_lists_it() {
 }
 
 fn key(sym: u32) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None })
+    Event::Key(KeyInput::for_tests(sym, repriseapp::Mods::default()))
 }
 
 #[test]
 fn ctrl_plus_minus_and_zero_zoom_the_text_and_the_status_bar_shows_it() {
     let mut np = Notepad::new(None);
     let mut ctx = test_ctx();
-    let ctrl =
-        |sym| Event::Key(KeyInput { sym, utf8: None, mods: repriseapp::Mods::CTRL, edit: None });
+    let ctrl = |sym| Event::Key(KeyInput::for_tests(sym, repriseapp::Mods::CTRL));
     np.event(MAIN, ctrl(u32::from(b'=')), &mut ctx);
     np.event(MAIN, ctrl(keysym::KP_ADD), &mut ctx);
     assert_eq!(np.zoom, 120);
@@ -2521,8 +2457,7 @@ fn word_wrap_starts_on_and_it_and_the_status_bar_are_kept_for_the_next_start() {
 fn ctrl_f_is_refused_on_an_empty_buffer_but_opens_find_on_text() {
     let mut np = Notepad::new(None);
     let ctx = test_ctx();
-    let ctrl_f =
-        KeyInput { sym: 0x66, utf8: Some("f".into()), mods: repriseapp::Mods::CTRL, edit: None };
+    let ctrl_f = KeyInput::for_tests(0x66, repriseapp::Mods::CTRL);
     np.accel(&ctrl_f, &ctx);
     assert!(np.finder_form(FIND).is_none());
 
@@ -2538,17 +2473,8 @@ fn ctrl_f_and_ctrl_h_bring_their_open_window_forward_with_its_text() {
     let mut ctx = test_ctx();
     np.edit = MultiEdit::new("text");
     np.sync_menus();
-    let ctrl = |sym: u32| {
-        Event::Key(KeyInput { sym, utf8: None, mods: repriseapp::Mods::CTRL, edit: None })
-    };
-    let typing = |s: &str| {
-        Event::Key(KeyInput {
-            sym: 0,
-            utf8: Some(s.into()),
-            mods: repriseapp::Mods::default(),
-            edit: Some(EditKey::Insert(s.into())),
-        })
-    };
+    let ctrl = |sym: u32| Event::Key(KeyInput::for_tests(sym, repriseapp::Mods::CTRL));
+    let typing = |s: &str| Event::Key(KeyInput::keyless(EditKey::Insert(s.into())));
     assert_eq!(np.event(MAIN, ctrl(0x66), &mut ctx).raise, None);
     np.event(FIND, typing("typed"), &mut ctx);
     let r = np.event(MAIN, ctrl(0x66), &mut ctx);
@@ -2572,33 +2498,28 @@ fn find_and_replace_reopen_with_the_last_query_selected_so_typing_replaces_it() 
     let mut ctx = test_ctx();
     np.edit = MultiEdit::new("zebra fox");
     np.sync_menus();
-    let key = |sym: u32, ctrl: bool, edit: Option<EditKey>| {
-        Event::Key(KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl, ..Default::default() },
-            edit,
-        })
+    let key = |sym: u32, ctrl: bool| {
+        Event::Key(KeyInput::for_tests(sym, repriseapp::Mods { ctrl, ..Default::default() }))
     };
-    let typing = |s: &str| key(0, false, Some(EditKey::Insert(s.into())));
+    let typing = |s: &str| Event::Key(KeyInput::keyless(EditKey::Insert(s.into())));
     let query = |np: &Notepad, win: WinId| {
         let open = np.finder_form(win);
         open.expect("the dialog is open").edit_text(finddlg::QUERY).to_owned()
     };
 
     for (ctrl_sym, win) in [(0x66, FIND), (0x68, REPLACE_WIN)] {
-        np.event(MAIN, key(ctrl_sym, true, None), &mut ctx);
+        np.event(MAIN, key(ctrl_sym, true), &mut ctx);
         np.event(win, typing("zebra"), &mut ctx);
-        np.event(win, key(keysym::RETURN, false, None), &mut ctx);
-        np.event(win, key(keysym::ESCAPE, false, None), &mut ctx);
+        np.event(win, key(keysym::RETURN, false), &mut ctx);
+        np.event(win, key(keysym::ESCAPE, false), &mut ctx);
         assert!(np.finder.is_none(), "Esc closes it");
 
-        np.event(MAIN, key(ctrl_sym, true, None), &mut ctx);
+        np.event(MAIN, key(ctrl_sym, true), &mut ctx);
         assert_eq!(query(&np, win), "zebra", "it reopens with the last query");
         np.event(win, typing("fox"), &mut ctx);
         assert_eq!(query(&np, win), "fox", "typing replaces the selected query");
 
-        let r = np.event(MAIN, key(ctrl_sym, true, None), &mut ctx);
+        let r = np.event(MAIN, key(ctrl_sym, true), &mut ctx);
         assert_eq!(r.raise, Some(win));
         np.event(win, typing("owl"), &mut ctx);
         assert_eq!(
@@ -2606,7 +2527,7 @@ fn find_and_replace_reopen_with_the_last_query_selected_so_typing_replaces_it() 
             "owl",
             "bringing the open dialog forward selects its query too"
         );
-        np.event(win, key(keysym::ESCAPE, false, None), &mut ctx);
+        np.event(win, key(keysym::ESCAPE, false), &mut ctx);
     }
 }
 
@@ -2627,10 +2548,10 @@ fn replace_reopens_with_the_last_replace_with() {
     np.finder_outcome(form::Event::Pressed(finddlg::REPLACE_ALL), &ctx);
     assert_eq!(np.edit.lines(), ["W W"]);
     np.asks.withdraw(|_| true);
-    np.event(REPLACE_WIN, key_with(keysym::ESCAPE, false, false, None), &mut ctx);
+    np.event(REPLACE_WIN, key_with(keysym::ESCAPE, false, false), &mut ctx);
     assert!(np.finder_form(REPLACE_WIN).is_none());
 
-    np.event(MAIN, key_with(0x68, true, false, None), &mut ctx);
+    np.event(MAIN, key_with(0x68, true, false), &mut ctx);
     let f = np.finder_form(REPLACE_WIN).expect("Ctrl+H opens Replace");
     assert_eq!(f.edit_text(finddlg::QUERY), "omega");
     assert_eq!(f.edit_text(finddlg::WITH), "W");
@@ -2671,7 +2592,7 @@ fn a_rescued_document_is_offered_at_the_next_start_and_its_file_goes_once_saved(
     next.offer_recovered();
     let win = box_win(&next);
     let mut ctx = test_ctx();
-    next.event(win, typed(keysym::RETURN, None, false), &mut ctx);
+    next.event(win, typed(keysym::RETURN, false), &mut ctx);
     assert!(next.asks.is_empty());
     assert_eq!(next.edit.text(), "unsaved");
     assert_eq!(next.path, None);
@@ -2705,7 +2626,7 @@ fn a_recovered_document_emptied_and_left_unsaved_removes_its_recovery_file() {
     np.rescue_dir = Some(dir.clone());
     np.offer_recovered();
     let win = box_win(&np);
-    np.event(win, typed(keysym::RETURN, None, false), &mut test_ctx());
+    np.event(win, typed(keysym::RETURN, false), &mut test_ctx());
     assert_eq!(np.edit.text(), "unsaved");
     np.edit = MultiEdit::new("");
     np.edit.mark_unsaved();
@@ -2770,12 +2691,7 @@ fn a_recovered_document_opens_in_a_new_window_over_an_open_file() {
 }
 
 fn insert(c: char) -> Event {
-    Event::Key(KeyInput {
-        sym: c as u32,
-        utf8: Some(c.to_string()),
-        mods: Default::default(),
-        edit: Some(EditKey::Insert(c.to_string())),
-    })
+    Event::Key(KeyInput::for_tests(c as u32, Default::default()))
 }
 
 fn with_alt(ev: Event) -> Event {
@@ -2815,7 +2731,7 @@ fn typing_as_the_recovery_box_comes_up_goes_to_the_text_and_answers_nothing() {
     let (mut np, prompt, kept) = offering(tmp.path());
     let mut ctx = test_ctx();
     typing_under_the_box(&mut np, prompt, "new line");
-    np.event(prompt, typed(keysym::RETURN, None, false), &mut ctx);
+    np.event(prompt, typed(keysym::RETURN, false), &mut ctx);
     typing_under_the_box(&mut np, prompt, "b");
     assert_eq!(np.edit.text(), "new line\nb");
     assert_eq!(np.asks.win(), Some(prompt));
@@ -2863,7 +2779,7 @@ fn a_line_typed_under_the_first_recovery_box_goes_to_the_text_whole() {
             np.typing.keys = rested();
         }
         typing_under_the_box(&mut np, prompt, text);
-        np.event(prompt, typed(keysym::RETURN, None, false), &mut test_ctx());
+        np.event(prompt, typed(keysym::RETURN, false), &mut test_ctx());
         assert_eq!(np.edit.text(), format!("{text}\n"));
         assert_eq!(np.asks.win(), Some(prompt), "the box still asks");
         assert_eq!(np.asks.len(), 2);
@@ -2893,14 +2809,7 @@ fn a_paste_as_the_recovery_box_comes_up_goes_to_the_text() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (mut np, prompt, _) = offering(tmp.path());
     let mut ctx = test_ctx();
-    let ctrl_v = || {
-        Event::Key(KeyInput {
-            sym: 'v' as u32,
-            utf8: None,
-            mods: repriseapp::Mods::CTRL,
-            edit: Some(EditKey::Paste),
-        })
-    };
+    let ctrl_v = || Event::Key(KeyInput::for_tests('v' as u32, repriseapp::Mods::CTRL));
     assert!(np.event(prompt, ctrl_v(), &mut ctx).paste);
     np.event(prompt, Event::Pasted("pasted".into()), &mut ctx);
     typing_under_the_box(&mut np, prompt, " on");
@@ -2924,10 +2833,10 @@ fn every_enter_pressed_in_a_row_answers_one_recovery_box_and_none_reaches_a_text
     for left in (0..files.len()).rev() {
         let win = box_win(&np);
         np.event(win, Event::Focus(true), &mut ctx);
-        np.event(win, typed(keysym::RETURN, None, false), &mut ctx);
+        np.event(win, typed(keysym::RETURN, false), &mut ctx);
         assert_eq!(np.asks.len(), left + 1, "a double press answers one box");
         np.typing.keys = rested();
-        let reply = np.event(win, typed(keysym::RETURN, None, false), &mut ctx);
+        let reply = np.event(win, typed(keysym::RETURN, false), &mut ctx);
         assert_eq!(np.asks.len(), left, "one box for each Enter");
         let opened: Vec<_> = files[1..].iter().map(|f| file::recovered_argv(f)).collect();
         match left {
@@ -2970,12 +2879,10 @@ fn a_pause_in_a_sentence_leaves_space_and_enter_to_the_text_while_the_recovery_b
     let at = std::time::Instant::now();
     assert_eq!(np.meant_for(prompt, &insert('N'), at), MeantFor::Text);
     let later = at + file::TYPING_REST * 10;
-    for key in [insert(' '), typed(keysym::RETURN, None, false), insert('n')] {
+    for key in [insert(' '), typed(keysym::RETURN, false), insert('n')] {
         assert_eq!(np.meant_for(prompt, &key, later), MeantFor::Text, "{key:?}");
     }
-    for answers in
-        [with_alt(insert('y')), with_alt(insert('n')), typed(keysym::ESCAPE, None, false)]
-    {
+    for answers in [with_alt(insert('y')), with_alt(insert('n')), typed(keysym::ESCAPE, false)] {
         assert_eq!(np.meant_for(prompt, &answers, later), MeantFor::Box);
     }
     let (x, y, button) = (5, 5, BTN_LEFT);
@@ -3005,7 +2912,7 @@ fn a_key_as_the_recovery_box_comes_up_neither_answers_nor_types_until_a_letter_d
     let tmp = tempfile::tempdir().expect("tempdir");
     let (mut np, prompt, _) = offering(tmp.path());
     let mut ctx = test_ctx();
-    for key in [insert(' '), typed(keysym::RETURN, None, false)] {
+    for key in [insert(' '), typed(keysym::RETURN, false)] {
         assert_eq!(
             np.meant_for(MAIN, &key, std::time::Instant::now()),
             MeantFor::Box,
@@ -3073,11 +2980,11 @@ fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_nex
     np.offer_recovered();
     let mut ctx = test_ctx();
     np.asks.up_mut().expect("the prompt").fields.default = 1;
-    np.event(np.asks.win().unwrap(), typed(keysym::RETURN, None, false), &mut ctx);
+    np.event(np.asks.win().unwrap(), typed(keysym::RETURN, false), &mut ctx);
     let after_first = recovered_file(&np);
     for _ in 0..2 {
         np.asks.up_mut().expect("the prompt").fields.default = 1;
-        np.event(np.asks.win().unwrap(), typed(keysym::RETURN, None, false), &mut ctx);
+        np.event(np.asks.win().unwrap(), typed(keysym::RETURN, false), &mut ctx);
     }
     drop(bin);
     assert!(!first.exists());
@@ -3335,7 +3242,7 @@ fn a_save_over_a_file_changed_on_disk_asks_first() {
     let mut ctx = test_ctx();
     np.asks.up_mut().expect("the prompt").fields.default = 0;
     let win = ready_box(&mut np);
-    np.event(win, typed(keysym::RETURN, None, false), &mut ctx);
+    np.event(win, typed(keysym::RETURN, false), &mut ctx);
     assert!(np.asks.is_empty(), "Yes closed the prompt");
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "edited");
     assert!(!np.dirty());
@@ -3669,7 +3576,7 @@ fn save_changes_with_an_error_raised_behind_it_keeps_the_pending_action_and_yes_
     assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
     let mut ctx = test_ctx();
     let win = box_win(&np);
-    let reply = np.event(win, typed(keysym::RETURN, None, false), &mut ctx);
+    let reply = np.event(win, typed(keysym::RETURN, false), &mut ctx);
     assert!(reply.quit);
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "new");
     assert!(matches!(np.asks.up(), Some((_, Ask::Error))));
@@ -3792,13 +3699,7 @@ fn an_alt_letter_no_menu_title_owns_types_nothing() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
     let letter = |ch: char, alt| {
-        let utf8 = ch.to_string();
-        Event::Key(KeyInput {
-            sym: ch as u32,
-            utf8: Some(utf8.clone()),
-            mods: repriseapp::Mods { alt, ..Default::default() },
-            edit: reprisekit::textedit::key_for(ch as u32, false, false, Some(&utf8)),
-        })
+        Event::Key(KeyInput::for_tests(ch as u32, repriseapp::Mods { alt, ..Default::default() }))
     };
     np.event(MAIN, letter('q', true), &mut ctx);
     assert_eq!(np.edit.text(), "");
@@ -3820,7 +3721,7 @@ fn a_window_reopens_with_its_files_absolute_path_and_an_untitled_one_with_none()
 }
 
 fn enter() -> Event {
-    typed(keysym::RETURN, None, false)
+    typed(keysym::RETURN, false)
 }
 
 #[test]
@@ -3834,7 +3735,7 @@ fn page_setup_ok_keeps_the_page_in_the_settings() {
     assert!(np.children(&ctx).iter().any(|c| c.id == win));
     let f = np.printing.drop_form(win).unwrap().form;
     assert!(f.item(pagesetup::HEADER).is_some() && f.item(pagesetup::FOOTER).is_some());
-    np.event(win, typed(keysym::DOWN, None, false), &mut ctx);
+    np.event(win, typed(keysym::DOWN, false), &mut ctx);
     np.event(win, enter(), &mut ctx);
     assert!(np.children(&ctx).is_empty());
     written(&np);
@@ -4494,7 +4395,7 @@ fn a_drag_or_a_shift_pick_is_offered_as_the_primary_selection_and_a_middle_click
     assert_eq!(released.copy_primary.as_deref(), Some("hello world"));
 
     let shift = repriseapp::Mods::SHIFT;
-    let held = |sym| KeyInput { sym, utf8: None, mods: shift, edit: None };
+    let held = |sym| KeyInput::for_tests(sym, shift);
     let down = np.main_event(Event::Key(held(keysym::DOWN)), &mut ctx);
     assert_eq!(down.copy_primary, None, "a held arrow offers nothing");
     let shift_up = np.main_event(Event::KeyUp(held(keysym::SHIFT_L)), &mut ctx);
@@ -4516,12 +4417,7 @@ fn super_g_types_nothing() {
     let mut np = Notepad::new(None);
     let mut ctx = test_ctx();
     np.event(MAIN, Event::Focus(true), &mut ctx);
-    let g = KeyInput {
-        sym: 0x67,
-        utf8: Some("g".into()),
-        mods: repriseapp::Mods::default(),
-        edit: Some(EditKey::Insert("g".into())),
-    };
+    let g = KeyInput::for_tests(0x67, repriseapp::Mods::default());
     np.event(MAIN, Event::SuperKey(g.clone()), &mut ctx);
     assert_eq!(np.edit.text(), "");
     np.event(MAIN, Event::Key(g), &mut ctx);

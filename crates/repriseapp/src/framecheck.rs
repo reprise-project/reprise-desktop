@@ -301,7 +301,7 @@ pub fn check_wheel_for_tests(
         let picks = [
             Event::Pointer(PointerInput::Press { x, y, button, time, mods }),
             Event::Pointer(PointerInput::Release { x, y, button, mods }),
-            Event::Key(KeyInput::pressed(keysym::DOWN, None, mods)),
+            Event::Key(KeyInput::for_tests(keysym::DOWN, mods)),
         ];
         for ev in turn(4).into_iter().chain(picks) {
             w.event(app, ev, ctx);
@@ -396,15 +396,8 @@ mod tests {
     fn fields(names: fn(Rect, Rect) -> Vec<Rect>) -> (Fields, Ctx) {
         let text = || TextEdit::new("name", false);
         let app = Fields { texts: [text(), text(), text()], at: 0, hot: None, names };
-        let mut ctx = Ctx::new(
-            reprisekit::theme::Theme::default(),
-            std::rc::Rc::new(reprisekit::text::TextRenderer::stub(11, |_| 6)),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            crate::waker(),
-        );
+        let mut ctx = Ctx::for_tests(reprisekit::theme::Theme::default());
+        ctx.text = std::rc::Rc::new(reprisekit::text::TextRenderer::stub(11, |_| 6));
         ctx.size = app.initial_size(&ctx);
         (app, ctx)
     }
@@ -414,7 +407,7 @@ mod tests {
     }
 
     fn down() -> Event {
-        Event::Key(KeyInput::pressed(keysym::DOWN, None, Default::default()))
+        Event::Key(KeyInput::for_tests(keysym::DOWN, Default::default()))
     }
 
     fn over(field: usize) -> Event {

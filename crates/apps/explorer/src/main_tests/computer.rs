@@ -569,11 +569,7 @@ fn a_drive_mounting_keeps_the_text_typed_in_the_address() {
     });
     ex.run(Command::AddressFocus, &mut ctx);
     for ch in "/srv".chars() {
-        let utf8 = ch.to_string();
-        ex.key(
-            repriseapp::KeyInput::pressed(ch as u32, Some(&utf8), repriseapp::Mods::default()),
-            &mut ctx,
-        );
+        ex.key(key_in(ch as u32), &mut ctx);
     }
     let rows = ex.address.combo.items.len();
     ex.drives_read(plugged, &mut ctx);
@@ -2152,13 +2148,7 @@ fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
 
 fn submit_passphrase(ex: &mut Explorer, ctx: &mut Ctx) {
     for ch in "secret".chars() {
-        let typed = ch.to_string();
-        let key = repriseapp::KeyInput {
-            edit: reprisekit::textedit::key_for(ch as u32, false, false, Some(&typed)),
-            utf8: Some(typed),
-            ..key_in(ch as u32)
-        };
-        ex.dialog_event(Event::Key(key), ctx);
+        ex.dialog_event(Event::Key(key_in(ch as u32)), ctx);
     }
     ex.dialog_event(Event::Key(key_in(reprisekit::textedit::keysym::RETURN)), ctx);
 }

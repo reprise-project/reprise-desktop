@@ -5,11 +5,7 @@ use reprisekit::controls::shellview::Mode;
 use reprisekit::textedit::keysym;
 
 fn key(sym: u32) -> Event {
-    Event::Key(repriseapp::KeyInput::pressed(
-        sym,
-        (sym == keysym::SPACE).then_some(" "),
-        repriseapp::Mods::default(),
-    ))
+    Event::Key(crate::tests::key_in(sym))
 }
 
 /// A helper script copying `sample` to its output, run unconfined in `dir`.

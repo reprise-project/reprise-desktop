@@ -11,7 +11,7 @@ use reprisekit::frame::{Chrome, FrameGeometry};
 use reprisekit::icontheme::IconTheme;
 use reprisekit::interface::Interface;
 use reprisekit::text::TextRenderer;
-use reprisekit::textedit::keysym;
+use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::theme::FontConfig;
 use std::sync::atomic::Ordering;
 
@@ -88,13 +88,7 @@ fn sample_startup(app: &mut SettingsApp) {
 }
 
 pub(super) fn test_ctx() -> Ctx {
-    Ctx::new(
-        Theme::default(),
-        TextRenderer::load(&FontConfig::default()).into(),
-        reprisekit::icontheme::IconCache::new(IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size((10, 10))
+    Ctx::for_tests(Theme::default()).with_size((10, 10))
 }
 
 const MAIN: WinId = repriseapp::MAIN;
@@ -144,26 +138,16 @@ fn press_side_row(a: &mut SettingsApp, ctx: &mut Ctx, row: usize, time: u32) {
     a.event(MAIN, Event::Pointer(press), ctx);
 }
 
-fn key_input(sym: u32, mods: Mods, text: Option<&str>) -> KeyInput {
-    KeyInput {
-        sym,
-        utf8: text.map(str::to_string),
-        mods,
-        edit: reprisekit::textedit::key_for(sym, mods.ctrl, mods.shift, text),
-    }
-}
-
 fn ctrl(ch: u8) -> KeyInput {
-    let mods = Mods::CTRL;
-    key_input(u32::from(ch), mods, None)
+    KeyInput::for_tests(u32::from(ch), Mods::CTRL)
 }
 
 fn typed(a: &mut SettingsApp, ctx: &mut Ctx, text: &str) {
-    a.event(MAIN, Event::Key(key_input(0, Mods::default(), Some(text))), ctx);
+    a.event(MAIN, Event::Key(KeyInput::keyless(EditKey::Insert(text.into()))), ctx);
 }
 
 fn press_key(a: &mut SettingsApp, ctx: &Ctx, sym: u32, mods: Mods) {
-    a.key(key_input(sym, mods, None), &ctx.forms().controls());
+    a.key(KeyInput::for_tests(sym, mods), &ctx.forms().controls());
 }
 
 fn plain_key(a: &mut SettingsApp, ctx: &Ctx, sym: u32) {

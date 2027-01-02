@@ -248,15 +248,9 @@ impl Host {
         }
     }
 
-    /// An edit in `win` that comes with no key of its own: an input method's, or composed text.
     pub(crate) fn typed(&mut self, win: WinId, edit: EditKey) {
-        let utf8 = match &edit {
-            EditKey::Insert(s) => Some(s.clone()),
-            _ => None,
-        };
-        let input = KeyInput { sym: 0, utf8, mods: Mods::default(), edit: Some(edit) };
         self.stir_caret();
-        self.input(win, Event::Key(input));
+        self.input(win, Event::Key(KeyInput::keyless(edit)));
     }
 
     fn text_input_event(&mut self, event: zwp_text_input_v3::Event) {
@@ -754,7 +748,7 @@ mod tests {
 
     #[test]
     fn a_press_under_super_is_a_super_key() {
-        let g = KeyInput { sym: 0x67, utf8: Some("g".into()), mods: Mods::default(), edit: None };
+        let g = KeyInput::for_tests(0x67, Mods::default());
         assert!(matches!(pressed(g.clone(), true), Event::SuperKey(k) if k == g));
         assert!(matches!(pressed(g.clone(), false), Event::Key(k) if k == g));
     }

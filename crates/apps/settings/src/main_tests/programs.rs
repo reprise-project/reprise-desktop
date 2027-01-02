@@ -75,7 +75,7 @@ fn ok_on_the_twin_of_a_hidden_default_keeps_or_restores_the_default() {
     plain_key(&mut a, &ctx, keysym::RETURN);
     let chosen = (a.chooser.as_ref()).and_then(|c| c.ow.chosen().map(|p| p.id.clone()));
     assert_eq!(chosen.as_deref(), Some("notepad_notepad.desktop"));
-    let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    let enter = Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
     a.event(CHOOSER_WIN, enter.clone(), &mut ctx);
     assert!(a.chooser.is_none());
     let d = a.defaults.as_mut().expect("the defaults");
@@ -120,7 +120,7 @@ fn browse_in_the_chooser_picks_a_program_file_into_its_list() {
     plain_key(&mut a, &ctx, keysym::RETURN);
     assert!(a.chooser.is_some());
     let alt = Mods::ALT;
-    let alt_b = Event::Key(key_input('b' as u32, alt, Some("b")));
+    let alt_b = Event::Key(KeyInput::for_tests('b' as u32, alt));
     a.event(CHOOSER_WIN, alt_b, &mut ctx);
     assert!(a.add.is_some() && a.add_for == Pick::Program, "Browse... opens the file dialog");
     let kids = a.children(&ctx);
@@ -159,7 +159,7 @@ fn browsing_from_the_chooser(tag: &str, ctx: &mut Ctx) -> SettingsApp {
     press_side_row(&mut a, ctx, 1, 1000);
     plain_key(&mut a, ctx, keysym::RETURN);
     let alt = Mods::ALT;
-    a.event(CHOOSER_WIN, Event::Key(key_input('b' as u32, alt, Some("b"))), ctx);
+    a.event(CHOOSER_WIN, Event::Key(KeyInput::for_tests('b' as u32, alt)), ctx);
     assert!(a.chooser.is_some() && a.add.is_some());
     a
 }
@@ -186,7 +186,7 @@ fn a_refused_export_says_why_over_its_dialog_and_keeps_the_name() {
     let old = dir.file("old.toml", "old");
     std::fs::set_permissions(&old, PermissionsExt::from_mode(0o444)).unwrap();
     std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o555)).unwrap();
-    let enter = || Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    let enter = || Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
     a.open_add(Pick::Export);
     let fields = filedlg::Fields {
         title: "Export".into(),
@@ -202,7 +202,11 @@ fn a_refused_export_says_why_over_its_dialog_and_keeps_the_name() {
         let question = a.asking.win().unwrap();
         assert_eq!(a.parent(question), Some(ADD_WIN));
         if replaces {
-            a.event(question, Event::Key(key_input(keysym::TAB, Mods::default(), None)), &mut ctx);
+            a.event(
+                question,
+                Event::Key(KeyInput::for_tests(keysym::TAB, Mods::default())),
+                &mut ctx,
+            );
         }
         a.event(question, enter(), &mut ctx);
         assert!(a.asking.win().is_none());

@@ -1265,12 +1265,7 @@ mod tests {
     }
 
     fn test_ctx() -> Ctx {
-        Ctx::new(
-            reprisekit::theme::Theme::default(),
-            reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-            IconCache::new(IconTheme::load("test", &[])),
-            repriseapp::waker(),
-        )
+        Ctx::for_tests(reprisekit::theme::Theme::default())
     }
 
     #[test]

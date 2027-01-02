@@ -2,11 +2,7 @@ use super::*;
 
 fn type_in(ex: &mut Explorer, s: &str, ctx: &mut Ctx) {
     for ch in s.chars() {
-        let k = repriseapp::KeyInput::pressed(
-            ch as u32,
-            Some(&ch.to_string()),
-            repriseapp::Mods::default(),
-        );
+        let k = repriseapp::KeyInput::for_tests(ch as u32, repriseapp::Mods::default());
         ex.dialog_event(Event::Key(k), ctx);
     }
 }
@@ -479,9 +475,8 @@ fn a_pickers_new_folder_that_fails_keeps_the_picker_and_says_why() {
 }
 
 fn edit_key(sym: u32, ctrl: bool, shift: bool) -> Event {
-    Event::Key(repriseapp::KeyInput::pressed(
+    Event::Key(repriseapp::KeyInput::for_tests(
         sym,
-        None,
         repriseapp::Mods { ctrl, shift, ..Default::default() },
     ))
 }

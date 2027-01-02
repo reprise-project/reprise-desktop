@@ -6,17 +6,15 @@ use reprisekit::controls::msgbox;
 use reprisekit::textedit::keysym;
 
 fn tab(back: bool) -> repriseapp::Event {
-    repriseapp::Event::Key(repriseapp::KeyInput::pressed(
+    repriseapp::Event::Key(repriseapp::KeyInput::for_tests(
         if back { keysym::ISO_LEFT_TAB } else { keysym::TAB },
-        None,
         repriseapp::Mods { shift: back, ..repriseapp::Mods::default() },
     ))
 }
 
 pub(super) fn space() -> repriseapp::Event {
-    repriseapp::Event::Key(repriseapp::KeyInput::pressed(
+    repriseapp::Event::Key(repriseapp::KeyInput::for_tests(
         keysym::SPACE,
-        Some(" "),
         repriseapp::Mods::default(),
     ))
 }
@@ -286,9 +284,8 @@ fn the_box_at_a_jobs_end_fits_the_room_with_every_reason_and_ctrl_c_copies_every
     assert_eq!(lines.len(), gone + 11, "the shorter list is whole");
     repriseapp::set_dialog_room(None);
 
-    let ctrl_c = repriseapp::Event::Key(repriseapp::KeyInput::pressed(
+    let ctrl_c = repriseapp::Event::Key(repriseapp::KeyInput::for_tests(
         u32::from(b'c'),
-        None,
         repriseapp::Mods::CTRL,
     ));
     let reply = ex.event(ex.dialog_win(), ctrl_c, &mut ctx);

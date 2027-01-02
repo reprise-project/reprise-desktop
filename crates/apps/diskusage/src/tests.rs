@@ -7,13 +7,7 @@ use std::fs;
 use std::time::Duration;
 
 fn test_ctx(theme: reprisekit::theme::Theme) -> Ctx {
-    Ctx::new(
-        theme,
-        reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size(CLIENT)
+    Ctx::for_tests(theme).with_size(CLIENT)
 }
 
 fn counted(root: &Path) -> DiskUsage {
@@ -470,7 +464,7 @@ fn counted_cleanup(d: &mut DiskUsage, places: Places) {
 }
 
 fn key(sym: u32) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: Default::default(), edit: None })
+    Event::Key(KeyInput::for_tests(sym, Default::default()))
 }
 
 #[test]
@@ -492,7 +486,7 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
             (true, true, false, "Ctrl+Shift+Delete"),
         ] {
             let mods = repriseapp::Mods { ctrl, shift, alt };
-            let press = Event::Key(KeyInput { sym, utf8: None, mods, edit: None });
+            let press = Event::Key(KeyInput::for_tests(sym, mods));
             d.event(MAIN, press, &mut ctx);
             assert!(d.confirm.is_empty() && d.looking.is_empty(), "{chord}");
         }
@@ -678,12 +672,7 @@ fn the_parts_list_checks_rows_by_keyboard_and_describes_the_picked_one() {
     d.event(CLEANUP, key(keysym::DOWN), &mut ctx);
     assert!(about(&d).contains("Small pictures"), "{}", about(&d));
     assert!(d.cleanup.as_ref().unwrap().checked(Part::Thumbnails));
-    let space = Event::Key(KeyInput {
-        sym: keysym::SPACE,
-        utf8: Some(" ".into()),
-        mods: Default::default(),
-        edit: Some(reprisekit::textedit::EditKey::Insert(" ".into())),
-    });
+    let space = Event::Key(KeyInput::for_tests(keysym::SPACE, Default::default()));
     d.event(CLEANUP, space, &mut ctx);
     let c = d.cleanup.as_ref().unwrap();
     assert!(!c.checked(Part::Thumbnails));
@@ -1098,12 +1087,7 @@ fn glass() -> reprisekit::theme::Theme {
 }
 
 fn alt(ch: char) -> Event {
-    Event::Key(KeyInput {
-        sym: ch as u32,
-        utf8: Some(ch.to_string()),
-        mods: repriseapp::Mods::ALT,
-        edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
-    })
+    Event::Key(KeyInput::for_tests(ch as u32, repriseapp::Mods::ALT))
 }
 
 fn in_glass(t: &tempfile::TempDir) -> (DiskUsage, Ctx) {
@@ -1233,12 +1217,7 @@ fn browse_shows_the_folder_its_dialog_picks() {
     assert!(d.children(&ctx).iter().any(|c| c.id == PICK && c.modal));
     let dlg = d.pick.as_mut().unwrap();
     dlg.type_file_name(&r.join("elsewhere").display().to_string());
-    let enter = Event::Key(KeyInput {
-        sym: keysym::RETURN,
-        utf8: None,
-        mods: Default::default(),
-        edit: None,
-    });
+    let enter = Event::Key(KeyInput::for_tests(keysym::RETURN, Default::default()));
     d.event(PICK, enter, &mut ctx);
     assert!(d.pick.is_none());
     assert_eq!(d.at, r.join("elsewhere"));
@@ -1370,7 +1349,6 @@ fn the_size_column_shows_another_drive_whole_in_every_font_and_text_size() {
     let mut d = counted(t.path());
     for (look, theme) in [("Classic", classic), ("Glass", glass(100)), ("Glass 150%", glass(150))] {
         let mut ctx = test_ctx(theme);
-        ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
         ctx.size = ctx.theme.text.size(CLIENT);
         d.event(MAIN, Event::Wake, &mut ctx);
         let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);

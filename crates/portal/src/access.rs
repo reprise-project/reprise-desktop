@@ -718,12 +718,7 @@ mod tests {
         };
         let key = |sym: u32, ch: &str, alt| {
             let mods = Mods { alt, ..Default::default() };
-            Event::Key(KeyInput {
-                sym,
-                utf8: Some(ch.into()),
-                mods,
-                edit: reprisekit::textedit::key_for(sym, false, false, Some(ch)),
-            })
+            Event::Key(KeyInput::pressed(sym, Some(ch), mods))
         };
         let none = (false, false);
         assert_eq!(answer_to(key(keysym::RETURN, "\r", false)), none, "Enter");

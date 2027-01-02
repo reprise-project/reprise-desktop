@@ -829,7 +829,7 @@ mod tests {
         let old = NEXT_REQUEST;
         let now = Duration::ZERO;
         let keyboard = || Event::Focus(true);
-        let key = || Event::Key(KeyInput::pressed(keysym::BACKSPACE, None, Mods::default()));
+        let key = || Event::Key(KeyInput::for_tests(keysym::BACKSPACE, Mods::default()));
         let press =
             PointerInput::Press { x: 5, y: 5, button: 0x110, time: 0, mods: Mods::default() };
         // `starts` starts the open box's reader, and where that is a key or press, nothing less does.
@@ -839,7 +839,7 @@ mod tests {
             app.report(Report::FingerWaits);
             if !matches!(starts, Event::Focus(_)) {
                 app.event(app.runas(), keyboard(), &mut test_ctx());
-                let alt = KeyInput::pressed(keysym::ALT_L, None, Mods::default());
+                let alt = KeyInput::for_tests(keysym::ALT_L, Mods::default());
                 app.event(app.runas(), Event::Key(alt), &mut test_ctx());
                 assert_eq!(status(app), tr!("polkit-finger-waits"), "{what}");
                 assert!(listens.try_recv().is_err(), "{what}");
@@ -957,7 +957,7 @@ mod tests {
             app.report(Report::FingerWaits);
             app.event(app.runas(), Event::Focus(true), &mut test_ctx());
             assert!(app.active.as_ref().unwrap().finger_waits, "{what}: the next one waits");
-            let key = KeyInput::pressed(keysym::BACKSPACE, None, Mods::default());
+            let key = KeyInput::for_tests(keysym::BACKSPACE, Mods::default());
             app.event(app.runas(), Event::Key(key), &mut test_ctx());
             app.handle(Msg::Locked(false));
             assert!(app.active.as_ref().unwrap().listening, "{what}: a key ahead of the news");
@@ -1482,16 +1482,7 @@ mod tests {
     }
 
     fn test_ctx() -> Ctx {
-        Ctx::new(
-            reprisekit::theme::Theme::default(),
-            reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
-        .with_size(dialog::CLIENT)
+        Ctx::for_tests(reprisekit::theme::Theme::default()).with_size(dialog::CLIENT)
     }
 
     /// Two requests queued, the first's box open on its password field, with the host's paste wait
@@ -1534,18 +1525,12 @@ mod tests {
         }
 
         fn key(&mut self, sym: u32, ctrl: bool) {
-            let edit = ctrl.then_some(reprisekit::textedit::EditKey::Paste);
             let mods = repriseapp::Mods { ctrl, ..Default::default() };
-            self.press(repriseapp::KeyInput { sym, utf8: None, mods, edit });
+            self.press(repriseapp::KeyInput::for_tests(sym, mods));
         }
 
         fn typed(&mut self, ch: char) {
-            self.press(repriseapp::KeyInput {
-                sym: ch as u32,
-                utf8: Some(ch.to_string()),
-                mods: Default::default(),
-                edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
-            });
+            self.press(repriseapp::KeyInput::for_tests(ch as u32, Default::default()));
         }
 
         fn press(&mut self, k: repriseapp::KeyInput) {

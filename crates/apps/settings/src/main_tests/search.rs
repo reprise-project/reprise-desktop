@@ -66,7 +66,7 @@ fn escape_in_the_search_field_clears_it_and_elsewhere_closes_settings_with_nothi
     find(&mut a, &mut ctx, "debug overlay");
     plain_key(&mut a, &ctx, keysym::RETURN);
     assert_eq!(focused_id(&a), Some(pages::DEBUG_OVERLAY));
-    let space = || key_input(keysym::SPACE, Mods::default(), Some(" "));
+    let space = || KeyInput::for_tests(keysym::SPACE, Mods::default());
     a.key(space(), &ctx.forms().controls());
     assert!(a.dirty());
     plain_key(&mut a, &ctx, escape);

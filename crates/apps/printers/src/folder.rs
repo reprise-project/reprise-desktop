@@ -973,7 +973,7 @@ mod tests {
     }
 
     fn key(sym: u32) -> KeyInput {
-        KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None }
+        KeyInput::for_tests(sym, repriseapp::Mods::default())
     }
 
     fn task_texts(f: &Folder) -> Vec<(String, bool)> {
@@ -1237,15 +1237,14 @@ mod tests {
         let (x, y) = row_point(&f, &ctx, 0);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         assert_eq!(f.key(&key(keysym::F2), &s, &ctx), Outcome::Redraw);
-        let ctrl =
-            |edit| KeyInput { sym: 0, utf8: None, mods: repriseapp::Mods::CTRL, edit: Some(edit) };
+        let ctrl = |ch| KeyInput::for_tests(ch as u32, repriseapp::Mods::CTRL);
         fn edit(f: &mut Folder) -> &mut TextEdit {
             &mut f.list.view.edit.as_mut().unwrap().1
         }
         edit(&mut f).set_selection(0, 3);
-        assert_eq!(f.clipboard(&ctrl(EditKey::Copy), &ctx).copy.as_deref(), Some("Ink"));
-        assert_eq!(f.clipboard(&ctrl(EditKey::Cut), &ctx).copy.as_deref(), Some("Ink"));
-        assert!(f.clipboard(&ctrl(EditKey::Paste), &ctx).paste);
+        assert_eq!(f.clipboard(&ctrl('c'), &ctx).copy.as_deref(), Some("Ink"));
+        assert_eq!(f.clipboard(&ctrl('x'), &ctx).copy.as_deref(), Some("Ink"));
+        assert!(f.clipboard(&ctrl('v'), &ctx).paste);
         assert_eq!(f.paste("Laser\nmore", &s), Outcome::Redraw);
         assert_eq!(edit(&mut f).text(), "Laserjet");
 
@@ -1254,7 +1253,7 @@ mod tests {
         f.key_up(&key(keysym::SHIFT_L));
         let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
         assert_eq!(offered.as_deref(), Some("L"));
-        f.key_up(&KeyInput::pressed(keysym::SHIFT_L, None, repriseapp::Mods::default()));
+        f.key_up(&KeyInput::for_tests(keysym::SHIFT_L, repriseapp::Mods::default()));
         assert_eq!(
             repriseapp::keys::take_clipboard_for_tests().copy_primary,
             None,

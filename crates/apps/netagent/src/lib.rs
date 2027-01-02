@@ -312,16 +312,7 @@ mod tests {
     use zeroize::Zeroizing;
 
     pub(crate) fn ctx() -> Ctx {
-        Ctx::new(
-            reprisekit::theme::Theme::default(),
-            reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
-        .with_size((secretbox::CLIENT_W, 160))
+        Ctx::for_tests(reprisekit::theme::Theme::default()).with_size((secretbox::CLIENT_W, 160))
     }
 
     fn get(app: &mut NetAgent, id: Id, uuid: &str, at: Instant) {
@@ -349,24 +340,18 @@ mod tests {
         }
     }
 
-    fn press(app: &mut NetAgent, ctx: &mut Ctx, sym: u32, ch: Option<char>) {
-        let k = repriseapp::KeyInput {
-            sym,
-            utf8: ch.map(String::from),
-            mods: Default::default(),
-            edit: ch.map(|c| reprisekit::textedit::EditKey::Insert(c.into())),
-        };
-        deliver(app, ctx, Event::Key(k));
+    fn press(app: &mut NetAgent, ctx: &mut Ctx, sym: u32) {
+        deliver(app, ctx, Event::Key(repriseapp::KeyInput::for_tests(sym, Default::default())));
     }
 
     pub(crate) fn typed(app: &mut NetAgent, ctx: &mut Ctx, s: &str) {
         for c in s.chars() {
-            press(app, ctx, c as u32, Some(c));
+            press(app, ctx, c as u32);
         }
     }
 
     pub(crate) fn enter(app: &mut NetAgent, ctx: &mut Ctx) {
-        press(app, ctx, reprisekit::textedit::keysym::RETURN, None);
+        press(app, ctx, reprisekit::textedit::keysym::RETURN);
     }
 
     /// The open box's arm, as if it got the keyboard [`form::CONSENT_ARM`] ago.

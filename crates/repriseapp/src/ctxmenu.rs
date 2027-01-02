@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn an_open_menu_takes_the_pointer_and_the_keys_and_leaves_the_program_its_own_events() {
         let ctx = crate::tests::test_ctx(reprisekit::theme::Theme::default()).with_size((300, 200));
-        let key = |sym| KeyInput { sym, utf8: None, mods: Mods::default(), edit: None };
+        let key = |sym| KeyInput::for_tests(sym, Mods::default());
         let outside = PointerInput::Press {
             x: 290,
             y: 190,

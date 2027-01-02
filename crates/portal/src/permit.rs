@@ -896,12 +896,7 @@ mod tests {
         let answer_to = |sym: u32, ch: &str, mods: Mods| {
             let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
             let mut p = waited(&two_shortcuts(), &answer);
-            let key = KeyInput {
-                sym,
-                utf8: Some(ch.into()),
-                mods,
-                edit: reprisekit::textedit::key_for(sym, mods.ctrl, mods.shift, Some(ch)),
-            };
+            let key = KeyInput::pressed(sym, Some(ch), mods);
             let reply = p.event(MAIN, Event::Key(key), &mut dialog::test_ctx(100));
             assert!(reply.quit, "{sym:#x} closes the prompt");
             answer.lock().unwrap().answer

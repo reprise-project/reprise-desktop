@@ -232,7 +232,7 @@ fn f5_and_a_change_in_the_store_read_the_list_again_and_keep_the_picked_row() {
     remember(&app, "org.example.C");
     read_permissions_on_privacy(&mut app);
     app.permissions.selection.set_only(Some(0));
-    let f5 = Event::Key(key_input(keysym::F5, Mods::default(), None));
+    let f5 = Event::Key(KeyInput::for_tests(keysym::F5, Mods::default()));
     for (n, name, ev) in [(1, "org.example.A", f5), (2, "org.example.B", Event::Wake)] {
         remember(&app, name);
         let touched = matches!(ev, Event::Wake);

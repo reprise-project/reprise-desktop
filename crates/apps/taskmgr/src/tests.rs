@@ -6,19 +6,11 @@ use repriseapp::{Extended, MAIN, Mods};
 use reprisebus::services::{Failed, Manager, Reread};
 use reprisekit::controls::statusbar;
 use reprisekit::interface::Interface;
-use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use services::{Startup, Status};
 
 pub(crate) fn themed_ctx(theme: Theme) -> Ctx {
-    let text = std::rc::Rc::new(TextRenderer::load(&theme.fonts));
-    Ctx::new(
-        theme,
-        text,
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size(pages::CLIENT)
+    Ctx::for_tests(theme).with_size(pages::CLIENT)
 }
 
 pub(crate) fn ctx() -> Ctx {
@@ -142,16 +134,11 @@ pub(crate) fn loaded(mut ctx: Ctx) -> (Ctx, TaskMgr) {
 }
 
 pub(crate) fn key(sym: u32) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: Mods::default(), edit: None })
+    Event::Key(KeyInput::for_tests(sym, Mods::default()))
 }
 
 fn alt_key(c: char) -> KeyInput {
-    KeyInput {
-        sym: c as u32,
-        utf8: Some(c.to_string()),
-        mods: Mods::ALT,
-        edit: Some(reprisekit::textedit::EditKey::Insert(c.to_string())),
-    }
+    KeyInput::for_tests(c as u32, Mods::ALT)
 }
 
 pub(crate) fn click(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32)) {
@@ -534,8 +521,7 @@ fn a_list_given_the_keyboard_lands_on_its_first_row_and_rings_it_once_keys_show(
     assert!(!v.focus_ring, "opened with the pointer, no ring");
 
     repriseapp::fake_focus_cues(true);
-    let ctrl_tab =
-        Event::Key(KeyInput { sym: keysym::TAB, utf8: None, mods: Mods::CTRL, edit: None });
+    let ctrl_tab = Event::Key(KeyInput::for_tests(keysym::TAB, Mods::CTRL));
     t.event(MAIN, ctrl_tab, &mut ctx);
     repriseapp::fake_focus_cues(false);
     assert_eq!(t.page(), Page::Processes);
@@ -1588,12 +1574,7 @@ fn held_deletes() -> impl Iterator<Item = Event> {
     let chords = [(true, true), (true, false), (false, true)];
     chords.into_iter().flat_map(|(ctrl, alt)| {
         [false, true].into_iter().map(move |shift| {
-            Event::Key(KeyInput {
-                sym: keysym::DELETE,
-                utf8: None,
-                mods: Mods { ctrl, shift, alt },
-                edit: None,
-            })
+            Event::Key(KeyInput::for_tests(keysym::DELETE, Mods { ctrl, shift, alt }))
         })
     })
 }
@@ -2874,7 +2855,7 @@ fn the_cpu_graph_menu_picks_the_same_view_as_the_view_menu() {
 fn alt_opens_the_menu_bar_but_not_after_a_switch_of_windows() {
     let (mut ctx, mut t) = loaded(ctx());
     for (switches, opens) in [(false, true), (true, false)] {
-        let alt = KeyInput { sym: keysym::ALT_L, utf8: None, mods: Mods::default(), edit: None };
+        let alt = KeyInput::for_tests(keysym::ALT_L, Mods::default());
         t.event(MAIN, Event::Key(alt.clone()), &mut ctx);
         if switches {
             t.event(MAIN, Event::Focus(false), &mut ctx);
@@ -2890,8 +2871,7 @@ fn alt_opens_the_menu_bar_but_not_after_a_switch_of_windows() {
 fn shift_f10_opens_the_graph_menu_and_f10_still_opens_the_menu_bar() {
     let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Performance);
-    let shift_f10 =
-        Event::Key(KeyInput { sym: keysym::F10, utf8: None, mods: Mods::SHIFT, edit: None });
+    let shift_f10 = Event::Key(KeyInput::for_tests(keysym::F10, Mods::SHIFT));
     t.event(MAIN, shift_f10, &mut ctx);
     assert!(t.popup.is_some());
     assert!(t.bar.active.is_none());
@@ -3042,12 +3022,7 @@ fn a_thumb_held_across_a_page_switch_lets_go_at_the_release() {
     let mut ctx = ctx();
     let (mut t, (x, y), sb) = overflowing_processes(&mut ctx);
     let ctrl_tab = |shift| {
-        Event::Key(KeyInput {
-            sym: keysym::TAB,
-            utf8: None,
-            mods: Mods { ctrl: true, shift, alt: false },
-            edit: None,
-        })
+        Event::Key(KeyInput::for_tests(keysym::TAB, Mods { ctrl: true, shift, alt: false }))
     };
     let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     t.event(MAIN, Event::Pointer(press), &mut ctx);
@@ -3658,16 +3633,11 @@ fn a_service_shows_its_unescaped_name_and_its_jobs_keep_the_real_one() {
 }
 
 fn backspace() -> Event {
-    Event::Key(KeyInput {
-        sym: keysym::BACKSPACE,
-        utf8: None,
-        mods: Mods::default(),
-        edit: Some(reprisekit::textedit::EditKey::Backspace { word: false }),
-    })
+    Event::Key(KeyInput::for_tests(keysym::BACKSPACE, Mods::default()))
 }
 
 pub(crate) fn shift_tab() -> Event {
-    Event::Key(KeyInput { sym: keysym::ISO_LEFT_TAB, utf8: None, mods: Mods::SHIFT, edit: None })
+    Event::Key(KeyInput::for_tests(keysym::ISO_LEFT_TAB, Mods::SHIFT))
 }
 
 pub(crate) fn focused(
@@ -3681,21 +3651,11 @@ pub(crate) fn focused(
 }
 
 pub(crate) fn typed(ch: char) -> Event {
-    Event::Key(KeyInput {
-        sym: ch as u32,
-        utf8: Some(ch.to_string()),
-        mods: Mods::default(),
-        edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
-    })
+    Event::Key(KeyInput::for_tests(ch as u32, Mods::default()))
 }
 
 pub(crate) fn alt(ch: char) -> Event {
-    Event::Key(KeyInput {
-        sym: ch as u32,
-        utf8: Some(ch.to_string()),
-        mods: Mods::ALT,
-        edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
-    })
+    Event::Key(KeyInput::for_tests(ch as u32, Mods::ALT))
 }
 
 fn shown_names(t: &TaskMgr) -> Vec<String> {
@@ -3781,7 +3741,7 @@ fn tab_passes_the_filter_row_before_the_services_list_both_ways() {
 }
 
 fn ctrl_key(sym: u32) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: Mods::CTRL, edit: None })
+    Event::Key(KeyInput::for_tests(sym, Mods::CTRL))
 }
 
 #[test]
@@ -3845,12 +3805,7 @@ fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_fie
         t.event(MAIN, typed(ch), &mut ctx);
     }
     let shift = Mods::SHIFT;
-    let home = KeyInput {
-        sym: keysym::HOME,
-        utf8: None,
-        mods: shift,
-        edit: reprisekit::textedit::key_for(keysym::HOME, false, true, None),
-    };
+    let home = KeyInput::for_tests(keysym::HOME, shift);
     t.event(MAIN, Event::Key(home), &mut ctx);
     repriseapp::keys::take_clipboard_for_tests();
     t.event(MAIN, key_up(keysym::SHIFT_L), &mut ctx);
@@ -4274,7 +4229,7 @@ fn escape_closes_the_window_once_nothing_else_takes_it() {
     let (mut ctx, mut t) = services_mgr(ctx());
     t.event(MAIN, alt('i'), &mut ctx);
     assert!(t.filter_focused());
-    let k = KeyInput { sym: keysym::ESCAPE, utf8: None, mods: Mods::ALT, edit: None };
+    let k = KeyInput::for_tests(keysym::ESCAPE, Mods::ALT);
     assert!(!t.event(MAIN, Event::Key(k.clone()), &mut ctx).quit);
     assert!(!t.event(MAIN, Event::KeyUp(k), &mut ctx).quit, "Alt+Esc never closes it");
     t.event(MAIN, alt('i'), &mut ctx);

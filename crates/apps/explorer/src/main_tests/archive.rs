@@ -1189,11 +1189,7 @@ fn give_password(ex: &mut Explorer, typed: &str, ctx: &mut Ctx) {
 /// Types `typed` into the field of the box up that has the focus.
 fn type_in(ex: &mut Explorer, typed: &str, ctx: &mut Ctx) {
     for ch in typed.chars() {
-        let key = repriseapp::KeyInput::pressed(
-            ch as u32,
-            Some(&ch.to_string()),
-            repriseapp::Mods::default(),
-        );
+        let key = repriseapp::KeyInput::for_tests(ch as u32, repriseapp::Mods::default());
         ex.dialog_event(Event::Key(key), ctx);
     }
 }

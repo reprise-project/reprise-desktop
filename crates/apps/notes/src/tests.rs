@@ -4,20 +4,12 @@ use reprisebus::testbus::held;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::interface::Interface;
 use reprisekit::pins::fnv;
-use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{EditKey, keysym};
-use reprisekit::theme::FontConfig;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 fn ctx_with(theme: Theme) -> Ctx {
-    Ctx::new(
-        theme,
-        TextRenderer::load(&FontConfig::default()).into(),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size(NOTE_SIZE)
+    Ctx::for_tests(theme).with_size(NOTE_SIZE)
 }
 
 fn test_ctx() -> Ctx {
@@ -63,7 +55,7 @@ fn typing_draws_the_lines_it_changes() {
             });
             let window = NOTE_SIZE.0 * NOTE_SIZE.1;
             let mut w = FrameCheck::new(&mut n, win, Target::plain(scale), &mut ctx);
-            let undo = edit_key('z' as u32, EditKey::Undo);
+            let undo = Event::Key(KeyInput::for_tests('z' as u32, Mods::CTRL));
             for ev in [typed("g"), typed("j"), sym_key(keysym::DOWN), typed("w"), undo] {
                 let what = format!("{look:?}, {ev:?}");
                 let Event::Key(k) = &ev else { unreachable!() };
@@ -90,25 +82,15 @@ fn typing_draws_the_lines_it_changes() {
 }
 
 fn typed(text: &str) -> Event {
-    Event::Key(KeyInput {
-        sym: 0,
-        utf8: Some(text.into()),
-        mods: Mods::default(),
-        edit: Some(EditKey::Insert(text.into())),
-    })
+    Event::Key(KeyInput::keyless(EditKey::Insert(text.into())))
 }
 
 fn char_key(c: char) -> Event {
-    Event::Key(KeyInput {
-        sym: c as u32,
-        utf8: Some(c.to_string()),
-        mods: Mods::default(),
-        edit: None,
-    })
+    Event::Key(KeyInput::for_tests(c as u32, Mods::default()))
 }
 
 fn sym_key(sym: u32) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: Mods::default(), edit: None })
+    Event::Key(KeyInput::for_tests(sym, Mods::default()))
 }
 
 fn press(x: i32, y: i32, button: u32) -> Event {
@@ -182,14 +164,8 @@ fn alt_and_a_letter_types_nothing() {
         colour: Some(Colour::Yellow),
         size: None,
     });
-    let key = |alt: bool| {
-        Event::Key(KeyInput {
-            sym: 'z' as u32,
-            utf8: Some("z".into()),
-            mods: Mods { alt, ..Mods::default() },
-            edit: Some(EditKey::Insert("z".into())),
-        })
-    };
+    let key =
+        |alt: bool| Event::Key(KeyInput::for_tests('z' as u32, Mods { alt, ..Mods::default() }));
     n.event(win, key(true), &mut ctx);
     assert_eq!(n.notes[0].edit.text(), "milk");
     n.event(win, key(false), &mut ctx);
@@ -260,12 +236,7 @@ fn moving_the_caret_waits_on_no_write() {
     n.event(win, typed("Buy milk"), &mut ctx);
     assert!(!n.save_due(later()));
     n.event(win, sym_key(keysym::UP), &mut ctx);
-    let left = Event::Key(KeyInput {
-        sym: keysym::LEFT,
-        utf8: None,
-        mods: Mods::default(),
-        edit: Some(EditKey::Left { select: true, word: false }),
-    });
+    let left = Event::Key(KeyInput::for_tests(keysym::LEFT, Mods::SHIFT));
     let reply = n.event(win, left, &mut ctx);
     assert!(reply.draws());
     assert!(!n.notes[0].save.pending());
@@ -463,11 +434,7 @@ fn plus_opens_a_note_in_the_same_colour_and_ctrl_n_too() {
         _ => None,
     });
     assert_eq!(keys.collect::<Vec<_>>(), [("New Note", "Ctrl+N")]);
-    n.event(
-        win,
-        Event::Key(KeyInput { sym: 0x6e, utf8: Some("n".into()), mods: Mods::CTRL, edit: None }),
-        &mut ctx,
-    );
+    n.event(win, Event::Key(KeyInput::for_tests(0x6e, Mods::CTRL)), &mut ctx);
     n.event(MAIN, Event::Handoff(instance::Handoff::default()), &mut ctx);
     assert_eq!(n.notes.len(), 3);
     assert_eq!(kept(dir.path()).len(), 3);
@@ -569,7 +536,7 @@ fn long_note_in(theme: Theme, scale: i32, light: fn() -> Option<Theme>) -> Canva
         colour: Some(Colour::Yellow),
         size: None,
     });
-    n.event(win, edit_key(keysym::END, EditKey::End { select: false }), &mut ctx);
+    n.event(win, sym_key(keysym::END), &mut ctx);
     n.event(win, Event::Pointer(PointerInput::Motion { x: 8, y: 8 }), &mut ctx);
     let mut c = Canvas::with_scale(NOTE_SIZE.0 as u32, NOTE_SIZE.1 as u32, scale);
     ctx.at_scale(scale, |ctx| n.draw(win, &mut c, ctx));
@@ -631,10 +598,6 @@ fn the_edit_and_its_scroll_bar_leave_the_edge_whole_in_every_interface() {
     }
 }
 
-fn edit_key(sym: u32, edit: EditKey) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: Mods::default(), edit: Some(edit) })
-}
-
 const PARAGRAPH: &str = "Call the plumber about the sink before Friday, and ask whether the old tap \
                          can stay or needs replacing too";
 
@@ -655,11 +618,11 @@ fn a_long_paragraph_wraps_and_rewraps_when_the_note_is_resized() {
     };
     let narrow = rows(&n, &ctx);
     assert!(narrow > 2, "{narrow} rows");
-    n.event(win, edit_key(keysym::END, EditKey::End { select: false }), &mut ctx);
+    n.event(win, sym_key(keysym::END), &mut ctx);
     let end = n.notes[0].edit.caret();
     assert!(end.col < PARAGRAPH.len(), "End stays on the first row");
     n.event(win, sym_key(keysym::DOWN), &mut ctx);
-    n.event(win, edit_key(keysym::HOME, EditKey::Home { select: false }), &mut ctx);
+    n.event(win, sym_key(keysym::HOME), &mut ctx);
     assert_eq!(n.notes[0].edit.caret().col, end.col + 1, "the second row's start");
     ctx.size = (NOTE_SIZE.0 * 2, NOTE_SIZE.1);
     n.event(win, Event::Resized, &mut ctx);

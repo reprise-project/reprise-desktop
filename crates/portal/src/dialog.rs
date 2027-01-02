@@ -668,14 +668,11 @@ pub fn overflows(
 /// A program context at `text_size` for the dialogs' tests.
 #[cfg(test)]
 pub fn test_ctx(text_size: u32) -> Ctx {
-    Ctx::new(
-        reprisekit::theme::Theme::default(),
-        reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-        IconCache::new(reprisekit::icontheme::IconTheme::load("hicolor", &[])),
-        repriseapp::waker(),
-    )
-    .with_size((300, 300))
-    .with_text_size(text_size)
+    let mut ctx = Ctx::for_tests(reprisekit::theme::Theme::default())
+        .with_size((300, 300))
+        .with_text_size(text_size);
+    ctx.icons = IconCache::new(reprisekit::icontheme::IconTheme::load("hicolor", &[]));
+    ctx
 }
 
 #[cfg(test)]

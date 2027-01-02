@@ -459,7 +459,7 @@ mod tests {
     }
 
     fn enter() -> Event {
-        Event::Key(KeyInput::pressed(keysym::RETURN, None, Default::default()))
+        Event::Key(KeyInput::for_tests(keysym::RETURN, Default::default()))
     }
 
     #[test]

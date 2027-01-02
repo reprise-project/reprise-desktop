@@ -1627,8 +1627,8 @@ fn typing(app: &mut Program, w: &mut crate::FrameCheck, words: &str, ctx: &mut c
         app.dlg.edited_rect(&ctx.text, px, Rect::new(0, 0, cw, ch)).expect("a field")
     };
     let mods = |shift| crate::Mods { shift, ..Default::default() };
-    let special = |sym, shift| crate::KeyInput::pressed(sym, None, mods(shift));
-    let letter = |c: char| crate::KeyInput::pressed(c as u32, Some(&c.to_string()), mods(false));
+    let special = |sym, shift| crate::KeyInput::for_tests(sym, mods(shift));
+    let letter = |c: char| crate::KeyInput::for_tests(c as u32, mods(false));
     let letters = words.chars().flat_map(|c| [special(keysym::SHIFT_L, false), letter(c)]);
     let ends = [(keysym::LEFT, true), (keysym::HOME, true), (keysym::BACKSPACE, false)];
     for k in letters.chain(ends.map(|(sym, shift)| special(sym, shift))) {
@@ -2162,10 +2162,7 @@ fn a_readers_caret_lands_in_the_name_field() {
     let t = tempfile::tempdir().unwrap();
     let mut h = host_in(t.path());
     let mut dlg = h.open(t.path(), open_fields(), TextUnits::ONE);
-    let edit = |edit| {
-        let mods = crate::Mods::default();
-        Event::Key(crate::KeyInput { sym: 0, utf8: None, mods, edit: Some(edit) })
-    };
+    let edit = |edit| Event::Key(crate::KeyInput::keyless(edit));
     send(&mut h, &mut dlg, &edit(EditKey::Insert("abcd".into())));
     send(&mut h, &mut dlg, &edit(EditKey::Select { anchor: 1, caret: 3 }));
     assert_eq!(dlg.focused_edit().map(|e| e.selection()), Some(1..3));
@@ -2430,13 +2427,7 @@ fn delete_asks_before_deleting_for_good_what_the_recycle_bin_cannot_take() {
 }
 
 fn ctx() -> crate::Ctx {
-    crate::Ctx::new(
-        Theme::default(),
-        std::rc::Rc::new(TextRenderer::load(&reprisekit::theme::FontConfig::default())),
-        IconCache::new(IconTheme::load("test", &[])),
-        crate::waker(),
-    )
-    .with_size(CLIENT)
+    crate::Ctx::for_tests(Theme::default()).with_size(CLIENT)
 }
 
 /// "First" is up.
@@ -3436,7 +3427,7 @@ fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_prima
         None,
         reprisekit::selection::Mods::SHIFT,
     );
-    let up = Event::KeyUp(crate::KeyInput::pressed(keysym::SHIFT_L, None, shift));
+    let up = Event::KeyUp(crate::KeyInput::for_tests(keysym::SHIFT_L, shift));
     assert!(matches!(send(&mut h, &mut dlg, &up), Step::None));
     let offered = crate::keys::take_clipboard_for_tests().copy_primary;
     assert_eq!(offered.as_deref(), Some("report.pdf"));

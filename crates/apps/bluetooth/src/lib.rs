@@ -1374,7 +1374,6 @@ mod tests {
     use reprisebus::testsession::{TestDir as _, scratch};
     use reprisekit::controls::tilelist;
     use reprisekit::textedit::{EditKey, keysym};
-    use reprisekit::theme::FontConfig;
 
     fn app() -> BtApp {
         let mut a = BtApp::new(false);
@@ -1943,12 +1942,7 @@ mod tests {
         a.devices.list_focus = true;
         for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
             for shift in [false, true] {
-                let k = Event::Key(KeyInput {
-                    sym: keysym::DELETE,
-                    utf8: None,
-                    mods: Mods { ctrl, shift, alt },
-                    edit: None,
-                });
+                let k = Event::Key(KeyInput::for_tests(keysym::DELETE, Mods { ctrl, shift, alt }));
                 a.event(repriseapp::MAIN, k, &mut ctx);
                 assert!(a.asking.is_empty(), "{ctrl} {shift} {alt}");
             }
@@ -2130,7 +2124,7 @@ mod tests {
         let page = a.props.as_mut().unwrap().sheet.open_mut();
         page.focus_id("name");
         page.key(form::Key::Edit(EditKey::SelectAll));
-        let ctrl = |ch: u8| Event::Key(KeyInput::pressed(u32::from(ch), None, Mods::CTRL));
+        let ctrl = |ch: u8| Event::Key(KeyInput::for_tests(u32::from(ch), Mods::CTRL));
         let name = |a: &BtApp| {
             let p = a.props.as_ref().unwrap();
             p.sheet.open().edit_text("name").to_string()
@@ -2283,16 +2277,7 @@ mod tests {
     }
 
     pub(crate) fn test_ctx() -> Ctx {
-        Ctx::new(
-            Theme::default(),
-            TextRenderer::load(&FontConfig::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
-        .with_size(devices::CLIENT)
+        Ctx::for_tests(Theme::default()).with_size(devices::CLIENT)
     }
 
     fn offer(transfer: &str) -> (bz::Offer, async_channel::Receiver<bool>) {
@@ -2308,12 +2293,7 @@ mod tests {
     }
 
     fn key(sym: u32, alt: bool) -> Event {
-        Event::Key(KeyInput {
-            sym,
-            utf8: None,
-            mods: Mods { alt, ..Default::default() },
-            edit: alt.then(|| EditKey::Insert(char::from_u32(sym).unwrap_or('?').to_string())),
-        })
+        Event::Key(KeyInput::for_tests(sym, Mods { alt, ..Default::default() }))
     }
 
     #[test]
@@ -2432,12 +2412,7 @@ mod tests {
     }
 
     fn bare(ch: char) -> Event {
-        Event::Key(KeyInput {
-            sym: u32::from(ch),
-            utf8: None,
-            mods: Default::default(),
-            edit: Some(EditKey::Insert(ch.to_string())),
-        })
+        Event::Key(KeyInput::for_tests(u32::from(ch), Default::default()))
     }
 
     #[test]

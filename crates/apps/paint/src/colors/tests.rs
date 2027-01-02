@@ -85,12 +85,7 @@ fn a_right_double_click_on_a_well_edits_it_as_the_second_colour() {
     let lay = shown(&mut p, &ctx);
     let blue = BASIC.iter().position(|&c| c == Color::rgb(0, 0, 0xFF)).unwrap();
     click(&mut p, &mut ctx, COLORS, mid(lay.cell(Grid::Basic, blue)), BTN_LEFT);
-    let right = Event::Key(repriseapp::KeyInput {
-        sym: keysym::RIGHT,
-        utf8: None,
-        mods: Default::default(),
-        edit: Some(reprisekit::textedit::EditKey::Right { select: false, word: false }),
-    });
+    let right = Event::Key(repriseapp::KeyInput::for_tests(keysym::RIGHT, Default::default()));
     p.event(COLORS, right, &mut ctx);
     let next = BASIC[blue + 1];
     p.event(COLORS, key(keysym::RETURN, false), &mut ctx);

@@ -331,7 +331,7 @@ mod tests {
         let item = Item::new("list", Rect::new(9, 9, 150, 150), list);
         let (mut form, mut fit) = cut_short(vec![item]);
         form.focus_id("list");
-        let key = crate::KeyInput::pressed(keysym::DOWN, None, Mods::default());
+        let key = crate::KeyInput::for_tests(keysym::DOWN, Mods::default());
         assert!(!take(&mut fit, &mut form, Event::Key(key), None));
     }
 

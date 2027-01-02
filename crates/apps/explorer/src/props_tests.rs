@@ -1069,7 +1069,7 @@ fn the_sheets_fields_take_the_clipboard() {
     p.sheet.open_tab(1);
     p.sheet.open_mut().focus_id(SUMMARY_IDS[5]);
     let ctrl = |sym: u32| {
-        repriseapp::Event::Key(repriseapp::KeyInput::pressed(sym, None, repriseapp::Mods::CTRL))
+        repriseapp::Event::Key(repriseapp::KeyInput::for_tests(sym, repriseapp::Mods::CTRL))
     };
     let comments = |ex: &crate::Explorer| {
         ex.props.as_ref().and_then(|p| p.sheet.open().focused_edit()).and_then(|e| e.copy_text())
@@ -1110,9 +1110,8 @@ fn a_late_paste_lands_in_the_name_field_its_ctrl_v_was_pressed_in_after_a_tab() 
     let p = ex.props.as_mut().expect("the sheet");
     assert!(p.sheet.focus_control(NAME));
     let key = |sym: u32, ctrl: bool| {
-        repriseapp::Event::Key(repriseapp::KeyInput::pressed(
+        repriseapp::Event::Key(repriseapp::KeyInput::for_tests(
             sym,
-            None,
             repriseapp::Mods { ctrl, ..Default::default() },
         ))
     };

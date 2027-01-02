@@ -13,19 +13,11 @@ use reprisekit::controls::toolbar::Item;
 use reprisekit::controls::treeview;
 use reprisekit::interface::Interface;
 use reprisekit::pins::fnv;
-use reprisekit::text::TextRenderer;
-use reprisekit::textedit::{EditKey, keysym};
-use reprisekit::theme::FontConfig;
+use reprisekit::textedit::keysym;
 use reprisekit::theme::Theme;
 
 fn test_ctx() -> Ctx {
-    Ctx::new(
-        Theme::default(),
-        TextRenderer::load(&FontConfig::default()).into(),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size((560, 400))
+    Ctx::for_tests(Theme::default()).with_size((560, 400))
 }
 
 fn serve(file: &[u8], jobs: &[Job]) -> Vec<u8> {
@@ -116,23 +108,13 @@ fn wake(v: &mut Viewer, ctx: &mut Ctx) -> Reply {
 
 fn key(v: &mut Viewer, sym: u32, ctrl: bool, ctx: &mut Ctx) -> Reply {
     let mods = Mods { ctrl, ..Mods::default() };
-    let ev = Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods,
-        edit: reprisekit::textedit::key_for(sym, ctrl, false, None),
-    });
+    let ev = Event::Key(KeyInput::for_tests(sym, mods));
     v.event(MAIN, ev, ctx)
 }
 
 fn typed(v: &mut Viewer, text: &str, ctx: &mut Ctx) {
     for ch in text.chars() {
-        let ev = Event::Key(KeyInput {
-            sym: u32::from(ch),
-            utf8: Some(ch.to_string()),
-            mods: Mods::default(),
-            edit: Some(EditKey::Insert(ch.to_string())),
-        });
+        let ev = Event::Key(KeyInput::for_tests(u32::from(ch), Mods::default()));
         v.event(MAIN, ev, ctx);
     }
 }
@@ -222,12 +204,7 @@ fn a_narrow_window_folds_the_toolbar_into_a_more_menu_and_halves_the_sidebar() {
             got.push((format!("{i:?}@{s} open"), fnv(&c)));
             v.event(
                 MAIN,
-                Event::Key(KeyInput {
-                    sym: u32::from('a'),
-                    utf8: Some("a".into()),
-                    mods: Mods::default(),
-                    edit: None,
-                }),
+                Event::Key(KeyInput::for_tests(u32::from('a'), Mods::default())),
                 &mut ctx,
             );
             assert!(v.popup(MAIN, &ctx).is_none(), "{i:?}: a row closes the menu");
@@ -365,7 +342,7 @@ fn shift_f3_goes_back_to_the_match_before_also_from_find() {
         let mut pages = Vec::new();
         for shift in [false, false, true, true] {
             let mods = held(false, shift, false);
-            v.event(win, Event::Key(KeyInput::pressed(keysym::F3, None, mods)), &mut ctx);
+            v.event(win, Event::Key(KeyInput::for_tests(keysym::F3, mods)), &mut ctx);
             settle(&mut v, &mut ctx, 1);
             pages.push(v.picked().map(|(from, _)| from.0));
         }
@@ -589,7 +566,7 @@ fn a_drag_over_text_draws_what_it_picks() {
         }
         // Select All and Copy wait for the pages out of view, until the drag goes on.
         for sym in [0x61, 0x63] {
-            let ev = Event::Key(KeyInput::pressed(sym, None, Mods::CTRL));
+            let ev = Event::Key(KeyInput::for_tests(sym, Mods::CTRL));
             assert_eq!(w.event(&mut v, ev, &mut ctx), Frame::Whole);
         }
         assert!(v.text_job().is_some());
@@ -614,8 +591,7 @@ fn a_right_press_opens_a_menu_over_the_picked_text_and_full_screen_has_its_own()
     v.access(MAIN, &mut tree, &ctx);
     assert_eq!(tree.get(tree.focus()).map(|n| n.role()), Some(Role::Menu));
     pointer(&mut v, PointerInput::Motion { x: x1 + 40, y }, &mut ctx);
-    let letter =
-        |c: char| Event::Key(KeyInput { sym: c.into(), utf8: Some(c.into()), mods, edit: None });
+    let letter = |c: char| Event::Key(KeyInput::for_tests(c.into(), mods));
     let copied = v.event(MAIN, letter('c'), &mut ctx);
     assert_eq!(copied.copy.as_deref(), Some("Pa"), "a press beside the pick keeps it");
     assert!(v.popup(MAIN, &ctx).is_none());
@@ -1057,12 +1033,7 @@ fn click(v: &mut Viewer, (x, y): (i32, i32), time: u32, ctx: &mut Ctx) -> Reply 
 
 fn shift_key(v: &mut Viewer, sym: u32, ctrl: bool, ctx: &mut Ctx) -> Reply {
     let mods = Mods { ctrl, shift: true, ..Mods::default() };
-    let ev = Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods,
-        edit: reprisekit::textedit::key_for(sym, ctrl, true, None),
-    });
+    let ev = Event::Key(KeyInput::for_tests(sym, mods));
     v.event(MAIN, ev, ctx)
 }
 
@@ -1177,12 +1148,7 @@ fn a_pick_by_the_pointer_or_the_keys_is_offered_as_the_primary_selection() {
     assert_eq!((r.copy_primary.as_deref(), r.copy), (Some("Pa"), None));
     let r = shift_key(&mut v, keysym::RIGHT, false, &mut ctx);
     assert_eq!(r.copy_primary, None, "a held arrow reads nothing yet");
-    let shift_up = Event::KeyUp(KeyInput {
-        sym: keysym::SHIFT_L,
-        utf8: None,
-        mods: Mods::default(),
-        edit: None,
-    });
+    let shift_up = Event::KeyUp(KeyInput::for_tests(keysym::SHIFT_L, Mods::default()));
     let r = v.event(MAIN, shift_up, &mut ctx);
     assert_eq!(r.copy_primary.as_deref(), Some("Pag"));
 }
@@ -2285,26 +2251,15 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     let mut ctx = test_ctx();
     let mut v = unopened();
     assert_eq!(v.bar.titles[title::HELP].label, "Help");
-    let alt_h = Event::Key(KeyInput {
-        sym: u32::from(b'h'),
-        utf8: Some("h".into()),
-        mods: Mods::ALT,
-        edit: None,
-    });
+    let alt_h = Event::Key(KeyInput::for_tests(u32::from(b'h'), Mods::ALT));
     v.event(MAIN, alt_h, &mut ctx);
-    let a = Event::Key(KeyInput {
-        sym: u32::from(b'a'),
-        utf8: Some("a".into()),
-        mods: Mods::default(),
-        edit: None,
-    });
+    let a = Event::Key(KeyInput::for_tests(u32::from(b'a'), Mods::default()));
     v.event(MAIN, a, &mut ctx);
     let about = repriseapp::about::ABOUT;
     let kids = v.children(&ctx);
     let child = kids.iter().find(|k| k.id == about);
     assert_eq!(child.map(|k| k.title.as_str()), Some("About Document Viewer"));
-    let esc =
-        Event::Key(KeyInput { sym: keysym::ESCAPE, utf8: None, mods: Mods::default(), edit: None });
+    let esc = Event::Key(KeyInput::for_tests(keysym::ESCAPE, Mods::default()));
     v.event(about, esc, &mut ctx);
     assert!(v.children(&ctx).iter().all(|k| k.id != about));
 }
@@ -2381,11 +2336,11 @@ mod glass {
 
     fn letter(ch: char, alt: bool) -> Event {
         let mods = Mods { alt, ..Mods::default() };
-        Event::Key(KeyInput { sym: u32::from(ch), utf8: Some(ch.to_string()), mods, edit: None })
+        Event::Key(KeyInput::for_tests(u32::from(ch), mods))
     }
 
     fn alt_tap(v: &mut Viewer, ctx: &mut Ctx) {
-        let alt = KeyInput { sym: keysym::ALT_L, utf8: None, mods: Mods::default(), edit: None };
+        let alt = KeyInput::for_tests(keysym::ALT_L, Mods::default());
         v.event(MAIN, Event::Key(alt.clone()), ctx);
         v.event(MAIN, Event::KeyUp(alt), ctx);
     }
@@ -2797,14 +2752,7 @@ fn answer(v: &mut Viewer, file: &[u8]) {
 }
 
 fn press_in(v: &mut Viewer, win: WinId, sym: u32, ctx: &mut Ctx) {
-    let utf8 = (char::from_u32(sym).filter(char::is_ascii_graphic)).map(String::from);
-    let ev = Event::Key(KeyInput {
-        sym,
-        mods: Mods::default(),
-        edit: reprisekit::textedit::key_for(sym, false, false, utf8.as_deref()),
-        utf8,
-    });
-    v.event(win, ev, ctx);
+    v.event(win, Event::Key(KeyInput::for_tests(sym, Mods::default())), ctx);
 }
 
 fn type_password(v: &mut Viewer, typed: &str, ctx: &mut Ctx) {

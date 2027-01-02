@@ -1282,12 +1282,7 @@ pub(crate) mod tests {
         let stick = reprisefs::udisks::Volume { fs_type: "vfat".into(), ..Default::default() };
         ex.open_relabel_box(0, stick, "HOLIDAY 202", &mut ctx);
         let typed = |ex: &mut Explorer, ctx: &mut Ctx, s: &str| {
-            let k = KeyInput {
-                sym: 0,
-                utf8: Some(s.into()),
-                mods: repriseapp::Mods::default(),
-                edit: Some(EditKey::Insert(s.into())),
-            };
+            let k = KeyInput::keyless(EditKey::Insert(s.into()));
             ex.rename_key(&k, ctx);
         };
         let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
@@ -1838,7 +1833,7 @@ pub(crate) mod tests {
         let [a, d] = ["a.txt", "d.txt"].map(|n| dir.path().join(n));
         ex.remove(PendingRemoval::rename(vec![(a, d.clone())], vec![d], String::new()), &ctx);
         let ctrl = repriseapp::Mods::CTRL;
-        let undo = repriseapp::Event::Key(KeyInput::pressed(u32::from('z'), None, ctrl));
+        let undo = repriseapp::Event::Key(KeyInput::for_tests(u32::from('z'), ctrl));
         ex.progress_event(crate::copydlg::REMOVE, undo, &mut ctx);
         assert_eq!(ex.waiting_undo, Some(false), "it waits for the entry of the rename");
         wake_until(&mut ex, &mut ctx, |ex| ex.redo.is_some() && !ex.busy());

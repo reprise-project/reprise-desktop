@@ -1199,14 +1199,11 @@ pub(crate) mod tests {
 
     /// Types `text` into the Address field and presses Enter, which opens Connect to Server.
     fn enter_address(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
-        let key = |sym: u32, utf8: Option<String>| {
-            repriseapp::KeyInput::pressed(sym, utf8.as_deref(), repriseapp::Mods::default())
-        };
         ex.run(crate::commands::Command::AddressFocus, ctx);
         for ch in text.chars() {
-            ex.key(key(ch as u32, Some(ch.to_string())), ctx);
+            ex.key(crate::tests::key_in(ch as u32), ctx);
         }
-        ex.key(key(keysym::RETURN, None), ctx);
+        ex.key(crate::tests::key_in(keysym::RETURN), ctx);
         assert!(matches!(ex.dialog(), Some(Dialog::Connect(_))), "Connect to Server is up");
     }
 

@@ -6,13 +6,7 @@ use reprisekit::pointer::Interaction;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 fn test_ctx(theme: reprisekit::theme::Theme, size: (i32, i32)) -> Ctx {
-    Ctx::new(
-        theme,
-        reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size(size)
+    Ctx::for_tests(theme).with_size(size)
 }
 
 fn ctx() -> Ctx {
@@ -106,13 +100,8 @@ fn made() -> Task {
     }
 }
 
-fn key(sym: u32, text: Option<&str>) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: text.map(String::from),
-        mods: Default::default(),
-        edit: text.map(|t| reprisekit::textedit::EditKey::Insert(t.into())),
-    })
+fn key(sym: u32) -> Event {
+    Event::Key(KeyInput::for_tests(sym, Default::default()))
 }
 
 fn latest(service: &str) -> output::Source {
@@ -313,19 +302,14 @@ fn tab_reaches_the_command_bar_and_alt_letters_still_work() {
     use reprisekit::controls::commandbar::Hit;
     let (mut w, mut ctx) = in_glass(vec![backup()]);
     w.pick("backup.timer");
-    w.app.event(MAIN, key(keysym::TAB, None), &mut ctx);
+    w.app.event(MAIN, key(keysym::TAB), &mut ctx);
     assert_eq!(w.app.cmdbar.bar.focus, Some(Hit::Item(0)), "Tab lands on New Task...");
-    w.app.event(MAIN, key(keysym::RIGHT, None), &mut ctx);
-    w.app.event(MAIN, key(keysym::RETURN, None), &mut ctx);
+    w.app.event(MAIN, key(keysym::RIGHT), &mut ctx);
+    w.app.event(MAIN, key(keysym::RETURN), &mut ctx);
     assert_eq!(w.sent(), [Cmd::Run("backup.service".into())], "Enter on Run Now");
-    w.app.event(MAIN, key(keysym::TAB, None), &mut ctx);
+    w.app.event(MAIN, key(keysym::TAB), &mut ctx);
     assert!(!w.app.cmdbar.focused(), "Tab again goes back to the list");
-    let alt_d = Event::Key(KeyInput {
-        sym: 'd' as u32,
-        utf8: Some("d".into()),
-        mods: repriseapp::Mods::ALT,
-        edit: Some(reprisekit::textedit::EditKey::Insert("d".into())),
-    });
+    let alt_d = Event::Key(KeyInput::for_tests('d' as u32, repriseapp::Mods::ALT));
     w.app.event(MAIN, alt_d, &mut ctx);
     let off = Cmd::Turn { timer: "backup.timer".into(), file_state: "enabled".into(), on: false };
     assert_eq!(w.sent(), [off]);
@@ -334,7 +318,7 @@ fn tab_reaches_the_command_bar_and_alt_letters_still_work() {
 #[test]
 fn f5_reads_the_tasks_again() {
     let mut w = window();
-    let f5 = KeyInput { sym: keysym::F5, utf8: None, mods: Default::default(), edit: None };
+    let f5 = KeyInput::for_tests(keysym::F5, Default::default());
     w.app.event(MAIN, Event::Key(f5), &mut ctx());
     assert_eq!(w.sent(), [Cmd::Refresh]);
 }
@@ -389,24 +373,20 @@ fn properties_has_a_task_new_task_made_make_up_missed_runs() {
         assert_eq!(missed(&w), state, "{timer}");
     }
     let lit = |w: &Window| w.app.props.as_ref().unwrap().sheet.apply_lit();
-    let alt = |c: &str| {
-        let Event::Key(mut k) = key(c.as_bytes()[0].into(), Some(c)) else { unreachable!() };
-        k.mods.alt = true;
-        Event::Key(k)
-    };
-    w.app.event(PROPS, alt("m"), &mut ctx());
+    let alt = |c: char| Event::Key(KeyInput::for_tests(c as u32, repriseapp::Mods::ALT));
+    w.app.event(PROPS, alt('m'), &mut ctx());
     assert_eq!((missed(&w), lit(&w)), ((true, true), true));
     w.tell(listed());
     assert!(missed(&w).0, "a read leaves a tick not applied yet");
-    w.app.event(PROPS, alt("a"), &mut ctx());
+    w.app.event(PROPS, alt('a'), &mut ctx());
     let task = units::NewTask { run_missed: true, ..was.clone() };
     let (sent, edit) = (w.sent(), Cmd::Edit { timer, was, task });
     assert_eq!((sent, lit(&w)), (vec![edit], false));
     w.tell(listed());
     assert!(!missed(&w).0, "the manager's word when the edit was refused");
     std::fs::remove_file(&ours.file).unwrap();
-    w.app.event(PROPS, alt("m"), &mut ctx());
-    w.app.event(PROPS, key(keysym::RETURN, None), &mut ctx());
+    w.app.event(PROPS, alt('m'), &mut ctx());
+    w.app.event(PROPS, key(keysym::RETURN), &mut ctx());
     let titles: Vec<String> = w.app.children(&ctx()).into_iter().map(|c| c.title).collect();
     assert_eq!(titles, ["Scheduled Tasks"], "the box that says why");
     assert_eq!(w.sent(), [Cmd::Refresh], "its files are not as New Task wrote them");
@@ -508,7 +488,7 @@ fn the_menu_key_and_shift_f10_open_the_picked_tasks_menu() {
     w.tell(Update::Tasks(Ok(vec![backup(), cleanup()])));
     w.pick("backup.timer");
     let mut opens = |sym, shift| {
-        let Event::Key(mut k) = key(sym, None) else { unreachable!() };
+        let Event::Key(mut k) = key(sym) else { unreachable!() };
         k.mods.shift = shift;
         w.app.event(MAIN, Event::Key(k), &mut ctx());
         let mut tree = Tree::window("T", CLIENT);
@@ -570,7 +550,7 @@ fn view_output_shows_the_services_journal_read_only() {
     let line = format!("{} sent 4 files", model::when(1_764_126_001_000_000, false));
     assert_eq!(output_text(&w), line);
     let mut ctx = ctx();
-    let a = KeyInput::pressed('a' as u32, Some("a"), Default::default());
+    let a = KeyInput::for_tests('a' as u32, Default::default());
     w.app.event(OUTPUT, Event::Key(a), &mut ctx);
     assert_eq!(output_text(&w), line, "read only");
     w.tell(Update::Output(latest("backup.service"), Ok(" \n".into())));
@@ -584,9 +564,7 @@ fn view_output_shows_the_services_journal_read_only() {
         "The journal could not be read: No such file or directory (os error 2)"
     );
     for _ in 0..2 {
-        let edit = Some(reprisekit::textedit::EditKey::Insert("f".into()));
-        let mods = repriseapp::Mods::ALT;
-        let f = KeyInput { sym: 'f' as u32, utf8: Some("f".into()), mods, edit };
+        let f = KeyInput::for_tests('f' as u32, repriseapp::Mods::ALT);
         w.app.event(OUTPUT, Event::Key(f), &mut ctx);
     }
     assert_eq!(w.sent(), [Cmd::Output(latest("backup.service"))], "one read at a time");
@@ -630,7 +608,7 @@ fn new_task_sends_the_task_and_picks_it_once_listed() {
     let d = w.app.new_task.as_mut().unwrap();
     d.form.show_edit_text(newtask::NAME, "Back up");
     d.form.show_edit_text(newtask::PROGRAM, "/bin/sh");
-    w.app.event(NEW_TASK, key(keysym::RETURN, None), &mut ctx());
+    w.app.event(NEW_TASK, key(keysym::RETURN), &mut ctx());
     assert_eq!(
         w.sent(),
         [Cmd::Create {
@@ -673,18 +651,18 @@ fn the_calendar_box_covers_new_task_and_ok_fills_its_date() {
     focus(&mut w, newtask::KIND);
     for _ in 0..4 {
         // Daily, Weekdays, Weekly, Monthly, Once.
-        w.app.event(NEW_TASK, key(keysym::DOWN, None), &mut ctx());
+        w.app.event(NEW_TASK, key(keysym::DOWN), &mut ctx());
     }
     focus(&mut w, newtask::CALENDAR);
-    w.app.event(NEW_TASK, key(keysym::RETURN, None), &mut ctx());
+    w.app.event(NEW_TASK, key(keysym::RETURN), &mut ctx());
     assert!(w.app.date.is_some());
     assert_eq!(w.app.parent(DATE), Some(NEW_TASK));
-    w.app.event(DATE, key(keysym::ESCAPE, None), &mut ctx());
+    w.app.event(DATE, key(keysym::ESCAPE), &mut ctx());
     assert!(w.app.date.is_none());
     assert_eq!(date(&w), first, "Cancel keeps the date");
     calendar(&mut w);
-    w.app.event(DATE, key(keysym::UP, None), &mut ctx());
-    w.app.event(DATE, key(keysym::RETURN, None), &mut ctx());
+    w.app.event(DATE, key(keysym::UP), &mut ctx());
+    w.app.event(DATE, key(keysym::RETURN), &mut ctx());
     assert!(w.app.date.is_none());
     assert_eq!(date(&w), "2027-01-23", "Up is a week earlier");
     calendar(&mut w);
@@ -746,7 +724,7 @@ fn the_ready_copy_picks_the_folder_then_its_place_and_fills_the_task() {
         let d = w.app.browse.as_mut().expect("the box is up");
         assert_eq!(d.mode(), DlgMode::Folder);
         d.type_file_name(&folder.display().to_string());
-        w.app.event(BROWSE, key(keysym::RETURN, None), &mut ctx);
+        w.app.event(BROWSE, key(keysym::RETURN), &mut ctx);
     }
     assert!(w.app.browse.is_none());
     let form = &w.app.new_task.as_ref().expect("New Task stays").form;
@@ -792,11 +770,11 @@ fn delete_asks_first_and_only_for_a_task_new_task_made() {
         "Delete the task 'Back up'? Its timer and service (reprise-task-back-up.timer) are stopped and their files removed."
     );
     assert_eq!(w.sent(), [], "nothing before the answer");
-    w.app.event(question, key(keysym::RETURN, None), &mut ctx());
+    w.app.event(question, key(keysym::RETURN), &mut ctx());
     assert_eq!(w.sent(), [], "Enter is Cancel");
     w.press(DELETE);
     let question = w.app.asking.win().unwrap();
-    w.app.event(question, key('d' as u32, Some("d")), &mut ctx());
+    w.app.event(question, key('d' as u32), &mut ctx());
     assert_eq!(w.sent(), [Cmd::Delete("reprise-task-back-up.timer".into())]);
 }
 
@@ -806,20 +784,20 @@ fn the_delete_key_in_the_list_asks_to_delete_a_task_new_task_made() {
     w.tell(Update::Tasks(Ok(vec![backup(), made()])));
     w.app.form.set_focus(None);
     w.pick("backup.timer");
-    w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx());
+    w.app.event(MAIN, key(keysym::DELETE), &mut ctx());
     assert!(w.app.children(&ctx()).is_empty(), "not a task New Task made");
     w.pick("reprise-task-back-up.timer");
     w.app.form.focus_id(PROPERTIES);
-    w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx());
+    w.app.event(MAIN, key(keysym::DELETE), &mut ctx());
     assert!(w.app.children(&ctx()).is_empty(), "a button has the keyboard");
     w.app.form.set_focus(None);
     for shift in [false, true] {
         let mods = repriseapp::Mods { shift, ..Default::default() };
-        w.app.event(MAIN, Event::Key(KeyInput::pressed(keysym::DELETE, None, mods)), &mut ctx());
+        w.app.event(MAIN, Event::Key(KeyInput::for_tests(keysym::DELETE, mods)), &mut ctx());
         let asked = w.app.children(&ctx());
         let titles: Vec<_> = asked.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(titles, ["Delete Task"], "Shift {shift}");
-        w.app.event(asked[0].id, key(keysym::ESCAPE, None), &mut ctx());
+        w.app.event(asked[0].id, key(keysym::ESCAPE), &mut ctx());
         assert!(w.app.children(&ctx()).is_empty(), "Escape closes the question");
     }
     assert_eq!(w.sent(), []);
@@ -828,7 +806,7 @@ fn the_delete_key_in_the_list_asks_to_delete_a_task_new_task_made() {
     let lay = w.app.bar_layout(&ctx);
     w.app.cmdbar.take_focus(&lay, false);
     assert!(w.app.cmdbar.focused());
-    w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx);
+    w.app.event(MAIN, key(keysym::DELETE), &mut ctx);
     assert!(w.app.children(&ctx).is_empty(), "a command bar button has the keyboard");
 }
 
@@ -855,7 +833,7 @@ fn edit_opens_new_task_on_a_task_it_wrote_and_sends_the_change() {
     assert_eq!(titles, ["Edit Task"]);
     let d = w.app.new_task.as_mut().unwrap();
     d.form.show_edit_text(newtask::NAME, "Back up weekly");
-    w.app.event(NEW_TASK, key(keysym::RETURN, None), &mut ctx());
+    w.app.event(NEW_TASK, key(keysym::RETURN), &mut ctx());
     let changed = units::NewTask { name: "Back up weekly".into(), ..task.clone() };
     assert_eq!(w.sent(), [Cmd::Edit { timer, was: task, task: changed }]);
 }
@@ -964,7 +942,7 @@ fn a_task_sent_keeps_its_box_with_ok_greyed_until_the_answer() {
         }
         b.form.show_edit_text(newtask::NAME, "Back up 2");
         w.app.new_task = Some(b);
-        let enter = || key(keysym::RETURN, None);
+        let enter = || key(keysym::RETURN);
         w.app.event(NEW_TASK, enter(), &mut ctx());
         let [cmd] = &w.sent()[..] else { panic!("one command") };
         w.app.event(NEW_TASK, enter(), &mut ctx());
@@ -1201,7 +1179,7 @@ fn the_list_holding_the_keyboard_rings_its_first_row_and_lets_go_of_it_for_a_but
         Some(reprisekit::access::accesskit::Role::ListBoxOption),
         "the reader is on the first row"
     );
-    w.app.event(MAIN, key(keysym::TAB, None), &mut ctx);
+    w.app.event(MAIN, key(keysym::TAB), &mut ctx);
     assert!(w.app.form.focus().is_some(), "Tab reaches a button");
     assert!(!w.app.list.view.focus_ring);
 }
@@ -1228,13 +1206,13 @@ fn tab_and_shift_tab_past_the_buttons_come_back_to_the_list() {
     w.app.event(MAIN, Event::Wake, &mut ctx);
     let new = w.app.form.index_of(NEW);
     for sym in [keysym::TAB, keysym::ISO_LEFT_TAB] {
-        w.app.event(MAIN, key(sym, None), &mut ctx);
+        w.app.event(MAIN, key(sym), &mut ctx);
         assert_eq!(w.app.form.focus(), new, "New Task... is the only live button");
-        w.app.event(MAIN, key(sym, None), &mut ctx);
+        w.app.event(MAIN, key(sym), &mut ctx);
         assert_eq!(w.app.form.focus(), None, "past it the list holds the keyboard");
         assert!(w.app.list.view.focus_ring, "the list's rectangle is back");
     }
-    w.app.event(MAIN, key(keysym::DOWN, None), &mut ctx);
+    w.app.event(MAIN, key(keysym::DOWN), &mut ctx);
     repriseapp::fake_focus_cues(false);
     assert_eq!(w.app.list.selected(), Some(0), "Down picks the ringed row");
 }

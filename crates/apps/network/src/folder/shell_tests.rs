@@ -104,15 +104,15 @@ fn release(x: i32, y: i32) -> PointerInput {
 }
 
 fn plain(sym: u32) -> KeyInput {
-    KeyInput::pressed(sym, None, Mods::default())
+    KeyInput::for_tests(sym, Mods::default())
 }
 
 fn ctrl(ch: char) -> KeyInput {
-    KeyInput::pressed(ch as u32, None, Mods::CTRL)
+    KeyInput::for_tests(ch as u32, Mods::CTRL)
 }
 
 fn typed(ch: char) -> KeyInput {
-    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::default())
+    KeyInput::for_tests(ch as u32, Mods::default())
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn a_command_runs_its_row_and_organize_lists_delete_and_properties() {
     let (x, y) = mid(cl.items[0].main);
     f.shell_pointer(&press(x, y), &s, &ctx);
     assert!(f.popup.is_some());
-    let d = KeyInput::pressed('d' as u32, Some("d"), Mods::default());
+    let d = KeyInput::for_tests('d' as u32, Mods::default());
     let step = f.popup.as_mut().unwrap().key(&d, &ctx);
     assert_eq!(f.popup_step(step, &s), Outcome::VpnDelete("/settings/7".into()));
     assert_eq!(f.shell.cmdbar.bar.pressed, None);
@@ -312,7 +312,7 @@ fn organize_renames_a_device_that_has_a_profile() {
     f.refresh(&s, None);
     select(&mut f, Some(0));
     f.key(&alt('o'), &s, &ctx);
-    let m = KeyInput::pressed('m' as u32, Some("m"), Mods::default());
+    let m = KeyInput::for_tests('m' as u32, Mods::default());
     assert_eq!(f.key(&m, &s, &ctx), Outcome::Redraw);
     let (_, ed) = f.list.view.edit.as_ref().expect("Rename opens the name");
     assert_eq!(ed.text(), "Wired connection 1");
@@ -484,7 +484,7 @@ fn a_name_with_a_newline_and_a_direction_override_stays_in_its_row_and_pane() {
 }
 
 fn alt(ch: char) -> KeyInput {
-    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::ALT)
+    KeyInput::for_tests(ch as u32, Mods::ALT)
 }
 
 #[test]
@@ -782,7 +782,7 @@ fn a_search_pick_is_offered_on_shift_up_and_a_middle_click_pastes_and_filters() 
         f.key(&typed(ch), &s, &ctx);
     }
     let shift = Mods::SHIFT;
-    f.key(&KeyInput::pressed(keysym::HOME, None, shift), &s, &ctx);
+    f.key(&KeyInput::for_tests(keysym::HOME, shift), &s, &ctx);
     f.key_up(&plain(keysym::SHIFT_L));
     let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
     assert_eq!(offered.as_deref(), Some("vp"));

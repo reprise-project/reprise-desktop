@@ -514,7 +514,7 @@ pub fn access_sheet(sheet: &PropSheet, tree: &mut Tree, text: &TextRenderer, px:
 mod tests {
     use super::*;
     use reprisekit::interface::Interface;
-    use reprisekit::textedit::{EditKey, keysym};
+    use reprisekit::textedit::keysym;
     use reprisekit::theme::{FontConfig, TextUnits};
 
     fn two_buttons() -> MsgBox {
@@ -702,7 +702,7 @@ mod tests {
     }
 
     fn enter() -> Event {
-        Event::Key(crate::KeyInput::pressed(keysym::RETURN, None, Default::default()))
+        Event::Key(crate::KeyInput::for_tests(keysym::RETURN, Default::default()))
     }
 
     #[test]
@@ -762,17 +762,14 @@ mod tests {
     #[test]
     fn an_arrow_or_a_screen_reader_moves_the_focus_and_enter_presses_the_focused_button() {
         let text = TextRenderer::load(&FontConfig::default());
-        let key = |sym, edit| {
-            Event::Key(crate::KeyInput { sym, utf8: None, mods: Default::default(), edit })
-        };
-        let left = EditKey::Left { select: false, word: false };
+        let key = |sym| Event::Key(crate::KeyInput::for_tests(sym, Default::default()));
         let (x, y) = middle(&two_buttons(), 0, &text);
-        for to_yes in [key(keysym::LEFT, Some(left)), Event::ReaderFocus(x, y)] {
+        for to_yes in [key(keysym::LEFT), Event::ReaderFocus(x, y)] {
             let mut b = two_buttons();
             assert_eq!(b.event(&to_yes, &text, &Theme::default()), Outcome::Redraw);
             assert_eq!(b.fields.default, 0, "from No to Yes");
             assert_eq!(
-                b.event(&key(keysym::RETURN, None), &text, &Theme::default()),
+                b.event(&key(keysym::RETURN), &text, &Theme::default()),
                 Outcome::Closed(Some(0)),
                 "Enter presses Yes"
             );
@@ -789,21 +786,16 @@ mod tests {
         let mut b = boxed();
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default();
-        let key = |sym, ch: &str, alt| {
-            Event::Key(crate::KeyInput {
-                sym,
-                utf8: None,
-                mods: crate::Mods { alt, ..Default::default() },
-                edit: (!ch.is_empty()).then(|| EditKey::Insert(ch.into())),
-            })
+        let key = |sym, alt| {
+            Event::Key(crate::KeyInput::for_tests(sym, crate::Mods { alt, ..Default::default() }))
         };
         let up = |ev: &Event| {
             let Event::Key(k) = ev else { unreachable!() };
             Event::KeyUp(k.clone())
         };
-        let y = key(0x79, "y", false);
-        let enter = key(keysym::RETURN, "", false);
-        let tab = key(keysym::TAB, "", false);
+        let y = key(0x79, false);
+        let enter = key(keysym::RETURN, false);
+        let tab = key(keysym::TAB, false);
         assert_eq!(b.event(&Event::Focus(true), &text, &theme), Outcome::None);
         assert_eq!(b.event(&enter, &text, &theme), Outcome::None, "too soon");
         b.event(&up(&enter), &text, &theme);
@@ -818,7 +810,7 @@ mod tests {
         let mut b = boxed();
         b.consent_focused(Instant::now() - form::CONSENT_ARM);
         assert_eq!(
-            b.event(&key(0x79, "y", true), &text, &theme),
+            b.event(&key(0x79, true), &text, &theme),
             Outcome::Closed(Some(0)),
             "Alt+Y presses Yes"
         );

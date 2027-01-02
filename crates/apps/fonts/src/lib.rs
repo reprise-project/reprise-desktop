@@ -434,15 +434,7 @@ mod tests {
     }
 
     fn test_ctx() -> Ctx {
-        Ctx::new(
-            reprisekit::theme::Theme::default(),
-            repriseapp::start_text(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::waker(),
-        )
+        Ctx::for_tests(reprisekit::theme::Theme::default())
     }
 
     fn land(v: &mut Viewer) {
@@ -519,12 +511,10 @@ mod tests {
 
         v.start_remove(&mut ctx);
         let win = v.asks.win().unwrap();
-        let enter = repriseapp::KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: Default::default(),
-            edit: None,
-        };
+        let enter = repriseapp::KeyInput::for_tests(
+            reprisekit::textedit::keysym::RETURN,
+            Default::default(),
+        );
         v.event(win, Event::Key(enter), &mut ctx);
         land(&mut v);
         assert!(!both.exists());

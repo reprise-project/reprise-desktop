@@ -303,15 +303,7 @@ fn renaming_a_folder_relabels_its_row_in_the_tree() {
 
 /// Types `text` into whatever holds the keyboard, as one key carrying it.
 fn type_text(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
-    ex.key(
-        repriseapp::KeyInput {
-            sym: 0,
-            utf8: Some(text.into()),
-            mods: repriseapp::Mods::default(),
-            edit: Some(reprisekit::textedit::EditKey::Insert(text.into())),
-        },
-        ctx,
-    );
+    ex.key(repriseapp::KeyInput::keyless(reprisekit::textedit::EditKey::Insert(text.into())), ctx);
 }
 
 #[test]

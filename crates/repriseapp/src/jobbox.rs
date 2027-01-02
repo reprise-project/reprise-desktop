@@ -254,10 +254,7 @@ mod tests {
 
     #[test]
     fn a_left_press_or_the_underlined_letter_folds_the_details_and_no_other_does() {
-        let text = reprisekit::text::TextRenderer::load(&Default::default());
-        let icons = reprisekit::icontheme::IconTheme::load("test", &[]);
-        let icons = reprisekit::icontheme::IconCache::new(icons);
-        let ctx = Ctx::new(theme_for(Interface::Glass), text.into(), icons, crate::waker());
+        let ctx = Ctx::for_tests(theme_for(Interface::Glass));
         let mut cp =
             CopyProgress::new(Kind::Copy, "a", "b", reprisekit::theme::Color::rgb(0, 0, 0));
         cp.follow(&ctx.forms().paint());
@@ -269,7 +266,7 @@ mod tests {
         assert_eq!(box_input(&mut cp, &press(BTN_RIGHT), &ctx), Outcome::None);
         assert_eq!(box_input(&mut cp, &press(BTN_LEFT), &ctx), Outcome::Resized);
         let alt = Mods { alt: true, ..mods };
-        let d = Event::Key(KeyInput::pressed(0x64, Some("d"), alt));
+        let d = Event::Key(KeyInput::for_tests(0x64, alt));
         assert_eq!(box_input(&mut cp, &d, &ctx), Outcome::Resized);
         assert_eq!(box_input(&mut cp, &Event::CloseRequest, &ctx), Outcome::Cancel);
     }

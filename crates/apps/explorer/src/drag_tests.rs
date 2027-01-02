@@ -1883,9 +1883,8 @@ fn a_left_press_in_the_rename_box_places_the_caret_and_a_drag_or_double_click_se
 fn the_address_field_and_the_rename_box_copy_and_paste_text() {
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let ctrl = |ch: u8| {
-        repriseapp::KeyInput::pressed(
+        repriseapp::KeyInput::for_tests(
             u32::from(ch),
-            None,
             SeatMods { ctrl: true, ..SeatMods::default() },
         )
     };
@@ -1909,7 +1908,7 @@ fn the_address_field_and_the_rename_box_copy_and_paste_text() {
 }
 
 fn ctrl_v() -> repriseapp::KeyInput {
-    repriseapp::KeyInput::pressed(u32::from(b'v'), None, ctrl())
+    repriseapp::KeyInput::for_tests(u32::from(b'v'), ctrl())
 }
 
 fn bare(sym: u32) -> repriseapp::KeyInput {
@@ -1945,7 +1944,7 @@ fn a_rename_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_add
     ex.sv.selection.set_only(Some(index_of(&ex, "a.txt")));
     ex.key(f2(), &mut ctx);
     let shift = SeatMods { shift: true, ..SeatMods::default() };
-    let end = repriseapp::KeyInput::pressed(keysym::END, None, shift);
+    let end = repriseapp::KeyInput::for_tests(keysym::END, shift);
     ex.key(end, &mut ctx);
     let up = repriseapp::Event::KeyUp(bare(keysym::SHIFT_L));
     let r = ex.event(repriseapp::MAIN, up, &mut ctx);

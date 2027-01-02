@@ -627,11 +627,8 @@ mod tests {
 
     #[test]
     fn alt_letter_is_an_access_key() {
-        let key = |sym: u32, utf8: &str, alt: bool| KeyInput {
-            sym,
-            utf8: Some(utf8.into()),
-            mods: repriseapp::Mods { ctrl: false, shift: false, alt },
-            edit: reprisekit::textedit::key_for(sym, false, false, Some(utf8)),
+        let key = |sym: u32, utf8: &str, alt: bool| {
+            KeyInput::pressed(sym, Some(utf8), repriseapp::Mods { ctrl: false, shift: false, alt })
         };
         assert_eq!(dialog_key(&key(0x61, "a", true)), Some(form::Key::Access('a')));
         assert_eq!(dialog_key(&key(0x41, "A", true)), Some(form::Key::Access('A')));
@@ -640,12 +637,7 @@ mod tests {
             Some(form::Key::Edit(reprisekit::textedit::EditKey::Insert("a".into())))
         );
         assert_eq!(
-            dialog_key(&KeyInput {
-                sym: keysym::ESCAPE,
-                utf8: None,
-                mods: repriseapp::Mods::ALT,
-                edit: None,
-            }),
+            dialog_key(&KeyInput::for_tests(keysym::ESCAPE, repriseapp::Mods::ALT)),
             Some(form::Key::Escape)
         );
     }
@@ -1507,12 +1499,7 @@ mod tests {
     fn no_key_shares_in_a_scrolled_dialog() {
         const SPACE: u32 = 0x20;
         let key = |sym: u32, utf8: Option<&str>| {
-            repriseapp::Event::Key(KeyInput {
-                sym,
-                utf8: utf8.map(Into::into),
-                mods: repriseapp::Mods::default(),
-                edit: reprisekit::textedit::key_for(sym, false, false, utf8),
-            })
+            repriseapp::Event::Key(KeyInput::pressed(sym, utf8, repriseapp::Mods::default()))
         };
         let mut ctx = crate::dialog::test_ctx(200);
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {

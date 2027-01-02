@@ -29,13 +29,7 @@ use std::rc::Rc;
 const PNG: Still = Still::Png(PngLevel::Default);
 
 pub(crate) fn test_ctx() -> Ctx {
-    Ctx::new(
-        Theme::default(),
-        Rc::new(TextRenderer::load(&Theme::default().fonts)),
-        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::waker(),
-    )
-    .with_size(view::INITIAL_SIZE)
+    Ctx::for_tests(Theme::default()).with_size(view::INITIAL_SIZE)
 }
 
 pub(crate) fn fresh() -> (Paint, Ctx) {
@@ -61,12 +55,7 @@ pub(crate) fn close_reaches(p: &Paint, ctx: &Ctx) -> bool {
 }
 
 fn alt(ch: char) -> Event {
-    Event::Key(KeyInput {
-        sym: ch as u32,
-        utf8: Some(ch.to_string()),
-        mods: Mods::ALT,
-        edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
-    })
+    Event::Key(KeyInput::for_tests(ch as u32, Mods::ALT))
 }
 
 fn motion(x: i32, y: i32) -> Event {
@@ -74,11 +63,11 @@ fn motion(x: i32, y: i32) -> Event {
 }
 
 pub(crate) fn key(sym: u32, ctrl: bool) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: Mods { ctrl, ..Mods::default() }, edit: None })
+    Event::Key(KeyInput::for_tests(sym, Mods { ctrl, ..Mods::default() }))
 }
 
 fn ctrl_shift(sym: u32) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: Mods { shift: true, ..Mods::CTRL }, edit: None })
+    Event::Key(KeyInput::for_tests(sym, Mods { shift: true, ..Mods::CTRL }))
 }
 
 /// The window point over picture pixel `(x, y)`'s middle.
@@ -203,7 +192,7 @@ fn swatches_set_the_first_color_on_the_left_and_the_second_on_the_right() {
 }
 
 fn shift_key(sym: u32) -> Event {
-    Event::Key(KeyInput { sym, utf8: None, mods: Mods::SHIFT, edit: None })
+    Event::Key(KeyInput::for_tests(sym, Mods::SHIFT))
 }
 
 /// The focused node of the main window's access tree.
@@ -674,12 +663,7 @@ fn text_typed_in_the_box_lands_on_the_picture_when_clicked_outside() {
 }
 
 fn letter(ch: char) -> Event {
-    Event::Key(KeyInput {
-        sym: ch as u32,
-        utf8: Some(ch.to_string()),
-        mods: Mods::default(),
-        edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
-    })
+    Event::Key(KeyInput::for_tests(ch as u32, Mods::default()))
 }
 
 #[test]
@@ -784,7 +768,7 @@ fn shift_let_go_in_another_window_no_longer_squares_a_shape() {
     let (from, to) = (at(&p, &l, 0, 0), at(&p, &l, 20, 5));
     p.event(MAIN, key(keysym::SHIFT_L, false), &mut ctx);
     p.event(MAIN, ctrl_shift(0x53), &mut ctx);
-    let up = KeyInput { sym: keysym::SHIFT_L, utf8: None, mods: Mods::default(), edit: None };
+    let up = KeyInput::for_tests(keysym::SHIFT_L, Mods::default());
     p.event(SAVEAS, Event::KeyUp(up), &mut ctx);
     p.event(SAVEAS, Event::CloseRequest, &mut ctx);
     p.event(MAIN, press(from.0, from.1, BTN_LEFT), &mut ctx);
@@ -929,11 +913,10 @@ fn a_shift_pick_in_the_text_box_is_the_primary_selection_and_a_middle_click_past
     }
     drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
     p.event(MAIN, Event::Pasted("Hi there".into()), &mut ctx);
-    let held = |sym, edit| KeyInput { sym, utf8: None, mods: Mods::SHIFT, edit };
-    let home = reprisekit::textedit::key_for(keysym::HOME, false, true, None);
-    let r = p.event(MAIN, Event::Key(held(keysym::HOME, home)), &mut ctx);
+    let held = |sym| KeyInput::for_tests(sym, Mods::SHIFT);
+    let r = p.event(MAIN, Event::Key(held(keysym::HOME)), &mut ctx);
     assert_eq!(r.copy_primary, None, "a held Shift offers nothing yet");
-    let r = p.event(MAIN, Event::KeyUp(held(keysym::SHIFT_L, None)), &mut ctx);
+    let r = p.event(MAIN, Event::KeyUp(held(keysym::SHIFT_L)), &mut ctx);
     assert_eq!(r.copy_primary.as_deref(), Some("Hi there"));
     let l = p.lay(&ctx);
     let inside = at(&p, &l, 110, 20);
@@ -997,8 +980,7 @@ fn the_mouse_places_the_caret_and_picks_text_in_the_text_box() {
         let differs = |x: i32, y: i32| picked.get(x, y) != plain.get(x, y);
         assert!(differs(from.0, from.1) && differs(to.0 - 1, to.1), "both rows show the pick");
         assert!(!differs(from.0 - 1, from.1) && !differs(to.0, to.1), "and nothing beside it");
-        let edit = Some(reprisekit::textedit::EditKey::Delete { word: false });
-        let delete = KeyInput { sym: keysym::DELETE, utf8: None, mods: Mods::default(), edit };
+        let delete = KeyInput::for_tests(keysym::DELETE, Mods::default());
         p.event(MAIN, Event::Key(delete), &mut ctx);
         assert_eq!(p.text.edit.text(), "chs");
 
@@ -1185,11 +1167,9 @@ fn ctrl_and_the_wheel_zoom_and_hold_the_point_under_the_pointer() {
 
 /// Replaces the whole of the focused field.
 fn retype(p: &mut Paint, ctx: &mut Ctx, s: &str) {
-    let edit = |k: reprisekit::textedit::EditKey| {
-        Event::Key(KeyInput { sym: 0, utf8: None, mods: Mods::default(), edit: Some(k) })
-    };
-    p.event(DIALOG, edit(reprisekit::textedit::EditKey::SelectAll), ctx);
-    p.event(DIALOG, edit(reprisekit::textedit::EditKey::Insert(s.into())), ctx);
+    p.event(DIALOG, key('a' as u32, true), ctx);
+    let typed = KeyInput::keyless(reprisekit::textedit::EditKey::Insert(s.into()));
+    p.event(DIALOG, Event::Key(typed), ctx);
 }
 
 #[test]
@@ -2564,12 +2544,7 @@ fn delete_with_ctrl_or_alt_held_clears_no_selection() {
     p.command(menu::title::EDIT, menu::row::SELECT_ALL, &ctx);
     for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
         for shift in [false, true] {
-            let k = Event::Key(KeyInput {
-                sym: keysym::DELETE,
-                utf8: None,
-                mods: Mods { ctrl, shift, alt },
-                edit: None,
-            });
+            let k = Event::Key(KeyInput::for_tests(keysym::DELETE, Mods { ctrl, shift, alt }));
             p.event(MAIN, k, &mut ctx);
             assert!(p.doc.sel.is_some(), "{ctrl} {shift} {alt}");
         }
@@ -2967,12 +2942,7 @@ fn a_text_caret_out_of_view_blinks_in_one_px_and_keeps_the_candidates_in_view() 
 
 /// Holds the edit key it stands for, as the host sends it.
 fn ctrl(sym: u32, shift: bool) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods { ctrl: true, shift, ..Mods::default() },
-        edit: reprisekit::textedit::key_for(sym, true, shift, None),
-    })
+    Event::Key(KeyInput::for_tests(sym, Mods { ctrl: true, shift, ..Mods::default() }))
 }
 
 fn inked(img: &Bitmap) -> usize {
@@ -3152,12 +3122,7 @@ fn composed_text_reaches_the_layer_and_lands_when_committed() {
     assert_ne!(key, composed_key, "a changed key draws the layer again");
     assert!(px != composed_px);
     assert_eq!(layer(&mut p, "ab").0, composed_key, "as it was");
-    let commit = Event::Key(KeyInput {
-        sym: 0,
-        utf8: Some("ab".into()),
-        mods: Mods::default(),
-        edit: Some(reprisekit::textedit::EditKey::Insert("ab".into())),
-    });
+    let commit = Event::Key(KeyInput::keyless(reprisekit::textedit::EditKey::Insert("ab".into())));
     p.event(MAIN, commit, &mut ctx);
     assert_eq!(p.text.edit.text(), "Hiab");
 }
@@ -3411,7 +3376,7 @@ fn typing_in_a_text_box_draws_the_box_as_a_whole_frame_does() {
         let mut p = text_box(&mut ctx, (300, 200), 13, (150, 20), (150, 20));
         let target = reprisekit::raster::Target::plain(scale);
         let mut w = FrameCheck::new(&mut p, MAIN, target, &mut ctx);
-        let shift_left = KeyInput::pressed(keysym::LEFT, None, Mods::SHIFT);
+        let shift_left = KeyInput::for_tests(keysym::LEFT, Mods::SHIFT);
         let keys = ("words that wrap in the box".chars()).map(letter);
         let keys = keys.chain([Event::Key(shift_left), key(keysym::UP, false)]);
         let mut parts = 0;

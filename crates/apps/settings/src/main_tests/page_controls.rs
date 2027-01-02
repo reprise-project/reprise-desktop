@@ -148,8 +148,7 @@ fn the_remote_desktop_page_follows_what_the_server_says() {
 
 fn answer_question(a: &mut SettingsApp, ctx: &mut Ctx, sym: u32) {
     let win = a.asking.win().expect("it asks");
-    let typed = char::from_u32(sym).filter(char::is_ascii_lowercase).map(String::from);
-    a.event(win, Event::Key(key_input(sym, Mods::default(), typed.as_deref())), ctx);
+    a.event(win, Event::Key(KeyInput::for_tests(sym, Mods::default())), ctx);
     assert!(a.asking.is_empty());
 }
 
@@ -158,8 +157,8 @@ fn new_folder_on_the_start_menu_page_asks_for_its_name() {
     let (mut a, mut ctx) = (app("new-folder"), test_ctx());
     let page = Page::StartMenu.index();
     a.sheet_event(propsheet::Event::Page(page, form::Event::Pressed(menupage::FOLDER)));
-    for (sym, typed) in [('b' as u32, Some("b")), (keysym::RETURN, None)] {
-        a.event(RENAME_WIN, Event::Key(key_input(sym, Mods::default(), typed)), &mut ctx);
+    for sym in ['b' as u32, keysym::RETURN] {
+        a.event(RENAME_WIN, Event::Key(KeyInput::for_tests(sym, Mods::default())), &mut ctx);
     }
     let named = menupage::selected_label(&a.sheet.pages[page], &a.want.startmenu);
     assert_eq!(named.as_deref(), Some("b"));
@@ -208,7 +207,7 @@ fn other_on_the_colour_button_opens_the_color_dialog_whose_ok_sets_the_desktop()
     let (d, ..) = a.color_dlg.as_mut().unwrap();
     d.dlg.pick(Well { grid: Grid::Basic, i: 28 });
     d.dlg.add_custom();
-    let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    let enter = Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
     a.event(COLOR_WIN, enter, &mut ctx);
     assert!(a.color_dlg.is_none(), "Enter is OK");
     assert_eq!(BASIC[28], reprisekit::theme::Color::rgb(0, 0, 0xFF));
@@ -242,7 +241,7 @@ fn custom_on_the_glass_colour_list_opens_the_color_dialog_whose_ok_sets_the_glas
     let sky = reprisekit::glass::swatch("sky").unwrap();
     choose_last(&mut a);
     assert_eq!(dialog_on(&a), Some((sky, appearancepage::GLASS_COLOR)));
-    let esc = Event::Key(key_input(keysym::ESCAPE, Mods::default(), None));
+    let esc = Event::Key(KeyInput::for_tests(keysym::ESCAPE, Mods::default()));
     a.event(COLOR_WIN, esc.clone(), &mut ctx);
     assert!(a.color_dlg.is_none(), "Escape is Cancel");
     assert_eq!(list(&a), (0, None), "Cancel puts the list back on Sky");
@@ -251,7 +250,7 @@ fn custom_on_the_glass_colour_list_opens_the_color_dialog_whose_ok_sets_the_glas
     choose_last(&mut a);
     let (d, ..) = a.color_dlg.as_mut().expect("the Color dialog");
     d.dlg.pick(Well { grid: Grid::Basic, i: 28 });
-    let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    let enter = Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
     a.event(COLOR_WIN, enter, &mut ctx);
     assert!(a.color_dlg.is_none(), "Enter is OK");
     assert_eq!(BASIC[28], reprisekit::theme::Color::rgb(0, 0, 0xFF));
@@ -350,7 +349,7 @@ fn unchecking_run_as_asks_first_and_only_ok_unchecks_it() {
     pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true]);
     a.sheet.tabs.open = Page::Startup.index();
     a.list.selection.set_only(Some(0));
-    let key = |sym| key_input(sym, Mods::default(), None);
+    let key = |sym| KeyInput::for_tests(sym, Mods::default());
 
     a.list_key(&form::Key::Space, &cm);
     assert_eq!(a.list.checks, Some(vec![true]));
@@ -1323,12 +1322,11 @@ fn a_window_rule_added_and_removed_on_its_page_is_written_around_the_files_comme
     };
     press(&mut a, rulespage::ADD);
     assert!(a.children(&ctx).iter().any(|c| c.id == RULE_WIN));
-    let enter = || Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    let enter = || Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
     a.event(RULE_WIN, enter(), &mut ctx);
     assert!(a.rule_dlg.is_some(), "Enter with no app id leaves the dialog up");
     for ch in "kitty".chars() {
-        let text = ch.to_string();
-        let key = key_input(ch as u32, Mods::default(), Some(&text));
+        let key = KeyInput::for_tests(ch as u32, Mods::default());
         a.event(RULE_WIN, Event::Key(key), &mut ctx);
     }
     a.rule_dlg.as_mut().unwrap().0.form.set_check(ruledlg::ON_TOP, true);
@@ -1371,7 +1369,7 @@ fn a_rule_always_open_here_adds_or_removes_under_a_pending_edit_stays_so_after_a
         a.sheet_event(propsheet::Event::Page(p, form::Event::Pressed(rulespage::EDIT)));
         let d = &mut a.rule_dlg.as_mut().expect("Edit opens the dialog").0;
         d.form.set_check(check, true);
-        let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+        let enter = Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
         a.event(RULE_WIN, enter, &mut ctx);
         assert!(a.rule_dlg.is_none(), "Enter is OK");
     };
@@ -1424,7 +1422,7 @@ fn the_rule_dialog_writes_the_rule_it_opened_on_after_the_list_moves_under_it() 
         }
     };
     let mut ok = |a: &mut SettingsApp| {
-        let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+        let enter = Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
         a.event(RULE_WIN, enter, &mut ctx);
         assert!(a.rule_dlg.is_none(), "Enter is OK");
     };
@@ -1664,7 +1662,7 @@ fn browse_on_the_font_boxes_picks_an_installed_family_for_each() {
         (families.iter().position(|f| !skip.contains(&f.as_str()))).expect("a family to pick")
     };
     let (first, second) = (fresh(&["Verdana", "DejaVu Sans"]), fresh(&["Verdana"]));
-    let enter = || Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    let enter = || Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
 
     a.sheet_event(propsheet::Event::Page(p, form::Event::Pressed(pages::FONT_BROWSE)));
     assert!(a.children(&ctx).iter().any(|c| c.id == FONT_WIN));
@@ -1810,7 +1808,7 @@ fn esc_mid_divider_drag_puts_the_startup_column_back() {
     let ctx = test_ctx();
     let cm = ctx.forms().controls();
     let ((x, y), width) = drag_startup_divider(&mut a, &ctx);
-    let r = a.key(key_input(keysym::ESCAPE, Mods::default(), None), &cm);
+    let r = a.key(KeyInput::for_tests(keysym::ESCAPE, Mods::default()), &cm);
     assert!(r.redraw && !r.quit, "Esc ends the drag and leaves the window up");
     assert_eq!(a.list.columns[0].width, width);
     a.list_motion(x + 80, y, &cm);
@@ -1890,9 +1888,9 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
         kid.map(|k| k.title)
     };
     assert_eq!(title(&a).as_deref(), Some("Add"));
-    let f = Event::Key(key_input('f' as u32, Mods::default(), Some("f")));
+    let f = Event::Key(KeyInput::for_tests('f' as u32, Mods::default()));
     a.event(CHOOSER_WIN, f, &mut ctx);
-    let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    let enter = Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
     a.event(CHOOSER_WIN, enter, &mut ctx);
     assert!(a.chooser.is_none(), "OK closes the chooser");
     assert_eq!(
@@ -2015,7 +2013,7 @@ fn startup_remove_asks_first_and_then_picks_the_row_beside_the_one_removed() {
     assert_eq!(b.fields.text, "Remove 'c' from the programs that start when you log on?");
     assert_eq!(b.fields.buttons, ["&Remove", "Cancel"]);
     let win = a.asking.win().expect("the question's window");
-    let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    let enter = Event::Key(KeyInput::for_tests(keysym::RETURN, Mods::default()));
     a.event(win, enter, &mut ctx);
     assert!(a.asking.is_empty());
     assert!(dir.join("autostart/c.desktop").exists(), "Enter is Cancel");
@@ -2025,7 +2023,7 @@ fn startup_remove_asks_first_and_then_picks_the_row_beside_the_one_removed() {
         let remove = point_in(&a, &ctx, pages::REMOVE, |_| true);
         click_at(&mut a, &mut ctx, remove, 1000);
         let win = a.asking.win().expect("Remove asks");
-        let r = Event::Key(key_input('r' as u32, Mods::default(), Some("r")));
+        let r = Event::Key(KeyInput::for_tests('r' as u32, Mods::default()));
         a.event(win, r, &mut ctx);
         assert!(!dir.join(format!("autostart/{id}.desktop")).exists());
         assert_eq!(row(&a, id), None, "{id} is off the list");

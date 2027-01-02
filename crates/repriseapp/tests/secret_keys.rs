@@ -4,10 +4,8 @@
 use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::{Ctx, Event, KeyInput};
 use reprisekit::controls::form::{self, Form};
-use reprisekit::icontheme::{IconCache, IconTheme};
 use reprisekit::raster::Rect;
-use reprisekit::text::TextRenderer;
-use reprisekit::textedit::{TextEdit, key_for};
+use reprisekit::textedit::TextEdit;
 use reprisekit::theme::Theme;
 use std::cell::Cell;
 
@@ -25,10 +23,7 @@ static GLOBAL: Scanning = Scanning(|block| block.windows(NEEDLE.len()).any(|w| w
 fn what_goes_into_a_password_field_leaves_no_copy_in_freed_memory() {
     let planted = copies_freed_by(|| drop(std::hint::black_box(NEEDLE.to_vec())));
     assert_eq!(planted, 1, "the search sees a planted copy");
-    let theme = Theme::default();
-    let text = TextRenderer::load(&theme.fonts).into();
-    let icons = IconCache::new(IconTheme::load("test", &[]));
-    let ctx = Ctx::new(theme, text, icons, repriseapp::waker());
+    let ctx = Ctx::for_tests(Theme::default());
     let left = copies_freed_by(|| {
         let mut form = Form::new(vec![form::Item::new(
             "pw",
@@ -36,9 +31,8 @@ fn what_goes_into_a_password_field_leaves_no_copy_in_freed_memory() {
             form::Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
         )]);
         form.set_focus(Some(0));
-        let utf8 = Some(String::from_utf8(NEEDLE.to_vec()).unwrap());
-        let edit = key_for(0x71, false, false, utf8.as_deref());
-        let key = KeyInput { sym: 0x71, utf8, mods: repriseapp::Mods::default(), edit };
+        let typed = std::str::from_utf8(NEEDLE).unwrap();
+        let key = KeyInput::pressed(0x71, Some(typed), repriseapp::Mods::default());
         form.key(dialog_key(&key).expect("an insert"));
         drop(key);
         assert_eq!(form.edit_text("pw"), "qZ7", "the key reached the field");
