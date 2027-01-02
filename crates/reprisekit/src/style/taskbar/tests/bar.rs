@@ -13,8 +13,9 @@ fn a_glass_start_is_the_orb_in_any_colour_and_intensity() {
     };
     let s = crate::glass::style(&other);
     assert!(s.taskbar.orb_rise.is_some());
-    let (c, _) = glass_bar_in(&s, 40, "", None);
-    let (d, _) = glass_bar("", None);
+    let st = state_with_tasks(&[]);
+    let (c, _) = draw_glass(&s, &st);
+    let (d, _) = draw_glass(theme_for(Interface::Glass).look.style().unwrap(), &st);
     assert_ne!(c.get(26, 25), d.get(26, 25), "the orb takes the glass colour");
     assert_ne!(c.get(200, 20), d.get(200, 20), "the bar's glass does not");
 }
@@ -26,13 +27,8 @@ fn grown_clock_rows(pct: u32, height: i32) -> (Vec<i32>, TaskbarLayout) {
     let metrics = crate::theme::Metrics { taskbar_height: height, ..theme.metrics.clone() };
     let counts = TaskbarCounts::default();
     let l = TaskbarLayout::compute(&metrics, &theme.taskbar_shape(), 1920, true, counts, 120);
-    let text = TextRenderer::load(&theme.fonts);
-    let start = TextRenderer::load(&s.start_text.font());
     let draw = |clock: &str| {
-        let st = TaskbarState { clock: clock.into(), ..state_with_tasks(&[]) };
-        let mut c = Canvas::new(1920, height as u32);
-        draw_taskbar(&mut c, s, &theme, &text, &start, &l, &st);
-        c
+        drawn(&theme, s, &l, &TaskbarState { clock: clock.into(), ..state_with_tasks(&[]) })
     };
     let clock = if l.clock_lines.is_some() { "12:34\n27.09.2026" } else { "12:34" };
     let (bare, c) = (draw(""), draw(clock));
@@ -79,13 +75,10 @@ fn the_default_glass_bar_sets_the_time_over_the_date_at_150_and_200_percent() {
         for d in [1, 2] {
             let theme = base.scaled(d);
             let s = theme.look.style().unwrap();
-            let text = TextRenderer::load(&theme.fonts);
-            let start = TextRenderer::load(&s.start_text.font());
             let mut st = state_with_tasks(&["Notepad", "Paint"]);
             st.tasks[0].active = true;
             st.clock = clock.into();
-            let mut c = Canvas::new(800 * d as u32, (h * d) as u32);
-            draw_taskbar(&mut c, s, &theme, &text, &start, &l.scaled(d), &st);
+            let c = drawn(&theme, s, &l.scaled(d), &st);
             got.push((format!("{pct} {d}"), crate::pins::fnv(&c)));
         }
     }
@@ -95,14 +88,12 @@ fn the_default_glass_bar_sets_the_time_over_the_date_at_150_and_200_percent() {
 #[test]
 fn an_unlocked_glass_bars_grips_stand_out_from_the_bar_beside_them() {
     use crate::taskbar::{Bands, BarSpan, ClockText};
-    let text = TextRenderer::load(&FontConfig::default());
     for small in [false, true] {
         let mut theme = theme_for(Interface::Glass);
         if small {
             crate::interfaces::small_bar(&mut theme, &Default::default());
         }
         let s = theme.look.style().unwrap();
-        let start = TextRenderer::load(&s.start_text.font());
         for edge in [Edge::Bottom, Edge::Left] {
             let span = BarSpan {
                 edge,
@@ -123,9 +114,7 @@ fn an_unlocked_glass_bars_grips_stand_out_from_the_bar_beside_them() {
                 ClockText::default(),
                 Bands::default(),
             );
-            let mut c = Canvas::new(l.width as u32, l.height as u32);
-            let st = state_with_tasks(&[""]);
-            draw_taskbar(&mut c, s, &theme, &text, &start, &l, &st);
+            let c = drawn(&theme, s, &l, &state_with_tasks(&[""]));
             assert_eq!(l.grips.len(), 2, "small {small} {edge:?}: two bands");
             for (i, g) in l.grips.iter().enumerate() {
                 let shows = |a: u32, b: u32| {
@@ -163,8 +152,6 @@ fn blue_bar_at_1_and_2(flag: bool) -> (Canvas, Canvas, std::ops::Range<i32>) {
     let counts = TaskbarCounts { tray: 1, ..TaskbarCounts::default() };
     let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40);
     let draw = |theme: &Theme, layout: &TaskbarLayout| {
-        let text = TextRenderer::load(&theme.fonts);
-        let start = TextRenderer::load(&s.start_text.font());
         let px = s.taskbar.start_icon * theme.scale;
         let mut ic = Canvas::new(px as u32, px as u32);
         ic.fill_rect(Rect::new(0, 0, px, px), crate::theme::Color::rgb(9, 99, 9));
@@ -173,9 +160,7 @@ fn blue_bar_at_1_and_2(flag: bool) -> (Canvas, Canvas, std::ops::Range<i32>) {
             orb_glow: 100,
             ..state_with_tasks(&[])
         };
-        let mut c = Canvas::new(layout.width as u32, layout.height as u32);
-        draw_taskbar(&mut c, s, theme, &text, &start, layout, &st);
-        c
+        drawn(theme, s, layout, &st)
     };
     let one = draw(&theme, &layout);
     let two = draw(&theme.scaled(2), &layout.scaled(2));
@@ -202,9 +187,10 @@ fn blue_s_start_mark_is_the_16_px_drawing_and_the_32_px_one_at_scale_2() {
 
 #[test]
 fn the_glass_orb_carries_the_mark_in_white_without_a_theme_logo() {
-    let (c, l) = glass_bar("", None);
-    let s = theme_for(Interface::Glass).look.style().unwrap().taskbar.start_icon * ORB_MARK_SHARE.0
-        / ORB_MARK_SHARE.1;
+    let theme = theme_for(Interface::Glass);
+    let s = theme.look.style().unwrap();
+    let (c, l) = draw_glass(s, &state_with_tasks(&[]));
+    let s = s.taskbar.start_icon * ORB_MARK_SHARE.0 / ORB_MARK_SHARE.1;
     let d = l.start_disc.unwrap_or(l.start);
     crate::art::logo::assert_drawn(
         &c,
@@ -241,18 +227,13 @@ fn blues_well_stays_put_for_any_12_hour_time() {
     assert_eq!((a, b), (b, c));
 }
 
-fn blue_bar_at(pct: u32, d: i32) -> (Canvas, TaskbarLayout, Style) {
+fn blue_bar_at(pct: u32, d: i32) -> (Canvas, TaskbarLayout) {
     let base = theme_for(Interface::Blue).with_text_size(pct);
     let counts = TaskbarCounts::default();
     let l = TaskbarLayout::compute(&base.metrics, &base.taskbar_shape(), 400, true, counts, 48);
     let theme = base.scaled(d);
-    let s = theme.look.style().unwrap().clone();
-    let text = TextRenderer::load(&theme.fonts);
-    let start = TextRenderer::load(&s.start_text.font());
     let l = l.scaled(d);
-    let mut c = Canvas::new(l.width as u32, l.height as u32);
-    draw_taskbar(&mut c, &s, &theme, &text, &start, &l, &state_with_tasks(&[]));
-    (c, l, s)
+    (drawn(&theme, theme.look.style().unwrap(), &l, &state_with_tasks(&[])), l)
 }
 
 #[test]
@@ -261,7 +242,7 @@ fn blue_start_pill_grown_pins() {
     let mut got = Vec::new();
     for pct in [100, 150, 200] {
         for d in [1, 2] {
-            let (c, l, _) = blue_bar_at(pct, d);
+            let (c, l) = blue_bar_at(pct, d);
             let pill = c.copy_rect(Rect::new(0, 0, l.start.right() + 4 * d, l.height));
             got.push((format!("{pct}% s{d}"), crate::pins::fnv(&pill)));
         }
@@ -273,7 +254,7 @@ fn blue_start_pill_grown_pins() {
 fn a_bar_keeps_one_background_whatever_its_trays_width() {
     let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();
-    let (bar, l) = draw_glass(s, 40, &state_with_tasks(&[]));
+    let (bar, l) = draw_glass(s, &state_with_tasks(&[]));
     forget_backgrounds();
     for grown in 0..3 {
         let mut l = l.clone();
@@ -291,7 +272,7 @@ fn a_bar_keeps_one_background_whatever_its_trays_width() {
 fn a_forgotten_background_is_painted_again() {
     let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();
-    let (bar, l) = draw_glass(s, 40, &state_with_tasks(&[]));
+    let (bar, l) = draw_glass(s, &state_with_tasks(&[]));
     let first = background(&bar, s, &l, false, 1);
     let kept = background(&bar, s, &l, false, 1);
     assert!(Rc::ptr_eq(&first, &kept), "kept between draws");

@@ -9,19 +9,11 @@ fn a_tasks_progress_draws_inside_its_button() {
         let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
         let mut layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40);
         layout.lay_tasks(&theme.metrics, &s.taskbar, &[0, 1], TaskRow::Shared);
-        let h = layout.height as u32;
-        let text = TextRenderer::load(&FontConfig::default());
-        let start = TextRenderer::load(&s.start_text.font());
-        let draw = |st: &TaskbarState| {
-            let mut c = Canvas::new(800, h);
-            draw_taskbar(&mut c, s, &theme, &text, &start, &layout, st);
-            c
-        };
         let mut st = state_with_tasks(&["One", "Two"]);
-        let plain = draw(&st);
+        let plain = drawn(&theme, s, &layout, &st);
         st.task_progress = vec![None, Some(TaskProgress { fraction: 0.5, paused: false })];
-        let shown = draw(&st);
-        let changed: Vec<(i32, i32)> = (0..h as i32)
+        let shown = drawn(&theme, s, &layout, &st);
+        let changed: Vec<(i32, i32)> = (0..layout.height)
             .flat_map(|y| (0..800).map(move |x| (x, y)))
             .filter(|&(x, y)| plain.get(x, y) != shown.get(x, y))
             .collect();
@@ -49,20 +41,12 @@ fn a_tasks_badge_draws_in_its_buttons_corner() {
         let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
         let mut layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40);
         layout.lay_tasks(&theme.metrics, &s.taskbar, &[0, 1], TaskRow::Shared);
-        let h = layout.height as u32;
-        let text = TextRenderer::load(&FontConfig::default());
-        let start = TextRenderer::load(&s.start_text.font());
-        let draw = |st: &TaskbarState| {
-            let mut c = Canvas::new(800, h);
-            draw_taskbar(&mut c, s, &theme, &text, &start, &layout, st);
-            c
-        };
         let mut st = state_with_tasks(&["One", "Two"]);
-        let plain = draw(&st);
+        let plain = drawn(&theme, s, &layout, &st);
         st.task_badge = vec![None, Some(8)];
-        let shown = draw(&st);
+        let shown = drawn(&theme, s, &layout, &st);
         let b = layout.tasks[1];
-        let changed: Vec<(i32, i32)> = (0..h as i32)
+        let changed: Vec<(i32, i32)> = (0..layout.height)
             .flat_map(|y| (0..800).map(move |x| (x, y)))
             .filter(|&(x, y)| plain.get(x, y) != shown.get(x, y))
             .collect();
@@ -89,16 +73,12 @@ fn a_blue_icon_gets_a_halo_on_blues_task_buttons_and_quick_launch() {
     let s = theme.look.style().unwrap();
     let counts = TaskbarCounts { tasks: 1, quick: 1, ..TaskbarCounts::default() };
     let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40);
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
     let draw = |icon: Canvas| {
         let icon = Arc::new(icon);
         let mut st = state_with_tasks(&["One"]);
         st.tasks[0].icon = Some(icon.clone());
         st.quick_icons = vec![Some(icon)];
-        let mut c = Canvas::new(800, layout.height as u32);
-        draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-        c
+        drawn(&theme, s, &layout, &st)
     };
     let (blank, marked) = (draw(Canvas::new(16, 16)), draw(blue_mark()));
     for r in [layout.tasks[0], layout.quick[0]] {

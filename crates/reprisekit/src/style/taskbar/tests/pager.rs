@@ -7,16 +7,12 @@ fn pager_row(theme: &Theme, sc: i32, set: impl FnOnce(&mut TaskbarState)) -> (Ca
     let mut layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
     layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
     let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
-    let text = TextRenderer::load(&theme.fonts);
-    let start = TextRenderer::load(&s.start_text.font());
     let mut st = state_with_tasks(&[]);
     st.pager = vec![crate::taskbar::PagerButton::default(); 4];
     st.pager[1].current = true;
     st.pager_mark = crate::taskbar::PagerMark::Light;
     set(&mut st);
-    let mut c = Canvas::new(layout.width as u32, layout.height as u32);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-    (c, layout.pager.clone())
+    (drawn(&theme, s, &layout, &st), layout.pager)
 }
 
 #[test]
@@ -78,11 +74,13 @@ fn a_glass_pager_drop_target_takes_the_hot_tile_under_the_light_mark() {
             theme.look =
                 crate::paint::Look::Styled(crate::glass::small_bar_style(&Default::default()));
         }
-        let (drop, cells, _) =
-            pager_bar_with(&theme, PagerMark::Light, &[], |st| st.pager_drop = Some(2));
-        let (tile, _, _) = pager_bar(&theme, PagerMark::Tile, Some(2));
-        let (hover, _, _) = pager_bar(&theme, PagerMark::Light, Some(2));
-        let (rest, _, _) = pager_bar(&theme, PagerMark::Light, None);
+        let (drop, cells) = pager_row(&theme, 1, |st| st.pager_drop = Some(2));
+        let (tile, _) = pager_row(&theme, 1, |st| {
+            st.pager_hot = Some(2);
+            st.pager_mark = PagerMark::Tile;
+        });
+        let (hover, _) = pager_row(&theme, 1, |st| st.pager_hot = Some(2));
+        let (rest, _) = pager_row(&theme, 1, |_| {});
         let r = cells[2];
         assert_eq!(
             drop.copy_rect(r).pixels,
@@ -108,7 +106,7 @@ fn a_glass_pager_drop_target_takes_the_hot_tile_under_the_light_mark() {
 fn blue_ignores_the_pager_mark() {
     use crate::taskbar::PagerMark;
     let theme = theme_for(Interface::Blue);
-    let drawn = |mark| pager_bar(&theme, mark, None).0.pixels;
+    let drawn = |mark| pager_row(&theme, 1, |st| st.pager_mark = mark).0.pixels;
     assert_eq!(drawn(PagerMark::Light), drawn(PagerMark::Tile));
 }
 
@@ -202,29 +200,15 @@ fn a_hovered_pager_cell_shows_the_highlight_in_each_scheme_under_either_mark() {
             let ink = c.colors().hilight.argb();
             let settings = Settings { style: look, contrast: Some(c), ..Settings::default() };
             let theme = crate::interfaces::glass(&settings);
-            let s = theme.look.style().unwrap();
             for (mark, sc) in PagerMark::ALL.into_iter().flat_map(|m| [(m, 1), (m, 2)]) {
-                let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
-                let mut layout =
-                    TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
-                layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
-                let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
-                let text = TextRenderer::load(&theme.fonts);
-                let start = TextRenderer::load(&s.start_text.font());
-                let draw = |hot| {
-                    let mut st = state_with_tasks(&[]);
-                    st.pager = vec![crate::taskbar::PagerButton::default(); 4];
-                    st.pager[1].current = true;
-                    st.pager_hot = hot;
-                    st.pager_mark = mark;
-                    let mut c = Canvas::new(layout.width as u32, layout.height as u32);
-                    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-                    c
-                };
-                let cell = layout.pager[2];
-                let n = newly_inked(&draw(Some(2)), &draw(None), cell, ink);
+                let draw =
+                    |hot| pager_row(&theme, sc, |st| (st.pager_hot, st.pager_mark) = (hot, mark));
+                let (lit, cells) = draw(Some(2));
+                let n = newly_inked(&lit, &draw(None).0, cells[2], ink);
+                let fonts = theme.fonts.scaled(sc);
+                let text = TextRenderer::load(&fonts);
                 assert!(
-                    n >= 2 * pager_tile_rect(&text, cell, theme.fonts.size_px, sc).height,
+                    n >= 2 * pager_tile_rect(&text, cells[2], fonts.size_px, sc).height,
                     "{look:?} {} {} @{sc}: the hovered cell inks a ring in the highlight, {n} px",
                     c.name(),
                     mark.name()

@@ -5,15 +5,12 @@ fn a_top_glass_bar_turns_the_labelled_rows_veil_over_with_the_bar() {
     let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();
     let st = state_with_tasks(&["One", "Two", "Three"]);
-    let (bottom, _) = draw_glass(s, 40, &st);
+    let (bottom, _) = draw_glass(s, &st);
     let counts = TaskbarCounts { tasks: 3, ..TaskbarCounts::default() };
     let l = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, 60)
         .on_edge(Edge::Top);
     assert!(!l.icons_only && l.tasks_limit() > 1000, "a labelled row, its veil past x 1000");
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut top = Canvas::new(1920, 40);
-    draw_taskbar(&mut top, s, &theme, &text, &start, &l, &st);
+    let top = drawn(&theme, s, &l, &st);
     for y in 0..40 {
         assert_eq!(
             top.get(1000, y),
@@ -48,16 +45,12 @@ fn a_held_caret_cell_draws_the_pressed_button_in_glass_and_onyx_at_scale_1_and_2
         for d in [1, 2] {
             let (theme, l) = (base.scaled(d), l.scaled(d));
             let s = theme.look.style().unwrap();
-            let text = TextRenderer::load(&theme.fonts);
-            let start = TextRenderer::load(&s.start_text.font());
             let r = l.chevron.unwrap();
             let mut hashes = Vec::new();
             for (state, cell) in cells {
                 let mut st = state_with_tasks(&[]);
                 st.chevron = cell;
-                let mut c = Canvas::new(l.width as u32, l.height as u32);
-                draw_taskbar(&mut c, s, &theme, &text, &start, &l, &st);
-                let hash = crate::pins::fnv(&c.copy_rect(r));
+                let hash = crate::pins::fnv(&drawn(&theme, s, &l, &st).copy_rect(r));
                 hashes.push(hash);
                 got.push((format!("{name} {state} s{d}"), hash));
             }
@@ -78,11 +71,7 @@ fn a_top_bar_points_its_caret_down_in_glass() {
     let draw = |edge: Edge| {
         let l =
             TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40).on_edge(edge);
-        let text = TextRenderer::load(&FontConfig::default());
-        let start = TextRenderer::load(&s.start_text.font());
-        let mut c = Canvas::new(800, l.height as u32);
-        draw_taskbar(&mut c, s, &theme, &text, &start, &l, &state_with_tasks(&[]));
-        (c, l.chevron.unwrap())
+        (drawn(&theme, s, &l, &state_with_tasks(&[])), l.chevron.unwrap())
     };
     let ((top, t), (bottom, b)) = (draw(Edge::Top), draw(Edge::Bottom));
     assert_eq!(t, b, "the cell is centred down the bar and keeps its rect");
