@@ -26,7 +26,7 @@ The stopped-mount tests mount FUSE in a user namespace of their own and skip whe
 
 The tests of the hardware video encoders and of kernel TLS never run in CI. After a change to either, run `scripts/hw-tests` on a computer with a graphics card, for kernel TLS after `modprobe tls`. It ends with what ran and what the computer lacks.
 
-New crates whose tests touch HOME, XDG folders, D-Bus or a display add `#[cfg(test)] reprisebus::test_session!();` at the crate root. It gives the test process empty folders and no bus, so code needs no guard of its own to keep a test from yours. `reprisekit` isolates its environment in `src/testsession.rs`.
+New crates whose tests touch HOME, XDG folders, D-Bus or a display add `#[cfg(test)] reprisebus::test_session!();` at the crate root. It gives the test process empty folders and no bus, so code needs no guard of its own to keep a test from yours. `reprisekit`, which does not link `reprisebus`, takes the same macro from `reprisexdg`.
 
 ## Run pixel and UI checks
 

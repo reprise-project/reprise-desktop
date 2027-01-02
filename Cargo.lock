@@ -6203,6 +6203,7 @@ dependencies = [
 name = "reprisexdg"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "log",
  "serde",
 ]

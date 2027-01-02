@@ -1,9 +1,8 @@
-//! A test binary's own session: `#[cfg(test)] reprisebus::test_session!();` at its crate root
-//! points HOME, the XDG folders, the runtime folder and TMPDIR at empty folders of the process's
-//! own and drops the buses, the print service and displays, before `main`, so no test reads or
-//! writes the user's session. The system data folder links the machine's [`MIME`].
+//! What a test does inside the session [`crate::test_session`] gives its binary: icons, scratch
+//! folders, a process of its own and a mount that does not answer.
 
 use crate::testbus::CEILING;
+pub use reprisexdg::testsession::dir;
 use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -11,33 +10,6 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
-
-#[macro_export]
-macro_rules! test_session {
-    () => {
-        #[used]
-        #[unsafe(link_section = ".init_array")]
-        static TEST_SESSION: extern "C" fn() = {
-            extern "C" fn enter() {
-                $crate::testsession::enter();
-            }
-            enter
-        };
-    };
-}
-
-const HOMES: [(&str, &str); 4] = [
-    ("XDG_CONFIG_HOME", ".config"),
-    ("XDG_DATA_HOME", ".local/share"),
-    ("XDG_CACHE_HOME", ".cache"),
-    ("XDG_STATE_HOME", ".local/state"),
-];
-
-/// Unset, they fall back to `/etc/xdg` and `/usr/share`.
-const SYSTEM: [(&str, &str); 2] = [("XDG_CONFIG_DIRS", "etc-xdg"), ("XDG_DATA_DIRS", "share")];
-
-/// Where CI's shared-mime-info package installs the database the file type tests read.
-const MIME: &str = "/usr/share/mime";
 
 /// The icon and cursor theme for preview tests to draw, put in the session's data folder at the
 /// first call.
@@ -69,118 +41,6 @@ fn fixture_theme(theme: &Path) {
     let entries = fixture().and_then(|d| std::fs::read_dir(d).ok());
     for entry in entries.into_iter().flatten().flatten() {
         let _ = std::os::unix::fs::symlink(entry.path(), theme.join(entry.file_name()));
-    }
-}
-
-const DROPPED: [&str; 10] = [
-    "XDG_CURRENT_DESKTOP",
-    "REPRISE_CONFIG",
-    "REPRISE_LOOK",
-    "XCURSOR_PATH",
-    "DBUS_SESSION_BUS_ADDRESS",
-    "AT_SPI_BUS_ADDRESS",
-    "WAYLAND_DISPLAY",
-    "WAYLAND_SOCKET",
-    "DISPLAY",
-    "XAUTHORITY",
-];
-
-/// The process's session folder, `reprise-tests/<pid>` in the temp folder the process started
-/// with: removed as the process exits, or by a later test process once that one is gone.
-pub fn dir() -> PathBuf {
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let parent = std::env::temp_dir().join("reprise-tests");
-        sweep(&parent);
-        let dir = parent.join(std::process::id().to_string());
-        remove_tree(&dir);
-        dir
-    })
-    .clone()
-}
-
-/// Removes `path` after making every folder under it listable, so a test that left one at
-/// mode 0o300 does not leave the session behind.
-fn remove_tree(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    fn open_up(dir: &Path) {
-        let Ok(meta) = std::fs::symlink_metadata(dir) else {
-            return;
-        };
-        if !meta.is_dir() {
-            return;
-        }
-        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            open_up(&entry.path());
-        }
-    }
-    open_up(path);
-    let _ = std::fs::remove_dir_all(path);
-}
-
-/// Removes the folders under `parent` named for a process that no longer runs.
-fn sweep(parent: &Path) {
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(pid) = name.to_str().and_then(|n| n.parse::<libc::pid_t>().ok()) else {
-            continue;
-        };
-        // SAFETY: signal 0 sends nothing; it only asks whether the process exists.
-        let gone = pid > 0
-            && unsafe { libc::kill(pid, 0) } == -1
-            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
-        if gone {
-            remove_tree(&entry.path());
-        }
-    }
-}
-
-/// Sets up the session [`test_session`] describes. Only before `main`: it writes the environment.
-#[doc(hidden)]
-pub fn enter() {
-    extern "C" fn remove() {
-        remove_tree(&dir());
-    }
-    let home = dir().join("home");
-    let runtime = dir().join("runtime");
-    let tmp = dir().join("tmp");
-    for (_, rel) in HOMES {
-        let _ = std::fs::create_dir_all(home.join(rel));
-    }
-    for (_, rel) in SYSTEM {
-        let _ = std::fs::create_dir_all(dir().join(rel));
-    }
-    if Path::new(MIME).join("globs2").is_file() {
-        let _ = std::os::unix::fs::symlink(MIME, dir().join("share/mime"));
-    }
-    let _ = std::fs::create_dir_all(&runtime);
-    let _ = std::fs::create_dir_all(&tmp);
-    // SAFETY: `.init_array` runs `enter` before `main`, so no other thread reads the environment,
-    // and `remove` touches nothing torn down before exit handlers.
-    unsafe {
-        libc::atexit(remove);
-        std::env::set_var("HOME", &home);
-        for (var, rel) in HOMES {
-            std::env::set_var(var, home.join(rel));
-        }
-        for (var, rel) in SYSTEM {
-            std::env::set_var(var, dir().join(rel));
-        }
-        std::env::set_var("XDG_RUNTIME_DIR", &runtime);
-        std::env::set_var("TMPDIR", &tmp);
-        let no_bus = format!("unix:path={}", runtime.join("no-system-bus").display());
-        std::env::set_var("DBUS_SYSTEM_BUS_ADDRESS", no_bus);
-        std::env::set_var("CUPS_SERVER", runtime.join("no-cupsd"));
-        for var in DROPPED {
-            std::env::remove_var(var);
-        }
     }
 }
 
@@ -406,23 +266,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_test_binary_runs_in_empty_folders_of_its_own_with_no_system_folder_bus_or_display() {
-        let home = dir().join("home");
-        assert_eq!(std::env::var_os("HOME"), Some(home.clone().into()));
-        assert_eq!(std::env::var_os("XDG_CONFIG_HOME"), Some(home.join(".config").into()));
-        assert_eq!(std::env::var_os("XDG_RUNTIME_DIR"), Some(dir().join("runtime").into()));
-        assert_eq!(std::env::var_os("CUPS_SERVER"), Some(dir().join("runtime/no-cupsd").into()));
-        assert_eq!(std::env::temp_dir(), dir().join("tmp"));
-        assert_eq!(reprisexdg::config_dirs(), [dir().join("etc-xdg")]);
-        assert_eq!(reprisexdg::data_dirs(), [dir().join("share")]);
-        let shared: Vec<_> = std::fs::read_dir(dir().join("share"))
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
-        assert!(
-            shared.iter().all(|n| n == "mime"),
-            "the system data folder holds the mime database alone: {shared:?}"
-        );
+    fn a_session_has_the_fixture_icons_and_no_bus() {
         let fixture = dir().join("share/icons").join(icons());
         assert!(fixture.join("index.theme").is_file());
         assert!(
@@ -436,44 +280,7 @@ mod tests {
             (13, &b"Xcur"[..], 16 + 12 + 36 + 32 * 32 * 4),
             "one 32 px XCursor pointer per preview role"
         );
-        assert_eq!(
-            dir().join("share/mime/globs2").is_file(),
-            Path::new(MIME).join("globs2").is_file(),
-            "the mime link reaches the machine's database"
-        );
-        for var in DROPPED {
-            assert_eq!(std::env::var_os(var), None, "{var} is unset");
-        }
         assert!(zbus::block_on(zbus::Connection::system()).is_err());
         assert!(zbus::block_on(zbus::Connection::session()).is_err());
-    }
-
-    #[test]
-    fn a_sweep_removes_only_the_folders_of_processes_that_exited() {
-        let parent = tempfile::tempdir().unwrap();
-        let mut exited = std::process::Command::new("true").spawn().unwrap();
-        exited.wait().unwrap();
-        let names = [exited.id().to_string(), std::process::id().to_string(), "x".into()];
-        for name in &names {
-            std::fs::create_dir(parent.path().join(name)).unwrap();
-        }
-        sweep(parent.path());
-        let kept: Vec<bool> = names.iter().map(|n| parent.path().join(n).exists()).collect();
-        assert_eq!(kept, [false, true, true]);
-    }
-
-    #[test]
-    fn the_sweep_removes_a_dead_process_folder_holding_an_unlistable_one() {
-        use std::os::unix::fs::PermissionsExt;
-        let mut child = std::process::Command::new("true").spawn().unwrap();
-        let pid = child.id();
-        child.wait().unwrap();
-        let parent = dir().join("tmp").join("sweep-test");
-        let shut = parent.join(pid.to_string()).join("shut");
-        std::fs::create_dir_all(&shut).unwrap();
-        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o300)).unwrap();
-        sweep(&parent);
-        assert!(!parent.join(pid.to_string()).exists());
-        let _ = std::fs::remove_dir_all(&parent);
     }
 }

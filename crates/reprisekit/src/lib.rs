@@ -10,7 +10,7 @@ use reprisekit_pins as _;
 #[cfg(test)]
 mod testink;
 #[cfg(test)]
-mod testsession;
+reprisexdg::test_session!();
 
 // First, so every module after it can call `tr!`.
 #[macro_use]
