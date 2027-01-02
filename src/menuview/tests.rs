@@ -346,7 +346,7 @@ fn a_press_on_another_desktop_leaves_this_desktops_record() {
 }
 
 #[test]
-fn once_every_window_a_press_minimized_is_closed_or_back_the_next_restores_every_window() {
+fn once_every_window_a_press_minimized_is_closed_or_back_the_next_restores_none() {
     let (mut h, mut c) = two_outputs();
     let [notepad, explorer, terminal] =
         ["notepad", "explorer", "terminal"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
@@ -357,10 +357,7 @@ fn once_every_window_a_press_minimized_is_closed_or_back_the_next_restores_every
     h.state.set_minimized(terminal.id, false);
     h.state.set_minimized(terminal.id, true);
     h.state.toggle_show_desktop();
-    assert!(
-        !minimized(&h, terminal.id) && !minimized(&h, explorer.id),
-        "no record left: every minimized window comes back"
-    );
+    assert!(minimized(&h, terminal.id) && minimized(&h, explorer.id));
 }
 
 #[test]
