@@ -620,9 +620,8 @@ impl<'a> Sender<'a> {
             self.wanted = Some(wanted);
             return;
         };
-        for key in keymap::sync_toggles(current, wanted) {
-            self.key(key, true);
-            self.key(key, false);
+        for sym in keymap::sync_toggles(current, wanted) {
+            self.keysym(sym);
         }
         self.locks = Some(wanted);
     }

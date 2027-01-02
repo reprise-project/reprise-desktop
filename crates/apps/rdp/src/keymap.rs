@@ -144,13 +144,14 @@ pub struct Locks {
 }
 
 pub const CAPS_LOCK: u32 = 58;
-const NUM_LOCK: u32 = 69;
 
-/// The evdev keys to tap so that `current` becomes `wanted`.
+/// The keysyms to tap so that `current` becomes `wanted`: the session's layout may have another key
+/// in the place of Caps Lock or Num Lock.
 pub fn sync_toggles(current: Locks, wanted: Locks) -> Vec<u32> {
-    [(current.caps != wanted.caps, CAPS_LOCK), (current.num != wanted.num, NUM_LOCK)]
+    let (caps, num) = (0xFFE5, 0xFF7F);
+    [(current.caps != wanted.caps, caps), (current.num != wanted.num, num)]
         .into_iter()
-        .filter_map(|(differs, key)| differs.then_some(key))
+        .filter_map(|(differs, sym)| differs.then_some(sym))
         .collect()
 }
 
@@ -195,6 +196,6 @@ mod tests {
     fn sync_taps_only_what_differs() {
         let current = Locks { caps: true, num: true };
         let wanted = Locks { caps: false, ..current };
-        assert_eq!(sync_toggles(current, wanted), vec![58]);
+        assert_eq!(sync_toggles(current, wanted), [0xFFE5]);
     }
 }
