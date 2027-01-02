@@ -710,63 +710,17 @@ impl PrintersApp {
         if self.folder.follow_look(&self.snapshot, ctx) {
             self.refit = true;
         }
-        if let Event::Pointer(p) = &ev {
-            if let Some(out) = self.folder.rename_pointer(p, ctx) {
-                return self.folder_outcome(out);
-            }
-            let (out, lit) = self.folder.shell_pointer(p, &self.snapshot, ctx);
-            if let Some(out) = out {
-                return self.folder_outcome(out);
-            }
-            if lit && !matches!(p, PointerInput::Press { .. } | PointerInput::Release { .. }) {
-                let reply = self.main_event_list(ev, ctx);
-                return Reply::redraw().and(reply);
-            }
+        if let Some((out, with)) = self.folder.event(&ev, &self.snapshot, ctx) {
+            return self.folder_outcome(out).with_clipboard(with);
         }
-        if let Some(reply) = self.drag_event(&ev, ctx) {
-            return reply;
-        }
-        if let Event::Pasted(text) | Event::PastedPrimary(text) = &ev {
-            let out = self.folder.paste(text, &self.snapshot);
-            return self.folder_outcome(out);
-        }
-        if let Event::KeyUp(k) = &ev {
-            self.folder.key_up(k);
-        }
-        let clip = match &ev {
-            Event::Key(k) => self.folder.clipboard(k, ctx),
-            _ => Reply::none(),
-        };
-        self.main_event_list(ev, ctx).with_clipboard(clip)
-    }
-
-    fn main_event_list(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        let s = &self.snapshot;
-        let out = match ev {
-            Event::CloseRequest => return self.close_main(),
+        match ev {
+            Event::CloseRequest => self.close_main(),
             Event::Resized => {
                 self.refit = true;
-                return Reply::redraw();
+                Reply::redraw()
             }
-            Event::Blink if self.folder.editing() || self.folder.blinks() => {
-                return Reply::redraw();
-            }
-            Event::Key(k) => self.folder.key(&k, s, ctx),
-            Event::Pointer(PointerInput::Press { x, y, button, time, .. }) => {
-                self.folder.press(ctx.theme.metrics.click(x, y, time), button, s, ctx)
-            }
-            Event::Pointer(PointerInput::Motion { x, y }) => self.folder.motion(x, y, ctx),
-            Event::Pointer(PointerInput::Release { .. }) => self.folder.release(ctx),
-            Event::Tick => self.folder.tick(ctx),
-            Event::Pointer(PointerInput::Leave) => self.folder.leave(ctx),
-            Event::Pointer(PointerInput::Scroll { rows, .. }) => self.folder.wheel(rows, ctx),
-            Event::Pointer(PointerInput::ScrollAcross { cols, .. }) => {
-                self.folder.wheel_across(cols, ctx)
-            }
-            _ => return Reply::none(),
-        };
-        ctx.tick_while(self.folder.pane.bar.ticking());
-        self.folder_outcome(out)
+            ev => self.drag_event(&ev, ctx).unwrap_or_else(Reply::none),
+        }
     }
 
     fn queue_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {

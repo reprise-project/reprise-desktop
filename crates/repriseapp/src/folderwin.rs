@@ -8,7 +8,7 @@ use crate::ctxmenu::{Popup, Step};
 use crate::detailslist::{List, Press};
 use crate::navrow::panel::{self, Opened};
 use crate::navrow::{self as nav, Nav};
-use crate::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, PointerInput, Reply};
+use crate::{BTN_LEFT, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply};
 use reprisekit::access::{self, ROOT, Tree};
 use reprisekit::controls::commandbar::{self, Drop, Item};
 use reprisekit::controls::detailspane::{self, DetailsPane};
@@ -662,6 +662,53 @@ pub trait FolderWin: DerefMut<Target = Parts<<Self as FolderWin>::Outcome>> {
             Some(i) if k.is_enter() && !k.mods.alt => self.activate(i, s),
             _ => self.row_key(k, s),
         }
+    }
+
+    /// What `ev` did, and the clipboard half of a key. `None` for what a folder leaves to its
+    /// program, as a close request.
+    fn event(
+        &mut self,
+        ev: &Event,
+        s: &Self::Snapshot,
+        ctx: &Ctx,
+    ) -> Option<(Self::Outcome, Reply)> {
+        let mut with = Reply::none();
+        if let Event::Pointer(p) = ev {
+            if let Some(out) = self.rename_pointer(p, ctx) {
+                return Some((out, with));
+            }
+            let (out, lit) = self.shell_pointer(p, s, ctx);
+            if let Some(out) = out {
+                return Some((out, with));
+            }
+            let click = matches!(p, PointerInput::Press { .. } | PointerInput::Release { .. });
+            with.redraw = lit && !click;
+        }
+        let out = match *ev {
+            Event::Key(ref k) => {
+                with = self.clipboard(k, ctx);
+                self.key(k, s, ctx)
+            }
+            Event::KeyUp(ref k) => {
+                self.key_up(k);
+                Self::Outcome::NONE
+            }
+            Event::Pasted(ref text) | Event::PastedPrimary(ref text) => self.paste(text, s),
+            Event::Pointer(PointerInput::Press { x, y, button, time, .. }) => {
+                self.press(ctx.theme.metrics.click(x, y, time), button, s, ctx)
+            }
+            Event::Pointer(PointerInput::Motion { x, y }) => self.motion(x, y, ctx),
+            Event::Pointer(PointerInput::Release { .. }) => self.release(ctx),
+            Event::Pointer(PointerInput::Leave) => self.leave(ctx),
+            Event::Pointer(PointerInput::Scroll { rows, .. }) => self.wheel(rows, ctx),
+            Event::Pointer(PointerInput::ScrollAcross { cols, .. }) => self.wheel_across(cols, ctx),
+            Event::Pointer(PointerInput::Wheel { .. }) => Self::Outcome::NONE,
+            Event::Tick => self.tick(ctx),
+            Event::Blink if self.blinks() => Self::Outcome::REDRAW,
+            _ => return None,
+        };
+        ctx.tick_while(self.pane.bar.ticking());
+        Some((out, with))
     }
 
     fn draw(&mut self, c: &mut Canvas, ctx: &Ctx) {
